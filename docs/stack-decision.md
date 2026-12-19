@@ -1,0 +1,98 @@
+# Stack: Nagira Markdown viewer/editor
+
+Choice: **Rust + Rune** (GPU-rendered native UI), with the Markdown source as the only source of truth.
+
+Targets: Windows, Linux, macOS, Android and iOS, from one codebase.
+
+## The core problem
+
+A full-featured Markdown editor is mostly a rich-text problem:
+
+- rendered formatting while typing (WYSIWYG-style);
+- rendered tables, images and links;
+- code blocks with language highlighting;
+- math and Mermaid diagrams;
+- find/replace, spellcheck, IME input (e.g. Asian languages) and accessibility;
+- smooth editing of very large documents.
+
+On top of that, Nagira must never rewrite the user's Markdown. Opening and saving an unchanged file gives the
+same bytes, and an edit changes only the bytes it has to. Rules and tests are in
+[round-trip-fidelity.md](round-trip-fidelity.md).
+
+## Components
+
+| Layer | Choice | Notes |
+|---|---|---|
+| Language | **Rust** | Single native binary per platform, no webview, no JS runtime |
+| UI framework | **Rune** (`github.com/anomalyco/rune`, MIT) | GPU-rendered (Metal / DX12 / Vulkan, WebGPU on the web). Runs on macOS, Windows, Linux, iOS and Android. Own text, layout and animation stack. Runs headless, for automated UI tests. Pin to a specific git commit (`8a0a7bd74a68ae85f100450e9be3883fde8e5bce` is used in production by OpenCode's desktop app, a known-good reference) |
+| Text editing | **`rune-edit`** | Caret, selection, multi-caret, undo history, IME, paste. Used as the engine over the **raw Markdown text**, not its rich-text formatting model |
+| Markdown parsing | **`rune-markdown`** | CommonMark + GFM, no dependencies, `pulldown-cmark`-style events with exact byte offsets. Re-parse incrementally by block |
+| Large documents | Rune's `virtual-list` and `partial-damage` features | Lay out and redraw only visible blocks |
+| Code highlighting | `rune-highlights` (or `tree-sitter`) | Highlight visible blocks only, cache per block |
+| Diagrams | `rune-mermaid` | Render lazily, only when on screen |
+| Math | **Open question** | Needs a Rust math layout/rendering option. Evaluate early |
+| Spellcheck | `rune-spell` / Hunspell (Rune's `hunspell` feature) | |
+| Accessibility | `rune-a11y` | |
+| File watching | `notify` (or `rune-fs-watch`) | Desktop. Reload when the file changes on disk; never silently overwrite external changes |
+| Workspace search | `ignore` + `grep` crates | |
+| Allocator | `mimalloc` | |
+
+## Why Rune
+
+- **Speed and memory.** Native GPU rendering: no webview processes, no JS, no IPC serialization. For
+  reference, OpenCode's Rune desktop app starts almost instantly and uses about 124 MB RAM.
+- **Rich text is already there.** `rune-edit` provides a full text-editing engine. `rune-markdown` reports
+  exact byte offsets into the source, which is what a source-preserving editor needs.
+- **The rest of the feature set is largely covered**: highlighting, Mermaid, Hunspell spellcheck,
+  accessibility, virtualized lists, partial redraw.
+- **One codebase for desktop and mobile**, with the same renderer and the same behavior everywhere.
+- **Testability.** Headless rendering lets the UI be tested automatically in CI.
+
+## Editing model: live preview over source
+
+| | Rich-text document model | Live preview over source (chosen) |
+|---|---|---|
+| Buffer holds | Formatted text (marks, blocks) | The raw Markdown bytes |
+| Saving | Serialize the model to Markdown | Write the buffer |
+| Round-trip fidelity | Lossy: `*` vs `_`, wrapping, spacing, table padding and unknown syntax get normalized or lost | Exact by construction |
+
+The view hides or dims syntax markers (`**`, `#`, `` ` ``, `[]()`) and shows them again when the caret is
+inside that construct. Tables, images, math and diagrams are rendered as widgets whose actions turn into
+minimal source edits. `rune-edit`'s own rich-text model and its HTML import/export are **not** used for
+saving.
+
+The viewer uses the same pipeline (parse events with byte offsets, rendering keyed by byte range), so it
+becomes the base of the editor.
+
+## Alternatives considered
+
+| Option | Why not |
+|---|---|
+| **GPUI + GPUI Kit (Zed's UI library)** | Very fast and proven for code editing, but no Android/iOS, and no Markdown live-preview pieces. **Fallback** if Rune proves too unstable on desktop |
+| **Tauri / Electron + a web editor** | Webview processes cost much more RAM and startup time. Inconsistent webviews (WebKitGTK on Linux) |
+| **Slint / egui / iced** | Text widgets are plain text or limited; the editor and renderer would be written from scratch |
+| **Qt** | Basic Markdown only; math and diagrams are hard. Not Rust-native |
+
+## Risks and how to handle them
+
+- **Rune is young** (crates at 0.0.1, API churn, docs mostly in source code and examples). Pin a git commit,
+  upgrade on purpose, and keep Rune-specific code behind Nagira's own thin view layer.
+- **Mobile support is the least proven part.** Build and run the viewer on Android and iOS from the first
+  version, not at the end. Check file access through the system document pickers, touch scrolling, text
+  selection, and the on-screen keyboard and IME.
+- **The live-preview view may not fit `rune-edit` as-is** (hidden ranges, per-range styles, embedded widgets).
+  An early spike decides this. Fallback: Nagira's own editor view on top of Rune's text layout, with
+  `rune-edit` used only for caret, selection, IME and undo, or not at all.
+- **Math rendering** has no obvious Rune crate. Evaluate Rust options early.
+- **Nested structures** (a code block inside a list item inside a quote) don't map onto a flat line/block
+  model. The view must handle them from parse events instead of a simplified block list.
+
+## Performance guidelines for the build
+
+- Parse incrementally: re-parse only the blocks an edit touches.
+- Lay out and paint only visible blocks (`virtual-list`, `partial-damage`). Never redraw while idle.
+- Render Mermaid, math and images lazily and off the UI thread. Cache the results per block.
+- Do file reads, watching and workspace search off the UI thread.
+- Release profile: `lto`, `codegen-units = 1`, `strip`, `mimalloc`. Static CRT on Windows.
+- Keep a 20k+ line stress document in the repo. Check startup, RAM, typing latency and scrolling on every
+  platform, including a mid-range phone.

@@ -1,0 +1,18 @@
+# Build output
+/target/
+
+# AI / agent files: local only, never tracked
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.agents/
+.codex/
+.cursor/
+.cursorrules
+.windsurf/
+.windsurfrules
+.github/copilot-instructions.md
+.aider*
+GEMINI.md
+.gemini/

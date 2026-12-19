@@ -1,0 +1,2 @@
+# Git must never convert line endings: round-trip fixtures and sources are stored byte for byte.
+* -text
