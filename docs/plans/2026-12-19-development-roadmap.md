@@ -1,0 +1,56 @@
+# Development roadmap
+
+High-level order of work. Each milestone gets its own spec in `docs/specs/` and detailed plan in `docs/plans/`
+before it starts. Structure: [architecture.md](../architecture.md). Stack: [stack-decision.md](../stack-decision.md).
+
+## M0: Repository setup (done 2026-12-19)
+
+- Git repository, `.gitattributes` with no line-ending conversion.
+- Architecture and folder structure.
+- Tools on the dev PC: cargo-deny, cargo-nextest, cargo-machete. Android SDK/NDK deferred.
+
+## M1: Spikes
+
+Answer the open risks before building on them. Each spike ends with a short written result in `docs/`.
+
+1. **Rune on every target.** A window with text, built from the pinned Rune commit, on Windows, Linux,
+   macOS, Android and iOS (the last two may start in CI only).
+2. **Live preview fit.** Can `rune-edit` show hidden ranges, per-range styles and embedded widgets over raw
+   Markdown? Decides between `rune-edit` and Nagira's own editor view.
+3. **Math rendering.** Compare Rust math layout options: quality, size, speed, license.
+4. **`rune-markdown` offsets.** Confirm exact byte ranges for nested structures, CRLF and BOM input.
+
+## M2: Basic viewer (first test version)
+
+The seven items under "First test version" in the project overview, in this order:
+
+1. Cargo workspace, toolchain, lints, release profile, `cargo-deny` config.
+2. `nagira-core`: byte-exact load, newtypes, encoding and line-ending detection.
+3. `nagira-markdown`: block tree from parse events, keyed by byte range.
+4. `nagira-render` and `nagira-ui`: render the supported elements, virtualized, light/dark theme.
+5. `nagira-platform`: file dialog on desktop, document picker on mobile.
+6. Round-trip corpus and 20k+ line stress document in `tests/fixtures/`.
+7. CI for fmt, clippy, tests, deny and builds of all five targets.
+8. Performance check: startup, RAM and scrolling on desktop and a mid-range phone.
+
+## M3: Live-preview editing
+
+Editing over the raw source, with the round-trip test suite as the gate for every editing command. Caret,
+selection, undo, IME, save, external-change detection.
+
+## M4: Rich blocks
+
+Tables as source-editing widgets, images, code highlighting, Mermaid diagrams, math. All lazy, off the UI
+thread, with bounded caches.
+
+## M5: Editor features
+
+Find/replace, spellcheck, accessibility, keyboard shortcuts, touch selection on mobile.
+
+## M6: Workspace
+
+Folder view, file watching, workspace search, recent files.
+
+## M7: Hardening and release
+
+Performance budgets enforced in CI, binary size tracking, packaging and signing per platform.
