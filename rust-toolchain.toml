@@ -1,0 +1,5 @@
+[toolchain]
+# Pinned to the channel the pinned Rune commit builds with (its rust-toolchain.toml),
+# to avoid compiler drift between our lints and Rune's.
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]

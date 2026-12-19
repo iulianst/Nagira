@@ -1,0 +1,8 @@
+[workspace]
+resolver = "3"
+members = ["apps/desktop"]
+
+[workspace.dependencies]
+# Pinned to the exact commit the stack decision names (docs/stack-decision.md).
+# Upgrade on purpose, in its own commit, after reading the Rune changelog.
+rune = { git = "https://github.com/anomalyco/rune", rev = "8a0a7bd74a68ae85f100450e9be3883fde8e5bce" }
