@@ -1,0 +1,78 @@
+# Architecture
+
+How Nagira's code is split and how data moves through it. The stack itself is in
+[stack-decision.md](stack-decision.md); the rules this structure enforces are in [coding-rules.md](coding-rules.md)
+and [round-trip-fidelity.md](round-trip-fidelity.md).
+
+## Data flow
+
+One direction only:
+
+```
+input → command → source edit → incremental re-parse → render model update → view
+```
+
+The viewer uses the same path without the edit step: load bytes → parse → render model → view. Nothing in the
+view changes document state directly.
+
+The source buffer holds the file's raw bytes and is the only copy of the text. Everything derived from it
+(blocks, styles, hidden markers, widgets, search hits) is keyed by source byte range and rebuilt from it.
+
+## Crates
+
+```
+nagira-core        no dependencies on UI or platform
+   ▲
+nagira-markdown    depends on core, rune-markdown
+   ▲
+nagira-render      depends on core, markdown (no UI framework)
+   ▲
+nagira-ui          depends on render, platform, Rune  ← the only crate that uses Rune
+   ▲
+apps/*             thin shells: desktop binary, Android and iOS projects
+```
+
+`nagira-platform` sits beside the stack: `nagira-ui` and the apps use it, the core crates never do.
+
+| Crate | Folder | Owns |
+|---|---|---|
+| `nagira-core` | `crates/core` | Source buffer (raw bytes, never normalized). `ByteOffset`, `ByteRange`, `BlockId` newtypes. Detection (not conversion) of encoding, BOM and line endings. Load and save. Later: edits, undo, search. |
+| `nagira-markdown` | `crates/markdown` | Wraps `rune-markdown`. Turns parse events into a nested block tree keyed by byte range (nested lists, quotes and code blocks are kept, not flattened). Later: incremental re-parse by block. |
+| `nagira-render` | `crates/render` | Framework-free render model: per-block styled spans, hidden or dimmed markers, widgets (image, table, code block), all keyed by byte range. Bounded caches for highlighting and decoded images. |
+| `nagira-ui` | `crates/ui` | Nagira's thin view layer over Rune: virtualized block list, painting of the render model, input to commands, light and dark theme from the system setting. |
+| `nagira-platform` | `crates/platform` | One small trait for OS services: file and document pickers, paths, app lifecycle, memory-pressure signals. Per-OS implementations live inside it. The only place for `cfg(target_os)` and for `unsafe`. |
+| app shells | `apps/desktop`, `apps/android`, `apps/ios` | Startup, allocator (`mimalloc`), logging setup, packaging. No logic. |
+
+All library crates except `nagira-platform` use `#![forbid(unsafe_code)]`. Library crates use `thiserror`;
+only the app shells use `anyhow`.
+
+## Threads
+
+The UI thread only applies results. File reads, parsing of large inputs, highlighting, image decoding,
+diagram and math rendering, file watching and search run on background workers and send results back to it.
+A still window does no work.
+
+## Tests
+
+- Unit tests next to the code in each crate.
+- Integration and property tests in each crate's `tests/` folder.
+- Round-trip golden corpus in `tests/fixtures/roundtrip/` at the workspace root, shared by all crates,
+  including the 20k+ line stress document.
+- Benchmarks (`criterion`) in each crate's `benches/` folder.
+- Headless UI tests in `crates/ui/tests/`.
+
+## Folder layout
+
+```
+.github/workflows/      CI: fmt, clippy, tests, cargo-deny, builds for all five targets
+apps/desktop/           Windows, Linux and macOS binary
+apps/android/           Android project around the UI crate
+apps/ios/               Xcode project around the UI crate
+crates/core/
+crates/markdown/
+crates/render/
+crates/ui/
+crates/platform/
+docs/                   all documentation (specs/ and plans/ inside)
+tests/fixtures/roundtrip/
+```
