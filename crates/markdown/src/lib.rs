@@ -137,7 +137,9 @@ pub fn parse(text: &str) -> Vec<Block<'_>> {
             Event::End(end_tag) => end(end_tag, range, &mut stack, &mut root),
             Event::Text(text) => push_text(text, range, &mut stack),
             Event::Code(code) => push_inline(Inline::Code(code), range, &mut stack),
-            Event::SoftBreak | Event::HardBreak => push_text("\n".into(), range, &mut stack),
+            // Soft breaks in prose are whitespace; hard breaks stay line breaks.
+            Event::SoftBreak => push_text(" ".into(), range, &mut stack),
+            Event::HardBreak => push_text("\n".into(), range, &mut stack),
             Event::Rule => push_block(Block::ThematicBreak { range }, &mut stack, &mut root),
             // Raw HTML and math are not rendered by the viewer; the source stays untouched.
             Event::Html(_)
@@ -800,7 +802,8 @@ mod tests {
             other => panic!("expected a heading, got {other:?}"),
         }
         match &blocks[1] {
-            Block::Paragraph { range, .. } => {
+            Block::Paragraph { range, inlines } => {
+                assert_eq!(flatten_text(inlines), "body more");
                 let keyed = slice_of(text, *range);
                 assert!(
                     keyed.contains("body"),
@@ -813,6 +816,23 @@ mod tests {
             }
             other => panic!("expected a paragraph, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn soft_breaks_reflow_as_spaces_and_hard_breaks_stay_line_breaks() {
+        let text = "one\ntwo  \nthree\\\nfour\n\n- item\n  wrapped\n";
+        let blocks = parse(text);
+        let Block::Paragraph { inlines, .. } = &blocks[0] else {
+            panic!("expected a paragraph");
+        };
+        assert_eq!(flatten_text(inlines), "one two\nthree\nfour");
+        let Block::List { items, .. } = &blocks[1] else {
+            panic!("expected a list");
+        };
+        let Block::Paragraph { inlines, .. } = &items[0].blocks[0] else {
+            panic!("expected a list item paragraph");
+        };
+        assert_eq!(flatten_text(inlines), "item wrapped");
     }
 
     #[test]

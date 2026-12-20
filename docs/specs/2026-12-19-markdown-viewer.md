@@ -7,17 +7,19 @@ overview: read-only, one window, the Markdown source on disk is the only source 
 
 All acceptance items met on Windows: `cargo run -p nagira-desktop -- tests/fixtures/markdown/sample.md`
 opens and renders the fixture (verified by headless `--snap` PNG and a DPI-aware screen capture of the
-real window); 44 tests pass across the five crates; `cargo fmt` and `cargo clippy --all-targets
+real window); 46 tests pass across the five crates; `cargo fmt` and `cargo clippy --all-targets
 -- -D warnings` are clean. Content sits in a centered page column capped at 800 points, with light or
 dark theme following the system setting. UI text (headings, body, tables) uses the font stack
 `-apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, 'Ubuntu', 'Droid Sans', sans-serif`,
 while code stays monospace. Dark-theme text is softened to `#BBBEBF` to match the reference app, and
 all text uses a 1.45× line height (Rune's 1.25× default plus 0.20 extra spacing). Code blocks render
 in bordered cards whose text wraps inside the box; inline code renders as monospace chips with the
-code-card fill, border, padding and rounded corners, in prose rows and table cells alike. Tables
-render as a shared-column grid within the page, with bold header cells, per-column alignment from
-the GFM delimiter row (`:---`, `:---:`, `---:`) and grid lines; cell text wraps inside its column
-and each cell carries its own styled spans keyed into the cell's text.
+code-card fill, border, padding and rounded corners, in prose rows and table cells alike. Single
+source newlines inside text blocks flow as spaces so paragraphs and list items wrap to the window
+width; explicit hard breaks stay line breaks. Tables render as a shared-column grid within the page,
+with bold header cells, per-column alignment from the GFM delimiter row (`:---`, `:---:`, `---:`)
+and grid lines; cell text wraps inside its column and each cell carries its own styled spans keyed
+into the cell's text.
 
 Findings worth keeping, now pinned by tests in `crates/markdown`:
 
@@ -27,6 +29,8 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
   is their concatenation, not a slice of the block range.
 - The spaces between inline elements are `Text` inlines of their own; inline structure tests must
   filter them out.
+- Line endings arrive as `Event::SoftBreak` (rendered as a space so prose reflows) or
+  `Event::HardBreak` (kept as `\n` for explicit line breaks).
 - Table headers are not wrapped in `TableRow` by `rune-markdown`: header cells sit directly under
   `TableHead`, so the header is flushed on `End(TableHead)`.
 

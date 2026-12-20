@@ -541,6 +541,33 @@ mod tests {
     }
 
     #[test]
+    fn soft_line_breaks_in_prose_reflow_on_one_line() {
+        let markdown = "one\ntwo\nthree\n\n- item\n  wrapped\n";
+        let mut rt = Runtime::new(state_of(markdown), view, (600.0, 400.0), env());
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let find = |text: &str| {
+            elements
+                .iter()
+                .find(|e| e.text.as_deref() == Some(text))
+                .unwrap_or_else(|| panic!("missing text {text}"))
+        };
+        for text in ["one two three", "• item wrapped"] {
+            let paragraph = find(text);
+            let height = paragraph
+                .text_style
+                .as_ref()
+                .expect("text style")
+                .line_height;
+            assert!(
+                paragraph.rect[3] <= height * 1.5,
+                "{text}: wrapped text should fit one line, height {} vs line {height}",
+                paragraph.rect[3]
+            );
+        }
+    }
+
+    #[test]
     fn inline_code_renders_as_monospace_chips_in_rows_and_table_cells() {
         let markdown = "Use `inline` now.\n\n| Name |\n| --- |\n| `cell` |\n";
         let close = |a: rune::Color, b: rune::Color| {
