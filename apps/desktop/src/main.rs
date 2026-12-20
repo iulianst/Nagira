@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use nagira_core::{CoreError, Source};
 use nagira_markdown::parse;
-use nagira_render::rows;
+use nagira_render::items;
 use nagira_ui::State;
 use rune::AppSpec;
 
@@ -52,11 +52,11 @@ fn file_arg() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Loads `path` into display rows. Reading only: the file on disk is never touched.
+/// Loads `path` into display items. Reading only: the file on disk is never touched.
 fn open(path: &Path) -> Result<State, CoreError> {
     let source = Source::load(path)?;
     Ok(State {
-        rows: rows(&parse(source.text())),
+        items: items(&parse(source.text())),
     })
 }
 
@@ -71,22 +71,34 @@ fn title(path: Option<&Path>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nagira_render::Role;
+    use nagira_render::{Item, Role};
 
     fn fixture() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/markdown/sample.md")
     }
 
+    fn has_row(state: &State, pred: impl Fn(Role) -> bool) -> bool {
+        state
+            .items
+            .iter()
+            .any(|item| matches!(item, Item::Row(row) if pred(row.role)))
+    }
+
     #[test]
     fn opening_the_fixture_renders_its_elements() {
         let state = open(&fixture()).expect("fixture loads");
-        assert!(!state.rows.is_empty());
-        assert!(state.rows.iter().any(|r| r.role == Role::Heading(1)));
-        assert!(state.rows.iter().any(|r| r.role == Role::Heading(6)));
-        assert!(state.rows.iter().any(|r| r.role == Role::CodeBlock));
-        assert!(state.rows.iter().any(|r| r.role == Role::TableHead));
-        assert!(state.rows.iter().any(|r| r.role == Role::ThematicBreak));
-        assert!(state.rows.iter().any(|r| r.role == Role::Paragraph));
+        assert!(!state.items.is_empty());
+        assert!(has_row(&state, |role| role == Role::Heading(1)));
+        assert!(has_row(&state, |role| role == Role::Heading(6)));
+        assert!(has_row(&state, |role| role == Role::CodeBlock));
+        assert!(has_row(&state, |role| role == Role::ThematicBreak));
+        assert!(has_row(&state, |role| role == Role::Paragraph));
+        assert!(
+            state
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Table(_)))
+        );
     }
 
     #[test]

@@ -1,23 +1,24 @@
 //! Nagira UI: the thin view layer over Rune, and the only crate that touches Rune.
 //!
-//! Paints the framework-free display rows ([`nagira_render::Row`]) with the light theme
-//! (following the system setting is the next step of M2). One row is one element; the
-//! scrolling viewport lays them out.
+//! Paints the framework-free display items ([`nagira_render::Item`]) with the light theme
+//! (following the system setting is the next step of M2). Most items are one text element or
+//! a rule; a table is a grid of aligned cells. The scrolling viewport lays them out.
 
 #![forbid(unsafe_code)]
 
-use nagira_render::{Role, Row, Style};
+use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
+use rune::el::{Align, GridTrack};
 use rune::tok::{self, type_};
 use rune::{Cx, El, ScrollSpec, col, el, text};
 
-/// The view state: the display rows of the open document.
+/// The view state: the display items of the open document.
 #[derive(Clone, Debug, Default)]
 pub struct State {
-    /// The display rows, in document order.
-    pub rows: Vec<Row>,
+    /// The display items, in document order.
+    pub items: Vec<Item>,
 }
 
-/// The app view: a scrolling column of display rows.
+/// The app view: a scrolling column of display items.
 pub fn view(s: &State, _: &mut Cx<State>) -> El {
     let t = tok::theme(false);
     col().w_full().h_full().fill(t.bg).child(
@@ -32,8 +33,16 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             .px(24.0)
             .py(16.0)
             .gap(6.0)
-            .children(s.rows.iter().map(|row| row_el(row, &t))),
+            .children(s.items.iter().map(|item| item_el(item, &t))),
     )
+}
+
+/// Paints one display item.
+fn item_el(item: &Item, t: &tok::Theme) -> El {
+    match item {
+        Item::Row(row) => row_el(row, t),
+        Item::Table(table) => table_el(table, t),
+    }
 }
 
 /// Paints one display row.
@@ -48,24 +57,117 @@ fn row_el(row: &Row, t: &tok::Theme) -> El {
             .font(font(row.role))
             .color(t.text)
             .wrap()
-            .spans(rune_spans(row))
-            .text_decorations(
-                row.spans
-                    .iter()
-                    .filter(|s| s.style == Style::Strikethrough)
-                    .map(|s| {
-                        rune::TextDecoration::new(
-                            s.range.start as usize..s.range.end as usize,
-                            rune::DecorationLine::Strikethrough,
-                        )
-                    }),
-            )
+            .spans(rune_spans(&row.spans))
+            .text_decorations(rune_decorations(&row.spans))
             .pl(row.depth as f32 * INDENT),
     }
 }
 
+/// Paints a table as a grid with shared columns, grid lines and per-column alignment.
+fn table_el(table: &Table, t: &tok::Theme) -> El {
+    let columns = table
+        .alignments
+        .len()
+        .max(table.head.len())
+        .max(table.rows.iter().map(|row| row.len()).max().unwrap_or(0));
+    let wrapper = el().w_full().pl(table.depth as f32 * INDENT);
+    if columns == 0 {
+        return wrapper;
+    }
+    let rows = table.rows.len() + 1;
+    let tracks = vec![GridTrack::auto(); columns];
+    let mut grid = el()
+        .role("table")
+        .w_full()
+        .grid_columns(&tracks)
+        .row_count(rows)
+        .column_count(columns)
+        .fill(t.card)
+        .radius(TABLE_RADIUS)
+        .border(GRID_LINE, t.card_border)
+        .clip_rounded(TABLE_RADIUS);
+    for row in 0..rows {
+        let header = row == 0;
+        let cells = if header {
+            table.head.as_slice()
+        } else {
+            table.rows.get(row - 1).map_or(&[][..], Vec::as_slice)
+        };
+        for (column, cell) in cells.iter().enumerate() {
+            let slot = CellSlot {
+                column,
+                columns,
+                row,
+                rows,
+                header,
+            };
+            let alignment = table.alignments.get(column).copied().unwrap_or_default();
+            grid = grid.child(cell_el(cell, slot, alignment, t));
+        }
+    }
+    wrapper.child(grid)
+}
+
+/// Where one cell sits in the table grid, for accessible indices and grid lines.
+#[derive(Clone, Copy)]
+struct CellSlot {
+    column: usize,
+    columns: usize,
+    row: usize,
+    rows: usize,
+    header: bool,
+}
+
+/// Paints one table cell: text aligned inside its grid column, with grid lines.
+fn cell_el(cell: &Cell, slot: CellSlot, alignment: ColumnAlign, t: &tok::Theme) -> El {
+    let font = if slot.header {
+        TABLE_HEAD_FONT
+    } else {
+        type_::BODY
+    };
+    // Border sides run top, right, bottom, left; the container draws the outer frame.
+    let border = [
+        0.0,
+        if slot.column + 1 < slot.columns {
+            GRID_LINE
+        } else {
+            0.0
+        },
+        if slot.row + 1 < slot.rows {
+            GRID_LINE
+        } else {
+            0.0
+        },
+        0.0,
+    ];
+    let style = text(cell.text.as_str())
+        .role(if slot.header { "columnheader" } else { "cell" })
+        .row_index(slot.row + 1)
+        .column_index(slot.column + 1)
+        .font(font)
+        .color(t.text)
+        .wrap()
+        .align(rune_align(alignment))
+        .spans(rune_spans(&cell.spans))
+        .text_decorations(rune_decorations(&cell.spans))
+        .px(CELL_PAD_X)
+        .py(CELL_PAD_Y)
+        .border_sides(border, t.card_border);
+    if slot.header { style.fill(t.bg) } else { style }
+}
+
 /// How much one nesting level indents, in points.
 const INDENT: f32 = 20.0;
+/// Table cell horizontal padding, in points.
+const CELL_PAD_X: f32 = 10.0;
+/// Table cell vertical padding, in points.
+const CELL_PAD_Y: f32 = 6.0;
+/// Width of the table border and grid lines, in points.
+const GRID_LINE: f32 = 1.0;
+/// Table corner radius, in points.
+const TABLE_RADIUS: f32 = 6.0;
+/// Header cell typography.
+const TABLE_HEAD_FONT: tok::TextStyle = tok::TextStyle::new(13.0, 600.0);
 
 /// The font of a row's role: heading sizes per level, body, mono for code.
 fn font(role: Role) -> tok::TextStyle {
@@ -81,16 +183,24 @@ fn font(role: Role) -> tok::TextStyle {
             };
             tok::TextStyle::new(size, 600.0)
         }
-        Role::TableHead => tok::TextStyle::new(13.0, 600.0),
         Role::CodeBlock => type_::BODY.mono(),
         _ => type_::BODY,
     }
 }
 
+/// Maps a table column's alignment to Rune's horizontal text alignment.
+fn rune_align(alignment: ColumnAlign) -> Align {
+    match alignment {
+        ColumnAlign::Left => Align::Start,
+        ColumnAlign::Center => Align::Center,
+        ColumnAlign::Right => Align::End,
+    }
+}
+
 /// Maps the display spans to Rune's decoration spans.
-fn rune_spans(row: &Row) -> Vec<rune::Span> {
+fn rune_spans(spans: &[Span]) -> Vec<rune::Span> {
     let link = tok::accent(0, false);
-    row.spans
+    spans
         .iter()
         .map(|span| {
             let mut s = rune::Span::new(span.range.start as usize, span.range.end as usize);
@@ -106,6 +216,19 @@ fn rune_spans(row: &Row) -> Vec<rune::Span> {
         .collect()
 }
 
+/// Maps strikethrough spans to Rune's text decorations.
+fn rune_decorations(spans: &[Span]) -> impl Iterator<Item = rune::TextDecoration> + '_ {
+    spans
+        .iter()
+        .filter(|span| span.style == Style::Strikethrough)
+        .map(|span| {
+            rune::TextDecoration::new(
+                span.range.start as usize..span.range.end as usize,
+                rune::DecorationLine::Strikethrough,
+            )
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,28 +237,90 @@ mod tests {
 
     fn state_of(markdown: &str) -> State {
         State {
-            rows: nagira_render::rows(&parse(markdown)),
+            items: nagira_render::items(&parse(markdown)),
+        }
+    }
+
+    fn env() -> Env {
+        Env {
+            system_dark: false,
+            scale: 2.0,
         }
     }
 
     #[test]
     fn the_view_builds_and_frames_a_document() {
-        let env = Env {
-            system_dark: false,
-            scale: 2.0,
-        };
-        let mut rt = Runtime::new(state_of("# Title\n\nbody\n"), view, (480.0, 320.0), env);
+        let mut rt = Runtime::new(state_of("# Title\n\nbody\n"), view, (480.0, 320.0), env());
         rt.frame(0.0);
         assert!(rt.find("doc").is_some());
     }
 
     #[test]
     fn an_empty_document_still_frames() {
-        let env = Env {
-            system_dark: false,
-            scale: 2.0,
-        };
-        let mut rt = Runtime::new(State::default(), view, (480.0, 320.0), env);
+        let mut rt = Runtime::new(State::default(), view, (480.0, 320.0), env());
         rt.frame(0.0);
+    }
+
+    #[test]
+    fn a_table_renders_as_an_aligned_grid_with_header_and_body_cells() {
+        let markdown = "| Name | Score | Note |\n| :--- | :---: | ---: |\n| alpha | 1 | first |\n| beta | 20 | second |\n";
+        let mut rt = Runtime::new(state_of(markdown), view, (600.0, 400.0), env());
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let table = elements
+            .iter()
+            .find(|e| e.role == "table")
+            .expect("a table element");
+        let headers: Vec<_> = elements
+            .iter()
+            .filter(|e| e.role == "columnheader")
+            .collect();
+        let cells: Vec<_> = elements.iter().filter(|e| e.role == "cell").collect();
+        assert_eq!(
+            headers
+                .iter()
+                .filter_map(|e| e.text.as_deref())
+                .collect::<Vec<_>>(),
+            ["Name", "Score", "Note"]
+        );
+        assert_eq!(cells.len(), 6);
+        // Headers are bold; body cells are regular.
+        for header in &headers {
+            let style = header.text_style.as_ref().expect("header text style");
+            assert_eq!(style.weight, 600.0);
+        }
+        for cell in &cells {
+            let style = cell.text_style.as_ref().expect("cell text style");
+            assert_eq!(style.weight, 400.0);
+        }
+        // Every cell lies inside the table, and columns share left edges and widths.
+        for cell in headers.iter().chain(cells.iter()) {
+            assert!(cell.rect[0] >= table.rect[0], "cell left of table");
+            assert!(
+                cell.rect[0] + cell.rect[2] <= table.rect[0] + table.rect[2],
+                "cell right of table"
+            );
+        }
+        let by_text = |text: &str| {
+            elements
+                .iter()
+                .find(|e| e.text.as_deref() == Some(text))
+                .unwrap_or_else(|| panic!("missing cell {text}"))
+        };
+        for (top, bottom) in [("Name", "alpha"), ("Score", "1"), ("Note", "first")] {
+            let a = by_text(top).rect;
+            let b = by_text(bottom).rect;
+            assert_eq!(a[0], b[0], "column left edges align: {top} / {bottom}");
+            assert_eq!(a[2], b[2], "column widths align: {top} / {bottom}");
+            assert!(a[1] < b[1], "body row sits below the header: {top}");
+        }
+        // Cells in the same row share a top edge and height.
+        let name = by_text("Name").rect;
+        let score = by_text("Score").rect;
+        let note = by_text("Note").rect;
+        assert_eq!(name[1], score[1]);
+        assert_eq!(name[1], note[1]);
+        assert_eq!(name[3], score[3]);
+        assert_eq!(name[3], note[3]);
     }
 }

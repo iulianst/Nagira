@@ -28,10 +28,10 @@ fn main() {
 
 ---
 
-| Name | Value |
-| --- | --- |
-| alpha | 1 |
-| beta | 2 |
+| Name | Qty | Notes |
+| :--- | :---: | ---: |
+| alpha | 1 | first |
+| **beta** | 20 | `right` |
 
 ![An image](picture.png)
 

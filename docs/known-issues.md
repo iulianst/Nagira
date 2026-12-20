@@ -28,3 +28,15 @@ Entry format:
   shows; NULL comes back.
 - **Suggested fix:** capture scripts should take the handle from .NET `Process.MainWindowHandle` (or
   `EnumWindows`) instead of `FindWindowW`. The viewer itself is unaffected.
+
+## List marker is missing when a list item starts with a table
+
+- **Where:** `crates/render/src/lib.rs`, list handling in `push_blocks`
+- **Severity:** low
+- **Found:** 2026-12-20
+- **Problem:** List markers are prefixed onto the first display row of each list item. When that first
+  block is a table, there is no row to prefix, so the bullet or number is not drawn (the table itself is
+  indented correctly).
+- **Reproduce:** render `- | a | b |\n  | --- | --- |\n  | 1 | 2 |\n`; the table shows without a bullet.
+- **Suggested fix:** carry list markers as their own display metadata or item and draw them beside the
+  first block of the item, instead of prepending text to a row.

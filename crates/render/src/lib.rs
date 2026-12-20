@@ -1,14 +1,16 @@
 //! Nagira render: the framework-free display model of a parsed document.
 //!
-//! Maps the nested block tree ([`nagira_markdown::Block`]) to flat display rows: each row is
-//! the text to draw, styled spans keyed by byte offsets into that text, and the source byte
-//! range the row came from. Nesting becomes indentation (`depth`) and list markers become
-//! text prefixes, so the view layer draws rows in order without knowing Markdown.
+//! Maps the nested block tree ([`nagira_markdown::Block`]) to display items in document
+//! order. Most blocks become flat [`Row`]s: the text to draw, styled spans keyed by byte
+//! offsets into that text, and the source byte range the row came from. GFM tables become
+//! structured [`Table`] items with cells and per-column alignment. Nesting becomes
+//! indentation (`depth`) and list markers become text prefixes, so the view layer draws
+//! items in order without knowing Markdown.
 
 #![forbid(unsafe_code)]
 
 use nagira_core::ByteRange;
-use nagira_markdown::{Block, Inline};
+use nagira_markdown::{Alignment, Block, Inline};
 
 /// What a row is; the view layer maps this to fonts, colours and layout.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -21,10 +23,6 @@ pub enum Role {
     CodeBlock,
     /// A thematic break; the text is empty, the view draws a rule.
     ThematicBreak,
-    /// A GFM table header row; cells joined with ` | `.
-    TableHead,
-    /// A GFM table body row; cells joined with ` | `.
-    TableRow,
 }
 
 /// The semantic style of a span; the view layer maps this to paint.
@@ -66,96 +64,116 @@ pub struct Row {
     pub source: ByteRange,
 }
 
-/// Maps the parsed block tree to display rows, in document order.
+/// The horizontal alignment of one table column.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum ColumnAlign {
+    /// Left-aligned: no marker or `:---`.
+    #[default]
+    Left,
+    /// Centered: `:---:`.
+    Center,
+    /// Right-aligned: `---:`.
+    Right,
+}
+
+/// One table cell: its display text and the styles keyed into that text.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Cell {
+    /// The text to draw.
+    pub text: String,
+    /// Styled ranges within `text`.
+    pub spans: Vec<Span>,
+}
+
+/// A GFM table with a header row and body rows, every row holding one cell per column.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Table {
+    /// Nesting depth: block quotes and nested lists indent by this.
+    pub depth: u32,
+    /// One alignment per column; every cell at index `i` uses `alignments[i]`.
+    pub alignments: Vec<ColumnAlign>,
+    /// The header row's cells.
+    pub head: Vec<Cell>,
+    /// The body rows' cells.
+    pub rows: Vec<Vec<Cell>>,
+    /// The source byte range of the table.
+    pub source: ByteRange,
+}
+
+/// One display item of the document, in document order.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Item {
+    /// A single-line display row: heading, paragraph, code block or rule.
+    Row(Row),
+    /// A GFM table laid out as an aligned grid.
+    Table(Table),
+}
+
+/// Maps the parsed block tree to display items, in document order.
 #[must_use]
-pub fn rows(blocks: &[Block<'_>]) -> Vec<Row> {
+pub fn items(blocks: &[Block<'_>]) -> Vec<Item> {
     let mut out = Vec::new();
     push_blocks(blocks, 0, &mut out);
     out
 }
 
-/// Appends rows for `blocks`, at nesting depth `depth`.
-fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Row>) {
+/// Appends items for `blocks`, at nesting depth `depth`.
+fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
     for block in blocks {
         match block {
             Block::Heading {
                 level,
                 range,
                 inlines,
-            } => {
-                let (text, spans) = flatten(inlines);
-                out.push(Row {
-                    role: Role::Heading(*level),
-                    depth,
-                    text,
-                    spans,
-                    source: *range,
-                });
-            }
-            Block::Paragraph { range, inlines } => {
-                let (text, spans) = flatten(inlines);
-                out.push(Row {
-                    role: Role::Paragraph,
-                    depth,
-                    text,
-                    spans,
-                    source: *range,
-                });
-            }
-            Block::CodeBlock { range, text, .. } => out.push(Row {
+            } => out.push(Item::Row(inline_row(
+                Role::Heading(*level),
+                depth,
+                *range,
+                inlines,
+            ))),
+            Block::Paragraph { range, inlines } => out.push(Item::Row(inline_row(
+                Role::Paragraph,
+                depth,
+                *range,
+                inlines,
+            ))),
+            Block::CodeBlock { range, text, .. } => out.push(Item::Row(Row {
                 role: Role::CodeBlock,
                 depth,
                 text: text.to_string(),
                 spans: Vec::new(),
                 source: *range,
-            }),
+            })),
             Block::Quote { blocks, .. } => push_blocks(blocks, depth + 1, out),
             Block::List { ordered, items, .. } => {
                 for (index, item) in items.iter().enumerate() {
                     let before = out.len();
                     push_blocks(&item.blocks, depth + 1, out);
-                    if out.len() > before {
-                        prefix_marker(&mut out[before], ordered, index);
+                    if let Some(Item::Row(row)) = out.get_mut(before) {
+                        prefix_marker(row, ordered, index);
                     }
                 }
             }
-            Block::ThematicBreak { range } => out.push(Row {
+            Block::ThematicBreak { range } => out.push(Item::Row(Row {
                 role: Role::ThematicBreak,
                 depth,
                 text: String::new(),
                 spans: Vec::new(),
                 source: *range,
-            }),
+            })),
             Block::Table {
-                range, head, rows, ..
-            } => {
-                // `head` is the single header row: a list of cells.
-                out.push(table_row(head, Role::TableHead, depth, *range));
-                for row in rows {
-                    out.push(table_row(row, Role::TableRow, depth, *range));
-                }
-            }
+                range,
+                alignments,
+                head,
+                rows,
+            } => out.push(Item::Table(table(alignments, head, rows, depth, *range))),
         }
     }
 }
 
-/// Joins a table row's cells with ` | ` into one display row.
-fn table_row(cells: &[Vec<Inline<'_>>], role: Role, depth: u32, source: ByteRange) -> Row {
-    let mut text = String::new();
-    let mut spans = Vec::new();
-    for (index, cell) in cells.iter().enumerate() {
-        if index > 0 {
-            text.push_str(" | ");
-        }
-        let at = text.len();
-        let (cell_text, mut cell_spans) = flatten(cell);
-        text.push_str(&cell_text);
-        for span in &mut cell_spans {
-            span.range.start += at as u32;
-            span.range.end += at as u32;
-        }
-        spans.extend(cell_spans);
-    }
+/// Builds a row holding flattened inline text and its styled spans.
+fn inline_row(role: Role, depth: u32, source: ByteRange, inlines: &[Inline<'_>]) -> Row {
+    let (text, spans) = flatten(inlines);
     Row {
         role,
         depth,
@@ -163,6 +181,52 @@ fn table_row(cells: &[Vec<Inline<'_>>], role: Role, depth: u32, source: ByteRang
         spans,
         source,
     }
+}
+
+/// Builds a table, padding ragged rows with empty cells to one cell per column.
+fn table(
+    column_alignments: &[Alignment],
+    head: &[Vec<Inline<'_>>],
+    body: &[Vec<Vec<Inline<'_>>>],
+    depth: u32,
+    source: ByteRange,
+) -> Table {
+    let columns = column_alignments
+        .len()
+        .max(head.len())
+        .max(body.iter().map(|row| row.len()).max().unwrap_or(0));
+    let mut alignments: Vec<ColumnAlign> = column_alignments
+        .iter()
+        .map(|alignment| match alignment {
+            Alignment::None | Alignment::Left => ColumnAlign::Left,
+            Alignment::Center => ColumnAlign::Center,
+            Alignment::Right => ColumnAlign::Right,
+        })
+        .collect();
+    alignments.resize(columns, ColumnAlign::Left);
+    Table {
+        depth,
+        alignments,
+        head: cells_of(head, columns),
+        rows: body.iter().map(|row| cells_of(row, columns)).collect(),
+        source,
+    }
+}
+
+/// Flattens one table row's cells and pads it to `columns` cells.
+fn cells_of(cells: &[Vec<Inline<'_>>], columns: usize) -> Vec<Cell> {
+    let mut out: Vec<Cell> = cells
+        .iter()
+        .map(|inlines| {
+            let (text, spans) = flatten(inlines);
+            Cell { text, spans }
+        })
+        .collect();
+    out.resize_with(columns, || Cell {
+        text: String::new(),
+        spans: Vec::new(),
+    });
+    out
 }
 
 /// Prepends a list marker (`• ` or `3. `) to a row's text, shifting its spans.
@@ -232,10 +296,20 @@ mod tests {
     use super::*;
     use nagira_markdown::parse;
 
+    /// The row items of a document, asserting it holds no tables.
+    fn row_items(markdown: &str) -> Vec<Row> {
+        items(&parse(markdown))
+            .into_iter()
+            .map(|item| match item {
+                Item::Row(row) => row,
+                Item::Table(table) => panic!("expected rows, got a table: {table:?}"),
+            })
+            .collect()
+    }
+
     #[test]
     fn headings_map_to_heading_rows_with_their_level() {
-        let blocks = parse("# Title\n\n### Third\n");
-        let rows = rows(&blocks);
+        let rows = row_items("# Title\n\n### Third\n");
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].role, Role::Heading(1));
         assert_eq!(rows[0].text, "Title");
@@ -245,8 +319,7 @@ mod tests {
 
     #[test]
     fn paragraph_inlines_become_text_and_spans() {
-        let blocks = parse("**strong** and *em* and `code`\n");
-        let rows = rows(&blocks);
+        let rows = row_items("**strong** and *em* and `code`\n");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].role, Role::Paragraph);
         assert_eq!(rows[0].text, "strong and em and code");
@@ -265,8 +338,7 @@ mod tests {
 
     #[test]
     fn bullet_lists_get_a_marker_on_the_first_row_of_each_item() {
-        let blocks = parse("- one\n- two\n");
-        let rows = rows(&blocks);
+        let rows = row_items("- one\n- two\n");
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].text, "• one");
         assert_eq!(rows[1].text, "• two");
@@ -275,8 +347,7 @@ mod tests {
 
     #[test]
     fn ordered_lists_number_from_their_start() {
-        let blocks = parse("3. three\n4. four\n");
-        let rows = rows(&blocks);
+        let rows = row_items("3. three\n4. four\n");
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].text, "3. three");
         assert_eq!(rows[1].text, "4. four");
@@ -284,8 +355,7 @@ mod tests {
 
     #[test]
     fn nested_lists_indent_and_keep_their_own_markers() {
-        let blocks = parse("- outer\n  - inner\n");
-        let rows = rows(&blocks);
+        let rows = row_items("- outer\n  - inner\n");
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].text, "• outer");
         assert_eq!(rows[0].depth, 1);
@@ -295,8 +365,7 @@ mod tests {
 
     #[test]
     fn quotes_indent_their_content() {
-        let blocks = parse("> quoted\n");
-        let rows = rows(&blocks);
+        let rows = row_items("> quoted\n");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].role, Role::Paragraph);
         assert_eq!(rows[0].depth, 1);
@@ -305,8 +374,7 @@ mod tests {
 
     #[test]
     fn code_blocks_keep_their_text_and_role() {
-        let blocks = parse("```rs\nfn main() {}\n```\n");
-        let rows = rows(&blocks);
+        let rows = row_items("```rs\nfn main() {}\n```\n");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].role, Role::CodeBlock);
         assert_eq!(rows[0].text, "fn main() {}\n");
@@ -314,28 +382,78 @@ mod tests {
 
     #[test]
     fn thematic_breaks_become_empty_rows() {
-        let blocks = parse("a\n\n---\n\nb\n");
-        let rows = rows(&blocks);
+        let rows = row_items("a\n\n---\n\nb\n");
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[1].role, Role::ThematicBreak);
         assert_eq!(rows[1].text, "");
     }
 
     #[test]
-    fn tables_join_their_cells() {
-        let blocks = parse("| a | b |\n| --- | --- |\n| 1 | 2 |\n");
-        let rows = rows(&blocks);
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].role, Role::TableHead);
-        assert_eq!(rows[0].text, "a | b");
-        assert_eq!(rows[1].role, Role::TableRow);
-        assert_eq!(rows[1].text, "1 | 2");
+    fn tables_become_structured_items_with_column_alignment() {
+        let text = "| Name | Score | Note |\n| :--- | :---: | ---: |\n| alpha | 1 | **good** |\n| beta | 2 |\n";
+        let items = items(&parse(text));
+        assert_eq!(items.len(), 1);
+        let Item::Table(table) = &items[0] else {
+            panic!("expected a table item");
+        };
+        assert_eq!(
+            table.alignments,
+            [ColumnAlign::Left, ColumnAlign::Center, ColumnAlign::Right]
+        );
+        assert_eq!(table.head.len(), 3);
+        assert_eq!(table.head[0].text, "Name");
+        assert_eq!(table.head[2].text, "Note");
+        assert_eq!(table.rows.len(), 2);
+        assert_eq!(table.rows[0][2].text, "good");
+        // A short body row is padded to the table's column count.
+        assert_eq!(table.rows[1].len(), 3);
+        assert_eq!(table.rows[1][2].text, "");
+        // Cell spans key into the cell's own text.
+        let strong = table.rows[0][2]
+            .spans
+            .iter()
+            .find(|s| s.style == Style::Strong)
+            .expect("strong span");
+        assert_eq!(
+            &table.rows[0][2].text[strong.range.start as usize..strong.range.end as usize],
+            "good"
+        );
+        // The table's source range keys the whole table in the source text.
+        let keyed = &text[table.source.start as usize..table.source.end as usize];
+        assert!(keyed.contains("| Name | Score | Note |"), "{keyed:?}");
+        assert!(keyed.contains("| beta | 2 |"), "{keyed:?}");
+    }
+
+    #[test]
+    fn table_alignment_markers_map_to_column_alignments() {
+        let text = "| a | b | c | d |\n| --- | :--- | :---: | ---: |\n| 1 | 2 | 3 | 4 |\n";
+        let items = items(&parse(text));
+        let Item::Table(table) = &items[0] else {
+            panic!("expected a table item");
+        };
+        assert_eq!(
+            table.alignments,
+            [
+                ColumnAlign::Left,
+                ColumnAlign::Left,
+                ColumnAlign::Center,
+                ColumnAlign::Right
+            ]
+        );
+    }
+
+    #[test]
+    fn tables_keep_their_nesting_depth() {
+        let items = items(&parse("> | a |\n> | --- |\n> | 1 |\n"));
+        let Item::Table(table) = &items[0] else {
+            panic!("expected a table item");
+        };
+        assert_eq!(table.depth, 1);
     }
 
     #[test]
     fn images_become_placeholders_with_their_alt_text() {
-        let blocks = parse("![the alt](x.png)\n");
-        let rows = rows(&blocks);
+        let rows = row_items("![the alt](x.png)\n");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].text, "[image: the alt]");
     }
@@ -343,8 +461,7 @@ mod tests {
     #[test]
     fn spans_key_offsets_into_the_row_text_after_marker_prefixing() {
         // A strong span inside a list item: the marker shifts the offsets.
-        let blocks = parse("- **bold**\n");
-        let rows = rows(&blocks);
+        let rows = row_items("- **bold**\n");
         assert_eq!(rows[0].text, "• bold");
         let span = rows[0]
             .spans
