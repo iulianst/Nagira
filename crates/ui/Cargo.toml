@@ -1,0 +1,12 @@
+[package]
+name = "nagira-ui"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+nagira-render = { workspace = true }
+rune = { workspace = true }
+
+[dev-dependencies]
+nagira-markdown = { workspace = true }

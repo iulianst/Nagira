@@ -1,8 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["apps/desktop"]
+members = ["apps/desktop", "crates/core", "crates/markdown", "crates/render", "crates/ui"]
 
 [workspace.dependencies]
 # Pinned to the exact commit the stack decision names (docs/stack-decision.md).
 # Upgrade on purpose, in its own commit, after reading the Rune changelog.
 rune = { git = "https://github.com/anomalyco/rune", rev = "8a0a7bd74a68ae85f100450e9be3883fde8e5bce" }
+rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "8a0a7bd74a68ae85f100450e9be3883fde8e5bce" }
+thiserror = "2"
+nagira-core = { path = "crates/core" }
+nagira-markdown = { path = "crates/markdown" }
+nagira-render = { path = "crates/render" }
+nagira-ui = { path = "crates/ui" }

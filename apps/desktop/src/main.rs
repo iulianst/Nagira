@@ -1,72 +1,103 @@
-//! M1 spike 1: prove Rune builds, opens a window, renders text and handles input
-//! on Windows, from the pinned Rune commit.
+//! Nagira desktop: opens a Markdown file and renders it.
 //!
-//! `cargo run -p nagira-desktop` opens the window; `-- --snap out.png` renders
-//! one frame headless (no window), which is what CI can check.
+//! `cargo run -p nagira-desktop -- <file.md>` opens the file; add `--snap out.png`
+//! after it to render one frame headless (no window), which is what CI can check. The
+//! file is only ever read: the viewer never writes to it.
 
 #![forbid(unsafe_code)]
 
-use rune::tok::{self, type_};
-use rune::{AppSpec, Cx, El, col, el, text};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
-/// The app state. The spike only has a tap counter.
-#[derive(Default)]
-struct State {
-    taps: u32,
-}
+use nagira_core::{CoreError, Source};
+use nagira_markdown::parse;
+use nagira_render::rows;
+use nagira_ui::State;
+use rune::AppSpec;
 
-/// The whole UI: a title, the tap counter, and a button that increments it.
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let t = tok::theme(false);
-    col()
-        .w_full()
-        .h_full()
-        .center()
-        .gap(16.0)
-        .fill(t.bg)
-        .child(text("Nagira").font(type_::TITLE).color(t.text))
-        .child(text(format!("Taps: {}", s.taps)).color(t.text_secondary))
-        .child(
-            el().key("tap")
-                .label("Tap")
-                .focusable(true)
-                .size(96.0, 40.0)
-                .radius(8.0)
-                .fill(t.card)
-                .on_press(|s: &mut State| s.taps += 1)
-                .child(text("Tap").color(t.text)),
-        )
+/// The state `main` loads before `rune::run`; `init` hands it to the first frame.
+static STATE: OnceLock<State> = OnceLock::new();
+
+/// The app's state factory: reads what `main` loaded, or an empty document.
+fn init() -> State {
+    STATE.get().cloned().unwrap_or_default()
 }
 
 fn main() {
-    rune::run(AppSpec::<State>::new(
-        "Nagira",
-        (480.0, 320.0),
-        State::default,
-        view,
+    let path = file_arg();
+    let state = match path.as_deref() {
+        Some(path) => match open(path) {
+            Ok(state) => state,
+            Err(err) => {
+                eprintln!("nagira: {err}");
+                std::process::exit(1);
+            }
+        },
+        None => State::default(),
+    };
+    let _ = STATE.set(state);
+    rune::run(AppSpec::new(
+        title(path.as_deref()),
+        (900.0, 700.0),
+        init,
+        nagira_ui::view,
     ));
+}
+
+/// The file to open: the first command-line argument that is not a flag.
+fn file_arg() -> Option<PathBuf> {
+    rune::extra_args()
+        .iter()
+        .find(|arg| !arg.starts_with('-'))
+        .map(PathBuf::from)
+}
+
+/// Loads `path` into display rows. Reading only: the file on disk is never touched.
+fn open(path: &Path) -> Result<State, CoreError> {
+    let source = Source::load(path)?;
+    Ok(State {
+        rows: rows(&parse(source.text())),
+    })
+}
+
+/// The window title: the app name, plus the open file's name when there is one.
+fn title(path: Option<&Path>) -> String {
+    match path {
+        Some(path) => format!("Nagira — {}", path.display()),
+        None => "Nagira".to_string(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::{Env, Runtime};
+    use nagira_render::Role;
+
+    fn fixture() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/markdown/sample.md")
+    }
 
     #[test]
-    fn tapping_the_button_increments_the_counter() {
-        let env = Env {
-            system_dark: true,
-            scale: 2.0,
-        };
-        let mut rt = Runtime::new(State::default(), view, (480.0, 320.0), env);
-        rt.frame(0.0);
+    fn opening_the_fixture_renders_its_elements() {
+        let state = open(&fixture()).expect("fixture loads");
+        assert!(!state.rows.is_empty());
+        assert!(state.rows.iter().any(|r| r.role == Role::Heading(1)));
+        assert!(state.rows.iter().any(|r| r.role == Role::Heading(6)));
+        assert!(state.rows.iter().any(|r| r.role == Role::CodeBlock));
+        assert!(state.rows.iter().any(|r| r.role == Role::TableHead));
+        assert!(state.rows.iter().any(|r| r.role == Role::ThematicBreak));
+        assert!(state.rows.iter().any(|r| r.role == Role::Paragraph));
+    }
 
-        let (x, y) = rt.find("tap").unwrap();
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        for _ in 0..4 {
-            rt.frame(1.0 / 60.0);
-        }
-        assert_eq!(rt.state.taps, 1);
+    #[test]
+    fn the_title_names_the_open_file() {
+        assert_eq!(title(Some(Path::new("notes.md"))), "Nagira — notes.md");
+        assert_eq!(title(None), "Nagira");
+    }
+
+    #[test]
+    fn a_missing_file_is_an_error_not_a_panic() {
+        let err = open(Path::new("does/not/exist.md")).unwrap_err();
+        assert!(matches!(err, CoreError::Read { .. }), "{err}");
     }
 }

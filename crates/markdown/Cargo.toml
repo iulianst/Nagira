@@ -1,0 +1,9 @@
+[package]
+name = "nagira-markdown"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+nagira-core = { workspace = true }
+rune-markdown = { workspace = true }

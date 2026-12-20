@@ -5,4 +5,8 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
+nagira-core = { workspace = true }
+nagira-markdown = { workspace = true }
+nagira-render = { workspace = true }
+nagira-ui = { workspace = true }
 rune = { workspace = true }

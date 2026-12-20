@@ -1,0 +1,9 @@
+[package]
+name = "nagira-render"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+nagira-core = { workspace = true }
+nagira-markdown = { workspace = true }
