@@ -23,7 +23,8 @@ Architecture: [docs/architecture.md](../architecture.md). Each step ends green: 
   uses the requested CSS font stack (`-apple-system`, `BlinkMacSystemFont`, `Segoe WPC`, `Segoe UI`,
   `system-ui`, `Ubuntu`, `Droid Sans`, `sans-serif`); code stays monospace. Dark text is softened to
   `#BBBEBF`, and all text uses a 1.45× line height (Rune's 1.25× default plus 0.20 extra spacing).
-  Light and dark themes follow the system setting.
+  Light and dark themes follow the system setting. Ctrl + wheel zoom scales all text in 5% steps
+  (50%–300%) without scrolling the page.
 - `apps/desktop`: wiring only — read argv path, load, parse, render, run.
 
 ## 2. Tests (this step)
@@ -32,8 +33,9 @@ Architecture: [docs/architecture.md](../architecture.md). Each step ends green: 
 - markdown: offsets of every block kind against a fixture; nested list-in-quote-in-list keeps nesting;
   CRLF and BOM input parse to the same tree as LF.
 - render: block tree → display items mapping (rows and tables); spans keep their byte ranges.
-- ui/desktop: headless `Runtime` test renders a fixture and asserts rows; headless `--snap` PNG of a
-  real file is the visual evidence.
+- ui/desktop: headless `Runtime` test renders a fixture and asserts rows, Ctrl + wheel zoom steps,
+  clamping, and that plain wheel still scrolls; headless `--snap` PNG of a real file is the visual
+  evidence.
 
 ## 3. After this step (M2 continues, not in this goal)
 

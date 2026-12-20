@@ -55,9 +55,7 @@ fn file_arg() -> Option<PathBuf> {
 /// Loads `path` into display items. Reading only: the file on disk is never touched.
 fn open(path: &Path) -> Result<State, CoreError> {
     let source = Source::load(path)?;
-    Ok(State {
-        items: items(&parse(source.text())),
-    })
+    Ok(State::new(items(&parse(source.text()))))
 }
 
 /// The window title: the app name, plus the open file's name when there is one.

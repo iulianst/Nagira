@@ -2,20 +2,57 @@
 //!
 //! Paints the framework-free display items ([`nagira_render::Item`]) with Rune's light or dark
 //! theme following the system setting. Most items are one text element or a rule; a code block is
-//! a bordered card and a table is a grid of aligned cells. The scrolling viewport lays them out.
+//! a bordered card and a table is a grid of aligned cells. The scrolling viewport lays them out,
+//! and Ctrl + mouse wheel zooms the text in small steps.
 
 #![forbid(unsafe_code)]
 
 use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
 use rune::tok::{self, type_};
-use rune::{Cx, El, ScrollSpec, SpanBox, col, el, text};
+use rune::{Cx, El, MagnifyEvent, ScrollSpec, SpanBox, WheelEvent, col, el, text};
 
-/// The view state: the display items of the open document.
+/// The view state: the display items of the open document and its text zoom.
 #[derive(Clone, Debug, Default)]
 pub struct State {
     /// The display items, in document order.
     pub items: Vec<Item>,
+    /// Text zoom in whole steps of [`FONT_ZOOM_STEP`]; 0 is the default size.
+    font_steps: i32,
+    /// Wheel notches not yet enough for a whole font step.
+    pending_notches: f32,
+}
+
+impl State {
+    /// Creates view state for `items` at the default text size.
+    pub fn new(items: Vec<Item>) -> Self {
+        Self {
+            items,
+            ..Self::default()
+        }
+    }
+
+    /// Font scale for the text zoom: 1.0 at the default size.
+    fn font_scale(&self) -> f32 {
+        1.0 + self.font_steps as f32 * FONT_ZOOM_STEP
+    }
+
+    /// Applies wheel notches to the text zoom, one whole notch per font step.
+    fn zoom_by_notches(&mut self, notches: f32) {
+        if !notches.is_finite() {
+            return;
+        }
+        self.pending_notches += notches;
+        let steps = self.pending_notches.trunc();
+        if steps == 0.0 {
+            return;
+        }
+        self.pending_notches -= steps;
+        self.font_steps = self
+            .font_steps
+            .saturating_add(steps as i32)
+            .clamp(MIN_FONT_ZOOM_STEPS, MAX_FONT_ZOOM_STEPS);
+    }
 }
 
 /// The app view: a centered page column of display items.
@@ -23,12 +60,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = cx.system_dark();
     let t = theme(dark);
     let link = tok::accent(0, dark);
+    let scale = s.font_scale();
     col()
         .key("app")
         .w_full()
         .h_full()
         .fill(t.bg)
         .items_center()
+        .on_magnify(|s, e, _| magnify_zoom(s, e))
+        .on_wheel(|s, e, _| wheel_zoom(s, e))
         .child(
             col()
                 .key("doc")
@@ -42,29 +82,62 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .px(PAGE_PAD_X)
                 .py(PAGE_PAD_Y)
                 .gap(ITEM_GAP)
-                .children(s.items.iter().map(|item| item_el(item, &t, link))),
+                .children(s.items.iter().map(|item| item_el(item, &t, link, scale))),
         )
 }
 
+/// Handles Ctrl + wheel magnification (notched wheels and pixel-precise Ctrl + scroll).
+fn magnify_zoom(s: &mut State, e: MagnifyEvent) -> bool {
+    if !e.wheel || e.cancelled {
+        return false;
+    }
+    let notches = match e.ticks {
+        Some(ticks) if ticks != 0.0 => ticks,
+        // Pixel-precise Ctrl + scroll reports `dy / 200`; one notch is delta 0.2.
+        _ => e.delta / WHEEL_NOTCH_MAGNIFY_DELTA,
+    };
+    if !notches.is_finite() || notches == 0.0 {
+        return false;
+    }
+    s.zoom_by_notches(notches);
+    true
+}
+
+/// Handles Ctrl + wheel on platforms where it arrives as a wheel event (macOS).
+fn wheel_zoom(s: &mut State, e: WheelEvent) -> bool {
+    if !e.mods.ctrl || e.mods.alt || e.touch || e.cancelled {
+        return false;
+    }
+    let notches = match e.ticks {
+        Some(ticks) if ticks != 0.0 => ticks,
+        _ => e.dy / WHEEL_NOTCH_POINTS,
+    };
+    if !notches.is_finite() || notches == 0.0 {
+        return false;
+    }
+    s.zoom_by_notches(notches);
+    true
+}
+
 /// Paints one display item.
-fn item_el(item: &Item, t: &tok::Theme, link: rune::Color) -> El {
+fn item_el(item: &Item, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
     match item {
-        Item::Row(row) => row_el(row, t, link),
-        Item::Table(table) => table_el(table, t, link),
+        Item::Row(row) => row_el(row, t, link, scale),
+        Item::Table(table) => table_el(table, t, link, scale),
     }
 }
 
 /// Paints one display row.
-fn row_el(row: &Row, t: &tok::Theme, link: rune::Color) -> El {
+fn row_el(row: &Row, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
     match row.role {
         Role::ThematicBreak => el()
             .w_full()
             .h(1.0)
             .fill(t.separator)
             .pl(row.depth as f32 * INDENT),
-        Role::CodeBlock => code_el(row, t),
+        Role::CodeBlock => code_el(row, t, scale),
         _ => text(row.text.as_str())
-            .font(font(row.role))
+            .font(font(row.role, scale))
             .color(t.text)
             .wrap()
             .spans(rune_spans(&row.spans, link))
@@ -75,7 +148,7 @@ fn row_el(row: &Row, t: &tok::Theme, link: rune::Color) -> El {
 }
 
 /// Paints a code block in a bordered card whose text wraps inside it.
-fn code_el(row: &Row, t: &tok::Theme) -> El {
+fn code_el(row: &Row, t: &tok::Theme, scale: f32) -> El {
     let card = el()
         .role("code")
         .w_full()
@@ -88,7 +161,7 @@ fn code_el(row: &Row, t: &tok::Theme) -> El {
         .child(
             text(row.text.as_str())
                 .w_full()
-                .font(CODE_FONT)
+                .font(code_font(scale))
                 .color(t.text)
                 .wrap(),
         );
@@ -101,7 +174,7 @@ fn code_el(row: &Row, t: &tok::Theme) -> El {
 }
 
 /// Paints a table as a grid with shared columns, grid lines and per-column alignment.
-fn table_el(table: &Table, t: &tok::Theme, link: rune::Color) -> El {
+fn table_el(table: &Table, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
     let columns = table
         .alignments
         .len()
@@ -139,7 +212,7 @@ fn table_el(table: &Table, t: &tok::Theme, link: rune::Color) -> El {
                 header,
             };
             let alignment = table.alignments.get(column).copied().unwrap_or_default();
-            grid = grid.child(cell_el(cell, slot, alignment, t, link));
+            grid = grid.child(cell_el(cell, slot, alignment, t, link, scale));
         }
     }
     wrapper.child(grid)
@@ -162,11 +235,12 @@ fn cell_el(
     alignment: ColumnAlign,
     t: &tok::Theme,
     link: rune::Color,
+    scale: f32,
 ) -> El {
     let font = if slot.header {
-        TABLE_HEAD_FONT
+        table_head_font(scale)
     } else {
-        BODY_FONT
+        body_font(scale)
     };
     // Border sides run top, right, bottom, left; the container draws the outer frame.
     let border = [
@@ -228,6 +302,16 @@ const INLINE_CODE_PAD_X: f32 = 4.0;
 const INLINE_CODE_PAD_Y: f32 = 1.0;
 /// Inline code chip corner radius, in points.
 const INLINE_CODE_RADIUS: f32 = 4.0;
+/// Font scale change per Ctrl + wheel notch: a small 5% step.
+const FONT_ZOOM_STEP: f32 = 0.05;
+/// Smallest text zoom, in steps: 50%.
+const MIN_FONT_ZOOM_STEPS: i32 = -10;
+/// Largest text zoom, in steps: 300%.
+const MAX_FONT_ZOOM_STEPS: i32 = 40;
+/// Pixel-precise scroll points that count as one wheel notch for text zoom.
+const WHEEL_NOTCH_POINTS: f32 = 40.0;
+/// Pixel-precise magnify delta (`dy / 200`) equivalent to one wheel notch.
+const WHEEL_NOTCH_MAGNIFY_DELTA: f32 = 0.2;
 /// Rune's theme with Nagira's washed-out white text in dark mode.
 fn theme(dark: bool) -> tok::Theme {
     let mut t = tok::theme(dark);
@@ -248,38 +332,60 @@ const UI_FONT_FAMILY: tok::Family = tok::Family::Named(
 );
 /// Line height multiple: Rune's 1.25 default plus 0.20 extra spacing.
 const UI_LINE_HEIGHT: f32 = 1.45;
+/// Weight for headings and table headers.
+const BOLD_WEIGHT: f32 = 600.0;
+/// Table header font size in points at 100% zoom.
+const TABLE_HEAD_SIZE: f32 = 13.0;
 /// Line height in points for a font size.
 const fn line_height(size: f32) -> f32 {
     size * UI_LINE_HEIGHT
 }
-/// Body typography.
-const BODY_FONT: tok::TextStyle = type_::BODY
-    .family(UI_FONT_FAMILY)
-    .lh(line_height(type_::BODY.size));
-/// Header cell typography.
-const TABLE_HEAD_FONT: tok::TextStyle = tok::TextStyle::new(13.0, 600.0)
-    .family(UI_FONT_FAMILY)
-    .lh(line_height(13.0));
-/// Code block typography.
-const CODE_FONT: tok::TextStyle = type_::BODY.mono().lh(line_height(type_::BODY.size));
 
-/// The font of a row's role: heading sizes per level and body.
-fn font(role: Role) -> tok::TextStyle {
+/// A text style at `scale`, keeping the shared line-height ratio.
+fn text_style(size: f32, weight: f32, family: tok::Family, scale: f32) -> tok::TextStyle {
+    let size = size * scale;
+    tok::TextStyle::new(size, weight)
+        .family(family)
+        .lh(line_height(size))
+}
+
+/// Body typography at a font scale.
+fn body_font(scale: f32) -> tok::TextStyle {
+    text_style(type_::BODY.size, type_::BODY.weight, UI_FONT_FAMILY, scale)
+}
+
+/// Header cell typography at a font scale.
+fn table_head_font(scale: f32) -> tok::TextStyle {
+    text_style(TABLE_HEAD_SIZE, BOLD_WEIGHT, UI_FONT_FAMILY, scale)
+}
+
+/// Code block typography at a font scale.
+fn code_font(scale: f32) -> tok::TextStyle {
+    text_style(
+        type_::BODY.size,
+        type_::BODY.weight,
+        tok::Family::Mono,
+        scale,
+    )
+}
+
+/// Heading size in points at 100% zoom.
+fn heading_size(level: u8) -> f32 {
+    match level {
+        1 => 28.0,
+        2 => 23.0,
+        3 => 19.0,
+        4 => 16.5,
+        5 => 14.5,
+        _ => type_::BODY.size,
+    }
+}
+
+/// The font of a row's role at a font scale: heading sizes per level and body.
+fn font(role: Role, scale: f32) -> tok::TextStyle {
     match role {
-        Role::Heading(level) => {
-            let size = match level {
-                1 => 28.0,
-                2 => 23.0,
-                3 => 19.0,
-                4 => 16.5,
-                5 => 14.5,
-                _ => 13.0,
-            };
-            tok::TextStyle::new(size, 600.0)
-                .family(UI_FONT_FAMILY)
-                .lh(line_height(size))
-        }
-        _ => BODY_FONT,
+        Role::Heading(level) => text_style(heading_size(level), BOLD_WEIGHT, UI_FONT_FAMILY, scale),
+        _ => body_font(scale),
     }
 }
 
@@ -344,12 +450,10 @@ fn rune_decorations(spans: &[Span]) -> impl Iterator<Item = rune::TextDecoration
 mod tests {
     use super::*;
     use nagira_markdown::parse;
-    use rune::{Env, Runtime};
+    use rune::{Env, Mods, Runtime};
 
     fn state_of(markdown: &str) -> State {
-        State {
-            items: nagira_render::items(&parse(markdown)),
-        }
+        State::new(nagira_render::items(&parse(markdown)))
     }
 
     fn env() -> Env {
@@ -719,17 +823,21 @@ mod tests {
             "-apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, 'Ubuntu', 'Droid Sans', sans-serif",
         );
         assert_eq!(UI_FONT_FAMILY, expected);
-        assert_eq!(BODY_FONT.family, expected);
-        assert_eq!(TABLE_HEAD_FONT.family, expected);
+        assert_eq!(body_font(1.0).family, expected);
+        assert_eq!(table_head_font(1.0).family, expected);
         for level in 1..=6 {
             assert_eq!(
-                font(Role::Heading(level)).family,
+                font(Role::Heading(level), 1.0).family,
                 expected,
                 "heading {level}"
             );
         }
-        assert_eq!(font(Role::Paragraph).family, expected);
-        assert_eq!(CODE_FONT.family, tok::Family::Mono, "code stays monospace");
+        assert_eq!(font(Role::Paragraph, 1.0).family, expected);
+        assert_eq!(
+            code_font(1.0).family,
+            tok::Family::Mono,
+            "code stays monospace"
+        );
     }
 
     #[test]
@@ -768,21 +876,26 @@ mod tests {
     #[test]
     fn ui_text_line_height_adds_extra_spacing_over_rune_default() {
         let ratio = |style: tok::TextStyle| style.line_height / style.size;
-        assert!((ratio(BODY_FONT) - 1.45).abs() < 1e-4, "body");
-        assert!((ratio(TABLE_HEAD_FONT) - 1.45).abs() < 1e-4, "table head");
-        assert!((ratio(CODE_FONT) - 1.45).abs() < 1e-4, "code");
-        for level in 1..=6 {
-            let style = font(Role::Heading(level));
+        for scale in [0.5, 1.0, 1.5, 3.0] {
+            assert!((ratio(body_font(scale)) - 1.45).abs() < 1e-4, "body");
             assert!(
-                (ratio(style) - 1.45).abs() < 1e-4,
-                "heading {level}: {}",
-                ratio(style)
+                (ratio(table_head_font(scale)) - 1.45).abs() < 1e-4,
+                "table head"
+            );
+            assert!((ratio(code_font(scale)) - 1.45).abs() < 1e-4, "code");
+            for level in 1..=6 {
+                let style = font(Role::Heading(level), scale);
+                assert!(
+                    (ratio(style) - 1.45).abs() < 1e-4,
+                    "heading {level}: {}",
+                    ratio(style)
+                );
+            }
+            assert!(
+                (ratio(font(Role::Paragraph, scale)) - 1.45).abs() < 1e-4,
+                "paragraph"
             );
         }
-        assert!(
-            (ratio(font(Role::Paragraph)) - 1.45).abs() < 1e-4,
-            "paragraph"
-        );
 
         let markdown = "# Title\n\nbody\n\n```\ncode\n```\n\n| a |\n| --- |\n| 1 |\n";
         let mut rt = Runtime::new(state_of(markdown), view, (600.0, 400.0), env());
@@ -811,6 +924,208 @@ mod tests {
                 "{text}: line height {actual} should be {expected}"
             );
         }
+    }
+
+    const ZOOM_MARKDOWN: &str =
+        "# Heading\n\nbody\n\n```\ncode\n```\n\n| Header | Value |\n| --- | --- |\n| cell | 42 |\n";
+
+    fn zoom_runtime() -> Runtime<State> {
+        let mut rt = Runtime::new(state_of(ZOOM_MARKDOWN), view, (600.0, 600.0), env());
+        rt.frame(0.0);
+        rt.pointer_move(200.0, 100.0);
+        rt
+    }
+
+    fn sizes(rt: &Runtime<State>) -> Vec<(f32, f32)> {
+        let elements = rt.elements();
+        ["Heading", "body", "code", "Header", "cell", "42"]
+            .iter()
+            .map(|text| {
+                let style = elements
+                    .iter()
+                    .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with(*text)))
+                    .unwrap_or_else(|| panic!("missing text {text}"))
+                    .text_style
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("missing style for {text}"));
+                (style.size, style.line_height)
+            })
+            .collect()
+    }
+
+    fn assert_scaled(actual: &[(f32, f32)], base: &[(f32, f32)], scale: f32) {
+        for ((size, line), (base_size, base_line)) in actual.iter().zip(base) {
+            let expected = base_size * scale;
+            assert!(
+                (size - expected).abs() < 1e-3,
+                "font size {size} should be {expected}"
+            );
+            let expected_line = base_line * scale;
+            assert!(
+                (line - expected_line).abs() < 1e-3,
+                "line height {line} should be {expected_line}"
+            );
+        }
+    }
+
+    #[test]
+    fn ctrl_wheel_magnification_zooms_all_text_in_five_percent_steps() {
+        let mut rt = zoom_runtime();
+        let base = sizes(&rt);
+        for (size, _) in &base {
+            assert!(*size == 13.0 || *size == 28.0, "base size {size}");
+        }
+        rt.magnify_event(
+            MagnifyEvent::new(0.2)
+                .at(200.0, 100.0)
+                .wheel(true)
+                .ticks(Some(1.0)),
+        );
+        settle(&mut rt);
+        assert_scaled(&sizes(&rt), &base, 1.05);
+        rt.magnify_event(
+            MagnifyEvent::new(-1.0 / 6.0)
+                .at(200.0, 100.0)
+                .wheel(true)
+                .ticks(Some(-1.0)),
+        );
+        settle(&mut rt);
+        assert_scaled(&sizes(&rt), &base, 1.0);
+        assert_eq!(rt.state.font_steps, 0);
+    }
+
+    #[test]
+    fn ctrl_wheel_events_zoom_when_they_arrive_as_plain_wheel() {
+        let mut rt = zoom_runtime();
+        let base = sizes(&rt);
+        let ctrl = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        rt.wheel_event(
+            WheelEvent::new(0.0, WHEEL_NOTCH_POINTS)
+                .at(200.0, 100.0)
+                .mods(ctrl)
+                .precise(true),
+        );
+        settle(&mut rt);
+        assert_scaled(&sizes(&rt), &base, 1.05);
+        rt.wheel_event(
+            WheelEvent::new(0.0, -WHEEL_NOTCH_POINTS)
+                .at(200.0, 100.0)
+                .mods(ctrl)
+                .ticks(Some(-1.0)),
+        );
+        settle(&mut rt);
+        assert_scaled(&sizes(&rt), &base, 1.0);
+
+        let ctrl_alt = Mods {
+            ctrl: true,
+            alt: true,
+            ..Mods::default()
+        };
+        rt.wheel_event(
+            WheelEvent::new(0.0, WHEEL_NOTCH_POINTS)
+                .at(200.0, 100.0)
+                .mods(ctrl_alt)
+                .precise(true),
+        );
+        settle(&mut rt);
+        assert_scaled(&sizes(&rt), &base, 1.0);
+    }
+
+    #[test]
+    fn plain_wheel_still_scrolls_while_ctrl_wheel_does_not() {
+        let markdown = format!(
+            "{ZOOM_MARKDOWN}\n{}",
+            (0..80).map(|i| format!("line {i}\n\n")).collect::<String>()
+        );
+        let state = State::new(nagira_render::items(&parse(&markdown)));
+        let mut rt = Runtime::new(state, view, (480.0, 240.0), env());
+        rt.frame(0.0);
+        settle(&mut rt);
+        rt.pointer_move(200.0, 100.0);
+        let scroll_of = |rt: &Runtime<State>| {
+            rt.elements()
+                .iter()
+                .find(|e| e.text.as_deref() == Some("body"))
+                .unwrap_or_else(|| panic!("missing body text"))
+                .scrolled[1]
+        };
+        let before = scroll_of(&rt);
+        rt.wheel_event(WheelEvent::new(0.0, -120.0).at(200.0, 100.0).precise(true));
+        settle(&mut rt);
+        let after = scroll_of(&rt);
+        assert!(
+            (after - before).abs() > 1.0,
+            "plain wheel should scroll: {before} -> {after}"
+        );
+        let before_zoom = sizes(&rt);
+        let ctrl = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        rt.wheel_event(
+            WheelEvent::new(0.0, WHEEL_NOTCH_POINTS)
+                .at(200.0, 100.0)
+                .mods(ctrl)
+                .precise(true),
+        );
+        settle(&mut rt);
+        let ctrl_scroll = scroll_of(&rt);
+        assert!(
+            (ctrl_scroll - after).abs() < 0.01,
+            "Ctrl+wheel must not scroll the page: {after} -> {ctrl_scroll}"
+        );
+        assert_scaled(&sizes(&rt), &before_zoom, 1.05);
+    }
+
+    #[test]
+    fn pixel_precise_ctrl_scroll_accumulates_into_small_steps() {
+        let mut rt = zoom_runtime();
+        let base = sizes(&rt);
+        let scroll = |rt: &mut Runtime<State>, delta: f32| {
+            rt.magnify_event(MagnifyEvent::new(delta).at(200.0, 100.0).wheel(true));
+        };
+        for _ in 0..3 {
+            scroll(&mut rt, 0.05);
+        }
+        settle(&mut rt);
+        assert_scaled(&sizes(&rt), &base, 1.0);
+        scroll(&mut rt, 0.05);
+        settle(&mut rt);
+        assert_scaled(&sizes(&rt), &base, 1.05);
+        for _ in 0..4 {
+            scroll(&mut rt, -0.05);
+        }
+        settle(&mut rt);
+        assert_scaled(&sizes(&rt), &base, 1.0);
+    }
+
+    #[test]
+    fn font_zoom_clamps_to_its_limits() {
+        let mut rt = zoom_runtime();
+        let base = sizes(&rt);
+        let notch = |rt: &mut Runtime<State>, ticks: f32| {
+            rt.magnify_event(
+                MagnifyEvent::new(0.2)
+                    .at(200.0, 100.0)
+                    .wheel(true)
+                    .ticks(Some(ticks)),
+            );
+        };
+        notch(&mut rt, 100.0);
+        settle(&mut rt);
+        assert_eq!(rt.state.font_steps, MAX_FONT_ZOOM_STEPS);
+        assert_scaled(&sizes(&rt), &base, 3.0);
+        notch(&mut rt, -100.0);
+        settle(&mut rt);
+        assert_eq!(rt.state.font_steps, MIN_FONT_ZOOM_STEPS);
+        assert_scaled(&sizes(&rt), &base, 0.5);
+        notch(&mut rt, -MIN_FONT_ZOOM_STEPS as f32);
+        settle(&mut rt);
+        assert_eq!(rt.state.font_steps, 0);
+        assert_scaled(&sizes(&rt), &base, 1.0);
     }
 
     /// Runs frames until Rune's colour crossfade and entrance tracks land.
