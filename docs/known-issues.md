@@ -16,4 +16,15 @@ Entry format:
 - **Suggested fix:** if known
 ```
 
-No known issues yet.
+## FindWindowW misses a window whose title matches exactly
+
+- **Where:** window-capture tooling (throwaway PowerShell scripts), Win32 `user32`
+- **Severity:** low
+- **Found:** 2026-12-20
+- **Problem:** `FindWindowW(null, title)` returned NULL although a visible top-level window on the same
+  desktop had exactly that title (checked code point by code point). .NET's `Process.MainWindowTitle`
+  and `MainWindowHandle` see the same window without trouble. Cause unidentified.
+- **Reproduce:** run `nagira-desktop.exe` with a file argument; call `FindWindowW` with the title it
+  shows; NULL comes back.
+- **Suggested fix:** capture scripts should take the handle from .NET `Process.MainWindowHandle` (or
+  `EnumWindows`) instead of `FindWindowW`. The viewer itself is unaffected.

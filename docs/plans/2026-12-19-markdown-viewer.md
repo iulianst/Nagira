@@ -1,0 +1,37 @@
+# Plan: basic Markdown viewer (open and render a file)
+
+Spec: [docs/specs/2026-12-19-markdown-viewer.md](../specs/2026-12-19-markdown-viewer.md).
+Architecture: [docs/architecture.md](../architecture.md). Each step ends green: fmt, clippy, tests.
+
+## 1. Crates (this step)
+
+- `crates/core` (`nagira-core`): `Source` — raw bytes of a document, loaded byte-exact from disk;
+  BOM and line-ending detection (detection only, never conversion); `ByteRange` newtype. No UI, no
+  platform deps.
+- `crates/markdown` (`nagira-markdown`): wraps `rune-markdown` (pinned git rev, GFM options: tables,
+  strikethrough, tasklists). Turns the `(Event, Range<usize>)` stream into a nested block tree keyed by
+  `ByteRange`: headings, paragraphs, quotes, lists (nested), fenced code, thematic breaks, tables.
+  Inlines: text, emphasis, strong, strikethrough, code, link, image. Stack machine over the events;
+  depth capped by the parser, deeper containers stay literal text.
+- `crates/render` (`nagira-render`): framework-free styled model. `Document` = rows of styled spans
+  (role + text), role carries the visual meaning (title, heading level, body, code, quote, table cell);
+  theme colors stay in `nagira-ui`. Bounded caches come with the editor (M3/M4), none here.
+- `crates/ui` (`nagira-ui`): the only crate that touches Rune. Maps the render model to `El` rows:
+  headings at scaled sizes, code in a monospace box, quotes indented with a bar, tables as aligned
+  cell rows, images as alt-text placeholders. Light theme for now.
+- `apps/desktop`: wiring only — read argv path, load, parse, render, run.
+
+## 2. Tests (this step)
+
+- core: load keeps bytes exact (CRLF, BOM, no trailing newline); detection reports, never converts.
+- markdown: offsets of every block kind against a fixture; nested list-in-quote-in-list keeps nesting;
+  CRLF and BOM input parse to the same tree as LF.
+- render: block tree → rows mapping; spans keep their byte ranges.
+- ui/desktop: headless `Runtime` test renders a fixture and asserts rows; headless `--snap` PNG of a
+  real file is the visual evidence.
+
+## 3. After this step (M2 continues, not in this goal)
+
+- Native file dialog (`nagira-platform`) and document pickers on mobile.
+- System light/dark theme; virtualized scrolling of 20k+ line documents; parse off the UI thread.
+- Round-trip corpus and stress document in `tests/fixtures/`; CI for all five targets.

@@ -1,0 +1,53 @@
+# Spec: basic Markdown viewer (open and render a file)
+
+Date: 2026-12-19. Status: **done** (2026-12-20). This is the first test version from the project
+overview: read-only, one window, the Markdown source on disk is the only source of truth.
+
+## Result
+
+All acceptance items met on Windows: `cargo run -p nagira-desktop -- tests/fixtures/markdown/sample.md`
+opens and renders the fixture (verified by headless `--snap` PNG and a DPI-aware screen capture of the
+real window); 33 tests pass across the five crates; `cargo fmt` and `cargo clippy --all-targets
+-- -D warnings` are clean.
+
+Findings worth keeping, now pinned by tests in `crates/markdown`:
+
+- Block `range`s are the parser's own source spans: a heading range covers its whole source line
+  (ATX marker included), a fenced code block's range covers the fences. Nothing is re-derived.
+- Code-block content arrives as `Event::Text` lines while the code leaf is open; the block's `text`
+  is their concatenation, not a slice of the block range.
+- The spaces between inline elements are `Text` inlines of their own; inline structure tests must
+  filter them out.
+- Table headers are not wrapped in `TableRow` by `rune-markdown`: header cells sit directly under
+  `TableHead`, so the header is flushed on `End(TableHead)`.
+
+## What it does
+
+- Opens a `.md` file: path from the command line for now (the native file dialog arrives with
+  `nagira-platform`; see the plan).
+- Renders, from parse events keyed by source byte range: headings H1–H6, paragraphs, emphasis, strong,
+  strikethrough, inline code, links, bullet and ordered lists (nested), block quotes, fenced code
+  blocks, thematic breaks, GFM pipe tables and images as placeholders with alt text.
+- Light theme for now; following the system light/dark setting and virtualized scrolling of large
+  documents are the next steps of M2, not part of this goal.
+
+## Constraints
+
+- **Round-trip fidelity** ([round-trip-fidelity.md](../round-trip-fidelity.md)): the viewer never
+  rewrites the file. Loading reads raw bytes; nothing is normalized, and the parsed model is keyed by
+  source byte ranges so every rendered element can point back at the bytes it came from.
+- **Byte ranges are the shared language**: block and span boundaries are source byte ranges, never
+  line numbers or re-derived strings.
+- **The UI thread only applies results**: parsing a document happens before the window opens for now;
+  moving large documents off the UI thread is M2 work.
+- Unsupported input (raw HTML blocks) is ignored for rendering, never corrupted on disk.
+
+## Acceptance
+
+1. `cargo run -p nagira-desktop -- <file.md>` opens the file and renders the elements above in one
+   window; verified by a headless `--snap` PNG and a screen capture on Windows.
+2. Opening and saving an untouched file gives the same bytes (save arrives with the editor; the viewer
+   must at least not corrupt the file: it opens read-only).
+3. Tests: byte-exact load; parser offsets for nested structures, CRLF and BOM; the block tree keeps
+   nesting instead of flattening; the render model maps blocks to styled spans keyed by byte range.
+4. `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test` all clean.
