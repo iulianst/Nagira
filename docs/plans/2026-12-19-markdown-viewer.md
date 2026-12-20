@@ -18,8 +18,8 @@ Architecture: [docs/architecture.md](../architecture.md). Each step ends green: 
   cells with per-column alignment and styled spans); role carries the visual meaning and theme colors
   stay in `nagira-ui`. Bounded caches come with the editor (M3/M4), none here.
 - `crates/ui` (`nagira-ui`): the only crate that touches Rune. Maps the render model to `El` rows:
-  headings at scaled sizes, code in a monospace box, quotes indented with a bar, tables as aligned
-  cell rows, images as alt-text placeholders. Light theme for now.
+  headings at scaled sizes, code in a monospace bordered box, quotes indented, tables as aligned
+  grids, images as alt-text placeholders. Light and dark themes follow the system setting.
 - `apps/desktop`: wiring only — read argv path, load, parse, render, run.
 
 ## 2. Tests (this step)
@@ -34,5 +34,5 @@ Architecture: [docs/architecture.md](../architecture.md). Each step ends green: 
 ## 3. After this step (M2 continues, not in this goal)
 
 - Native file dialog (`nagira-platform`) and document pickers on mobile.
-- System light/dark theme; virtualized scrolling of 20k+ line documents; parse off the UI thread.
+- Virtualized scrolling of 20k+ line documents; parse off the UI thread.
 - Round-trip corpus and stress document in `tests/fixtures/`; CI for all five targets.

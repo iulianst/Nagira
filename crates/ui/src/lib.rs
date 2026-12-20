@@ -1,8 +1,8 @@
 //! Nagira UI: the thin view layer over Rune, and the only crate that touches Rune.
 //!
-//! Paints the framework-free display items ([`nagira_render::Item`]) with the light theme
-//! (following the system setting is the next step of M2). Most items are one text element or
-//! a rule; a table is a grid of aligned cells. The scrolling viewport lays them out.
+//! Paints the framework-free display items ([`nagira_render::Item`]) with Rune's light or dark
+//! theme following the system setting. Most items are one text element or a rule; a code block is
+//! a bordered card and a table is a grid of aligned cells. The scrolling viewport lays them out.
 
 #![forbid(unsafe_code)]
 
@@ -19,53 +19,88 @@ pub struct State {
 }
 
 /// The app view: a centered page column of display items.
-pub fn view(s: &State, _: &mut Cx<State>) -> El {
-    let t = tok::theme(false);
-    col().w_full().h_full().fill(t.bg).items_center().child(
-        col()
-            .key("doc")
-            .w_full()
-            .max_w(PAGE_WIDTH)
-            .grow(1.0)
-            .shrink()
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .px(PAGE_PAD_X)
-            .py(PAGE_PAD_Y)
-            .gap(ITEM_GAP)
-            .children(s.items.iter().map(|item| item_el(item, &t))),
-    )
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let dark = cx.system_dark();
+    let t = tok::theme(dark);
+    let link = tok::accent(0, dark);
+    col()
+        .key("app")
+        .w_full()
+        .h_full()
+        .fill(t.bg)
+        .items_center()
+        .child(
+            col()
+                .key("doc")
+                .w_full()
+                .max_w(PAGE_WIDTH)
+                .grow(1.0)
+                .shrink()
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .px(PAGE_PAD_X)
+                .py(PAGE_PAD_Y)
+                .gap(ITEM_GAP)
+                .children(s.items.iter().map(|item| item_el(item, &t, link))),
+        )
 }
 
 /// Paints one display item.
-fn item_el(item: &Item, t: &tok::Theme) -> El {
+fn item_el(item: &Item, t: &tok::Theme, link: rune::Color) -> El {
     match item {
-        Item::Row(row) => row_el(row, t),
-        Item::Table(table) => table_el(table, t),
+        Item::Row(row) => row_el(row, t, link),
+        Item::Table(table) => table_el(table, t, link),
     }
 }
 
 /// Paints one display row.
-fn row_el(row: &Row, t: &tok::Theme) -> El {
+fn row_el(row: &Row, t: &tok::Theme, link: rune::Color) -> El {
     match row.role {
         Role::ThematicBreak => el()
             .w_full()
             .h(1.0)
             .fill(t.separator)
             .pl(row.depth as f32 * INDENT),
+        Role::CodeBlock => code_el(row, t),
         _ => text(row.text.as_str())
             .font(font(row.role))
             .color(t.text)
             .wrap()
-            .spans(rune_spans(&row.spans))
+            .spans(rune_spans(&row.spans, link))
             .text_decorations(rune_decorations(&row.spans))
             .pl(row.depth as f32 * INDENT),
     }
 }
 
+/// Paints a code block in a bordered card whose text wraps inside it.
+fn code_el(row: &Row, t: &tok::Theme) -> El {
+    let card = el()
+        .role("code")
+        .w_full()
+        .fill(t.card)
+        .border(BORDER_WIDTH, t.card_border)
+        .radius(CARD_RADIUS)
+        .clip_rounded(CARD_RADIUS)
+        .px(CODE_PAD_X)
+        .py(CODE_PAD_Y)
+        .child(
+            text(row.text.as_str())
+                .w_full()
+                .font(CODE_FONT)
+                .color(t.text)
+                .wrap(),
+        );
+    let indent = row.depth as f32 * INDENT;
+    if indent > 0.0 {
+        el().w_full().pl(indent).child(card)
+    } else {
+        card
+    }
+}
+
 /// Paints a table as a grid with shared columns, grid lines and per-column alignment.
-fn table_el(table: &Table, t: &tok::Theme) -> El {
+fn table_el(table: &Table, t: &tok::Theme, link: rune::Color) -> El {
     let columns = table
         .alignments
         .len()
@@ -84,9 +119,9 @@ fn table_el(table: &Table, t: &tok::Theme) -> El {
         .row_count(rows)
         .column_count(columns)
         .fill(t.card)
-        .radius(TABLE_RADIUS)
-        .border(GRID_LINE, t.card_border)
-        .clip_rounded(TABLE_RADIUS);
+        .radius(CARD_RADIUS)
+        .border(BORDER_WIDTH, t.card_border)
+        .clip_rounded(CARD_RADIUS);
     for row in 0..rows {
         let header = row == 0;
         let cells = if header {
@@ -103,7 +138,7 @@ fn table_el(table: &Table, t: &tok::Theme) -> El {
                 header,
             };
             let alignment = table.alignments.get(column).copied().unwrap_or_default();
-            grid = grid.child(cell_el(cell, slot, alignment, t));
+            grid = grid.child(cell_el(cell, slot, alignment, t, link));
         }
     }
     wrapper.child(grid)
@@ -120,7 +155,13 @@ struct CellSlot {
 }
 
 /// Paints one table cell: text aligned inside its grid column, with grid lines.
-fn cell_el(cell: &Cell, slot: CellSlot, alignment: ColumnAlign, t: &tok::Theme) -> El {
+fn cell_el(
+    cell: &Cell,
+    slot: CellSlot,
+    alignment: ColumnAlign,
+    t: &tok::Theme,
+    link: rune::Color,
+) -> El {
     let font = if slot.header {
         TABLE_HEAD_FONT
     } else {
@@ -130,12 +171,12 @@ fn cell_el(cell: &Cell, slot: CellSlot, alignment: ColumnAlign, t: &tok::Theme) 
     let border = [
         0.0,
         if slot.column + 1 < slot.columns {
-            GRID_LINE
+            BORDER_WIDTH
         } else {
             0.0
         },
         if slot.row + 1 < slot.rows {
-            GRID_LINE
+            BORDER_WIDTH
         } else {
             0.0
         },
@@ -149,7 +190,7 @@ fn cell_el(cell: &Cell, slot: CellSlot, alignment: ColumnAlign, t: &tok::Theme) 
         .color(t.text)
         .wrap()
         .align(rune_align(alignment))
-        .spans(rune_spans(&cell.spans))
+        .spans(rune_spans(&cell.spans, link))
         .text_decorations(rune_decorations(&cell.spans))
         .px(CELL_PAD_X)
         .py(CELL_PAD_Y)
@@ -171,14 +212,20 @@ const INDENT: f32 = 20.0;
 const CELL_PAD_X: f32 = 10.0;
 /// Table cell vertical padding, in points.
 const CELL_PAD_Y: f32 = 6.0;
-/// Width of the table border and grid lines, in points.
-const GRID_LINE: f32 = 1.0;
-/// Table corner radius, in points.
-const TABLE_RADIUS: f32 = 6.0;
+/// Code box horizontal padding, in points.
+const CODE_PAD_X: f32 = 12.0;
+/// Code box vertical padding, in points.
+const CODE_PAD_Y: f32 = 10.0;
+/// Width of card borders and table grid lines, in points.
+const BORDER_WIDTH: f32 = 1.0;
+/// Corner radius shared by the table and code boxes, in points.
+const CARD_RADIUS: f32 = 6.0;
 /// Header cell typography.
 const TABLE_HEAD_FONT: tok::TextStyle = tok::TextStyle::new(13.0, 600.0);
+/// Code block typography.
+const CODE_FONT: tok::TextStyle = type_::BODY.mono();
 
-/// The font of a row's role: heading sizes per level, body, mono for code.
+/// The font of a row's role: heading sizes per level and body.
 fn font(role: Role) -> tok::TextStyle {
     match role {
         Role::Heading(level) => {
@@ -192,7 +239,6 @@ fn font(role: Role) -> tok::TextStyle {
             };
             tok::TextStyle::new(size, 600.0)
         }
-        Role::CodeBlock => type_::BODY.mono(),
         _ => type_::BODY,
     }
 }
@@ -207,8 +253,7 @@ fn rune_align(alignment: ColumnAlign) -> Align {
 }
 
 /// Maps the display spans to Rune's decoration spans.
-fn rune_spans(spans: &[Span]) -> Vec<rune::Span> {
-    let link = tok::accent(0, false);
+fn rune_spans(spans: &[Span], link: rune::Color) -> Vec<rune::Span> {
     spans
         .iter()
         .map(|span| {
@@ -393,5 +438,96 @@ mod tests {
             long.rect[0] + long.rect[2] <= table.rect[0] + table.rect[2] + 0.5,
             "wrapped cell spills past the table"
         );
+    }
+
+    #[test]
+    fn code_blocks_render_in_a_bordered_box_and_wrap_long_lines() {
+        let markdown = "```rust\nfn main() { println!(\"a long line of code that has to wrap inside the box instead of spilling past its border\"); }\n```\n";
+        let mut rt = Runtime::new(state_of(markdown), view, (400.0, 300.0), env());
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let theme = tok::theme(false);
+        let code = elements
+            .iter()
+            .find(|e| e.role == "code")
+            .expect("code box");
+        let text = elements
+            .iter()
+            .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with("fn main")))
+            .expect("code text");
+        assert_eq!(code.fill, theme.card);
+        assert_eq!(code.border_color, Some(theme.card_border));
+        assert!(code.radius > 0.0, "code box should have rounded corners");
+        assert!(
+            code.inset[0] > 0.0 && code.inset[1] > 0.0,
+            "code box padding"
+        );
+        assert!(text.wrap, "code text should wrap");
+        assert!(text.rect[0] >= code.rect[0] + code.inset[0] - 0.5);
+        assert!(text.rect[1] >= code.rect[1] + code.inset[1] - 0.5);
+        assert!(
+            text.rect[0] + text.rect[2] <= code.rect[0] + code.rect[2] + 0.5,
+            "code text spills past its box"
+        );
+        let line_height = text
+            .text_style
+            .as_ref()
+            .expect("code text style")
+            .line_height;
+        assert!(
+            text.rect[3] > line_height * 1.5,
+            "wrapped code height {} should span several lines of {}",
+            text.rect[3],
+            line_height
+        );
+        assert_eq!(text.text_color, Some(theme.text));
+    }
+
+    #[test]
+    fn theme_follows_the_system_dark_setting() {
+        let markdown = "body\n\n```\ncode\n```\n\n| a |\n| --- |\n| 1 |\n";
+        let mut rt = Runtime::new(state_of(markdown), view, (600.0, 400.0), env());
+        rt.frame(0.0);
+        let light = tok::theme(false);
+        let dark = tok::theme(true);
+        let assert_theme = |elements: &[rune::ElementInfo], t: &tok::Theme| {
+            let app = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some("app"))
+                .expect("app root");
+            let body = elements
+                .iter()
+                .find(|e| e.text.as_deref() == Some("body"))
+                .expect("body text");
+            let code = elements
+                .iter()
+                .find(|e| e.role == "code")
+                .expect("code box");
+            let table = elements.iter().find(|e| e.role == "table").expect("table");
+            assert_eq!(app.fill, t.bg, "window background");
+            assert_eq!(body.text_color, Some(t.text), "body text color");
+            assert_eq!(code.fill, t.card, "code box fill");
+            assert_eq!(code.border_color, Some(t.card_border), "code box border");
+            assert_eq!(table.fill, t.card, "table fill");
+        };
+        let elements = rt.elements();
+        assert_theme(&elements, &light);
+        rt.set_system_dark(true);
+        settle(&mut rt);
+        let elements = rt.elements();
+        assert_theme(&elements, &dark);
+        rt.set_system_dark(false);
+        settle(&mut rt);
+        let elements = rt.elements();
+        assert_theme(&elements, &light);
+    }
+
+    /// Runs frames until Rune's colour crossfade and entrance tracks land.
+    fn settle(rt: &mut Runtime<State>) {
+        rt.frame(1.0 / 120.0);
+        let mut frames = 0;
+        while frames < 240 && rt.frame(1.0 / 120.0) {
+            frames += 1;
+        }
     }
 }

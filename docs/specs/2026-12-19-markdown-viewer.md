@@ -7,11 +7,12 @@ overview: read-only, one window, the Markdown source on disk is the only source 
 
 All acceptance items met on Windows: `cargo run -p nagira-desktop -- tests/fixtures/markdown/sample.md`
 opens and renders the fixture (verified by headless `--snap` PNG and a DPI-aware screen capture of the
-real window); 38 tests pass across the five crates; `cargo fmt` and `cargo clippy --all-targets
--- -D warnings` are clean. Content sits in a centered page column capped at 800 points. Tables render as
-a shared-column grid within that page, with bold header cells, per-column alignment from the GFM
-delimiter row (`:---`, `:---:`, `---:`) and grid lines; cell text wraps inside its column and each cell
-carries its own styled spans keyed into the cell's text.
+real window); 40 tests pass across the five crates; `cargo fmt` and `cargo clippy --all-targets
+-- -D warnings` are clean. Content sits in a centered page column capped at 800 points, with light or
+dark theme following the system setting. Code blocks render in bordered cards whose text wraps inside
+the box. Tables render as a shared-column grid within the page, with bold header cells, per-column
+alignment from the GFM delimiter row (`:---`, `:---:`, `---:`) and grid lines; cell text wraps inside
+its column and each cell carries its own styled spans keyed into the cell's text.
 
 Findings worth keeping, now pinned by tests in `crates/markdown`:
 
@@ -31,8 +32,8 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
 - Renders, from parse events keyed by source byte range: headings H1–H6, paragraphs, emphasis, strong,
   strikethrough, inline code, links, bullet and ordered lists (nested), block quotes, fenced code
   blocks, thematic breaks, GFM pipe tables and images as placeholders with alt text.
-- Light theme for now; following the system light/dark setting and virtualized scrolling of large
-  documents are the next steps of M2, not part of this goal.
+- Light and dark themes following the system setting. Virtualized scrolling of large documents is the
+  next step of M2, not part of this goal.
 
 ## Constraints
 
