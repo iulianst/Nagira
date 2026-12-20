@@ -165,7 +165,7 @@ fn cell_el(
     let font = if slot.header {
         TABLE_HEAD_FONT
     } else {
-        type_::BODY
+        BODY_FONT
     };
     // Border sides run top, right, bottom, left; the container draws the outer frame.
     let border = [
@@ -220,8 +220,14 @@ const CODE_PAD_Y: f32 = 10.0;
 const BORDER_WIDTH: f32 = 1.0;
 /// Corner radius shared by the table and code boxes, in points.
 const CARD_RADIUS: f32 = 6.0;
+/// Font stack for body, heading, and table text; code stays monospace.
+const UI_FONT_FAMILY: tok::Family = tok::Family::Named(
+    "-apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, 'Ubuntu', 'Droid Sans', sans-serif",
+);
+/// Body typography.
+const BODY_FONT: tok::TextStyle = type_::BODY.family(UI_FONT_FAMILY);
 /// Header cell typography.
-const TABLE_HEAD_FONT: tok::TextStyle = tok::TextStyle::new(13.0, 600.0);
+const TABLE_HEAD_FONT: tok::TextStyle = tok::TextStyle::new(13.0, 600.0).family(UI_FONT_FAMILY);
 /// Code block typography.
 const CODE_FONT: tok::TextStyle = type_::BODY.mono();
 
@@ -237,9 +243,9 @@ fn font(role: Role) -> tok::TextStyle {
                 5 => 14.5,
                 _ => 13.0,
             };
-            tok::TextStyle::new(size, 600.0)
+            tok::TextStyle::new(size, 600.0).family(UI_FONT_FAMILY)
         }
-        _ => type_::BODY,
+        _ => BODY_FONT,
     }
 }
 
@@ -520,6 +526,25 @@ mod tests {
         settle(&mut rt);
         let elements = rt.elements();
         assert_theme(&elements, &light);
+    }
+
+    #[test]
+    fn ui_text_uses_the_requested_font_stack_and_code_stays_monospace() {
+        let expected = tok::Family::Named(
+            "-apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, 'Ubuntu', 'Droid Sans', sans-serif",
+        );
+        assert_eq!(UI_FONT_FAMILY, expected);
+        assert_eq!(BODY_FONT.family, expected);
+        assert_eq!(TABLE_HEAD_FONT.family, expected);
+        for level in 1..=6 {
+            assert_eq!(
+                font(Role::Heading(level)).family,
+                expected,
+                "heading {level}"
+            );
+        }
+        assert_eq!(font(Role::Paragraph).family, expected);
+        assert_eq!(CODE_FONT.family, tok::Family::Mono, "code stays monospace");
     }
 
     /// Runs frames until Rune's colour crossfade and entrance tracks land.

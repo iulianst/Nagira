@@ -19,7 +19,9 @@ Architecture: [docs/architecture.md](../architecture.md). Each step ends green: 
   stay in `nagira-ui`. Bounded caches come with the editor (M3/M4), none here.
 - `crates/ui` (`nagira-ui`): the only crate that touches Rune. Maps the render model to `El` rows:
   headings at scaled sizes, code in a monospace bordered box, quotes indented, tables as aligned
-  grids, images as alt-text placeholders. Light and dark themes follow the system setting.
+  grids, images as alt-text placeholders. UI text uses the requested CSS font stack
+  (`-apple-system`, `BlinkMacSystemFont`, `Segoe WPC`, `Segoe UI`, `system-ui`, `Ubuntu`,
+  `Droid Sans`, `sans-serif`); code stays monospace. Light and dark themes follow the system setting.
 - `apps/desktop`: wiring only — read argv path, load, parse, render, run.
 
 ## 2. Tests (this step)

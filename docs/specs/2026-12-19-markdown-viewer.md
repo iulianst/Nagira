@@ -7,9 +7,11 @@ overview: read-only, one window, the Markdown source on disk is the only source 
 
 All acceptance items met on Windows: `cargo run -p nagira-desktop -- tests/fixtures/markdown/sample.md`
 opens and renders the fixture (verified by headless `--snap` PNG and a DPI-aware screen capture of the
-real window); 40 tests pass across the five crates; `cargo fmt` and `cargo clippy --all-targets
+real window); 41 tests pass across the five crates; `cargo fmt` and `cargo clippy --all-targets
 -- -D warnings` are clean. Content sits in a centered page column capped at 800 points, with light or
-dark theme following the system setting. Code blocks render in bordered cards whose text wraps inside
+dark theme following the system setting. UI text (headings, body, tables) uses the font stack
+`-apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, 'Ubuntu', 'Droid Sans', sans-serif`,
+while code stays monospace. Code blocks render in bordered cards whose text wraps inside
 the box. Tables render as a shared-column grid within the page, with bold header cells, per-column
 alignment from the GFM delimiter row (`:---`, `:---:`, `---:`) and grid lines; cell text wraps inside
 its column and each cell carries its own styled spans keyed into the cell's text.
