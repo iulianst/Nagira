@@ -21,7 +21,7 @@ pub struct State {
 /// The app view: a centered page column of display items.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = cx.system_dark();
-    let t = tok::theme(dark);
+    let t = theme(dark);
     let link = tok::accent(0, dark);
     col()
         .key("app")
@@ -220,16 +220,40 @@ const CODE_PAD_Y: f32 = 10.0;
 const BORDER_WIDTH: f32 = 1.0;
 /// Corner radius shared by the table and code boxes, in points.
 const CARD_RADIUS: f32 = 6.0;
+/// Rune's theme with Nagira's washed-out white text in dark mode.
+fn theme(dark: bool) -> tok::Theme {
+    let mut t = tok::theme(dark);
+    if dark {
+        t.text = dark_text();
+    }
+    t
+}
+
+/// Dark-mode text color, matched to the reference app's softened white.
+fn dark_text() -> rune::Color {
+    rune::Color::srgb(0xbb_be_bf)
+}
+
 /// Font stack for body, heading, and table text; code stays monospace.
 const UI_FONT_FAMILY: tok::Family = tok::Family::Named(
     "-apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, 'Ubuntu', 'Droid Sans', sans-serif",
 );
+/// Line height multiple: Rune's 1.25 default plus 0.20 extra spacing.
+const UI_LINE_HEIGHT: f32 = 1.45;
+/// Line height in points for a font size.
+const fn line_height(size: f32) -> f32 {
+    size * UI_LINE_HEIGHT
+}
 /// Body typography.
-const BODY_FONT: tok::TextStyle = type_::BODY.family(UI_FONT_FAMILY);
+const BODY_FONT: tok::TextStyle = type_::BODY
+    .family(UI_FONT_FAMILY)
+    .lh(line_height(type_::BODY.size));
 /// Header cell typography.
-const TABLE_HEAD_FONT: tok::TextStyle = tok::TextStyle::new(13.0, 600.0).family(UI_FONT_FAMILY);
+const TABLE_HEAD_FONT: tok::TextStyle = tok::TextStyle::new(13.0, 600.0)
+    .family(UI_FONT_FAMILY)
+    .lh(line_height(13.0));
 /// Code block typography.
-const CODE_FONT: tok::TextStyle = type_::BODY.mono();
+const CODE_FONT: tok::TextStyle = type_::BODY.mono().lh(line_height(type_::BODY.size));
 
 /// The font of a row's role: heading sizes per level and body.
 fn font(role: Role) -> tok::TextStyle {
@@ -243,7 +267,9 @@ fn font(role: Role) -> tok::TextStyle {
                 5 => 14.5,
                 _ => 13.0,
             };
-            tok::TextStyle::new(size, 600.0).family(UI_FONT_FAMILY)
+            tok::TextStyle::new(size, 600.0)
+                .family(UI_FONT_FAMILY)
+                .lh(line_height(size))
         }
         _ => BODY_FONT,
     }
@@ -494,8 +520,8 @@ mod tests {
         let markdown = "body\n\n```\ncode\n```\n\n| a |\n| --- |\n| 1 |\n";
         let mut rt = Runtime::new(state_of(markdown), view, (600.0, 400.0), env());
         rt.frame(0.0);
-        let light = tok::theme(false);
-        let dark = tok::theme(true);
+        let light = theme(false);
+        let dark = theme(true);
         let assert_theme = |elements: &[rune::ElementInfo], t: &tok::Theme| {
             let app = elements
                 .iter()
@@ -545,6 +571,87 @@ mod tests {
         }
         assert_eq!(font(Role::Paragraph).family, expected);
         assert_eq!(CODE_FONT.family, tok::Family::Mono, "code stays monospace");
+    }
+
+    #[test]
+    fn dark_text_matches_the_washed_out_reference_color() {
+        assert_eq!(dark_text(), rune::Color::srgb_u8(187, 190, 191));
+        assert_eq!(theme(true).text, dark_text(), "dark theme text");
+        assert_eq!(
+            theme(false).text,
+            tok::theme(false).text,
+            "light theme text is unchanged"
+        );
+        let markdown = "# Title\n\nbody\n\n```\ncode\n```\n\n| a |\n| --- |\n| 1 |\n";
+        let mut rt = Runtime::new(
+            state_of(markdown),
+            view,
+            (600.0, 400.0),
+            Env {
+                system_dark: true,
+                scale: 2.0,
+            },
+        );
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let text_color = |text: &str| {
+            elements
+                .iter()
+                .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with(text)))
+                .unwrap_or_else(|| panic!("missing text {text}"))
+                .text_color
+        };
+        for text in ["Title", "body", "code", "a", "1"] {
+            assert_eq!(text_color(text), Some(dark_text()), "dark text {text}");
+        }
+    }
+
+    #[test]
+    fn ui_text_line_height_adds_extra_spacing_over_rune_default() {
+        let ratio = |style: tok::TextStyle| style.line_height / style.size;
+        assert!((ratio(BODY_FONT) - 1.45).abs() < 1e-4, "body");
+        assert!((ratio(TABLE_HEAD_FONT) - 1.45).abs() < 1e-4, "table head");
+        assert!((ratio(CODE_FONT) - 1.45).abs() < 1e-4, "code");
+        for level in 1..=6 {
+            let style = font(Role::Heading(level));
+            assert!(
+                (ratio(style) - 1.45).abs() < 1e-4,
+                "heading {level}: {}",
+                ratio(style)
+            );
+        }
+        assert!(
+            (ratio(font(Role::Paragraph)) - 1.45).abs() < 1e-4,
+            "paragraph"
+        );
+
+        let markdown = "# Title\n\nbody\n\n```\ncode\n```\n\n| a |\n| --- |\n| 1 |\n";
+        let mut rt = Runtime::new(state_of(markdown), view, (600.0, 400.0), env());
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let line_height_of = |text: &str| {
+            elements
+                .iter()
+                .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with(text)))
+                .unwrap_or_else(|| panic!("missing text {text}"))
+                .text_style
+                .as_ref()
+                .unwrap_or_else(|| panic!("missing style for {text}"))
+                .line_height
+        };
+        for (text, expected) in [
+            ("Title", 28.0 * 1.45),
+            ("body", 13.0 * 1.45),
+            ("code", 13.0 * 1.45),
+            ("a", 13.0 * 1.45),
+            ("1", 13.0 * 1.45),
+        ] {
+            let actual = line_height_of(text);
+            assert!(
+                (actual - expected).abs() < 0.01,
+                "{text}: line height {actual} should be {expected}"
+            );
+        }
     }
 
     /// Runs frames until Rune's colour crossfade and entrance tracks land.

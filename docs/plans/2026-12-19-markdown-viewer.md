@@ -21,7 +21,9 @@ Architecture: [docs/architecture.md](../architecture.md). Each step ends green: 
   headings at scaled sizes, code in a monospace bordered box, quotes indented, tables as aligned
   grids, images as alt-text placeholders. UI text uses the requested CSS font stack
   (`-apple-system`, `BlinkMacSystemFont`, `Segoe WPC`, `Segoe UI`, `system-ui`, `Ubuntu`,
-  `Droid Sans`, `sans-serif`); code stays monospace. Light and dark themes follow the system setting.
+  `Droid Sans`, `sans-serif`); code stays monospace. Dark text is softened to `#BBBEBF`, and all
+  text uses a 1.45× line height (Rune's 1.25× default plus 0.20 extra spacing). Light and dark themes
+  follow the system setting.
 - `apps/desktop`: wiring only — read argv path, load, parse, render, run.
 
 ## 2. Tests (this step)
