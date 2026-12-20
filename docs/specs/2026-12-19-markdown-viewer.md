@@ -7,10 +7,11 @@ overview: read-only, one window, the Markdown source on disk is the only source 
 
 All acceptance items met on Windows: `cargo run -p nagira-desktop -- tests/fixtures/markdown/sample.md`
 opens and renders the fixture (verified by headless `--snap` PNG and a DPI-aware screen capture of the
-real window); 36 tests pass across the five crates; `cargo fmt` and `cargo clippy --all-targets
--- -D warnings` are clean. Tables render as a shared-column grid with bold header cells, per-column
-alignment from the GFM delimiter row (`:---`, `:---:`, `---:`) and grid lines; each cell carries its own
-styled spans keyed into the cell's text.
+real window); 38 tests pass across the five crates; `cargo fmt` and `cargo clippy --all-targets
+-- -D warnings` are clean. Content sits in a centered page column capped at 800 points. Tables render as
+a shared-column grid within that page, with bold header cells, per-column alignment from the GFM
+delimiter row (`:---`, `:---:`, `---:`) and grid lines; cell text wraps inside its column and each cell
+carries its own styled spans keyed into the cell's text.
 
 Findings worth keeping, now pinned by tests in `crates/markdown`:
 

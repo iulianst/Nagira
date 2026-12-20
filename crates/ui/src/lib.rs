@@ -18,21 +18,22 @@ pub struct State {
     pub items: Vec<Item>,
 }
 
-/// The app view: a scrolling column of display items.
+/// The app view: a centered page column of display items.
 pub fn view(s: &State, _: &mut Cx<State>) -> El {
     let t = tok::theme(false);
-    col().w_full().h_full().fill(t.bg).child(
+    col().w_full().h_full().fill(t.bg).items_center().child(
         col()
             .key("doc")
             .w_full()
+            .max_w(PAGE_WIDTH)
             .grow(1.0)
             .shrink()
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .px(24.0)
-            .py(16.0)
-            .gap(6.0)
+            .px(PAGE_PAD_X)
+            .py(PAGE_PAD_Y)
+            .gap(ITEM_GAP)
             .children(s.items.iter().map(|item| item_el(item, &t))),
     )
 }
@@ -156,6 +157,14 @@ fn cell_el(cell: &Cell, slot: CellSlot, alignment: ColumnAlign, t: &tok::Theme) 
     if slot.header { style.fill(t.bg) } else { style }
 }
 
+/// Maximum width of the readable page column, in points.
+const PAGE_WIDTH: f32 = 800.0;
+/// Page column horizontal padding, in points.
+const PAGE_PAD_X: f32 = 24.0;
+/// Page column vertical padding, in points.
+const PAGE_PAD_Y: f32 = 16.0;
+/// Vertical gap between display items, in points.
+const ITEM_GAP: f32 = 6.0;
 /// How much one nesting level indents, in points.
 const INDENT: f32 = 20.0;
 /// Table cell horizontal padding, in points.
@@ -322,5 +331,67 @@ mod tests {
         assert_eq!(name[1], note[1]);
         assert_eq!(name[3], score[3]);
         assert_eq!(name[3], note[3]);
+    }
+
+    #[test]
+    fn the_document_column_stays_at_page_width_and_centers_in_a_wide_window() {
+        let mut rt = Runtime::new(state_of("# Title\n\nbody\n"), view, (1600.0, 800.0), env());
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let doc = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("doc"))
+            .expect("doc column");
+        assert!(
+            (doc.rect[2] - PAGE_WIDTH).abs() <= 0.5,
+            "doc width {} should be {PAGE_WIDTH}",
+            doc.rect[2]
+        );
+        let left = doc.rect[0];
+        let right = 1600.0 - (doc.rect[0] + doc.rect[2]);
+        assert!(
+            (left - right).abs() <= 0.5,
+            "page margins {left} and {right} should match"
+        );
+    }
+
+    #[test]
+    fn long_table_cell_text_wraps_inside_the_page_instead_of_widening_the_table() {
+        let markdown = "| Short | Long | Number |\n| --- | :--- | ---: |\n| a | This is a long cell with many words that should wrap onto several lines inside its column instead of pushing the table off the side of the window. | 123 |\n| b | short | 4 |\n";
+        let mut rt = Runtime::new(state_of(markdown), view, (480.0, 400.0), env());
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let doc = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("doc"))
+            .expect("doc column");
+        let table = elements
+            .iter()
+            .find(|e| e.role == "table")
+            .expect("a table element");
+        assert!(
+            table.rect[0] + table.rect[2] <= doc.rect[0] + doc.rect[2] + 0.5,
+            "table extends past the document column"
+        );
+        let header = elements
+            .iter()
+            .find(|e| e.role == "columnheader")
+            .expect("a header cell");
+        let long = elements
+            .iter()
+            .find(|e| {
+                e.role == "cell" && e.text.as_deref().is_some_and(|t| t.starts_with("This is"))
+            })
+            .expect("the long cell");
+        assert!(
+            long.rect[3] > header.rect[3],
+            "wrapped cell height {} should exceed one line {}",
+            long.rect[3],
+            header.rect[3]
+        );
+        assert!(
+            long.rect[0] + long.rect[2] <= table.rect[0] + table.rect[2] + 0.5,
+            "wrapped cell spills past the table"
+        );
     }
 }
