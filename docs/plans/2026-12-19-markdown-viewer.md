@@ -18,12 +18,12 @@ Architecture: [docs/architecture.md](../architecture.md). Each step ends green: 
   cells with per-column alignment and styled spans); role carries the visual meaning and theme colors
   stay in `nagira-ui`. Bounded caches come with the editor (M3/M4), none here.
 - `crates/ui` (`nagira-ui`): the only crate that touches Rune. Maps the render model to `El` rows:
-  headings at scaled sizes, code in a monospace bordered box, quotes indented, tables as aligned
-  grids, images as alt-text placeholders. UI text uses the requested CSS font stack
-  (`-apple-system`, `BlinkMacSystemFont`, `Segoe WPC`, `Segoe UI`, `system-ui`, `Ubuntu`,
-  `Droid Sans`, `sans-serif`); code stays monospace. Dark text is softened to `#BBBEBF`, and all
-  text uses a 1.45× line height (Rune's 1.25× default plus 0.20 extra spacing). Light and dark themes
-  follow the system setting.
+  headings at scaled sizes, code blocks in monospace bordered cards and inline code in matching
+  bordered chips, quotes indented, tables as aligned grids, images as alt-text placeholders. UI text
+  uses the requested CSS font stack (`-apple-system`, `BlinkMacSystemFont`, `Segoe WPC`, `Segoe UI`,
+  `system-ui`, `Ubuntu`, `Droid Sans`, `sans-serif`); code stays monospace. Dark text is softened to
+  `#BBBEBF`, and all text uses a 1.45× line height (Rune's 1.25× default plus 0.20 extra spacing).
+  Light and dark themes follow the system setting.
 - `apps/desktop`: wiring only — read argv path, load, parse, render, run.
 
 ## 2. Tests (this step)

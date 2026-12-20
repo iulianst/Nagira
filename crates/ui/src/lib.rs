@@ -9,7 +9,7 @@
 use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
 use rune::tok::{self, type_};
-use rune::{Cx, El, ScrollSpec, col, el, text};
+use rune::{Cx, El, ScrollSpec, SpanBox, col, el, text};
 
 /// The view state: the display items of the open document.
 #[derive(Clone, Debug, Default)]
@@ -68,6 +68,7 @@ fn row_el(row: &Row, t: &tok::Theme, link: rune::Color) -> El {
             .color(t.text)
             .wrap()
             .spans(rune_spans(&row.spans, link))
+            .span_boxes(rune_code_boxes(&row.spans, t))
             .text_decorations(rune_decorations(&row.spans))
             .pl(row.depth as f32 * INDENT),
     }
@@ -191,6 +192,7 @@ fn cell_el(
         .wrap()
         .align(rune_align(alignment))
         .spans(rune_spans(&cell.spans, link))
+        .span_boxes(rune_code_boxes(&cell.spans, t))
         .text_decorations(rune_decorations(&cell.spans))
         .px(CELL_PAD_X)
         .py(CELL_PAD_Y)
@@ -220,6 +222,12 @@ const CODE_PAD_Y: f32 = 10.0;
 const BORDER_WIDTH: f32 = 1.0;
 /// Corner radius shared by the table and code boxes, in points.
 const CARD_RADIUS: f32 = 6.0;
+/// Inline code chip horizontal padding, in points.
+const INLINE_CODE_PAD_X: f32 = 4.0;
+/// Inline code chip vertical padding, in points.
+const INLINE_CODE_PAD_Y: f32 = 1.0;
+/// Inline code chip corner radius, in points.
+const INLINE_CODE_RADIUS: f32 = 4.0;
 /// Rune's theme with Nagira's washed-out white text in dark mode.
 fn theme(dark: bool) -> tok::Theme {
     let mut t = tok::theme(dark);
@@ -300,6 +308,23 @@ fn rune_spans(spans: &[Span], link: rune::Color) -> Vec<rune::Span> {
             s
         })
         .collect()
+}
+
+/// Maps inline code spans to padded, bordered chips matching the code block cards.
+fn rune_code_boxes<'a>(
+    spans: &'a [Span],
+    t: &tok::Theme,
+) -> impl Iterator<Item = (std::ops::Range<usize>, SpanBox)> + 'a {
+    let chip = SpanBox::new()
+        .bg(t.card)
+        .border(t.card_border, BORDER_WIDTH)
+        .pad_x(INLINE_CODE_PAD_X, INLINE_CODE_PAD_X)
+        .pad_y(INLINE_CODE_PAD_Y, INLINE_CODE_PAD_Y)
+        .radius(INLINE_CODE_RADIUS);
+    spans
+        .iter()
+        .filter(|span| span.style == Style::Code)
+        .map(move |span| (span.range.start as usize..span.range.end as usize, chip))
 }
 
 /// Maps strikethrough spans to Rune's text decorations.
@@ -513,6 +538,113 @@ mod tests {
             line_height
         );
         assert_eq!(text.text_color, Some(theme.text));
+    }
+
+    #[test]
+    fn inline_code_renders_as_monospace_chips_in_rows_and_table_cells() {
+        let markdown = "Use `inline` now.\n\n| Name |\n| --- |\n| `cell` |\n";
+        let close = |a: rune::Color, b: rune::Color| {
+            let (a, b) = (a.premul_srgb(1.0), b.premul_srgb(1.0));
+            a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3)
+        };
+        assert_ne!(
+            theme(false).card,
+            theme(true).card,
+            "light and dark card fills differ"
+        );
+
+        for dark in [false, true] {
+            let mut rt = Runtime::new(
+                state_of(markdown),
+                view,
+                (600.0, 400.0),
+                Env {
+                    system_dark: dark,
+                    scale: 2.0,
+                },
+            );
+            rt.frame(0.0);
+            let t = theme(dark);
+            let elements = rt.elements();
+            let paragraph = elements
+                .iter()
+                .position(|e| e.text.as_deref() == Some("Use inline now."))
+                .expect("paragraph text");
+            let cell = elements
+                .iter()
+                .position(|e| e.role == "cell" && e.text.as_deref() == Some("cell"))
+                .expect("table cell");
+
+            let snapshot = rt.frame_snapshot(0.0).snapshot;
+            let commands = &snapshot.commands;
+            for (kind, index, code) in [("paragraph", paragraph, 4..10), ("cell", cell, 0..4)] {
+                let runs: Vec<_> = commands
+                    .iter()
+                    .filter_map(|cmd| match cmd {
+                        rune::PaintCommand::Text(run)
+                            if run.element_index == Some(index)
+                                && run.bytes.start < code.end
+                                && code.start < run.bytes.end =>
+                        {
+                            Some(run)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert!(!runs.is_empty(), "{kind}: no shaped runs over inline code");
+                for run in &runs {
+                    assert_eq!(
+                        run.style.family,
+                        tok::Family::Mono,
+                        "{kind}: inline code must be monospace"
+                    );
+                }
+
+                let chip = commands
+                    .iter()
+                    .find_map(|cmd| match cmd {
+                        rune::PaintCommand::Fill {
+                            element_index: Some(idx),
+                            role,
+                            shape,
+                            color,
+                            text_bytes: Some(bytes),
+                            ..
+                        } if *idx == index
+                            && *role == "span_background"
+                            && *bytes == code
+                            && close(*color, t.card) =>
+                        {
+                            Some(*shape)
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("{kind}: missing inline code background"));
+                assert!(
+                    chip.radii
+                        .iter()
+                        .all(|r| (r - INLINE_CODE_RADIUS).abs() < 1e-3),
+                    "{kind}: chip radii {:?} should be {INLINE_CODE_RADIUS}",
+                    chip.radii
+                );
+                let bordered = commands.iter().any(|cmd| match cmd {
+                    rune::PaintCommand::Border {
+                        element_index: Some(idx),
+                        shape,
+                        widths,
+                        color,
+                        ..
+                    } => {
+                        *idx == index
+                            && *shape == chip
+                            && close(*color, t.card_border)
+                            && widths.iter().all(|w| (w - BORDER_WIDTH).abs() < 1e-3)
+                    }
+                    _ => false,
+                });
+                assert!(bordered, "{kind}: missing inline code border");
+            }
+        }
     }
 
     #[test]
