@@ -11,12 +11,14 @@ real window); 58 tests pass across the five crates; `cargo fmt` and `cargo clipp
 -- -D warnings` are clean. Content sits in a centered page column capped at 800 points, with light or
 dark theme following the system setting. Ctrl + mouse wheel zooms all text (headings, body, code and
 tables) in small 5% steps, clamped to 50%–300%, keeping the 1.45× line-height ratio; plain wheel still
-scrolls, Ctrl+wheel does not scroll, and Ctrl+Alt/Option+wheel stays an ordinary scroll. Notched wheels
-step once per notch and pixel-precise scrolling accumulates to whole notches (verified in headless
-Runtime tests and by real-window capture on Windows). UI text (headings, body, tables) uses the font
-stack `-apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, 'Ubuntu', 'Droid Sans',
-sans-serif`, while code stays monospace. Dark-theme text is softened to `#BBBEBF` to match the reference app, and
-all text uses a 1.45× line height (Rune's 1.25× default plus 0.20 extra spacing). Code blocks render
+scrolls, and Ctrl+wheel keeps the viewport center anchored (the text in the middle of the screen stays
+in the middle of the screen, as in a browser zoom) rather than drifting, while Ctrl+Alt/Option+wheel
+stays an ordinary scroll. Notched wheels step once per notch and pixel-precise scrolling accumulates to
+whole notches (verified in headless Runtime tests and by real-window capture on Windows). UI text
+(headings, body, tables) uses the font stack `-apple-system, BlinkMacSystemFont, 'Segoe WPC',
+'Segoe UI', system-ui, 'Ubuntu', 'Droid Sans', sans-serif`, while code stays monospace. Dark-theme text
+is softened to `#BBBEBF` to match the reference app, and all text uses a 1.45× line height (Rune's
+1.25× default plus 0.20 extra spacing). Code blocks render
 in bordered cards whose text wraps inside the box; inline code renders as monospace chips with the
 code-card fill, border, padding and rounded corners, in prose rows and table cells alike. Single
 source newlines inside text blocks flow as spaces so paragraphs and list items wrap to the window
@@ -49,7 +51,8 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
   strikethrough, inline code, links, bullet and ordered lists (nested), block quotes, fenced code
   blocks, thematic breaks, GFM pipe tables and images as placeholders with alt text.
 - Light and dark themes following the system setting.
-- Ctrl + mouse wheel zooms text in 5% steps between 50% and 300%; plain wheel scrolls as usual.
+- Ctrl + mouse wheel zooms text in 5% steps between 50% and 300%, keeping the viewport center anchored
+  so the text you are reading stays put; plain wheel scrolls as usual.
 - Virtualized scrolling of large documents is the next step of M2, not part of this goal.
 
 ## Constraints

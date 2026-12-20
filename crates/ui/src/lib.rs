@@ -15,7 +15,7 @@ use nagira_markdown::parse;
 use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
 use rune::tok::{self, type_};
-use rune::{Cx, El, MagnifyEvent, ScrollSpec, SpanBox, WheelEvent, col, el, text};
+use rune::{Cx, El, MagnifyEvent, ScrollPos, ScrollSpec, SpanBox, Tx, WheelEvent, col, el, text};
 
 /// The view state: the display items of the open document and its text zoom.
 #[derive(Clone, Debug, Default)]
@@ -26,6 +26,11 @@ pub struct State {
     font_steps: i32,
     /// Wheel notches not yet enough for a whole font step.
     pending_notches: f32,
+    /// Vertical scroll offset of the document viewport, in content points. Tracked so a zoom can
+    /// keep the viewport center anchored.
+    scroll_y: f32,
+    /// Height of the document viewport, in points.
+    viewport_h: f32,
 }
 
 impl State {
@@ -105,8 +110,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(t.bg)
         .items_center()
-        .on_magnify(|s, e, _| magnify_zoom(s, e))
-        .on_wheel(|s, e, _| wheel_zoom(s, e))
+        .on_magnify(magnify_zoom)
+        .on_wheel(wheel_zoom)
         .on_drop_files(drop_open)
         .child(
             col()
@@ -118,6 +123,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .on_scroll_offset_state(track_scroll)
                 .px(PAGE_PAD_X)
                 .py(PAGE_PAD_Y)
                 .gap(ITEM_GAP)
@@ -126,7 +132,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 /// Handles Ctrl + wheel magnification (notched wheels and pixel-precise Ctrl + scroll).
-fn magnify_zoom(s: &mut State, e: MagnifyEvent) -> bool {
+fn magnify_zoom(s: &mut State, e: MagnifyEvent, tx: &mut Tx) -> bool {
     if !e.wheel || e.cancelled {
         return false;
     }
@@ -138,12 +144,14 @@ fn magnify_zoom(s: &mut State, e: MagnifyEvent) -> bool {
     if !notches.is_finite() || notches == 0.0 {
         return false;
     }
+    let old_scale = s.font_scale();
     s.zoom_by_notches(notches);
+    anchor_zoom(s, old_scale, tx);
     true
 }
 
 /// Handles Ctrl + wheel on platforms where it arrives as a wheel event (macOS).
-fn wheel_zoom(s: &mut State, e: WheelEvent) -> bool {
+fn wheel_zoom(s: &mut State, e: WheelEvent, tx: &mut Tx) -> bool {
     if !e.mods.ctrl || e.mods.alt || e.touch || e.cancelled {
         return false;
     }
@@ -154,8 +162,38 @@ fn wheel_zoom(s: &mut State, e: WheelEvent) -> bool {
     if !notches.is_finite() || notches == 0.0 {
         return false;
     }
+    let old_scale = s.font_scale();
     s.zoom_by_notches(notches);
+    anchor_zoom(s, old_scale, tx);
     true
+}
+
+/// Records where the document viewport is scrolled, so a zoom can keep its center anchored. The
+/// view never reads these, so `live_only` keeps a scroll from rebuilding the whole document.
+fn track_scroll(s: &mut State, pos: ScrollPos, tx: &mut Tx) {
+    s.scroll_y = pos.offset[1];
+    s.viewport_h = pos.viewport[1];
+    tx.live_only();
+}
+
+/// Keeps the viewport center fixed when a zoom changed the font scale: the text the reader is
+/// looking at stays under their eyes instead of drifting, as it does when the scroll offset is
+/// simply kept while the content grows.
+fn anchor_zoom(s: &State, old_scale: f32, tx: &mut Tx) {
+    let new_scale = s.font_scale();
+    if old_scale <= 0.0 || new_scale <= 0.0 || new_scale == old_scale {
+        return;
+    }
+    let target = anchored_scroll(s.scroll_y, s.viewport_h, new_scale / old_scale);
+    tx.scroll_to_y("doc", target);
+}
+
+/// The scroll offset that keeps the viewport center fixed when the font scale changes by `r`.
+/// Text grows with the zoom, so a point at content offset `scroll + h / 2` moves to
+/// `(scroll + h / 2) * r`; requiring it to stay at the center (`scroll' + h / 2`) gives
+/// `r * scroll + (r - 1) * h / 2`.
+fn anchored_scroll(scroll: f32, viewport_h: f32, r: f32) -> f32 {
+    r * scroll + (r - 1.0) * viewport_h / 2.0
 }
 
 /// Paints one display item.
@@ -1074,7 +1112,7 @@ mod tests {
     }
 
     #[test]
-    fn plain_wheel_still_scrolls_while_ctrl_wheel_does_not() {
+    fn plain_wheel_scrolls_and_ctrl_wheel_anchors_the_viewport_center() {
         let markdown = format!(
             "{ZOOM_MARKDOWN}\n{}",
             (0..80).map(|i| format!("line {i}\n\n")).collect::<String>()
@@ -1084,21 +1122,19 @@ mod tests {
         rt.frame(0.0);
         settle(&mut rt);
         rt.pointer_move(200.0, 100.0);
-        let scroll_of = |rt: &Runtime<State>| {
-            rt.elements()
-                .iter()
-                .find(|e| e.text.as_deref() == Some("body"))
-                .unwrap_or_else(|| panic!("missing body text"))
-                .scrolled[1]
-        };
-        let before = scroll_of(&rt);
+        // A plain wheel scrolls the document.
+        let before = rt.state.scroll_y;
         rt.wheel_event(WheelEvent::new(0.0, -120.0).at(200.0, 100.0).precise(true));
         settle(&mut rt);
-        let after = scroll_of(&rt);
         assert!(
-            (after - before).abs() > 1.0,
-            "plain wheel should scroll: {before} -> {after}"
+            (rt.state.scroll_y - before).abs() > 1.0,
+            "plain wheel should scroll: {before} -> {}",
+            rt.state.scroll_y
         );
+        // Ctrl+wheel zooms and keeps the viewport center anchored, so the text in the middle of
+        // the screen stays put: the scroll offset grows by `r * scroll + (r - 1) * h / 2`.
+        let scroll_before = rt.state.scroll_y;
+        let viewport_h = rt.state.viewport_h;
         let before_zoom = sizes(&rt);
         let ctrl = Mods {
             ctrl: true,
@@ -1111,12 +1147,15 @@ mod tests {
                 .precise(true),
         );
         settle(&mut rt);
-        let ctrl_scroll = scroll_of(&rt);
-        assert!(
-            (ctrl_scroll - after).abs() < 0.01,
-            "Ctrl+wheel must not scroll the page: {after} -> {ctrl_scroll}"
-        );
         assert_scaled(&sizes(&rt), &before_zoom, 1.05);
+        let r = 1.0 + FONT_ZOOM_STEP;
+        let expected = r * scroll_before + (r - 1.0) * viewport_h / 2.0;
+        assert!(
+            (rt.state.scroll_y - expected).abs() < 1.0,
+            "Ctrl+wheel should anchor the viewport center: {} -> {} (expected {expected})",
+            scroll_before,
+            rt.state.scroll_y
+        );
     }
 
     #[test]
