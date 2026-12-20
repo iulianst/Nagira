@@ -3,10 +3,15 @@
 //! Paints the framework-free display items ([`nagira_render::Item`]) with Rune's light or dark
 //! theme following the system setting. Most items are one text element or a rule; a code block is
 //! a bordered card and a table is a grid of aligned cells. The scrolling viewport lays them out,
-//! and Ctrl + mouse wheel zooms the text in small steps.
+//! Ctrl + mouse wheel zooms the text in small steps, and dropping a file onto the window opens it,
+//! replacing the current document.
 
 #![forbid(unsafe_code)]
 
+use std::path::{Path, PathBuf};
+
+use nagira_core::{CoreError, Source};
+use nagira_markdown::parse;
 use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
 use rune::tok::{self, type_};
@@ -55,6 +60,39 @@ impl State {
     }
 }
 
+/// Loads `path` as a Markdown document into display items. Reading only: the file on disk is
+/// never rewritten, so opening and closing without edits leaves the original bytes untouched.
+pub fn load_items(path: &Path) -> Result<Vec<Item>, CoreError> {
+    let source = Source::load(path)?;
+    Ok(nagira_render::items(&parse(source.text())))
+}
+
+/// The window title: the app name, plus the open file's path when there is one.
+pub fn window_title(path: Option<&Path>) -> String {
+    match path {
+        Some(path) => format!("Nagira — {}", path.display()),
+        None => "Nagira".to_string(),
+    }
+}
+
+/// Opens the first file dropped on the window, replacing the current document. A failed load
+/// keeps the current document and title. The dropped file is only ever read.
+fn drop_open(s: &mut State, files: &[PathBuf], tx: &mut rune::Tx) {
+    let Some(path) = files.first() else {
+        return;
+    };
+    match load_items(path) {
+        Ok(items) => {
+            s.items = items;
+            // Rune keeps the scroll offset when the items change; a newly opened document
+            // starts at its top, as one opened from the command line does.
+            tx.scroll_to_y("doc", 0.0);
+            tx.set_title(window_title(Some(path)));
+        }
+        Err(err) => eprintln!("nagira: {err}"),
+    }
+}
+
 /// The app view: a centered page column of display items.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = cx.system_dark();
@@ -69,6 +107,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .items_center()
         .on_magnify(|s, e, _| magnify_zoom(s, e))
         .on_wheel(|s, e, _| wheel_zoom(s, e))
+        .on_drop_files(drop_open)
         .child(
             col()
                 .key("doc")
@@ -1126,6 +1165,165 @@ mod tests {
         settle(&mut rt);
         assert_eq!(rt.state.font_steps, 0);
         assert_scaled(&sizes(&rt), &base, 1.0);
+    }
+
+    fn fixture() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/markdown/sample.md")
+    }
+
+    fn has_text(rt: &Runtime<State>, text: &str) -> bool {
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some(text))
+    }
+
+    #[test]
+    fn a_dropped_file_opens_it_and_names_the_window() {
+        let mut rt = Runtime::new(State::default(), view, (480.0, 320.0), env());
+        rt.frame(0.0);
+        assert_eq!(rt.window_title(), None, "no title before anything opens");
+        rt.drop_files(vec![fixture()], Some((200.0, 100.0)));
+        settle(&mut rt);
+        assert!(
+            has_text(&rt, "Nagira sample"),
+            "the dropped file is rendered"
+        );
+        assert_eq!(
+            rt.window_title(),
+            Some(format!("Nagira — {}", fixture().display()).as_str()),
+            "the title names the dropped file"
+        );
+    }
+
+    #[test]
+    fn a_dropped_file_replaces_the_open_document() {
+        let mut rt = Runtime::new(
+            state_of("# Zebra title\n\nzebra body\n"),
+            view,
+            (480.0, 320.0),
+            env(),
+        );
+        rt.frame(0.0);
+        assert!(has_text(&rt, "Zebra title"));
+        rt.drop_files(vec![fixture()], Some((200.0, 100.0)));
+        settle(&mut rt);
+        assert!(
+            has_text(&rt, "Nagira sample"),
+            "the dropped file replaces the document"
+        );
+        assert!(!has_text(&rt, "Zebra title"), "the old document is gone");
+    }
+
+    #[test]
+    fn a_failed_drop_keeps_the_current_document_and_title() {
+        let mut rt = Runtime::new(state_of("# Zebra title\n"), view, (480.0, 320.0), env());
+        rt.frame(0.0);
+        rt.drop_files(
+            vec![PathBuf::from("does/not/exist.md")],
+            Some((200.0, 100.0)),
+        );
+        settle(&mut rt);
+        assert!(
+            has_text(&rt, "Zebra title"),
+            "a failed load keeps the document"
+        );
+        assert_eq!(rt.window_title(), None, "a failed load keeps the title");
+    }
+
+    #[test]
+    fn several_dropped_files_open_the_first_one() {
+        let mut rt = Runtime::new(State::default(), view, (480.0, 320.0), env());
+        rt.frame(0.0);
+        rt.drop_files(
+            vec![fixture(), PathBuf::from("does/not/exist.md")],
+            Some((200.0, 100.0)),
+        );
+        settle(&mut rt);
+        assert!(has_text(&rt, "Nagira sample"), "the first file opens");
+        assert_eq!(
+            rt.window_title(),
+            Some(format!("Nagira — {}", fixture().display()).as_str())
+        );
+    }
+
+    #[test]
+    fn an_empty_drop_changes_nothing() {
+        let mut rt = Runtime::new(state_of("# Zebra title\n"), view, (480.0, 320.0), env());
+        rt.frame(0.0);
+        rt.drop_files(vec![], Some((200.0, 100.0)));
+        settle(&mut rt);
+        assert!(has_text(&rt, "Zebra title"));
+        assert_eq!(rt.window_title(), None);
+    }
+
+    #[test]
+    fn a_drop_keeps_the_text_zoom() {
+        let mut rt = Runtime::new(State::default(), view, (480.0, 320.0), env());
+        rt.frame(0.0);
+        rt.magnify_event(
+            MagnifyEvent::new(0.2)
+                .at(200.0, 100.0)
+                .wheel(true)
+                .ticks(Some(1.0)),
+        );
+        settle(&mut rt);
+        assert_eq!(rt.state.font_steps, 1);
+        rt.drop_files(vec![fixture()], Some((200.0, 100.0)));
+        settle(&mut rt);
+        assert_eq!(rt.state.font_steps, 1, "the zoom survives the drop");
+        let size_of = |text: &str| {
+            rt.elements()
+                .iter()
+                .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with(text)))
+                .unwrap_or_else(|| panic!("missing text {text}"))
+                .text_style
+                .as_ref()
+                .unwrap_or_else(|| panic!("missing style for {text}"))
+                .size
+        };
+        assert!(
+            (size_of("Nagira sample") - 28.0 * 1.05).abs() < 1e-3,
+            "heading zooms with the text"
+        );
+        assert!(
+            (size_of("A paragraph") - 13.0 * 1.05).abs() < 1e-3,
+            "body zooms with the text"
+        );
+    }
+
+    #[test]
+    fn a_drop_starts_the_new_document_at_the_top() {
+        let long = format!(
+            "# Head\n\n{}",
+            (0..200)
+                .map(|i| format!("line {i}\n\n"))
+                .collect::<String>()
+        );
+        let mut rt = Runtime::new(state_of(&long), view, (480.0, 240.0), env());
+        rt.frame(0.0);
+        settle(&mut rt);
+        rt.pointer_move(200.0, 100.0);
+        let scrolled_of = |rt: &Runtime<State>, text: &str| {
+            rt.elements()
+                .iter()
+                .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with(text)))
+                .unwrap_or_else(|| panic!("missing text {text}"))
+                .scrolled[1]
+        };
+        for _ in 0..10 {
+            rt.wheel_event(WheelEvent::new(0.0, -120.0).at(200.0, 100.0).precise(true));
+            settle(&mut rt);
+        }
+        assert!(
+            scrolled_of(&rt, "line 0") > 0.0,
+            "the old document is scrolled down"
+        );
+        rt.drop_files(vec![fixture()], Some((200.0, 100.0)));
+        settle(&mut rt);
+        assert!(
+            scrolled_of(&rt, "Nagira sample") <= 0.0,
+            "the new document starts at its top"
+        );
     }
 
     /// Runs frames until Rune's colour crossfade and entrance tracks land.

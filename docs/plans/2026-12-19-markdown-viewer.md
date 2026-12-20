@@ -24,7 +24,9 @@ Architecture: [docs/architecture.md](../architecture.md). Each step ends green: 
   `system-ui`, `Ubuntu`, `Droid Sans`, `sans-serif`); code stays monospace. Dark text is softened to
   `#BBBEBF`, and all text uses a 1.45× line height (Rune's 1.25× default plus 0.20 extra spacing).
   Light and dark themes follow the system setting. Ctrl + wheel zoom scales all text in 5% steps
-  (50%–300%) without scrolling the page.
+  (50%–300%) without scrolling the page. A file dropped on the window opens (first file wins),
+  replacing the document, resetting the scroll to the top and naming the file in the title;
+  `nagira-ui` owns the one loading path (`load_items`) and the title format (`window_title`).
 - `apps/desktop`: wiring only — read argv path, load, parse, render, run.
 
 ## 2. Tests (this step)
@@ -34,8 +36,9 @@ Architecture: [docs/architecture.md](../architecture.md). Each step ends green: 
   CRLF and BOM input parse to the same tree as LF.
 - render: block tree → display items mapping (rows and tables); spans keep their byte ranges.
 - ui/desktop: headless `Runtime` test renders a fixture and asserts rows, Ctrl + wheel zoom steps,
-  clamping, and that plain wheel still scrolls; headless `--snap` PNG of a real file is the visual
-  evidence.
+  clamping, and that plain wheel still scrolls; headless drop tests (`Runtime::drop_files`) open a
+  fixture, replace the document, keep it on a failed load, keep the zoom and start the new document
+  at its top; headless `--snap` PNG of a real file is the visual evidence.
 
 ## 3. After this step (M2 continues, not in this goal)
 

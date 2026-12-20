@@ -1,17 +1,16 @@
 //! Nagira desktop: opens a Markdown file and renders it.
 //!
 //! `cargo run -p nagira-desktop -- <file.md>` opens the file; add `--snap out.png`
-//! after it to render one frame headless (no window), which is what CI can check. The
-//! file is only ever read: the viewer never writes to it.
+//! after it to render one frame headless (no window), which is what CI can check. A
+//! file dropped onto the window opens it, replacing the current document. The file
+//! is only ever read: the viewer never writes to it.
 
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use nagira_core::{CoreError, Source};
-use nagira_markdown::parse;
-use nagira_render::items;
+use nagira_core::CoreError;
 use nagira_ui::State;
 use rune::AppSpec;
 
@@ -54,16 +53,12 @@ fn file_arg() -> Option<PathBuf> {
 
 /// Loads `path` into display items. Reading only: the file on disk is never touched.
 fn open(path: &Path) -> Result<State, CoreError> {
-    let source = Source::load(path)?;
-    Ok(State::new(items(&parse(source.text()))))
+    Ok(State::new(nagira_ui::load_items(path)?))
 }
 
 /// The window title: the app name, plus the open file's name when there is one.
 fn title(path: Option<&Path>) -> String {
-    match path {
-        Some(path) => format!("Nagira — {}", path.display()),
-        None => "Nagira".to_string(),
-    }
+    nagira_ui::window_title(path)
 }
 
 #[cfg(test)]

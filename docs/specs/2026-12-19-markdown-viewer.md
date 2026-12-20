@@ -7,16 +7,15 @@ overview: read-only, one window, the Markdown source on disk is the only source 
 
 All acceptance items met on Windows: `cargo run -p nagira-desktop -- tests/fixtures/markdown/sample.md`
 opens and renders the fixture (verified by headless `--snap` PNG and a DPI-aware screen capture of the
-real window); 51 tests pass across the five crates; `cargo fmt` and `cargo clippy --all-targets
+real window); 58 tests pass across the five crates; `cargo fmt` and `cargo clippy --all-targets
 -- -D warnings` are clean. Content sits in a centered page column capped at 800 points, with light or
 dark theme following the system setting. Ctrl + mouse wheel zooms all text (headings, body, code and
 tables) in small 5% steps, clamped to 50%–300%, keeping the 1.45× line-height ratio; plain wheel still
 scrolls, Ctrl+wheel does not scroll, and Ctrl+Alt/Option+wheel stays an ordinary scroll. Notched wheels
 step once per notch and pixel-precise scrolling accumulates to whole notches (verified in headless
 Runtime tests and by real-window capture on Windows). UI text (headings, body, tables) uses the font
-stack
-`-apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, 'Ubuntu', 'Droid Sans', sans-serif`,
-while code stays monospace. Dark-theme text is softened to `#BBBEBF` to match the reference app, and
+stack `-apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, 'Ubuntu', 'Droid Sans',
+sans-serif`, while code stays monospace. Dark-theme text is softened to `#BBBEBF` to match the reference app, and
 all text uses a 1.45× line height (Rune's 1.25× default plus 0.20 extra spacing). Code blocks render
 in bordered cards whose text wraps inside the box; inline code renders as monospace chips with the
 code-card fill, border, padding and rounded corners, in prose rows and table cells alike. Single
@@ -41,8 +40,11 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
 
 ## What it does
 
-- Opens a `.md` file: path from the command line for now (the native file dialog arrives with
-  `nagira-platform`; see the plan).
+- Opens a Markdown file: path from the command line, or a file dropped onto the window (the native
+  file dialog arrives with `nagira-platform`; see the plan). A drop opens the first dropped file,
+  replacing the current document; the new document starts at its top and the title names it. A failed
+  load keeps the current document and title. There is no extension filter: like the command-line
+  path, any dropped file is opened as Markdown text.
 - Renders, from parse events keyed by source byte range: headings H1–H6, paragraphs, emphasis, strong,
   strikethrough, inline code, links, bullet and ordered lists (nested), block quotes, fenced code
   blocks, thematic breaks, GFM pipe tables and images as placeholders with alt text.
