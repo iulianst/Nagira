@@ -25,13 +25,16 @@ Answer the open risks before building on them. Each spike ends with a short writ
 The seven items under "First test version" in the project overview, in this order:
 
 1. Cargo workspace, toolchain, lints, release profile, `cargo-deny` config.
-2. `nagira-core`: byte-exact load, newtypes, encoding and line-ending detection.
-3. `nagira-markdown`: block tree from parse events, keyed by byte range.
-4. `nagira-render` and `nagira-ui`: render the supported elements, virtualized, light/dark theme.
-5. `nagira-platform`: document picker on mobile (the desktop file dialog is in `nagira-ui`).
-6. Round-trip corpus and 20k+ line stress document in `tests/fixtures/`.
-7. CI for fmt, clippy, tests, deny and builds of all five targets.
-8. Performance check: startup, RAM and scrolling on desktop and a mid-range phone.
+2. Localization foundation: `nagira-i18n`, with every visible string taken from an English catalog, the
+   system language choosing the catalog, and Rune's own menu words following it. It comes before the viewer
+   adds more text, because strings are harder to move later. See [the spec](../specs/2026-12-21-i18n.md).
+3. `nagira-core`: byte-exact load, newtypes, encoding and line-ending detection.
+4. `nagira-markdown`: block tree from parse events, keyed by byte range.
+5. `nagira-render` and `nagira-ui`: render the supported elements, virtualized, light/dark theme.
+6. `nagira-platform`: document picker on mobile (the desktop file dialog is in `nagira-ui`).
+7. Round-trip corpus and 20k+ line stress document in `tests/fixtures/`.
+8. CI for fmt, clippy, tests, deny and builds of all five targets.
+9. Performance check: startup, RAM and scrolling on desktop and a mid-range phone.
 
 ## M3: Live-preview editing
 
