@@ -27,7 +27,7 @@ The viewer must already respect this: it never writes to the file it displays.
 
 ## Enforcement
 
-- A golden corpus in `tests/fixtures/roundtrip/` (CommonMark/GFM spec examples, real READMEs, CRLF/BOM/mixed
+- A golden corpus in `tests/fixtures/roundtrip/` (syntax examples in the CommonMark and GFM categories, real docs, CRLF/BOM/mixed
   endings, front matter, raw HTML, malformed files, a 20k+ line stress document). Open → save must give
   identical bytes.
 - Edit-locality tests per editing command, plus property tests: random edits never touch bytes outside their
