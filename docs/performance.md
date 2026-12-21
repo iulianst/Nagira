@@ -54,3 +54,24 @@ Every budget is met on the dev PC for the desktop. The phone measurement is stil
 Checks that run with the change (`crates/ui` tests): the window holds the first rows at the top and the last rows
 after one frame of a jump to the end; Select All selects the whole document, including rows that are not built;
 the wheel, zoom anchoring and drop-to-top tests pass.
+
+## Android emulator (2026-12-21)
+
+Not a phone measurement. The emulator is an x86_64 image (Android 15, API 35, `sdk_gphone64_x86_64`) on an Intel
+Core Ultra 7 270K Plus, and it runs the host's CPU. A mid-range phone needs a physical device; that row stays open.
+
+Build: `rune android build -p nagira-android --abi x86_64 --features measure --release` (APK 39.5 MB). The harness runs
+at app start with the bundled stress document, and prints to logcat under tag `Rune`. A debug build of the same
+APK was run once and is not recorded: debug numbers do not compare with release.
+
+| Measure | Run 1 | Run 2 | Run 3 | Budget |
+| --- | --- | --- | --- | --- |
+| Load (parse and build the items) | 39.6 ms | 38.9 ms | 35.7 ms | not budgeted |
+| First frame, including setup | 56.1 ms | 58.3 ms | 55.9 ms | 500 ms |
+| Drawn idle frame, p50 / p95 | 0.02 / 0.19 ms | 0.03 / 0.34 ms | 0.02 / 0.06 ms | 1 ms |
+| Steady scroll, p50 / p95 | 0.61 / 1.20 ms | 0.60 / 1.11 ms | 0.59 / 1.03 ms | p95 8 ms |
+| Fling, p50 / p95 | 1.54 / 2.05 ms | 1.48 / 2.52 ms | 1.40 / 2.24 ms | not budgeted |
+| Peak memory (VmHWM) | 133.3 MB | 133.2 MB | 133.4 MB | 250 MB |
+
+Each run is a cold start: force-stop, clear logcat, launch. Every budget is met on the emulator with a wide margin.
+The desktop sections above use the same harness on the dev PC's own CPU, so the two compare in method, not in device.
