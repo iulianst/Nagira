@@ -15,6 +15,8 @@ mod dialog;
 mod document;
 mod edits;
 mod language;
+#[cfg(feature = "measure")]
+pub mod measure;
 mod mode;
 mod source;
 mod watch;
