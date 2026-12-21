@@ -780,9 +780,11 @@ fn file_item(s: &State, index: usize, listed: &Listed, t: &tok::Theme) -> El {
         .key(format!("file-{index}"))
         .w_full()
         .items_center()
-        .radius(PANEL_RADIUS)
+        .px(ITEM_PAD_X)
+        .py(ITEM_PAD_Y)
+        .radius(ITEM_RADIUS)
         .fill(if active {
-            t.hover
+            t.control_track
         } else {
             rune::Color::TRANSPARENT
         })
@@ -1244,6 +1246,12 @@ const CLOSE_FILE: &str = "close-file";
 const PANEL_ITEM_FONT: tok::TextStyle = tok::TextStyle::new(12.0, 400.0);
 /// Width of the fade at the end of a file name that is too long for the row, in points.
 const PANEL_FADE: f32 = 16.0;
+/// Space between a file row's name and the row's left and right edges, in points.
+const ITEM_PAD_X: f32 = 8.0;
+/// Space between a file row's name and the row's top and bottom edges, in points.
+const ITEM_PAD_Y: f32 = 4.0;
+/// Corner radius of a file row, in points: smaller than the panel's buttons.
+const ITEM_RADIUS: f32 = 3.0;
 /// Shortest scroll thumb, in points, so it stays easy to grab on a long document.
 const SCROLL_THUMB_MIN: f32 = 32.0;
 /// Width of the settings dialog, in points.

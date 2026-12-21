@@ -78,7 +78,8 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
   file that still exists is shown. A file that was deleted, renamed or moved stays in the list, struck
   through, until it is found again or closed. Its state is checked at startup, when it is opened, and when
   the shown file changes on disk; a file that is not shown is not rechecked while the app runs.
-- The file panel is one step darker than the window, and the shown file's row uses the hover color.
+- The file panel is one step darker than the window. The shown file's row has a gray fill (Rune's control
+  track color, visible in both appearances), padding around its name and a small corner radius.
 - Virtualized scrolling of large documents is the next step of M2, not part of this goal.
 
 ## Constraints
