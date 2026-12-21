@@ -41,7 +41,10 @@ fn the_display_items_cover_every_element_the_viewer_renders() {
     }
 
     for level in 1..=6 {
-        assert!(roles.contains(&Role::Heading(level)), "heading level {level}");
+        assert!(
+            roles.contains(&Role::Heading(level)),
+            "heading level {level}"
+        );
     }
     assert!(roles.contains(&Role::Paragraph));
     assert!(roles.contains(&Role::CodeBlock));
