@@ -1,7 +1,8 @@
 //! Nagira desktop: opens a Markdown file and renders it.
 //!
 //! `cargo run -p nagira-desktop -- <file.md>` opens the file; add `--snap out.png`
-//! after it to render one frame headless (no window), which is what CI can check. A
+//! after it to render one frame headless (no window), which is what CI can check. Release
+//! builds read `--snap` only with `--features tooling`. A
 //! file dropped onto the window opens it, replacing the current document. The shown
 //! file reloads when it changes on disk. The file is only ever read: the viewer never
 //! writes to it.

@@ -4,6 +4,10 @@ version = "0.0.1"
 edition = "2024"
 license = "MIT"
 
+[features]
+# Rune's developer flags (`--snap`, `--tree`, ...). Release builds ignore them unless this is on.
+tooling = ["rune/tooling"]
+
 [dependencies]
 nagira-core = { workspace = true }
 nagira-ui = { workspace = true }
