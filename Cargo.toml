@@ -17,3 +17,18 @@ nagira-i18n = { path = "crates/i18n" }
 nagira-markdown = { path = "crates/markdown" }
 nagira-render = { path = "crates/render" }
 nagira-ui = { path = "crates/ui" }
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Offsets are capped at u32 by nagira-core, and layout values are small, so these casts are exact in practice.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+# Exact float comparisons are intended for values the code sets itself: zoom steps and test sizes.
+float_cmp = "allow"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

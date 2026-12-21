@@ -16,3 +16,6 @@ rune = { workspace = true }
 
 [dev-dependencies]
 nagira-render = { workspace = true }
+
+[lints]
+workspace = true

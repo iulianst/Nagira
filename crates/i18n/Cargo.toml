@@ -8,3 +8,6 @@ license = "MIT"
 fluent-bundle = { workspace = true }
 sys-locale = { workspace = true }
 unic-langid = { workspace = true }
+
+[lints]
+workspace = true
