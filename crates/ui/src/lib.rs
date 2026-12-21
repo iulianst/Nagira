@@ -92,8 +92,10 @@ pub struct State {
     /// The app's config folder, where the settings and the open files are saved. `None` when the
     /// platform has none, so choices last only for this run.
     config_dir: Option<PathBuf>,
-    /// The language of the app's text, chosen at startup.
+    /// The language of the app's text: the one picked in the settings, else the system's.
     localizer: Arc<Localizer>,
+    /// The system's language tag, read at startup. `None` when the system reports none.
+    system_tag: Option<String>,
 }
 
 impl Default for State {
@@ -119,6 +121,7 @@ impl Default for State {
             settings: Settings::default(),
             config_dir: None,
             localizer: Arc::new(Localizer::for_locale(None)),
+            system_tag: None,
         }
     }
 }
@@ -312,18 +315,16 @@ enum Change {
 /// missing if it is no longer there. `path`, the file on the command line, joins the list and is
 /// shown. Without it, the most recently opened file that still exists is shown. The saved settings
 /// are loaded from `config_dir`, and the list is saved back there when `path` joins it. Reading
-/// only: no file on disk is written. The app's text is in `localizer`'s language, which also names
-/// Rune's own menu items.
+/// only: no file on disk is written. The app's text is in the language the settings pick, or else
+/// `system_tag`, the system's language. That language also names Rune's own menu items.
 pub fn startup(
     path: Option<&Path>,
     config_dir: Option<&Path>,
-    localizer: Localizer,
+    system_tag: Option<&str>,
 ) -> Result<State, CoreError> {
-    let localizer = Arc::new(localizer);
-    language::apply(&localizer);
     let mut s = State {
         config_dir: config_dir.map(Path::to_path_buf),
-        localizer,
+        system_tag: system_tag.map(str::to_owned),
         ..State::default()
     };
     if let Some(dir) = config_dir {
@@ -340,6 +341,7 @@ pub fn startup(
             Err(err) => eprintln!("nagira: {err}"),
         }
     }
+    use_language(&mut s);
     match path {
         Some(path) => {
             let loaded = load_file(path)?;
@@ -621,13 +623,30 @@ fn set_accent(s: &mut State, accent: Accent) {
     save_settings(s);
 }
 
+/// Makes the picked language the app's text, or the system's when none is picked. Rune's own menu
+/// words follow it.
+fn use_language(s: &mut State) {
+    let tag = s.settings.language.as_deref().or(s.system_tag.as_deref());
+    s.localizer = Arc::new(Localizer::for_locale(tag));
+    language::apply(&s.localizer);
+}
+
+/// Picks the app's language, or the system's with `None`. The text and the window title change at
+/// once, and the choice is saved.
+fn set_language(s: &mut State, tx: &mut Tx, language: Option<String>) {
+    s.settings.language = language;
+    use_language(s);
+    tx.set_title(window_title(s));
+    save_settings(s);
+}
+
 /// Saves the settings when there is a config folder. A failed save is reported; the choice still
 /// applies for this run.
 fn save_settings(s: &State) {
     let Some(dir) = &s.config_dir else {
         return;
     };
-    if let Err(err) = settings::save(&dir.join(SETTINGS_FILE), s.settings) {
+    if let Err(err) = settings::save(&dir.join(SETTINGS_FILE), &s.settings) {
         eprintln!("nagira: {err}");
     }
 }
@@ -767,7 +786,8 @@ fn settings_scrim(s: &State, t: &tok::Theme, dark: bool, system_accent: rune::Co
                 let color = accent_color(accent, dark, system_accent);
                 accent_swatch(localizer, accent, s.settings.accent, color, t)
             }),
-        ));
+        ))
+        .child(language_group(s, t, link));
     scrim("settings-scrim", card)
 }
 
@@ -789,6 +809,43 @@ fn setting_group(title: String, t: &tok::Theme, choices: impl Iterator<Item = El
         .child(row().w_full().gap(CHOICE_GAP).children(choices))
 }
 
+/// The language picker: the system's language first, then each language the app ships, one row
+/// each. The language in effect is filled with the accent.
+fn language_group(s: &State, t: &tok::Theme, link: rune::Color) -> El {
+    let current = s.settings.language.as_deref();
+    let system = choice(
+        "language-system".to_owned(),
+        s.localizer.text(Message::LanguageSystem),
+        current.is_none(),
+        link,
+        t,
+    )
+    .w_full()
+    .on_press(|s: &mut State, tx: &mut Tx| set_language(s, tx, None));
+    let shipped = nagira_i18n::languages().map(|language| {
+        choice(
+            format!("language-{}", language.tag),
+            language.name.to_owned(),
+            current == Some(language.tag),
+            link,
+            t,
+        )
+        .w_full()
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            set_language(s, tx, Some(language.tag.to_owned()))
+        })
+    });
+    col()
+        .w_full()
+        .gap(SETTINGS_GROUP_GAP)
+        .child(
+            text(s.localizer.text(Message::Language))
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
+        .children(std::iter::once(system).chain(shipped))
+}
+
 /// A theme choice: the one in effect is filled with the accent.
 fn theme_choice(
     localizer: &Localizer,
@@ -804,10 +861,12 @@ fn theme_choice(
         link,
         t,
     )
+    .grow(1.0)
     .on_press(move |s: &mut State| set_theme(s, mode))
 }
 
-/// A text button in the settings dialog, filled with the accent when it is the current choice.
+/// A text button in the settings dialog, filled with the accent when it is the current choice. The
+/// caller sets its width.
 fn choice(key: String, label: String, selected: bool, link: rune::Color, t: &tok::Theme) -> El {
     let (fill, ink) = if selected {
         (link, rune::Color::WHITE)
@@ -819,7 +878,6 @@ fn choice(key: String, label: String, selected: bool, link: rune::Color, t: &tok
         .label(label.clone())
         .focusable(true)
         .cursor(Cursor::Pointer)
-        .grow(1.0)
         .h(CHOICE_HEIGHT)
         .radius(PANEL_RADIUS)
         .center()
@@ -2718,7 +2776,7 @@ mod tests {
 
     /// State with `path` open, with no config folder, so nothing is saved or restored.
     pub(super) fn opened(path: &Path) -> State {
-        startup(Some(path), None, Localizer::for_locale(None)).expect("opens")
+        startup(Some(path), None, None).expect("opens")
     }
 
     #[test]
@@ -2797,7 +2855,7 @@ mod tests {
             },
         ];
         open_files::save(&config.join(OPEN_FILES_FILE), &saved).expect("saves");
-        let s = startup(None, Some(&config), Localizer::for_locale(None)).expect("starts");
+        let s = startup(None, Some(&config), None).expect("starts");
         let paths: Vec<&Path> = s.files.iter().map(|l| l.file.path.as_path()).collect();
         assert_eq!(
             paths,
@@ -3167,6 +3225,76 @@ mod tests {
         while frames < 240 && rt.frame(1.0 / 120.0) {
             frames += 1;
         }
+    }
+
+    #[test]
+    fn the_language_picker_lists_the_system_and_each_shipped_language() {
+        let mut rt = Runtime::new(State::default(), view, (900.0, 700.0), env());
+        rt.frame(0.0);
+        click(&mut rt, "settings-button");
+        assert!(rt.find("language-system").is_some());
+        for language in nagira_i18n::languages() {
+            let key = format!("language-{}", language.tag);
+            assert!(rt.find(&key).is_some(), "{key} is in the picker");
+            assert!(has_text(&rt, language.name), "{} is named", language.name);
+        }
+    }
+
+    #[test]
+    fn picking_a_language_changes_the_text_and_is_saved() {
+        let dir = config_folder("picked-language");
+        let mut rt = Runtime::new(State::default(), view, (900.0, 700.0), env());
+        rt.state.config_dir = Some(dir.clone());
+        rt.frame(0.0);
+        click(&mut rt, "settings-button");
+        click(&mut rt, "language-fr-FR");
+        assert_eq!(rt.state.localizer.tag(), "fr-FR");
+        assert!(has_text(&rt, "Paramètres"), "the dialog is in French");
+        assert_eq!(
+            settings::load(&dir.join(SETTINGS_FILE))
+                .expect("settings load")
+                .language
+                .as_deref(),
+            Some("fr-FR")
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn system_default_follows_the_system_again() {
+        let dir = config_folder("system-language");
+        let mut rt = Runtime::new(State::default(), view, (900.0, 700.0), env());
+        rt.state.config_dir = Some(dir.clone());
+        rt.state.system_tag = Some("fr-CA".to_owned());
+        rt.frame(0.0);
+        click(&mut rt, "settings-button");
+        click(&mut rt, "language-es-ES");
+        assert_eq!(rt.state.localizer.tag(), "es-ES");
+        click(&mut rt, "language-system");
+        assert_eq!(rt.state.localizer.tag(), "fr-FR");
+        assert_eq!(rt.state.settings.language, None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_saved_language_wins_over_the_system_language_at_start() {
+        let config = config_folder("saved-language");
+        let saved = Settings {
+            language: Some("es-ES".to_owned()),
+            ..Settings::default()
+        };
+        settings::save(&config.join(SETTINGS_FILE), &saved).expect("saves");
+        let s = startup(None, Some(&config), Some("fr-FR")).expect("starts");
+        assert_eq!(s.localizer.tag(), "es-ES");
+        let _ = fs::remove_dir_all(&config);
+    }
+
+    #[test]
+    fn the_system_language_is_used_when_none_is_saved() {
+        let s = startup(None, None, Some("fr-CA")).expect("starts");
+        assert_eq!(s.localizer.tag(), "fr-FR");
+        let s = startup(None, None, None).expect("starts");
+        assert_eq!(s.localizer.tag(), "en-US");
     }
 }
 

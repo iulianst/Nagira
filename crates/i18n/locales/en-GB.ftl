@@ -1,0 +1,52 @@
+# Nagira's British English messages. Each id is the `Message` variant's id in
+# crates/i18n/src/lib.rs. Every catalog must define every id; the tests check it.
+
+save = Save
+discard = Discard
+overwrite = Overwrite
+reload-from-disk = Reload from disk
+cancel = Cancel
+unsaved-question = Save the changes to { $name }?
+changed-question = { $name } changed on disk while it has unsaved edits.
+
+mode-read = Read
+mode-source = Source Edit
+mode-edit = Edit (WYSIWYG)
+mode-button = Mode: { $mode }
+
+window-title = Nagira — { $path }
+
+settings = Settings
+close-settings = Close settings
+theme = Theme
+accent = Accent
+theme-light = Light
+theme-auto = Auto
+theme-dark = Dark
+accent-system = System
+accent-blue = Blue
+accent-purple = Purple
+accent-pink = Pink
+accent-orange = Orange
+accent-green = Green
+accent-graphite = Graphite
+accent-label = { $accent } accent
+
+hide-file-panel = Hide file panel
+show-file-panel = Show file panel
+open-file = Open file
+unsaved-changes = Unsaved changes
+
+cut = Cut
+copy = Copy
+paste = Paste
+select-all = Select All
+undo = Undo
+redo = Redo
+close = Close
+minimize = Minimise
+maximize = Maximise
+restore = Restore
+
+language = Language
+language-system = System default

@@ -1,5 +1,6 @@
-//! The app's settings: the theme mode and the accent colour. They are stored as plain text, one
-//! `key = value` line per setting. A missing file or a damaged line leaves the defaults in place.
+//! The app's settings: the theme mode, the accent colour and the language. They are stored as plain
+//! text, one `key = value` line per setting. A missing file or a damaged line leaves the defaults in
+//! place.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -77,20 +78,26 @@ impl Accent {
     }
 }
 
+/// The value that makes the app follow the system's language.
+const SYSTEM_LANGUAGE: &str = "system";
+
 /// Every setting the app keeps.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
     pub theme: ThemeMode,
     pub accent: Accent,
+    /// The language tag the user picked, such as `fr-FR`. `None` follows the system's language.
+    pub language: Option<String>,
 }
 
 impl Settings {
     /// The text form: one `key = value` line per setting.
-    pub fn to_text(self) -> String {
+    pub fn to_text(&self) -> String {
         format!(
-            "theme = {}\naccent = {}\n",
+            "theme = {}\naccent = {}\nlanguage = {}\n",
             self.theme.name(),
-            self.accent.name()
+            self.accent.name(),
+            self.language.as_deref().unwrap_or(SYSTEM_LANGUAGE)
         )
     }
 
@@ -106,6 +113,11 @@ impl Settings {
             match key.trim() {
                 "theme" => settings.theme = ThemeMode::from_name(value).unwrap_or(settings.theme),
                 "accent" => settings.accent = Accent::from_name(value).unwrap_or(settings.accent),
+                "language" => match value {
+                    "" => {}
+                    SYSTEM_LANGUAGE => settings.language = None,
+                    tag => settings.language = Some(tag.to_owned()),
+                },
                 _ => {}
             }
         }
@@ -126,7 +138,7 @@ pub fn load(path: &Path) -> Result<Settings, CoreError> {
 }
 
 /// Writes `settings` to `path`, creating its folder first if needed.
-pub fn save(path: &Path, settings: Settings) -> Result<(), CoreError> {
+pub fn save(path: &Path, settings: &Settings) -> Result<(), CoreError> {
     let write = || -> std::io::Result<()> {
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
@@ -154,8 +166,23 @@ mod tests {
         let settings = Settings {
             theme: ThemeMode::Dark,
             accent: Accent::Pink,
+            language: Some("fr-FR".to_owned()),
         };
         assert_eq!(Settings::from_text(&settings.to_text()), settings);
+        let system = Settings::default();
+        assert_eq!(Settings::from_text(&system.to_text()), system);
+    }
+
+    #[test]
+    fn the_language_is_a_tag_or_the_system() {
+        assert_eq!(
+            Settings::from_text("language = fr-FR\n")
+                .language
+                .as_deref(),
+            Some("fr-FR")
+        );
+        assert_eq!(Settings::from_text("language = system\n").language, None);
+        assert_eq!(Settings::from_text("language =\n").language, None);
     }
 
     #[test]
@@ -166,6 +193,7 @@ mod tests {
             Settings {
                 theme: ThemeMode::Auto,
                 accent: Accent::Pink,
+                language: None,
             }
         );
     }
@@ -188,8 +216,9 @@ mod tests {
         let settings = Settings {
             theme: ThemeMode::Light,
             accent: Accent::Graphite,
+            language: Some("es-ES".to_owned()),
         };
-        save(&path, settings).expect("saves");
+        save(&path, &settings).expect("saves");
         assert_eq!(load(&path).expect("loads"), settings);
     }
 }

@@ -37,6 +37,8 @@ pub enum Message {
     AccentGreen,
     AccentGraphite,
     AccentLabel,
+    Language,
+    LanguageSystem,
     HideFilePanel,
     ShowFilePanel,
     OpenFile,
@@ -55,7 +57,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 43] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -83,6 +85,8 @@ impl Message {
         Self::AccentGreen,
         Self::AccentGraphite,
         Self::AccentLabel,
+        Self::Language,
+        Self::LanguageSystem,
         Self::HideFilePanel,
         Self::ShowFilePanel,
         Self::OpenFile,
@@ -129,6 +133,8 @@ impl Message {
             Self::AccentGreen => "accent-green",
             Self::AccentGraphite => "accent-graphite",
             Self::AccentLabel => "accent-label",
+            Self::Language => "language",
+            Self::LanguageSystem => "language-system",
             Self::HideFilePanel => "hide-file-panel",
             Self::ShowFilePanel => "show-file-panel",
             Self::OpenFile => "open-file",
@@ -163,15 +169,34 @@ struct Catalog {
     source: &'static str,
 }
 
-/// The source catalog. Every other catalog must define the same messages.
+/// The source catalog, American English. Every other catalog must define the same messages, and it
+/// is the text shown when no catalog matches the language.
 const ENGLISH: Catalog = Catalog {
-    tag: "en",
-    name: "English",
-    source: include_str!("../locales/en.ftl"),
+    tag: "en-US",
+    name: "English (United States)",
+    source: include_str!("../locales/en-US.ftl"),
 };
 
-/// The catalogs the app ships with.
-const CATALOGS: &[Catalog] = &[ENGLISH];
+const ENGLISH_UK: Catalog = Catalog {
+    tag: "en-GB",
+    name: "English (United Kingdom)",
+    source: include_str!("../locales/en-GB.ftl"),
+};
+
+const SPANISH: Catalog = Catalog {
+    tag: "es-ES",
+    name: "Español (España)",
+    source: include_str!("../locales/es-ES.ftl"),
+};
+
+const FRENCH: Catalog = Catalog {
+    tag: "fr-FR",
+    name: "Français (France)",
+    source: include_str!("../locales/fr-FR.ftl"),
+};
+
+/// The catalogs the app ships with, in the order a language picker lists them.
+const CATALOGS: &[Catalog] = &[ENGLISH, ENGLISH_UK, SPANISH, FRENCH];
 
 /// Every language the app ships a catalog for, in the order of the catalogs, for a language picker.
 pub fn languages() -> impl Iterator<Item = Language> {
@@ -181,15 +206,33 @@ pub fn languages() -> impl Iterator<Item = Language> {
     })
 }
 
-/// The catalog for the language `tag` (BCP 47, such as `de-DE`): the first one whose language
-/// matches its primary subtag, else `fallback`.
+/// The system's language tag, as the operating system reports it, if it reports one.
+pub fn system_locale() -> Option<String> {
+    sys_locale::get_locale()
+}
+
+/// The primary language subtag of a tag: `fr` for `fr-CA`.
+fn primary_subtag(tag: &str) -> &str {
+    tag.split('-').next().unwrap_or_default()
+}
+
+/// The catalog for the language `tag` (BCP 47, such as `fr-CA`, with `-` or `_`). A catalog whose
+/// tag matches exactly wins. Otherwise the first catalog with the same primary subtag does, so
+/// `fr-CA` gives `fr-FR`. Otherwise `fallback`.
 fn pick<'a>(catalogs: &'a [Catalog], fallback: &'a Catalog, tag: Option<&str>) -> &'a Catalog {
-    let language = tag
-        .and_then(|tag| tag.split(['-', '_']).next())
-        .unwrap_or_default();
+    let Some(tag) = tag else {
+        return fallback;
+    };
+    let tag = tag.replace('_', "-");
+    let primary = primary_subtag(&tag);
     catalogs
         .iter()
-        .find(|catalog| catalog.tag.eq_ignore_ascii_case(language))
+        .find(|catalog| catalog.tag.eq_ignore_ascii_case(&tag))
+        .or_else(|| {
+            catalogs
+                .iter()
+                .find(|catalog| primary_subtag(catalog.tag).eq_ignore_ascii_case(primary))
+        })
         .unwrap_or(fallback)
 }
 
@@ -211,12 +254,7 @@ impl Localizer {
         Self::from_catalog(pick(CATALOGS, &ENGLISH, tag))
     }
 
-    /// The messages for the system's language, read once at startup.
-    pub fn for_system() -> Self {
-        Self::for_locale(sys_locale::get_locale().as_deref())
-    }
-
-    /// The tag of the language in use, such as `en`.
+    /// The tag of the catalog in use, such as `en-US`.
     pub fn tag(&self) -> &'static str {
         self.tag
     }
@@ -340,8 +378,8 @@ mod tests {
 
     #[test]
     fn a_language_without_a_catalog_shows_english() {
-        assert_eq!(Localizer::for_locale(Some("fr-FR")).tag(), "en");
-        assert_eq!(Localizer::for_locale(None).tag(), "en");
+        assert_eq!(Localizer::for_locale(Some("de-DE")).tag(), "en-US");
+        assert_eq!(Localizer::for_locale(None).tag(), "en-US");
     }
 
     #[test]
@@ -350,8 +388,17 @@ mod tests {
         for tag in ["de", "de-DE", "de_AT", "DE-ch"] {
             assert_eq!(pick(&catalogs, &ENGLISH, Some(tag)).tag, "de", "{tag}");
         }
-        assert_eq!(pick(&catalogs, &ENGLISH, Some("en-US")).tag, "en");
-        assert_eq!(pick(&catalogs, &ENGLISH, None).tag, "en");
+        assert_eq!(pick(&catalogs, &ENGLISH, Some("en-US")).tag, "en-US");
+        assert_eq!(pick(&catalogs, &ENGLISH, None).tag, "en-US");
+    }
+
+    #[test]
+    fn an_exact_tag_beats_the_primary_subtag() {
+        assert_eq!(Localizer::for_locale(Some("en-GB")).tag(), "en-GB");
+        assert_eq!(Localizer::for_locale(Some("en_gb")).tag(), "en-GB");
+        assert_eq!(Localizer::for_locale(Some("en-AU")).tag(), "en-US");
+        assert_eq!(Localizer::for_locale(Some("fr-CA")).tag(), "fr-FR");
+        assert_eq!(Localizer::for_locale(Some("es-MX")).tag(), "es-ES");
     }
 
     #[test]
@@ -359,6 +406,8 @@ mod tests {
         let german = Localizer::from_catalog(&GERMAN);
         assert_eq!(german.tag(), "de");
         assert_eq!(german.text(Message::Save), "Speichern");
+        let french = Localizer::for_locale(Some("fr-FR"));
+        assert_eq!(french.text(Message::Settings), "Paramètres");
     }
 
     #[test]
@@ -379,17 +428,19 @@ mod tests {
     }
 
     #[test]
-    fn the_english_catalog_is_listed_with_its_name() {
-        assert!(languages().any(|language| language
-            == Language {
-                tag: "en",
-                name: "English"
-            }));
+    fn the_english_catalog_is_listed_first_with_its_name() {
+        assert_eq!(
+            languages().next(),
+            Some(Language {
+                tag: "en-US",
+                name: "English (United States)"
+            })
+        );
     }
 
     #[test]
     fn the_system_language_gives_a_shipped_catalog() {
-        let system = Localizer::for_system();
+        let system = Localizer::for_locale(system_locale().as_deref());
         assert!(CATALOGS.iter().any(|catalog| catalog.tag == system.tag()));
     }
 }

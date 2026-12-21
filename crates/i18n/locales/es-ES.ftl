@@ -1,0 +1,52 @@
+# Mensajes de Nagira en español (España). Cada id es el id de la variante de `Message` en
+# crates/i18n/src/lib.rs. Todos los catálogos deben definir todos los ids; los tests lo comprueban.
+
+save = Guardar
+discard = Descartar
+overwrite = Sobrescribir
+reload-from-disk = Volver a cargar desde el disco
+cancel = Cancelar
+unsaved-question = ¿Guardar los cambios en { $name }?
+changed-question = { $name } ha cambiado en el disco mientras tenía cambios sin guardar.
+
+mode-read = Lectura
+mode-source = Edición de código fuente
+mode-edit = Edición (WYSIWYG)
+mode-button = Modo: { $mode }
+
+window-title = Nagira — { $path }
+
+settings = Ajustes
+close-settings = Cerrar ajustes
+theme = Tema
+accent = Color de énfasis
+theme-light = Claro
+theme-auto = Automático
+theme-dark = Oscuro
+accent-system = Sistema
+accent-blue = Azul
+accent-purple = Morado
+accent-pink = Rosa
+accent-orange = Naranja
+accent-green = Verde
+accent-graphite = Grafito
+accent-label = Color de énfasis: { $accent }
+
+hide-file-panel = Ocultar panel de archivos
+show-file-panel = Mostrar panel de archivos
+open-file = Abrir archivo
+unsaved-changes = Cambios sin guardar
+
+cut = Cortar
+copy = Copiar
+paste = Pegar
+select-all = Seleccionar todo
+undo = Deshacer
+redo = Rehacer
+close = Cerrar
+minimize = Minimizar
+maximize = Maximizar
+restore = Restaurar
+
+language = Idioma
+language-system = Predeterminado del sistema

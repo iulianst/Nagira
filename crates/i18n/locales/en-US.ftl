@@ -47,3 +47,6 @@ close = Close
 minimize = Minimize
 maximize = Maximize
 restore = Restore
+
+language = Language
+language-system = System default

@@ -113,6 +113,7 @@ pub fn prompt_scrim(s: &State, prompt: &Prompt, t: &tok::Theme, link: rune::Colo
             link,
             t,
         )
+        .grow(1.0)
         .on_press(move |s: &mut State, tx: &mut Tx| edits::answer(s, tx, answer))
     });
     let card = col()
