@@ -1,0 +1,19 @@
+[package]
+name = "math-render-spike"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+
+[features]
+default = ["svg"]
+# Parser and layout only: the display list is what a Rune painter would consume.
+ratex = ["dep:ratex-parser", "dep:ratex-layout"]
+svg = ["ratex", "dep:ratex-svg"]
+# Writes one PNG per formula, with glyph outlines from the KaTeX fonts, for a visual check.
+png = ["svg", "dep:resvg", "ratex-svg/embed-fonts"]
+
+[dependencies]
+ratex-parser = { version = "0.1.16", optional = true }
+ratex-layout = { version = "0.1.16", optional = true }
+ratex-svg = { version = "0.1.16", optional = true }
+resvg = { version = "0.51.0", optional = true }
