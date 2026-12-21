@@ -298,6 +298,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = cx.system_dark();
     let t = theme(dark);
     let link = cx.accent();
+    let selection = cx.selection_color();
     let scale = s.font_scale();
     let mut root = row()
         .key("app")
@@ -309,7 +310,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_drop_files(drop_open);
     root = root.child(toggle_col(s, &t));
     if s.panel_open {
-        root = root.child(panel_col(s, &t));
+        root = root.child(panel_col(s, &t, selection));
     }
     root.child(doc_area(s, &t, link, scale))
 }
@@ -331,7 +332,7 @@ fn toggle_col(s: &State, t: &tok::Theme) -> El {
 }
 
 /// The left panel: a toolbar with the open button over the scrollable list of open files.
-fn panel_col(s: &State, t: &tok::Theme) -> El {
+fn panel_col(s: &State, t: &tok::Theme, selection: rune::Color) -> El {
     col()
         .key("panel")
         .w(PANEL_WIDTH)
@@ -339,7 +340,7 @@ fn panel_col(s: &State, t: &tok::Theme) -> El {
         .fill(t.card)
         .border_sides([0.0, 1.0, 0.0, 0.0], t.separator)
         .child(panel_toolbar(t))
-        .child(file_list(s, t))
+        .child(file_list(s, t, selection))
 }
 
 /// The panel toolbar: the open-file button.
@@ -354,7 +355,7 @@ fn panel_toolbar(t: &tok::Theme) -> El {
 }
 
 /// The scrollable list of open files.
-fn file_list(s: &State, t: &tok::Theme) -> El {
+fn file_list(s: &State, t: &tok::Theme, selection: rune::Color) -> El {
     col()
         .key("file-list")
         .w_full()
@@ -370,13 +371,13 @@ fn file_list(s: &State, t: &tok::Theme) -> El {
             s.files
                 .iter()
                 .enumerate()
-                .map(|(index, path)| file_item(s, index, path, t)),
+                .map(|(index, path)| file_item(s, index, path, t, selection)),
         )
 }
 
 /// One file row in the panel: the name, which shows the file when pressed, and the close button.
 /// The close button is a child of the row, so its press closes the file without also showing it.
-fn file_item(s: &State, index: usize, path: &Path, t: &tok::Theme) -> El {
+fn file_item(s: &State, index: usize, path: &Path, t: &tok::Theme, selection: rune::Color) -> El {
     let active = s.active == Some(index);
     let name = file_name(path);
     let close_label = format!("Close {name}");
@@ -386,7 +387,7 @@ fn file_item(s: &State, index: usize, path: &Path, t: &tok::Theme) -> El {
         .items_center()
         .radius(PANEL_RADIUS)
         .fill(if active {
-            t.hover
+            selection
         } else {
             rune::Color::TRANSPARENT
         })
