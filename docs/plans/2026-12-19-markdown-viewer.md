@@ -28,8 +28,10 @@ Architecture: [docs/architecture.md](../architecture.md). Each step ends green: 
   the command line, a drop (first file wins) or the panel's open button (Rune's OS file dialog,
   `native-file-dialog` feature). Each opened file joins a left file panel: pressing a row shows it,
   its X button closes it, and a chevron button toggles the panel. Shown files start at their top and
-  name the window. `nagira-ui` owns the one loading path (`load_items`) and the title format
-  (`window_title`).
+  name the window. The shown file reloads when it changes on disk: a watcher thread (`notify`, which
+  uses the OS change notifications) reads and parses it once it has been quiet for 150 ms, and the
+  app shows it on its next poll. `nagira-ui` owns the one loading path (`load_items`), the watcher
+  and the title format (`window_title`).
 - `apps/desktop`: wiring only — read argv path, load, parse, render, run.
 
 ## 2. Tests (this step)

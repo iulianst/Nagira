@@ -4,11 +4,14 @@
 //! theme following the system setting. Most items are one text element or a rule; a code block is
 //! a bordered card and a table is a grid of aligned cells. The scrolling viewport lays them out,
 //! Ctrl + mouse wheel zooms the text in small steps, and dropping a file onto the window opens it,
-//! replacing the current document.
+//! replacing the current document. The shown file reloads when it changes on disk.
 
 #![forbid(unsafe_code)]
 
+mod watch;
+
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use nagira_core::{CoreError, Source};
 use nagira_markdown::parse;
@@ -17,8 +20,9 @@ use rune::el::{Align, GridTrack};
 use rune::tok::{self, type_};
 use rune::{
     Cursor, Cx, El, FileDialogOptions, Icon, MagnifyEvent, ScrollPos, ScrollSpec, SpanBox, Tx,
-    WheelEvent, col, el, icon, row, text,
+    Waker, WheelEvent, col, el, icon, row, text,
 };
+use watch::Watch;
 
 /// The view state: the list of open files, the document being shown, and the text zoom.
 #[derive(Clone, Debug)]
@@ -31,6 +35,10 @@ pub struct State {
     active: Option<usize>,
     /// Whether the left panel is shown.
     panel_open: bool,
+    /// Reloads the shown file when it changes on disk. Started by [`setup`]; `None` until then.
+    watch: Option<Watch>,
+    /// The latest reload the watcher thread has read, waiting for the UI thread to show it.
+    reloads: Arc<Mutex<Option<Reload>>>,
     /// Text zoom in whole steps of [`FONT_ZOOM_STEP`]; 0 is the default size.
     font_steps: i32,
     /// Wheel notches not yet enough for a whole font step.
@@ -49,6 +57,8 @@ impl Default for State {
             files: Vec::new(),
             active: None,
             panel_open: true,
+            watch: None,
+            reloads: Arc::default(),
             font_steps: 0,
             pending_notches: 0.0,
             scroll_y: 0.0,
@@ -75,6 +85,13 @@ impl State {
             active: Some(0),
             ..Self::default()
         })
+    }
+
+    /// The path of the shown document, or `None` when nothing is open.
+    fn active_path(&self) -> Option<&Path> {
+        self.active
+            .and_then(|i| self.files.get(i))
+            .map(PathBuf::as_path)
     }
 
     /// Font scale for the text zoom: 1.0 at the default size.
@@ -115,6 +132,63 @@ pub fn window_title(path: Option<&Path>) -> String {
     }
 }
 
+/// A shown file that changed on disk and was read again, on its way to the UI thread.
+#[derive(Debug)]
+struct Reload {
+    path: PathBuf,
+    items: Vec<Item>,
+}
+
+/// Starts watching the shown file. The app calls this once, at startup, with its waker. When the
+/// file changes, the watcher thread reads and parses it, and wakes the app so [`poll`] shows it.
+pub fn setup(s: &mut State, wake: Waker) {
+    let reloads = s.reloads.clone();
+    let watch = Watch::spawn(move |path| match load_items(path) {
+        Ok(items) => {
+            if let Ok(mut slot) = reloads.lock() {
+                *slot = Some(Reload {
+                    path: path.to_path_buf(),
+                    items,
+                });
+                wake();
+            }
+        }
+        Err(err) => eprintln!("nagira: {err}"),
+    });
+    match watch {
+        Ok(watch) => {
+            watch.target(s.active_path());
+            s.watch = Some(watch);
+        }
+        Err(err) => eprintln!("nagira: cannot watch files for changes: {err}"),
+    }
+}
+
+/// Shows a changed file that the watcher thread has read. Runs on the UI thread at each app poll.
+pub fn poll(s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
+    apply_pending(s)
+}
+
+/// Takes the pending reload, if any, and shows it when it is still the shown file. A reload of a
+/// file that is no longer shown is dropped. Scroll and zoom are kept, since the same file is shown.
+fn apply_pending(s: &mut State) -> bool {
+    let Some(reload) = s.reloads.lock().ok().and_then(|mut slot| slot.take()) else {
+        return false;
+    };
+    if s.active_path() != Some(reload.path.as_path()) {
+        return false;
+    }
+    s.items = reload.items;
+    true
+}
+
+/// Points the watcher at the shown file, after the shown file changes.
+fn watch_shown(s: &State) {
+    if let Some(watch) = &s.watch {
+        watch.target(s.active_path());
+    }
+}
+
 /// Opens the first file dropped on the window: it joins the list and is shown. A failed load
 /// keeps the current document and title. The dropped file is only ever read.
 fn drop_open(s: &mut State, files: &[PathBuf], tx: &mut rune::Tx) {
@@ -149,6 +223,7 @@ fn open_path(s: &mut State, path: PathBuf, tx: &mut Tx) {
             let i = s.files.len() - 1;
             s.items = items;
             s.active = Some(i);
+            watch_shown(s);
             // Rune keeps the scroll offset when the items change; a newly shown document starts
             // at its top, as one opened from the command line does.
             tx.scroll_to_y("doc", 0.0);
@@ -167,6 +242,7 @@ fn show_file(s: &mut State, tx: &mut Tx, index: usize) {
         Ok(items) => {
             s.items = items;
             s.active = Some(index);
+            watch_shown(s);
             tx.scroll_to_y("doc", 0.0);
             tx.set_title(window_title(Some(path.as_path())));
         }
@@ -184,6 +260,7 @@ fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
     s.files.remove(index);
     if s.files.is_empty() {
         s.active = None;
+        watch_shown(s);
         s.items.clear();
         tx.set_title(window_title(None));
         tx.scroll_to_y("doc", 0.0);
@@ -809,6 +886,9 @@ mod tests {
     use super::*;
     use nagira_markdown::parse;
     use rune::{Env, Mods, Runtime};
+    use std::fs;
+    use std::thread;
+    use std::time::{Duration, Instant};
 
     fn state_of(markdown: &str) -> State {
         State::new(nagira_render::items(&parse(markdown)))
@@ -1782,6 +1862,81 @@ mod tests {
         settle(&mut rt);
         assert_eq!(panel_files(&rt), ["sample.md"]);
         assert!(has_text(&rt, "Nagira sample"));
+    }
+
+    /// A copy of the sample document in a folder unique to `name`, so a test can change it.
+    fn scratch_copy(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("nagira-ui-{}-{name}", std::process::id()));
+        fs::create_dir_all(&dir).expect("scratch folder");
+        let file = dir.join("sample.md");
+        fs::copy(fixture(), &file).expect("copy the sample");
+        file
+    }
+
+    /// Saves `file` with new content until the watcher's reload of it is shown. The watch starts
+    /// asynchronously, so each save is repeated a second later in case it landed before the watch.
+    fn save_until_shown(s: &mut State, file: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut next_save = Instant::now();
+        let mut n = 0;
+        while !apply_pending(s) {
+            assert!(Instant::now() < deadline, "the saved file was not shown");
+            if Instant::now() >= next_save {
+                n += 1;
+                fs::write(file, format!("# Saved {n}\n\nFirst\n\nSecond\n")).expect("save");
+                next_save = Instant::now() + Duration::from_secs(1);
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_saved_file_is_shown_again() {
+        let file = scratch_copy("saved");
+        let mut s = State::open_file(&file).expect("opens");
+        let before = s.items.len();
+        let wake: Waker = Arc::new(|| {});
+        setup(&mut s, wake);
+        save_until_shown(&mut s, &file);
+        assert_ne!(s.items.len(), before);
+        assert_eq!(s.items.len(), load_items(&file).expect("loads").len());
+    }
+
+    #[test]
+    fn the_watch_follows_the_shown_file() {
+        let first = scratch_copy("follows");
+        let second_file = first.with_file_name("notes.md");
+        fs::copy(second(), &second_file).expect("copy the second file");
+        let mut rt = Runtime::new(
+            State::open_file(&first).expect("opens"),
+            view,
+            (900.0, 600.0),
+            env(),
+        );
+        rt.frame(0.0);
+        let wake: Waker = Arc::new(|| {});
+        setup(&mut rt.state, wake);
+        rt.drop_files(vec![second_file.clone()], Some((400.0, 300.0)));
+        settle(&mut rt);
+        assert_eq!(rt.state.active, Some(1));
+        save_until_shown(&mut rt.state, &second_file);
+        assert_eq!(
+            rt.state.items.len(),
+            load_items(&second_file).expect("loads").len()
+        );
+    }
+
+    #[test]
+    fn a_reload_of_a_file_no_longer_shown_is_dropped() {
+        let mut s = State::open_file(&fixture()).expect("opens");
+        let before = s.items.len();
+        *s.reloads.lock().expect("not poisoned") = Some(Reload {
+            path: second(),
+            items: Vec::new(),
+        });
+        assert!(!apply_pending(&mut s));
+        assert_eq!(s.items.len(), before);
+        assert!(s.reloads.lock().expect("not poisoned").is_none());
     }
 
     /// Runs frames until Rune's colour crossfade and entrance tracks land.

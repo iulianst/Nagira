@@ -53,6 +53,10 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
   (X icon, at the row's right) removes it from the list. Closing the shown file shows a neighbour;
   closing the last file empties the document and resets the title to the app name. The panel is
   shown by default.
+- The shown file reloads when it changes on disk, for example when an editor saves it. The new
+  content replaces the document after the file has been quiet for 150 ms, and keeps the scroll
+  position and zoom. A file that can't be read keeps the current document. Only the shown file is
+  watched; a file in the list is read again when it is shown. The viewer never writes the file.
 - Renders, from parse events keyed by source byte range: headings H1–H6, paragraphs, emphasis, strong,
   strikethrough, inline code, links, bullet and ordered lists (nested), block quotes, fenced code
   blocks, thematic breaks, GFM pipe tables and images as placeholders with alt text.

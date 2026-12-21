@@ -33,7 +33,8 @@ same bytes, and an edit changes only the bytes it has to. Rules and tests are in
 | Math | **Open question** | Needs a Rust math layout/rendering option. Evaluate early |
 | Spellcheck | `rune-spell` / Hunspell (Rune's `hunspell` feature) | |
 | Accessibility | `rune-a11y` | |
-| File watching | `notify` (or `rune-fs-watch`) | Desktop. Reload when the file changes on disk; never silently overwrite external changes |
+| File dialog | Rune's `native-file-dialog` feature (`Tx::open_file`) | Desktop OS dialog; the answer arrives on a later frame. Mobile document pickers come later |
+| File watching | `notify` 9 | Watches the shown file's folder through the native backends on all five targets (inotify, ReadDirectoryChangesW, FSEvents, kqueue). Rune's `rune-fs-watch` was not used: it polls on macOS and mobile, which would cost CPU while idle. Reload when the file changes on disk; never silently overwrite external changes |
 | Workspace search | `ignore` + `grep` crates | |
 | Allocator | `mimalloc` | |
 

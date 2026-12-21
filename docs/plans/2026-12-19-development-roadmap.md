@@ -49,7 +49,7 @@ Find/replace, spellcheck, accessibility, keyboard shortcuts, touch selection on 
 
 ## M6: Workspace
 
-Folder view, file watching, workspace search, recent files.
+Folder view, folder watching, workspace search, recent files.
 
 ## M7: Hardening and release
 

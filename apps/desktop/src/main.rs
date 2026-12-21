@@ -2,8 +2,9 @@
 //!
 //! `cargo run -p nagira-desktop -- <file.md>` opens the file; add `--snap out.png`
 //! after it to render one frame headless (no window), which is what CI can check. A
-//! file dropped onto the window opens it, replacing the current document. The file
-//! is only ever read: the viewer never writes to it.
+//! file dropped onto the window opens it, replacing the current document. The shown
+//! file reloads when it changes on disk. The file is only ever read: the viewer never
+//! writes to it.
 
 #![forbid(unsafe_code)]
 
@@ -12,7 +13,7 @@ use std::sync::OnceLock;
 
 use nagira_core::CoreError;
 use nagira_ui::State;
-use rune::AppSpec;
+use rune::{App, AppSpec};
 
 /// The state `main` loads before `rune::run`; `init` hands it to the first frame.
 static STATE: OnceLock<State> = OnceLock::new();
@@ -35,12 +36,17 @@ fn main() {
         None => State::default(),
     };
     let _ = STATE.set(state);
-    rune::run(AppSpec::new(
-        title(path.as_deref()),
-        (900.0, 700.0),
-        init,
-        nagira_ui::view,
-    ));
+    App::new(AppSpec {
+        setup: Some(nagira_ui::setup),
+        poll: Some(nagira_ui::poll),
+        ..AppSpec::new(
+            title(path.as_deref()),
+            (900.0, 700.0),
+            init,
+            nagira_ui::view,
+        )
+    })
+    .run();
 }
 
 /// The file to open: the first command-line argument that is not a flag.
