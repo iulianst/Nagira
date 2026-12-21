@@ -8,5 +8,3 @@ Open suggestions not yet scheduled. Move an item into a spec or plan when work o
   from M1 to avoid skipping it. iOS builds on a macOS CI runner until a Mac is available.
 - **Viewer render polish.** Quote bars and task-list checkboxes. The viewer ships indentation-only
   quotes for now (spec: basic Markdown viewer).
-- **Virtualized scrolling and the large-document performance check** (roadmap M2): lay out and draw only
-  visible blocks, then measure startup, RAM and scrolling with the 20k+ line stress document.

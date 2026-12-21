@@ -32,11 +32,11 @@ The seven items under "First test version" in the project overview, in this orde
    the viewer adds more text, because strings are harder to move later. See [the spec](../specs/2026-12-21-i18n.md).
 3. `nagira-core`: byte-exact load, newtypes, encoding and line-ending detection.
 4. `nagira-markdown`: block tree from parse events, keyed by byte range.
-5. `nagira-render` and `nagira-ui`: render the supported elements, virtualized, light/dark theme.
+5. `nagira-render` and `nagira-ui`: render the supported elements, virtualized (done 2026-12-21, see [the spec](../specs/2026-12-21-large-documents.md)), light/dark theme.
 6. `nagira-platform`: document picker on mobile (the desktop file dialog is in `nagira-ui`).
-7. Round-trip corpus and 20k+ line stress document in `tests/fixtures/`.
+7. Round-trip corpus and 20k+ line stress document in `tests/fixtures/`. The stress document is done (2026-12-21); the round-trip corpus is open.
 8. CI for fmt, clippy, tests, deny and builds of all five targets.
-9. Performance check: startup, RAM and scrolling on desktop and a mid-range phone.
+9. Performance check: startup, RAM and scrolling on desktop (done 2026-12-21, see [docs/performance.md](../performance.md)) and a mid-range phone (open).
 
 ## M3: Live-preview editing
 
