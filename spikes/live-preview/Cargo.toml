@@ -1,0 +1,13 @@
+[package]
+name = "live-preview-spike"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+
+[features]
+# Rune's developer flags (`--snap`, ...). Release builds ignore them unless this is on.
+tooling = ["rune/tooling"]
+
+[dependencies]
+rune = { workspace = true }
+rune-markdown = { workspace = true }
