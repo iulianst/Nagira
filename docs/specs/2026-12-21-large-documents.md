@@ -34,7 +34,7 @@ Provisional, to be checked against the baseline and then fixed in `docs/performa
 | --- | --- |
 | First frame with the stress document open | 500 ms or less |
 | Steady scroll, frame time at p95 | 8 ms or less |
-| Idle frames | no frame work |
+| A drawn frame with nothing changing | 1 ms or less; no frames are requested while idle (checked in the app, not by the harness) |
 | Working set with the stress document open | 250 MB or less |
 
 ## Measurement
