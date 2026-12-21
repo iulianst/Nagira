@@ -36,7 +36,18 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         )
 }
 
+#[cfg(feature = "measure")]
+const STRESS: &str = include_str!("../../../tests/fixtures/stress/stress-20k.md");
+
 pub fn start() {
+    #[cfg(feature = "measure")]
+    {
+        let Ok(()) = nagira_ui::measure::run("stress-20k.md (bundled)", || {
+            Ok::<_, std::convert::Infallible>(nagira_ui::State::new(nagira_render::items(
+                &nagira_markdown::parse(STRESS),
+            )))
+        });
+    }
     App::new(AppSpec::<State>::new(
         "Nagira",
         (360.0, 800.0),
