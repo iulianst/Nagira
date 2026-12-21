@@ -13,6 +13,8 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
+pub mod settings;
+
 /// The UTF-8 byte-order mark, as the three bytes `EF BB BF`.
 const UTF8_BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
 
@@ -75,6 +77,14 @@ pub enum CoreError {
     /// The document is larger than 4 GiB, which `u32` byte ranges cannot address.
     #[error("document is larger than 4 GiB")]
     TooLarge,
+    /// A settings file could not be written to disk.
+    #[error("cannot write {}: {source}", path.display())]
+    Write {
+        /// The path that could not be written.
+        path: PathBuf,
+        /// The underlying OS error.
+        source: std::io::Error,
+    },
 }
 
 /// A document as loaded from disk: the raw bytes, untouched.

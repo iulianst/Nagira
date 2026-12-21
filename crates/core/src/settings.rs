@@ -1,0 +1,218 @@
+//! The app's settings: the theme mode and the accent colour. They are stored as plain text, one
+//! `key = value` line per setting. A missing file or a damaged line leaves the defaults in place.
+
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+use crate::CoreError;
+
+/// Which appearance the window uses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ThemeMode {
+    Light,
+    /// Follows the system's light or dark setting.
+    #[default]
+    Auto,
+    Dark,
+}
+
+impl ThemeMode {
+    /// Every mode, in the order the settings dialog lists them.
+    pub const ALL: [ThemeMode; 3] = [ThemeMode::Light, ThemeMode::Auto, ThemeMode::Dark];
+
+    fn name(self) -> &'static str {
+        match self {
+            ThemeMode::Light => "light",
+            ThemeMode::Auto => "auto",
+            ThemeMode::Dark => "dark",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.name() == name)
+    }
+}
+
+/// The accent colour: the system's, or one of the named accents.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Accent {
+    /// The accent the operating system reports.
+    #[default]
+    System,
+    Blue,
+    Purple,
+    Pink,
+    Orange,
+    Green,
+    Graphite,
+}
+
+impl Accent {
+    /// Every choice, in the order the settings dialog lists them.
+    pub const ALL: [Accent; 7] = [
+        Accent::System,
+        Accent::Blue,
+        Accent::Purple,
+        Accent::Pink,
+        Accent::Orange,
+        Accent::Green,
+        Accent::Graphite,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Accent::System => "system",
+            Accent::Blue => "blue",
+            Accent::Purple => "purple",
+            Accent::Pink => "pink",
+            Accent::Orange => "orange",
+            Accent::Green => "green",
+            Accent::Graphite => "graphite",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|accent| accent.name() == name)
+    }
+}
+
+/// Every setting the app keeps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Settings {
+    pub theme: ThemeMode,
+    pub accent: Accent,
+}
+
+impl Settings {
+    /// The text form: one `key = value` line per setting.
+    pub fn to_text(self) -> String {
+        format!(
+            "theme = {}\naccent = {}\n",
+            self.theme.name(),
+            self.accent.name()
+        )
+    }
+
+    /// Reads the text form. Unknown keys and values are skipped, so a damaged file keeps the
+    /// defaults for the settings it does not state correctly.
+    pub fn from_text(text: &str) -> Self {
+        let mut settings = Self::default();
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim();
+            match key.trim() {
+                "theme" => settings.theme = ThemeMode::from_name(value).unwrap_or(settings.theme),
+                "accent" => settings.accent = Accent::from_name(value).unwrap_or(settings.accent),
+                _ => {}
+            }
+        }
+        settings
+    }
+}
+
+/// Where the settings file lives: `Nagira/settings.txt` in the user's config folder. `None` when
+/// the platform's config folder cannot be found from the environment.
+pub fn default_path() -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)?
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support")
+    } else {
+        match std::env::var_os("XDG_CONFIG_HOME") {
+            Some(config) => PathBuf::from(config),
+            None => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
+        }
+    };
+    Some(base.join("Nagira").join("settings.txt"))
+}
+
+/// Reads the settings at `path`. A file that does not exist yet gives the defaults.
+pub fn load(path: &Path) -> Result<Settings, CoreError> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Settings::from_text(&text)),
+        Err(source) if source.kind() == ErrorKind::NotFound => Ok(Settings::default()),
+        Err(source) => Err(CoreError::Read {
+            path: path.to_path_buf(),
+            source,
+        }),
+    }
+}
+
+/// Writes `settings` to `path`, creating its folder first if needed.
+pub fn save(path: &Path, settings: Settings) -> Result<(), CoreError> {
+    let write = || -> std::io::Result<()> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        fs::write(path, settings.to_text())
+    };
+    write().map_err(|source| CoreError::Write {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_file(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir()
+            .join(format!("nagira-settings-{}-{name}", std::process::id()))
+            .join("settings.txt")
+    }
+
+    #[test]
+    fn the_text_form_reads_back_what_it_writes() {
+        let settings = Settings {
+            theme: ThemeMode::Dark,
+            accent: Accent::Pink,
+        };
+        assert_eq!(Settings::from_text(&settings.to_text()), settings);
+    }
+
+    #[test]
+    fn damaged_lines_keep_the_defaults() {
+        let text = "theme = neon\naccent = pink\nno equals sign\n# comment\n";
+        assert_eq!(
+            Settings::from_text(text),
+            Settings {
+                theme: ThemeMode::Auto,
+                accent: Accent::Pink,
+            }
+        );
+    }
+
+    #[test]
+    fn an_empty_file_gives_the_defaults() {
+        assert_eq!(Settings::from_text(""), Settings::default());
+    }
+
+    #[test]
+    fn a_missing_file_loads_the_defaults() {
+        let path = temp_file("missing");
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+        assert_eq!(load(&path).expect("loads"), Settings::default());
+    }
+
+    #[test]
+    fn the_default_path_is_a_settings_file_in_a_nagira_folder() {
+        if let Some(path) = default_path() {
+            assert!(path.ends_with(Path::new("Nagira").join("settings.txt")));
+        }
+    }
+
+    #[test]
+    fn saved_settings_load_back() {
+        let path = temp_file("saved");
+        let settings = Settings {
+            theme: ThemeMode::Light,
+            accent: Accent::Graphite,
+        };
+        save(&path, settings).expect("saves");
+        assert_eq!(load(&path).expect("loads"), settings);
+    }
+}
