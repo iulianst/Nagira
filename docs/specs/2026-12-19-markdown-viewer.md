@@ -67,6 +67,11 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
   Ctrl+A (Cmd+A on macOS) selects the whole document and Ctrl+C (Cmd+C) copies the selection: one line per
   block, and a tab between table cells. The right-click menu offers Copy and Select All. Copy takes the
   rendered text, not the Markdown source, and the file is never written.
+- Toolbar across the top, with a settings gear at its right. The settings dialog sets the theme (Light,
+  Auto or Dark) and the accent (System, or one of Rune's named accents: Blue, Purple, Pink, Orange, Green,
+  Graphite). Choices apply at once and are saved to `Nagira/settings.txt` in the user's config folder
+  (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or `~/.config`
+  elsewhere).
 - Virtualized scrolling of large documents is the next step of M2, not part of this goal.
 
 ## Constraints

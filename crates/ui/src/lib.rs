@@ -14,6 +14,7 @@ mod watch;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use nagira_core::settings::{self, Accent, Settings, ThemeMode};
 use nagira_core::{CoreError, Source};
 use nagira_markdown::parse;
 use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
@@ -22,7 +23,7 @@ use rune::tok::{self, type_};
 use rune::{
     Cursor, Cx, Drag, El, FileDialogOptions, Icon, Label, Live, MagnifyEvent, Phase, PopupItem,
     PopupMenu, ScrollPos, ScrollSpec, SelectionMenuContext, Shortcut, SpanBox, Tx, Waker,
-    WheelEvent, col, el, icon, labels, row, text,
+    WheelEvent, col, el, icon, labels, row, spacer, text,
 };
 use watch::Watch;
 
@@ -59,6 +60,13 @@ pub struct State {
     thumb_len: Arc<Live<f32>>,
     /// The scroll offset when a drag of the thumb began.
     grab_scroll: f32,
+    /// Whether the settings dialog is shown over the window.
+    settings_open: bool,
+    /// The theme and accent the user chose.
+    settings: Settings,
+    /// The file the settings are saved to. `None` when the platform has no config folder, so a
+    /// choice lasts only for this run.
+    settings_path: Option<PathBuf>,
 }
 
 impl Default for State {
@@ -78,6 +86,9 @@ impl Default for State {
             thumb_top: Arc::new(Live::new(0.0)),
             thumb_len: Arc::new(Live::new(0.0)),
             grab_scroll: 0.0,
+            settings_open: false,
+            settings: Settings::default(),
+            settings_path: None,
         }
     }
 }
@@ -154,9 +165,17 @@ struct Reload {
     items: Vec<Item>,
 }
 
-/// Starts watching the shown file. The app calls this once, at startup, with its waker. When the
-/// file changes, the watcher thread reads and parses it, and wakes the app so [`poll`] shows it.
+/// Starts watching the shown file and loads the saved settings. The app calls this once, at
+/// startup, with its waker. When the file changes, the watcher thread reads and parses it, and
+/// wakes the app so [`poll`] shows it.
 pub fn setup(s: &mut State, wake: Waker) {
+    s.settings_path = settings::default_path();
+    if let Some(path) = &s.settings_path {
+        match settings::load(path) {
+            Ok(saved) => s.settings = saved,
+            Err(err) => eprintln!("nagira: {err}"),
+        }
+    }
     let reloads = s.reloads.clone();
     let watch = Watch::spawn(move |path| match load_items(path) {
         Ok(items) => {
@@ -297,6 +316,59 @@ fn toggle_panel(s: &mut State) {
     s.panel_open = !s.panel_open;
 }
 
+fn open_settings(s: &mut State) {
+    s.settings_open = true;
+}
+
+fn close_settings(s: &mut State) {
+    s.settings_open = false;
+}
+
+/// Applies a theme choice and saves it.
+fn set_theme(s: &mut State, mode: ThemeMode) {
+    s.settings.theme = mode;
+    save_settings(s);
+}
+
+/// Applies an accent choice and saves it.
+fn set_accent(s: &mut State, accent: Accent) {
+    s.settings.accent = accent;
+    save_settings(s);
+}
+
+/// Saves the settings when there is a file to save to. A failed save is reported; the choice still
+/// applies for this run.
+fn save_settings(s: &State) {
+    let Some(path) = &s.settings_path else {
+        return;
+    };
+    if let Err(err) = settings::save(path, s.settings) {
+        eprintln!("nagira: {err}");
+    }
+}
+
+/// Whether the window draws its dark theme: the chosen mode, or the system's setting for auto.
+fn is_dark(mode: ThemeMode, system_dark: bool) -> bool {
+    match mode {
+        ThemeMode::Light => false,
+        ThemeMode::Auto => system_dark,
+        ThemeMode::Dark => true,
+    }
+}
+
+/// The accent color for `accent`: the system's accent, or Rune's named accent for the appearance.
+fn accent_color(accent: Accent, dark: bool, system: rune::Color) -> rune::Color {
+    match accent {
+        Accent::System => system,
+        Accent::Blue => tok::accent(0, dark),
+        Accent::Purple => tok::accent(1, dark),
+        Accent::Pink => tok::accent(2, dark),
+        Accent::Orange => tok::accent(3, dark),
+        Accent::Green => tok::accent(4, dark),
+        Accent::Graphite => tok::accent(5, dark),
+    }
+}
+
 /// The file name the panel shows for `path`.
 fn file_name(path: &Path) -> String {
     path.file_name()
@@ -305,27 +377,171 @@ fn file_name(path: &Path) -> String {
         .into_owned()
 }
 
-/// The app view: the toggle, the optional file panel on the left, and the document area filling
-/// the rest with a centered page column of display items.
+/// The app view: the toolbar across the top, then the toggle, the optional file panel on the left
+/// and the document area filling the rest with a centered page column of display items. The
+/// settings dialog, when open, covers the window.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let dark = cx.system_dark();
+    let system_accent = cx.accent();
+    let dark = is_dark(s.settings.theme, cx.system_dark());
     let t = theme(dark);
-    let link = cx.accent();
-    let selection = cx.selection_color();
+    let link = accent_color(s.settings.accent, dark, system_accent);
+    let selection = match s.settings.accent {
+        Accent::System => cx.selection_color(),
+        _ => link.alpha(NAMED_SELECTION_ALPHA),
+    };
     let scale = s.font_scale();
-    let mut root = row()
+    let mut body = row()
+        .key("body")
+        .w_full()
+        .grow(1.0)
+        .child(toggle_col(s, &t));
+    if s.panel_open {
+        body = body.child(panel_col(s, &t, selection));
+    }
+    let mut root = col()
         .key("app")
         .w_full()
         .h_full()
         .fill(t.bg)
         .on_magnify(magnify_zoom)
         .on_wheel(wheel_zoom)
-        .on_drop_files(drop_open);
-    root = root.child(toggle_col(s, &t));
-    if s.panel_open {
-        root = root.child(panel_col(s, &t, selection));
+        .on_drop_files(drop_open)
+        .child(toolbar(&t))
+        .child(body.child(doc_area(s, &t, link, scale)));
+    if s.settings_open {
+        root = root.child(settings_scrim(s, &t, dark, system_accent));
     }
-    root.child(doc_area(s, &t, link, scale))
+    root
+}
+
+/// The app toolbar across the top of the window. Its icons sit at the right, settings first.
+fn toolbar(t: &tok::Theme) -> El {
+    row()
+        .key("toolbar")
+        .w_full()
+        .items_center()
+        .px(PANEL_PAD_X)
+        .py(PANEL_PAD_Y)
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
+        .child(spacer())
+        .child(
+            icon_button("settings-button", &ICON_SETTINGS, "Settings", t).on_press(open_settings),
+        )
+}
+
+/// The settings dialog over the window: a scrim that dims the window, with the card holding the
+/// theme and accent choices. The card is modal, so a press on the scrim or Escape closes it.
+fn settings_scrim(s: &State, t: &tok::Theme, dark: bool, system_accent: rune::Color) -> El {
+    let link = accent_color(s.settings.accent, dark, system_accent);
+    let card = col()
+        .key("settings-dialog")
+        .role("dialog")
+        .label("Settings")
+        .modal(true, close_settings)
+        .w(SETTINGS_WIDTH)
+        .padding(SETTINGS_PAD)
+        .gap(SETTINGS_GAP)
+        .radius(SETTINGS_RADIUS)
+        .fill(t.card)
+        .border(BORDER_WIDTH, t.separator)
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .child(text("Settings").font(type_::TITLE).color(t.text))
+                .child(spacer())
+                .child(
+                    icon_button("settings-close", &ICON_CLOSE, "Close settings", t)
+                        .on_press(close_settings),
+                ),
+        )
+        .child(setting_group(
+            "Theme",
+            t,
+            ThemeMode::ALL
+                .into_iter()
+                .map(|mode| theme_choice(mode, s.settings.theme, link, t)),
+        ))
+        .child(setting_group(
+            "Accent",
+            t,
+            Accent::ALL.into_iter().map(|accent| {
+                let color = accent_color(accent, dark, system_accent);
+                accent_swatch(accent, s.settings.accent, color, t)
+            }),
+        ));
+    el().key("settings-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(rune::Color::BLACK.alpha(SCRIM_ALPHA))
+        .center()
+        .child(card)
+}
+
+/// A titled group of settings choices, laid out in one row.
+fn setting_group(title: &str, t: &tok::Theme, choices: impl Iterator<Item = El>) -> El {
+    col()
+        .w_full()
+        .gap(SETTINGS_GROUP_GAP)
+        .child(text(title).font(type_::LABEL).color(t.text_secondary))
+        .child(row().w_full().gap(CHOICE_GAP).children(choices))
+}
+
+/// A theme choice: the one in effect is filled with the accent.
+fn theme_choice(mode: ThemeMode, current: ThemeMode, link: rune::Color, t: &tok::Theme) -> El {
+    let label = match mode {
+        ThemeMode::Light => "Light",
+        ThemeMode::Auto => "Auto",
+        ThemeMode::Dark => "Dark",
+    };
+    choice(format!("theme-{label}"), label, mode == current, link, t)
+        .on_press(move |s: &mut State| set_theme(s, mode))
+}
+
+/// A text button in the settings dialog, filled with the accent when it is the current choice.
+fn choice(
+    key: String,
+    label: &'static str,
+    selected: bool,
+    link: rune::Color,
+    t: &tok::Theme,
+) -> El {
+    let (fill, ink) = if selected {
+        (link, rune::Color::WHITE)
+    } else {
+        (t.control_track, t.text)
+    };
+    el().key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .grow(1.0)
+        .h(CHOICE_HEIGHT)
+        .radius(PANEL_RADIUS)
+        .center()
+        .fill(fill)
+        .hover(t.hover)
+        .press(t.press)
+        .child(text(label).font(type_::BODY).color(ink))
+}
+
+/// An accent swatch: a disc in the accent's color, ringed when it is the current choice.
+fn accent_swatch(accent: Accent, current: Accent, color: rune::Color, t: &tok::Theme) -> El {
+    let ring = if accent == current {
+        t.text
+    } else {
+        rune::Color::TRANSPARENT
+    };
+    el().key(format!("accent-{accent:?}"))
+        .role("button")
+        .label(format!("{accent:?} accent"))
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .size(SWATCH_SIZE, SWATCH_SIZE)
+        .radius(SWATCH_SIZE / 2.0)
+        .fill(color)
+        .border(SWATCH_RING, ring)
+        .on_press(move |s: &mut State| set_accent(s, accent))
 }
 
 /// The thin left column holding the panel toggle, always present so the panel can be reopened.
@@ -837,6 +1053,28 @@ const PANEL_RADIUS: f32 = 5.0;
 const SCROLL_BAR_WIDTH: f32 = 10.0;
 /// Shortest scroll thumb, in points, so it stays easy to grab on a long document.
 const SCROLL_THUMB_MIN: f32 = 32.0;
+/// Width of the settings dialog, in points.
+const SETTINGS_WIDTH: f32 = 320.0;
+/// Inner padding of the settings dialog, in points.
+const SETTINGS_PAD: f32 = 18.0;
+/// Space between the dialog's title row and its groups, in points.
+const SETTINGS_GAP: f32 = 14.0;
+/// Space between a group's title and its choices, in points.
+const SETTINGS_GROUP_GAP: f32 = 8.0;
+/// Corner radius of the settings dialog, in points.
+const SETTINGS_RADIUS: f32 = 10.0;
+/// Space between the choices in a row, in points.
+const CHOICE_GAP: f32 = 8.0;
+/// Height of a text choice in the settings dialog, in points.
+const CHOICE_HEIGHT: f32 = 30.0;
+/// Diameter of an accent swatch, in points.
+const SWATCH_SIZE: f32 = 26.0;
+/// Width of the ring around the chosen accent swatch, in points.
+const SWATCH_RING: f32 = 2.0;
+/// Opacity of the black scrim behind the settings dialog.
+const SCRIM_ALPHA: f32 = 0.45;
+/// Opacity of the selection highlight for a named accent. Rune uses 30% for its default too.
+const NAMED_SELECTION_ALPHA: f32 = 0.3;
 
 /// Opens a file: a folder.
 static ICON_OPEN: Icon = Icon {
@@ -849,6 +1087,12 @@ static ICON_CLOSE: Icon = Icon {
     name: "nagira-close",
     view: 16.0,
     body: r#"<path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/>"#,
+};
+/// Opens the settings: a gear.
+static ICON_SETTINGS: Icon = Icon {
+    name: "nagira-settings",
+    view: 24.0,
+    body: r#"<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2" fill="none"/>"#,
 };
 /// Collapses the panel: a left chevron.
 static ICON_CHEVRON_LEFT: Icon = Icon {
@@ -2272,6 +2516,71 @@ mod tests {
             "{before} -> {}",
             rt.state.scroll_y
         );
+    }
+
+    #[test]
+    fn the_theme_choice_picks_dark_unless_light_or_dark_is_forced() {
+        assert!(!is_dark(ThemeMode::Light, true));
+        assert!(is_dark(ThemeMode::Dark, false));
+        assert!(is_dark(ThemeMode::Auto, true));
+        assert!(!is_dark(ThemeMode::Auto, false));
+    }
+
+    #[test]
+    fn the_system_accent_is_the_system_color_and_named_accents_are_rune_s() {
+        let system = rune::Color::srgb(0x12_34_56);
+        assert_eq!(accent_color(Accent::System, true, system), system);
+        assert_eq!(
+            accent_color(Accent::Blue, true, system),
+            tok::accent(0, true)
+        );
+        assert_ne!(
+            accent_color(Accent::Blue, true, system),
+            accent_color(Accent::Pink, true, system)
+        );
+        assert_ne!(
+            accent_color(Accent::Blue, true, system),
+            accent_color(Accent::Blue, false, system)
+        );
+    }
+
+    #[test]
+    fn the_gear_opens_the_settings_dialog_and_its_button_closes_it() {
+        let mut rt = Runtime::new(State::default(), view, (900.0, 700.0), env());
+        rt.frame(0.0);
+        assert!(rt.find("settings-dialog").is_none());
+        click(&mut rt, "settings-button");
+        assert!(rt.find("settings-dialog").is_some(), "the gear opens it");
+        click(&mut rt, "settings-close");
+        assert!(rt.find("settings-dialog").is_none(), "its button closes it");
+    }
+
+    #[test]
+    fn a_theme_choice_applies_at_once_and_is_saved() {
+        let dir = std::env::temp_dir().join(format!("nagira-ui-settings-{}", std::process::id()));
+        let path = dir.join("settings.txt");
+        let mut rt = Runtime::new(State::default(), view, (900.0, 700.0), env());
+        rt.state.settings_path = Some(path.clone());
+        rt.frame(0.0);
+        click(&mut rt, "settings-button");
+        click(&mut rt, "theme-Dark");
+        assert_eq!(rt.state.settings.theme, ThemeMode::Dark);
+        assert_eq!(
+            settings::load(&path).expect("settings load").theme,
+            ThemeMode::Dark
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_accent_choice_is_kept_in_the_settings() {
+        let mut rt = Runtime::new(State::default(), view, (900.0, 700.0), env());
+        rt.frame(0.0);
+        click(&mut rt, "settings-button");
+        click(&mut rt, "accent-Pink");
+        assert_eq!(rt.state.settings.accent, Accent::Pink);
+        click(&mut rt, "accent-System");
+        assert_eq!(rt.state.settings.accent, Accent::System);
     }
 
     /// Runs frames until Rune's colour crossfade and entrance tracks land.
