@@ -4,7 +4,8 @@
 //! theme following the system setting. Most items are one text element or a rule; a code block is
 //! a bordered card and a table is a grid of aligned cells. The scrolling viewport lays them out,
 //! Ctrl + mouse wheel zooms the text in small steps, and dropping a file onto the window opens it,
-//! replacing the current document. The shown file reloads when it changes on disk.
+//! replacing the current document. The shown file reloads when it changes on disk. The text can be
+//! selected and copied with the mouse, Ctrl+A and Ctrl+C, or the right-click menu.
 
 #![forbid(unsafe_code)]
 
@@ -19,8 +20,9 @@ use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
 use rune::tok::{self, type_};
 use rune::{
-    Cursor, Cx, El, FileDialogOptions, Icon, MagnifyEvent, ScrollPos, ScrollSpec, SpanBox, Tx,
-    Waker, WheelEvent, col, el, icon, row, text,
+    Cursor, Cx, El, FileDialogOptions, Icon, Label, MagnifyEvent, PopupItem, PopupMenu, ScrollPos,
+    ScrollSpec, SelectionMenuContext, Shortcut, SpanBox, Tx, Waker, WheelEvent, col, el, icon,
+    labels, row, text,
 };
 use watch::Watch;
 
@@ -442,11 +444,37 @@ fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
                     stick_bottom: false,
                 })
                 .on_scroll_offset_state(track_scroll)
+                .selection_group(true)
+                .selection_menu(doc_menu, doc_menu_pick)
                 .px(PAGE_PAD_X)
                 .py(PAGE_PAD_Y)
                 .gap(ITEM_GAP)
                 .children(s.items.iter().map(|item| item_el(item, t, link, scale))),
         )
+}
+
+/// The pick id of the context menu's Select All item.
+const SELECT_ALL: &str = "select-all";
+
+/// Adds Select All below Rune's Copy item in the menu it opens on the document's text.
+fn doc_menu(_s: &State, _ctx: &SelectionMenuContext, menu: PopupMenu) -> PopupMenu {
+    menu.separator().item(select_all_item())
+}
+
+/// Selects the whole document when Select All is picked. Copy is Rune's own item.
+fn doc_menu_pick(_s: &mut State, id: &str, _ctx: &SelectionMenuContext, tx: &mut Tx) {
+    if id == SELECT_ALL {
+        tx.select_all_text("doc");
+    }
+}
+
+/// The Select All item, with its keyboard shortcut shown beside it.
+fn select_all_item() -> PopupItem {
+    let item = PopupItem::new(SELECT_ALL, labels::label(Label::SelectAll));
+    match "mod+a".parse::<Shortcut>() {
+        Ok(shortcut) => item.key_equivalent(shortcut),
+        Err(_) => item,
+    }
 }
 
 /// Handles Ctrl + wheel magnification (notched wheels and pixel-precise Ctrl + scroll).
@@ -535,6 +563,7 @@ fn row_el(row: &Row, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
             .font(font(row.role, scale))
             .color(t.text)
             .wrap()
+            .selectable(true)
             .spans(rune_spans(&row.spans, link))
             .span_boxes(rune_code_boxes(&row.spans, t))
             .text_decorations(rune_decorations(&row.spans))
@@ -558,7 +587,8 @@ fn code_el(row: &Row, t: &tok::Theme, scale: f32) -> El {
                 .w_full()
                 .font(code_font(scale))
                 .color(t.text)
-                .wrap(),
+                .wrap()
+                .selectable(true),
         );
     let indent = row.depth as f32 * INDENT;
     if indent > 0.0 {
@@ -663,6 +693,7 @@ fn cell_el(
         .spans(rune_spans(&cell.spans, link))
         .span_boxes(rune_code_boxes(&cell.spans, t))
         .text_decorations(rune_decorations(&cell.spans))
+        .selectable(true)
         .px(CELL_PAD_X)
         .py(CELL_PAD_Y)
         .border_sides(border, t.card_border);
@@ -885,7 +916,7 @@ fn rune_decorations(spans: &[Span]) -> impl Iterator<Item = rune::TextDecoration
 mod tests {
     use super::*;
     use nagira_markdown::parse;
-    use rune::{Env, Mods, Runtime};
+    use rune::{Env, Key, KeyEvent, Mods, PopupEntry, Runtime};
     use std::fs;
     use std::thread;
     use std::time::{Duration, Instant};
@@ -1937,6 +1968,169 @@ mod tests {
         assert!(!apply_pending(&mut s));
         assert_eq!(s.items.len(), before);
         assert!(s.reloads.lock().expect("not poisoned").is_none());
+    }
+
+    /// The primary-modifier shortcut for `c`: Cmd on macOS, Ctrl elsewhere, as Rune takes it.
+    fn primary(c: char) -> KeyEvent {
+        let mods = if cfg!(target_os = "macos") {
+            Mods {
+                cmd: true,
+                logo: true,
+                ..Mods::default()
+            }
+        } else {
+            Mods {
+                cmd: true,
+                ctrl: true,
+                ..Mods::default()
+            }
+        };
+        KeyEvent {
+            key: Key::Command(c),
+            mods,
+        }
+    }
+
+    /// The rectangle of the text element that shows `content`.
+    fn text_rect(rt: &Runtime<State>, content: &str) -> [f32; 4] {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.text.as_deref() == Some(content))
+            .unwrap_or_else(|| panic!("no text element shows {content:?}"))
+            .rect
+    }
+
+    /// The middle of a rectangle `[x, y, w, h]`.
+    fn centre(rect: [f32; 4]) -> (f32, f32) {
+        (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5)
+    }
+
+    /// A primary-button drag from `from` to `to`, with frames in between so the selection starts.
+    fn drag(rt: &mut Runtime<State>, from: (f32, f32), to: (f32, f32)) {
+        rt.pointer_down(from.0, from.1);
+        rt.frame(0.0);
+        rt.pointer_move(to.0, to.1);
+        rt.frame(0.0);
+        rt.pointer_up(to.0, to.1);
+        rt.frame(0.0);
+    }
+
+    /// A sample with a heading and two paragraphs, which copies as three lines.
+    const TWO_PARAGRAPHS: &str = "# Title\n\nFirst paragraph.\n\nSecond paragraph.\n";
+
+    /// A runtime showing `markdown`, with a memory clipboard attached and the entrance settled.
+    fn copying_runtime(markdown: &str) -> (Runtime<State>, rune::clipboard::MemoryClipboard) {
+        let mut rt = Runtime::new(state_of(markdown), view, (900.0, 700.0), env());
+        let board = rune::clipboard::memory();
+        rt.use_clipboard(&board);
+        settle(&mut rt);
+        (rt, board)
+    }
+
+    #[test]
+    fn ctrl_a_then_ctrl_c_copies_the_whole_document() {
+        let (mut rt, board) = copying_runtime(TWO_PARAGRAPHS);
+        rt.key(primary('a'));
+        rt.frame(0.1);
+        rt.key(primary('c'));
+        rt.frame(0.2);
+        let copied = board.content().expect("ctrl+c copied something");
+        assert_eq!(copied.text(), "Title\nFirst paragraph.\nSecond paragraph.");
+    }
+
+    #[test]
+    fn dragging_across_paragraphs_selects_and_copies_the_text_between() {
+        let (mut rt, board) = copying_runtime(TWO_PARAGRAPHS);
+        let first = text_rect(&rt, "First paragraph.");
+        let second = text_rect(&rt, "Second paragraph.");
+        drag(
+            &mut rt,
+            (first[0] + 1.0, centre(first).1),
+            (second[0] + second[2] + 5.0, centre(second).1),
+        );
+        assert_eq!(
+            rt.selected_text().as_deref(),
+            Some("First paragraph.\nSecond paragraph.")
+        );
+        rt.key(primary('c'));
+        rt.frame(0.1);
+        let copied = board.content().expect("ctrl+c copied the selection");
+        assert_eq!(copied.text(), "First paragraph.\nSecond paragraph.");
+    }
+
+    #[test]
+    fn right_click_offers_copy_and_select_all() {
+        let (mut rt, _board) = copying_runtime(TWO_PARAGRAPHS);
+        let (x, y) = centre(text_rect(&rt, "Second paragraph."));
+        rt.pointer_move(x, y);
+        rt.secondary_down(x, y);
+        rt.frame(0.0);
+        rt.secondary_up(x, y);
+        rt.frame(0.0);
+        let menu = rt.popup_menu().expect("right-click opens the menu");
+        let ids: Vec<&str> = menu
+            .entries()
+            .iter()
+            .filter_map(|entry| match entry {
+                PopupEntry::Item(item) => Some(item.id()),
+                _ => None,
+            })
+            .collect();
+        assert!(ids.contains(&"copy"), "menu items: {ids:?}");
+        assert!(ids.contains(&SELECT_ALL), "menu items: {ids:?}");
+    }
+
+    #[test]
+    fn select_all_from_the_menu_selects_the_document() {
+        let (mut rt, _board) = copying_runtime(TWO_PARAGRAPHS);
+        let (x, y) = centre(text_rect(&rt, "Second paragraph."));
+        rt.pointer_move(x, y);
+        rt.secondary_down(x, y);
+        rt.frame(0.0);
+        rt.secondary_up(x, y);
+        rt.frame(0.0);
+        rt.resolve_popup(Some(SELECT_ALL))
+            .expect("select all is in the menu");
+        rt.frame(0.1);
+        assert_eq!(
+            rt.selected_text().as_deref(),
+            Some("Title\nFirst paragraph.\nSecond paragraph.")
+        );
+    }
+
+    #[test]
+    fn copy_from_the_menu_copies_the_selection() {
+        let (mut rt, board) = copying_runtime(TWO_PARAGRAPHS);
+        rt.key(primary('a'));
+        rt.frame(0.1);
+        let (x, y) = centre(text_rect(&rt, "Second paragraph."));
+        rt.pointer_move(x, y);
+        rt.secondary_down(x, y);
+        rt.frame(0.0);
+        rt.secondary_up(x, y);
+        rt.frame(0.0);
+        rt.resolve_popup(Some("copy")).expect("copy is in the menu");
+        rt.frame(0.1);
+        let copied = board.content().expect("the menu's copy copied something");
+        assert_eq!(copied.text(), "Title\nFirst paragraph.\nSecond paragraph.");
+    }
+
+    #[test]
+    fn table_cells_and_code_blocks_copy_with_the_text() {
+        let markdown = "| Name | Value |\n| --- | --- |\n| a | 1 |\n\n```\nfn main() {}\n```\n";
+        let (mut rt, board) = copying_runtime(markdown);
+        rt.key(primary('a'));
+        rt.frame(0.1);
+        rt.key(primary('c'));
+        rt.frame(0.2);
+        let copied = board.content().expect("ctrl+c copied the document");
+        assert!(copied.text().contains("Name\tValue"), "{:?}", copied.text());
+        assert!(copied.text().contains("a\t1"), "{:?}", copied.text());
+        assert!(
+            copied.text().contains("fn main() {}"),
+            "{:?}",
+            copied.text()
+        );
     }
 
     /// Runs frames until Rune's colour crossfade and entrance tracks land.

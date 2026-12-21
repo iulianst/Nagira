@@ -63,6 +63,10 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
 - Light and dark themes following the system setting.
 - Ctrl + mouse wheel zooms text in 5% steps between 50% and 300%, keeping the viewport center anchored
   so the text you are reading stays put; plain wheel scrolls as usual.
+- Text selection and copy: drag across headings, paragraphs, list items, code blocks and table cells.
+  Ctrl+A (Cmd+A on macOS) selects the whole document and Ctrl+C (Cmd+C) copies the selection: one line per
+  block, and a tab between table cells. The right-click menu offers Copy and Select All. Copy takes the
+  rendered text, not the Markdown source, and the file is never written.
 - Virtualized scrolling of large documents is the next step of M2, not part of this goal.
 
 ## Constraints
