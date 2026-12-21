@@ -297,7 +297,7 @@ fn file_name(path: &Path) -> String {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = cx.system_dark();
     let t = theme(dark);
-    let link = tok::accent(0, dark);
+    let link = cx.accent();
     let scale = s.font_scale();
     let mut root = row()
         .key("app")
