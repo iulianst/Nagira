@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::CoreError;
 
@@ -113,22 +113,6 @@ impl Settings {
     }
 }
 
-/// Where the settings file lives: `Nagira/settings.txt` in the user's config folder. `None` when
-/// the platform's config folder cannot be found from the environment.
-pub fn default_path() -> Option<PathBuf> {
-    let base = if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from)?
-    } else if cfg!(target_os = "macos") {
-        PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support")
-    } else {
-        match std::env::var_os("XDG_CONFIG_HOME") {
-            Some(config) => PathBuf::from(config),
-            None => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
-        }
-    };
-    Some(base.join("Nagira").join("settings.txt"))
-}
-
 /// Reads the settings at `path`. A file that does not exist yet gives the defaults.
 pub fn load(path: &Path) -> Result<Settings, CoreError> {
     match fs::read_to_string(path) {
@@ -196,13 +180,6 @@ mod tests {
         let path = temp_file("missing");
         let _ = fs::remove_dir_all(path.parent().expect("parent"));
         assert_eq!(load(&path).expect("loads"), Settings::default());
-    }
-
-    #[test]
-    fn the_default_path_is_a_settings_file_in_a_nagira_folder() {
-        if let Some(path) = default_path() {
-            assert!(path.ends_with(Path::new("Nagira").join("settings.txt")));
-        }
     }
 
     #[test]

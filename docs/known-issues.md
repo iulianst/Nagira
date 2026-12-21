@@ -41,15 +41,15 @@ Entry format:
 - **Suggested fix:** carry list markers as their own display metadata or item and draw them beside the
   first block of the item, instead of prepending text to a row.
 
-## Settings are not saved on Android and iOS
+## Settings and open files are not saved on Android and iOS
 
-- **Where:** `crates/core/src/settings.rs`, `default_path`
+- **Where:** `crates/core/src/lib.rs`, `config_dir`
 - **Severity:** medium
 - **Found:** 2026-12-21
-- **Problem:** the settings file is looked up from `APPDATA`, `HOME` or `XDG_CONFIG_HOME`. Android and iOS
-  have no such variables set for the app, so `default_path` returns `None` and the theme and accent
-  choices last only until the app closes.
-- **Reproduce:** on Android or iOS, pick a theme in the settings dialog, close the app and open it again.
+- **Problem:** the config folder is looked up from `APPDATA`, `HOME` or `XDG_CONFIG_HOME`. Android and iOS
+  have no such variables set for the app, so `config_dir` returns `None`: the theme and accent choices and
+  the list of open files last only until the app closes.
+- **Reproduce:** on Android or iOS, pick a theme and open a file, close the app and open it again.
 - **Suggested fix:** take the app's data folder from the platform (the Android app files directory, the iOS
   Application Support folder) and pass it in from the platform glue, instead of reading environment
   variables.

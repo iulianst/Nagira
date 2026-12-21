@@ -14,6 +14,7 @@ mod watch;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use nagira_core::open_files::{self, OpenFile};
 use nagira_core::settings::{self, Accent, Settings, ThemeMode};
 use nagira_core::{CoreError, Source};
 use nagira_markdown::parse;
@@ -27,21 +28,26 @@ use rune::{
 };
 use watch::Watch;
 
+/// The settings file, in the config folder.
+const SETTINGS_FILE: &str = "settings.txt";
+/// The list of open files, in the config folder.
+const OPEN_FILES_FILE: &str = "open-files.txt";
+
 /// The view state: the list of open files, the document being shown, and the text zoom.
 #[derive(Clone, Debug)]
 pub struct State {
     /// The display items of the shown document, in document order.
     pub items: Vec<Item>,
     /// The open files, in list order. The panel lists them; the shown document is `files[active]`.
-    files: Vec<PathBuf>,
+    files: Vec<Listed>,
     /// The index into `files` of the document being shown, or `None` when nothing is open.
     active: Option<usize>,
     /// Whether the left panel is shown.
     panel_open: bool,
-    /// Reloads the shown file when it changes on disk. Started by [`setup`]; `None` until then.
+    /// Watches the shown file for changes on disk. Started by [`setup`]; `None` until then.
     watch: Option<Watch>,
-    /// The latest reload the watcher thread has read, waiting for the UI thread to show it.
-    reloads: Arc<Mutex<Option<Reload>>>,
+    /// The latest change the watcher thread has seen, waiting for the UI thread to apply it.
+    changes: Arc<Mutex<Option<Change>>>,
     /// Text zoom in whole steps of [`FONT_ZOOM_STEP`]; 0 is the default size.
     font_steps: i32,
     /// Wheel notches not yet enough for a whole font step.
@@ -64,9 +70,9 @@ pub struct State {
     settings_open: bool,
     /// The theme and accent the user chose.
     settings: Settings,
-    /// The file the settings are saved to. `None` when the platform has no config folder, so a
-    /// choice lasts only for this run.
-    settings_path: Option<PathBuf>,
+    /// The app's config folder, where the settings and the open files are saved. `None` when the
+    /// platform has none, so choices last only for this run.
+    config_dir: Option<PathBuf>,
 }
 
 impl Default for State {
@@ -77,7 +83,7 @@ impl Default for State {
             active: None,
             panel_open: true,
             watch: None,
-            reloads: Arc::default(),
+            changes: Arc::default(),
             font_steps: 0,
             pending_notches: 0.0,
             scroll_y: 0.0,
@@ -88,9 +94,17 @@ impl Default for State {
             grab_scroll: 0.0,
             settings_open: false,
             settings: Settings::default(),
-            settings_path: None,
+            config_dir: None,
         }
     }
+}
+
+/// A file in the list: what it is, and whether it was last found missing. A missing file stays in
+/// the list, struck through, until it is found again or closed.
+#[derive(Clone, Debug)]
+struct Listed {
+    file: OpenFile,
+    missing: bool,
 }
 
 impl State {
@@ -102,22 +116,11 @@ impl State {
         }
     }
 
-    /// Creates view state with `path` open: the only file in the list and the shown document.
-    /// Reading only: the file on disk is never rewritten.
-    pub fn open_file(path: &Path) -> Result<Self, CoreError> {
-        Ok(Self {
-            items: load_items(path)?,
-            files: vec![path.to_path_buf()],
-            active: Some(0),
-            ..Self::default()
-        })
-    }
-
     /// The path of the shown document, or `None` when nothing is open.
-    fn active_path(&self) -> Option<&Path> {
+    pub fn shown_path(&self) -> Option<&Path> {
         self.active
             .and_then(|i| self.files.get(i))
-            .map(PathBuf::as_path)
+            .map(|listed| listed.file.path.as_path())
     }
 
     /// Font scale for the text zoom: 1.0 at the default size.
@@ -143,6 +146,90 @@ impl State {
     }
 }
 
+impl State {
+    /// Lists a file saved last time. It is marked missing when it is no longer there. A file
+    /// listed already is left as it is.
+    fn restore(&mut self, file: OpenFile) {
+        if self
+            .files
+            .iter()
+            .any(|listed| listed.file.path == file.path)
+        {
+            return;
+        }
+        let missing = !file.path.exists();
+        self.files.push(Listed { file, missing });
+    }
+
+    /// Lists `path` opened now, unless it is listed already. Returns its index in the list.
+    fn join(&mut self, path: PathBuf) -> usize {
+        match self
+            .files
+            .iter()
+            .position(|listed| listed.file.path == path)
+        {
+            Some(index) => index,
+            None => {
+                let file = OpenFile {
+                    path,
+                    opened_at: now_secs(),
+                };
+                self.files.push(Listed {
+                    file,
+                    missing: false,
+                });
+                self.files.len() - 1
+            }
+        }
+    }
+
+    /// Makes `files[index]` the shown document if it can be read, and reports whether it was. A
+    /// file that is gone is marked missing; the shown document stays as it was.
+    fn show_index(&mut self, index: usize) -> bool {
+        let Some(path) = self.files.get(index).map(|listed| listed.file.path.clone()) else {
+            return false;
+        };
+        match load_items(&path) {
+            Ok(items) => {
+                self.files[index].missing = false;
+                self.items = items;
+                self.active = Some(index);
+                true
+            }
+            Err(_) if !path.exists() => {
+                self.files[index].missing = true;
+                false
+            }
+            Err(err) => {
+                eprintln!("nagira: {err}");
+                false
+            }
+        }
+    }
+
+    /// Saves the list of open files to the config folder, if there is one.
+    fn save_open_files(&self) {
+        let Some(dir) = &self.config_dir else {
+            return;
+        };
+        let files: Vec<OpenFile> = self
+            .files
+            .iter()
+            .map(|listed| listed.file.clone())
+            .collect();
+        if let Err(err) = open_files::save(&dir.join(OPEN_FILES_FILE), &files) {
+            eprintln!("nagira: {err}");
+        }
+    }
+}
+
+/// The seconds since the Unix epoch, now. Zero if the clock is before the epoch.
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
 /// Loads `path` as a Markdown document into display items. Reading only: the file on disk is
 /// never rewritten, so opening and closing without edits leaves the original bytes untouched.
 pub fn load_items(path: &Path) -> Result<Vec<Item>, CoreError> {
@@ -158,68 +245,134 @@ pub fn window_title(path: Option<&Path>) -> String {
     }
 }
 
-/// A shown file that changed on disk and was read again, on its way to the UI thread.
+/// What the watcher thread found for the shown file, on its way to the UI thread.
 #[derive(Debug)]
-struct Reload {
-    path: PathBuf,
-    items: Vec<Item>,
+enum Change {
+    /// The file is there and was read again.
+    Read { path: PathBuf, items: Vec<Item> },
+    /// The file is no longer at its path: it was deleted, renamed or moved.
+    Gone(PathBuf),
 }
 
-/// Starts watching the shown file and loads the saved settings. The app calls this once, at
-/// startup, with its waker. When the file changes, the watcher thread reads and parses it, and
-/// wakes the app so [`poll`] shows it.
-pub fn setup(s: &mut State, wake: Waker) {
-    s.settings_path = settings::default_path();
-    if let Some(path) = &s.settings_path {
-        match settings::load(path) {
+/// Restores the app at startup. The files saved last time come back into the list, each marked
+/// missing if it is no longer there. `path`, the file on the command line, joins the list and is
+/// shown. Without it, the most recently opened file that still exists is shown. The saved settings
+/// are loaded from `config_dir`, and the list is saved back there when `path` joins it. Reading
+/// only: no file on disk is written.
+pub fn startup(path: Option<&Path>, config_dir: Option<&Path>) -> Result<State, CoreError> {
+    let mut s = State {
+        config_dir: config_dir.map(Path::to_path_buf),
+        ..State::default()
+    };
+    if let Some(dir) = config_dir {
+        match settings::load(&dir.join(SETTINGS_FILE)) {
             Ok(saved) => s.settings = saved,
             Err(err) => eprintln!("nagira: {err}"),
         }
+        match open_files::load(&dir.join(OPEN_FILES_FILE)) {
+            Ok(saved) => {
+                for file in saved {
+                    s.restore(file);
+                }
+            }
+            Err(err) => eprintln!("nagira: {err}"),
+        }
     }
-    let reloads = s.reloads.clone();
-    let watch = Watch::spawn(move |path| match load_items(path) {
-        Ok(items) => {
-            if let Ok(mut slot) = reloads.lock() {
-                *slot = Some(Reload {
-                    path: path.to_path_buf(),
-                    items,
-                });
-                wake();
+    match path {
+        Some(path) => {
+            let items = load_items(path)?;
+            let index = s.join(path.to_path_buf());
+            s.files[index].missing = false;
+            s.active = Some(index);
+            s.items = items;
+            s.save_open_files();
+        }
+        None => {
+            let newest = s
+                .files
+                .iter()
+                .enumerate()
+                .filter(|(_, listed)| !listed.missing)
+                .max_by_key(|(_, listed)| listed.file.opened_at)
+                .map(|(index, _)| index);
+            if let Some(index) = newest {
+                s.show_index(index);
             }
         }
-        Err(err) => eprintln!("nagira: {err}"),
+    }
+    Ok(s)
+}
+
+/// Starts watching the shown file. The app calls this once, at startup, with its waker. When the
+/// file changes, the watcher thread reads and parses it, and wakes the app so [`poll`] applies it.
+pub fn setup(s: &mut State, wake: Waker) {
+    let changes = s.changes.clone();
+    let watch = Watch::spawn(move |path| {
+        let change = match load_items(path) {
+            Ok(items) => Change::Read {
+                path: path.to_path_buf(),
+                items,
+            },
+            Err(_) if !path.exists() => Change::Gone(path.to_path_buf()),
+            Err(err) => {
+                eprintln!("nagira: {err}");
+                return;
+            }
+        };
+        if let Ok(mut slot) = changes.lock() {
+            *slot = Some(change);
+            wake();
+        }
     });
     match watch {
         Ok(watch) => {
-            watch.target(s.active_path());
+            watch.target(s.shown_path());
             s.watch = Some(watch);
         }
         Err(err) => eprintln!("nagira: cannot watch files for changes: {err}"),
     }
 }
 
-/// Shows a changed file that the watcher thread has read. Runs on the UI thread at each app poll.
+/// Applies a change the watcher thread has seen. Runs on the UI thread at each app poll.
 pub fn poll(s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
     apply_pending(s)
 }
 
-/// Takes the pending reload, if any, and shows it when it is still the shown file. A reload of a
-/// file that is no longer shown is dropped. Scroll and zoom are kept, since the same file is shown.
+/// Takes the pending change, if any, and applies it. A file that was read again is shown when it
+/// is the shown file; scroll and zoom are kept. A file that is gone is struck through in the list,
+/// and the shown document stays on screen.
 fn apply_pending(s: &mut State) -> bool {
-    let Some(reload) = s.reloads.lock().ok().and_then(|mut slot| slot.take()) else {
+    let Some(change) = s.changes.lock().ok().and_then(|mut slot| slot.take()) else {
         return false;
     };
-    if s.active_path() != Some(reload.path.as_path()) {
-        return false;
+    match change {
+        Change::Read { path, items } => {
+            let marked = set_missing(s, &path, false);
+            if s.shown_path() != Some(path.as_path()) {
+                return marked;
+            }
+            s.items = items;
+            true
+        }
+        Change::Gone(path) => set_missing(s, &path, true),
     }
-    s.items = reload.items;
-    true
+}
+
+/// Marks the listed file at `path` missing or present. Returns whether its mark changed.
+fn set_missing(s: &mut State, path: &Path, missing: bool) -> bool {
+    match s.files.iter_mut().find(|listed| listed.file.path == path) {
+        Some(listed) if listed.missing != missing => {
+            listed.missing = missing;
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Points the watcher at the shown file, after the shown file changes.
 fn watch_shown(s: &State) {
     if let Some(watch) = &s.watch {
-        watch.target(s.active_path());
+        watch.target(s.shown_path());
     }
 }
 
@@ -244,24 +397,25 @@ fn open_file_dialog(_s: &mut State, tx: &mut Tx) {
     });
 }
 
-/// Adds `path` to the list, or activates it when it is already open, and shows it. A failed load
+/// Adds `path` to the list, or activates it when it is already listed, and shows it. A failed load
 /// leaves the list and the shown document untouched.
 fn open_path(s: &mut State, path: PathBuf, tx: &mut Tx) {
-    if let Some(i) = s.files.iter().position(|p| p == &path) {
-        show_file(s, tx, i);
+    if s.files.iter().any(|listed| listed.file.path == path) {
+        let index = s.join(path);
+        show_file(s, tx, index);
         return;
     }
     match load_items(&path) {
         Ok(items) => {
-            s.files.push(path);
-            let i = s.files.len() - 1;
+            let index = s.join(path);
             s.items = items;
-            s.active = Some(i);
+            s.active = Some(index);
+            s.save_open_files();
             watch_shown(s);
             // Rune keeps the scroll offset when the items change; a newly shown document starts
             // at its top, as one opened from the command line does.
             tx.scroll_to_y("doc", 0.0);
-            tx.set_title(window_title(Some(s.files[i].as_path())));
+            tx.set_title(window_title(s.shown_path()));
         }
         Err(err) => eprintln!("nagira: {err}"),
     }
@@ -269,18 +423,10 @@ fn open_path(s: &mut State, path: PathBuf, tx: &mut Tx) {
 
 /// Shows `files[index]` as the document: loads it, scrolls to its top and names the window.
 fn show_file(s: &mut State, tx: &mut Tx, index: usize) {
-    let Some(path) = s.files.get(index) else {
-        return;
-    };
-    match load_items(path) {
-        Ok(items) => {
-            s.items = items;
-            s.active = Some(index);
-            watch_shown(s);
-            tx.scroll_to_y("doc", 0.0);
-            tx.set_title(window_title(Some(path.as_path())));
-        }
-        Err(err) => eprintln!("nagira: {err}"),
+    if s.show_index(index) {
+        watch_shown(s);
+        tx.scroll_to_y("doc", 0.0);
+        tx.set_title(window_title(s.shown_path()));
     }
 }
 
@@ -292,6 +438,7 @@ fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
     }
     let was_active = s.active == Some(index);
     s.files.remove(index);
+    s.save_open_files();
     if s.files.is_empty() {
         s.active = None;
         watch_shown(s);
@@ -301,8 +448,14 @@ fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
         return;
     }
     if was_active {
+        s.active = None;
         let next = index.min(s.files.len() - 1);
         show_file(s, tx, next);
+        if s.active.is_none() {
+            s.items.clear();
+            watch_shown(s);
+            tx.set_title(window_title(None));
+        }
     } else if let Some(a) = s.active {
         // Closing a file before the shown one shifts its index left; later ones are unchanged.
         if index < a {
@@ -336,13 +489,13 @@ fn set_accent(s: &mut State, accent: Accent) {
     save_settings(s);
 }
 
-/// Saves the settings when there is a file to save to. A failed save is reported; the choice still
+/// Saves the settings when there is a config folder. A failed save is reported; the choice still
 /// applies for this run.
 fn save_settings(s: &State) {
-    let Some(path) = &s.settings_path else {
+    let Some(dir) = &s.config_dir else {
         return;
     };
-    if let Err(err) = settings::save(path, s.settings) {
+    if let Err(err) = settings::save(&dir.join(SETTINGS_FILE), s.settings) {
         eprintln!("nagira: {err}");
     }
 }
@@ -385,10 +538,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = is_dark(s.settings.theme, cx.system_dark());
     let t = theme(dark);
     let link = accent_color(s.settings.accent, dark, system_accent);
-    let selection = match s.settings.accent {
-        Accent::System => cx.selection_color(),
-        _ => link.alpha(NAMED_SELECTION_ALPHA),
-    };
     let scale = s.font_scale();
     let mut body = row()
         .key("body")
@@ -396,7 +545,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .grow(1.0)
         .child(toggle_col(s, &t));
     if s.panel_open {
-        body = body.child(panel_col(s, &t, selection));
+        body = body.child(panel_col(s, &t, panel_fill(dark)));
     }
     let mut root = col()
         .key("app")
@@ -561,15 +710,25 @@ fn toggle_col(s: &State, t: &tok::Theme) -> El {
 }
 
 /// The left panel: a toolbar with the open button over the scrollable list of open files.
-fn panel_col(s: &State, t: &tok::Theme, selection: rune::Color) -> El {
+fn panel_col(s: &State, t: &tok::Theme, fill: rune::Color) -> El {
     col()
         .key("panel")
         .w(PANEL_WIDTH)
         .h_full()
-        .fill(t.card)
+        .fill(fill)
         .border_sides([0.0, 1.0, 0.0, 0.0], t.separator)
         .child(panel_toolbar(t))
-        .child(file_list(s, t, selection))
+        .child(file_list(s, t))
+}
+
+/// The file panel's background, one step darker than the window's. Rune's theme does not define a
+/// color darker than the window background, so this is set here, per appearance.
+fn panel_fill(dark: bool) -> rune::Color {
+    if dark {
+        rune::oklch(0.15, 0.004, 265.0)
+    } else {
+        rune::oklch(0.93, 0.004, 265.0)
+    }
 }
 
 /// The panel toolbar: the open-file button.
@@ -584,7 +743,7 @@ fn panel_toolbar(t: &tok::Theme) -> El {
 }
 
 /// The scrollable list of open files.
-fn file_list(s: &State, t: &tok::Theme, selection: rune::Color) -> El {
+fn file_list(s: &State, t: &tok::Theme) -> El {
     col()
         .key("file-list")
         .w_full()
@@ -600,36 +759,39 @@ fn file_list(s: &State, t: &tok::Theme, selection: rune::Color) -> El {
             s.files
                 .iter()
                 .enumerate()
-                .map(|(index, path)| file_item(s, index, path, t, selection)),
+                .map(|(index, listed)| file_item(s, index, listed, t)),
         )
 }
 
 /// One file row in the panel: the name, which shows the file when pressed, and the close button.
 /// The close button is a child of the row, so its press closes the file without also showing it.
-fn file_item(s: &State, index: usize, path: &Path, t: &tok::Theme, selection: rune::Color) -> El {
+/// A file that is missing has its name struck through.
+fn file_item(s: &State, index: usize, listed: &Listed, t: &tok::Theme) -> El {
     let active = s.active == Some(index);
-    let name = file_name(path);
+    let name = file_name(&listed.file.path);
     let close_label = format!("Close {name}");
+    let mut label = text(name.as_str())
+        .key(format!("file-name-{index}"))
+        .font(type_::BODY)
+        .color(t.text)
+        .wrap()
+        .grow(1.0);
+    if listed.missing {
+        label = label.strike(0, name.len(), None);
+    }
     row()
         .key(format!("file-{index}"))
         .w_full()
         .items_center()
         .radius(PANEL_RADIUS)
         .fill(if active {
-            selection
+            t.hover
         } else {
             rune::Color::TRANSPARENT
         })
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut State, tx: &mut Tx| show_file(s, tx, index))
-        .child(
-            text(name.as_str())
-                .key(format!("file-name-{index}"))
-                .font(type_::BODY)
-                .color(t.text)
-                .wrap()
-                .grow(1.0),
-        )
+        .child(label)
         .child(
             icon_button(format!("file-close-{index}"), &ICON_CLOSE, close_label, t)
                 .on_press(move |s: &mut State, tx: &mut Tx| close_file(s, tx, index)),
@@ -1073,8 +1235,6 @@ const SWATCH_SIZE: f32 = 26.0;
 const SWATCH_RING: f32 = 2.0;
 /// Opacity of the black scrim behind the settings dialog.
 const SCRIM_ALPHA: f32 = 0.45;
-/// Opacity of the selection highlight for a named accent. Rune uses 30% for its default too.
-const NAMED_SELECTION_ALPHA: f32 = 0.3;
 
 /// Opens a file: a folder.
 static ICON_OPEN: Icon = Icon {
@@ -2250,10 +2410,15 @@ mod tests {
         }
     }
 
+    /// State with `path` open, with no config folder, so nothing is saved or restored.
+    fn opened(path: &Path) -> State {
+        startup(Some(path), None).expect("opens")
+    }
+
     #[test]
     fn a_saved_file_is_shown_again() {
         let file = scratch_copy("saved");
-        let mut s = State::open_file(&file).expect("opens");
+        let mut s = opened(&file);
         let before = s.items.len();
         let wake: Waker = Arc::new(|| {});
         setup(&mut s, wake);
@@ -2267,12 +2432,7 @@ mod tests {
         let first = scratch_copy("follows");
         let second_file = first.with_file_name("notes.md");
         fs::copy(second(), &second_file).expect("copy the second file");
-        let mut rt = Runtime::new(
-            State::open_file(&first).expect("opens"),
-            view,
-            (900.0, 600.0),
-            env(),
-        );
+        let mut rt = Runtime::new(opened(&first), view, (900.0, 600.0), env());
         rt.frame(0.0);
         let wake: Waker = Arc::new(|| {});
         setup(&mut rt.state, wake);
@@ -2288,15 +2448,111 @@ mod tests {
 
     #[test]
     fn a_reload_of_a_file_no_longer_shown_is_dropped() {
-        let mut s = State::open_file(&fixture()).expect("opens");
+        let mut s = opened(&fixture());
         let before = s.items.len();
-        *s.reloads.lock().expect("not poisoned") = Some(Reload {
+        *s.changes.lock().expect("not poisoned") = Some(Change::Read {
             path: second(),
             items: Vec::new(),
         });
         assert!(!apply_pending(&mut s));
         assert_eq!(s.items.len(), before);
-        assert!(s.reloads.lock().expect("not poisoned").is_none());
+        assert!(s.changes.lock().expect("not poisoned").is_none());
+    }
+
+    /// A config folder unique to `name`, emptied first.
+    fn config_folder(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("nagira-ui-config-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn saved_files_reopen_at_start_newest_present_one_shown_and_missing_ones_stay_listed() {
+        let config = config_folder("restore");
+        let gone = scratch_copy("gone-at-start");
+        fs::remove_file(&gone).expect("remove");
+        let saved = [
+            OpenFile {
+                path: fixture(),
+                opened_at: 100,
+            },
+            OpenFile {
+                path: gone.clone(),
+                opened_at: 300,
+            },
+            OpenFile {
+                path: second(),
+                opened_at: 200,
+            },
+        ];
+        open_files::save(&config.join(OPEN_FILES_FILE), &saved).expect("saves");
+        let s = startup(None, Some(&config)).expect("starts");
+        let paths: Vec<&Path> = s.files.iter().map(|l| l.file.path.as_path()).collect();
+        assert_eq!(
+            paths,
+            [fixture().as_path(), gone.as_path(), second().as_path()]
+        );
+        assert!(s.files[1].missing, "a file that is gone stays, struck");
+        assert!(!s.files[0].missing && !s.files[2].missing);
+        assert_eq!(
+            s.shown_path(),
+            Some(second().as_path()),
+            "the newest present file"
+        );
+        assert!(!s.items.is_empty());
+        let _ = fs::remove_dir_all(&config);
+    }
+
+    #[test]
+    fn a_shown_file_that_is_gone_is_struck_and_back_when_it_returns() {
+        let file = scratch_copy("struck-then-back");
+        let mut s = opened(&file);
+        fs::remove_file(&file).expect("remove");
+        *s.changes.lock().expect("not poisoned") = Some(Change::Gone(file.clone()));
+        assert!(apply_pending(&mut s), "the list must redraw");
+        assert!(s.files[0].missing);
+        assert!(!s.items.is_empty(), "the document stays on screen");
+        fs::write(&file, "# Back\n").expect("write");
+        *s.changes.lock().expect("not poisoned") = Some(Change::Read {
+            path: file.clone(),
+            items: load_items(&file).expect("loads"),
+        });
+        assert!(apply_pending(&mut s));
+        assert!(!s.files[0].missing);
+    }
+
+    #[test]
+    fn opening_and_closing_files_saves_the_list_with_open_times() {
+        let config = config_folder("list");
+        let mut rt = Runtime::new(
+            State {
+                config_dir: Some(config.clone()),
+                ..State::default()
+            },
+            view,
+            (900.0, 600.0),
+            env(),
+        );
+        rt.frame(0.0);
+        rt.drop_files(vec![fixture()], Some((400.0, 300.0)));
+        settle(&mut rt);
+        let saved = open_files::load(&config.join(OPEN_FILES_FILE)).expect("loads");
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].path, fixture());
+        assert!(saved[0].opened_at > 0, "the open time is recorded");
+        click(&mut rt, "file-close-0");
+        let saved = open_files::load(&config.join(OPEN_FILES_FILE)).expect("loads");
+        assert!(saved.is_empty(), "a closed file leaves the saved list");
+        let _ = fs::remove_dir_all(&config);
+    }
+
+    #[test]
+    fn the_panel_is_darker_than_the_window_in_both_appearances() {
+        for dark in [false, true] {
+            assert_ne!(panel_fill(dark), theme(dark).bg);
+            assert_ne!(panel_fill(dark), theme(dark).card);
+        }
     }
 
     /// The primary-modifier shortcut for `c`: Cmd on macOS, Ctrl elsewhere, as Rune takes it.
@@ -2558,15 +2814,16 @@ mod tests {
     #[test]
     fn a_theme_choice_applies_at_once_and_is_saved() {
         let dir = std::env::temp_dir().join(format!("nagira-ui-settings-{}", std::process::id()));
-        let path = dir.join("settings.txt");
         let mut rt = Runtime::new(State::default(), view, (900.0, 700.0), env());
-        rt.state.settings_path = Some(path.clone());
+        rt.state.config_dir = Some(dir.clone());
         rt.frame(0.0);
         click(&mut rt, "settings-button");
         click(&mut rt, "theme-Dark");
         assert_eq!(rt.state.settings.theme, ThemeMode::Dark);
         assert_eq!(
-            settings::load(&path).expect("settings load").theme,
+            settings::load(&dir.join(SETTINGS_FILE))
+                .expect("settings load")
+                .theme,
             ThemeMode::Dark
         );
         let _ = std::fs::remove_dir_all(&dir);

@@ -4,15 +4,14 @@
 //! after it to render one frame headless (no window), which is what CI can check. Release
 //! builds read `--snap` only with `--features tooling`. A
 //! file dropped onto the window opens it, replacing the current document. The shown
-//! file reloads when it changes on disk. The file is only ever read: the viewer never
-//! writes to it.
+//! file reloads when it changes on disk. The files open last time reopen at start, and a file that
+//! is gone stays in the list, struck through. The viewer only ever reads the files it shows.
 
 #![forbid(unsafe_code)]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use nagira_core::CoreError;
 use nagira_ui::State;
 use rune::{App, AppSpec};
 
@@ -26,26 +25,20 @@ fn init() -> State {
 
 fn main() {
     let path = file_arg();
-    let state = match path.as_deref() {
-        Some(path) => match open(path) {
-            Ok(state) => state,
-            Err(err) => {
-                eprintln!("nagira: {err}");
-                std::process::exit(1);
-            }
-        },
-        None => State::default(),
+    let config = nagira_core::config_dir();
+    let state = match nagira_ui::startup(path.as_deref(), config.as_deref()) {
+        Ok(state) => state,
+        Err(err) => {
+            eprintln!("nagira: {err}");
+            std::process::exit(1);
+        }
     };
+    let title = nagira_ui::window_title(state.shown_path());
     let _ = STATE.set(state);
     App::new(AppSpec {
         setup: Some(nagira_ui::setup),
         poll: Some(nagira_ui::poll),
-        ..AppSpec::new(
-            title(path.as_deref()),
-            (900.0, 700.0),
-            init,
-            nagira_ui::view,
-        )
+        ..AppSpec::new(title, (900.0, 700.0), init, nagira_ui::view)
     })
     .run();
 }
@@ -58,20 +51,12 @@ fn file_arg() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Opens `path` as the only file in the list. Reading only: the file on disk is never touched.
-fn open(path: &Path) -> Result<State, CoreError> {
-    State::open_file(path)
-}
-
-/// The window title: the app name, plus the open file's name when there is one.
-fn title(path: Option<&Path>) -> String {
-    nagira_ui::window_title(path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nagira_core::CoreError;
     use nagira_render::{Item, Role};
+    use std::path::Path;
 
     fn fixture() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/markdown/sample.md")
@@ -86,7 +71,7 @@ mod tests {
 
     #[test]
     fn opening_the_fixture_renders_its_elements() {
-        let state = open(&fixture()).expect("fixture loads");
+        let state = nagira_ui::startup(Some(&fixture()), None).expect("fixture loads");
         assert!(!state.items.is_empty());
         assert!(has_row(&state, |role| role == Role::Heading(1)));
         assert!(has_row(&state, |role| role == Role::Heading(6)));
@@ -103,13 +88,16 @@ mod tests {
 
     #[test]
     fn the_title_names_the_open_file() {
-        assert_eq!(title(Some(Path::new("notes.md"))), "Nagira — notes.md");
-        assert_eq!(title(None), "Nagira");
+        assert_eq!(
+            nagira_ui::window_title(Some(Path::new("notes.md"))),
+            "Nagira — notes.md"
+        );
+        assert_eq!(nagira_ui::window_title(None), "Nagira");
     }
 
     #[test]
     fn a_missing_file_is_an_error_not_a_panic() {
-        let err = open(Path::new("does/not/exist.md")).unwrap_err();
+        let err = nagira_ui::startup(Some(Path::new("does/not/exist.md")), None).unwrap_err();
         assert!(matches!(err, CoreError::Read { .. }), "{err}");
     }
 }

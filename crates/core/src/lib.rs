@@ -13,7 +13,24 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
+pub mod open_files;
 pub mod settings;
+
+/// The app's config folder: `Nagira` in the user's config location. `None` when the platform's
+/// config location cannot be found from the environment, so nothing is saved.
+pub fn config_dir() -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)?
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support")
+    } else {
+        match std::env::var_os("XDG_CONFIG_HOME") {
+            Some(config) => PathBuf::from(config),
+            None => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
+        }
+    };
+    Some(base.join("Nagira"))
+}
 
 /// The UTF-8 byte-order mark, as the three bytes `EF BB BF`.
 const UTF8_BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
