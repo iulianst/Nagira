@@ -136,6 +136,7 @@ struct Listed {
 
 impl State {
     /// Creates view state for `items` at the default text size, with no file list.
+    #[must_use]
     pub fn new(items: Vec<Item>) -> Self {
         Self {
             items,
@@ -190,24 +191,22 @@ impl State {
 
     /// Lists `path` opened now, unless it is listed already. Returns its index in the list.
     fn join(&mut self, path: PathBuf) -> usize {
-        match self
+        if let Some(index) = self
             .files
             .iter()
             .position(|listed| listed.file.path == path)
         {
-            Some(index) => index,
-            None => {
-                let file = OpenFile {
-                    path,
-                    opened_at: now_secs(),
-                };
-                self.files.push(Listed {
-                    file,
-                    missing: false,
-                });
-                self.files.len() - 1
-            }
+            return index;
         }
+        let file = OpenFile {
+            path,
+            opened_at: now_secs(),
+        };
+        self.files.push(Listed {
+            file,
+            missing: false,
+        });
+        self.files.len() - 1
     }
 
     /// The index in the list of the file at `path`, if it is listed.
@@ -317,6 +316,11 @@ enum Change {
 /// are loaded from `config_dir`, and the list is saved back there when `path` joins it. Reading
 /// only: no file on disk is written. The app's text is in the language the settings pick, or else
 /// `system_tag`, the system's language. That language also names Rune's own menu items.
+///
+/// # Errors
+///
+/// Fails when `path` is given and the file cannot be read or is not UTF-8. The settings and the
+/// open-file list are read best-effort and never fail the startup.
 pub fn startup(
     path: Option<&Path>,
     config_dir: Option<&Path>,
@@ -342,26 +346,23 @@ pub fn startup(
         }
     }
     use_language(&mut s);
-    match path {
-        Some(path) => {
-            let loaded = load_file(path)?;
-            let index = s.join(path.to_path_buf());
-            s.files[index].missing = false;
-            s.active = Some(index);
-            s.show_loaded(loaded);
-            s.save_open_files();
-        }
-        None => {
-            let newest = s
-                .files
-                .iter()
-                .enumerate()
-                .filter(|(_, listed)| !listed.missing)
-                .max_by_key(|(_, listed)| listed.file.opened_at)
-                .map(|(index, _)| index);
-            if let Some(index) = newest {
-                s.show_index(index);
-            }
+    if let Some(path) = path {
+        let loaded = load_file(path)?;
+        let index = s.join(path.to_path_buf());
+        s.files[index].missing = false;
+        s.active = Some(index);
+        s.show_loaded(loaded);
+        s.save_open_files();
+    } else {
+        let newest = s
+            .files
+            .iter()
+            .enumerate()
+            .filter(|(_, listed)| !listed.missing)
+            .max_by_key(|(_, listed)| listed.file.opened_at)
+            .map(|(index, _)| index);
+        if let Some(index) = newest {
+            s.show_index(index);
         }
     }
     Ok(s)
@@ -711,7 +712,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     match &s.dialog {
         Some(Dialog::Settings) => root = root.child(settings_scrim(s, &t, dark, system_accent)),
         Some(Dialog::Prompt(prompt)) => {
-            root = root.child(dialog::prompt_scrim(s, prompt, &t, link))
+            root = root.child(dialog::prompt_scrim(s, prompt, &t, link));
         }
         None => {}
     }
@@ -832,7 +833,7 @@ fn language_group(s: &State, t: &tok::Theme, link: rune::Color) -> El {
         )
         .w_full()
         .on_press(move |s: &mut State, tx: &mut Tx| {
-            set_language(s, tx, Some(language.tag.to_owned()))
+            set_language(s, tx, Some(language.tag.to_owned()));
         })
     });
     col()
@@ -868,7 +869,7 @@ fn theme_choice(
 /// A text button in the settings dialog, filled with the accent when it is the current choice. The
 /// caller sets its width.
 fn choice(key: String, label: String, selected: bool, link: rune::Color, t: &tok::Theme) -> El {
-    let (fill, ink) = if selected {
+    let (fill, label_ink) = if selected {
         (link, rune::Color::WHITE)
     } else {
         (t.control_track, t.text)
@@ -884,7 +885,7 @@ fn choice(key: String, label: String, selected: bool, link: rune::Color, t: &tok
         .fill(fill)
         .hover(t.hover)
         .press(t.press)
-        .child(text(label).font(type_::BODY).color(ink))
+        .child(text(label).font(type_::BODY).color(label_ink))
 }
 
 /// An accent swatch: a disc in the accent's color, ringed when it is the current choice.
@@ -1020,7 +1021,7 @@ fn file_item(s: &State, index: usize, listed: &Listed, t: &tok::Theme) -> El {
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut State, tx: &mut Tx| leave_listed(s, tx, index, Next::Show))
         .on_secondary_press(move |_: &mut State, press, tx: &mut Tx| {
-            open_file_menu(press, index, tx)
+            open_file_menu(press, index, tx);
         })
         .child(
             el().w_full()
@@ -1271,6 +1272,7 @@ fn track_scroll(s: &mut State, pos: ScrollPos, tx: &mut Tx) {
 fn anchor_zoom(s: &State, old_scale: f32, tx: &mut Tx) {
     let new_scale = s.font_scale();
     if old_scale <= 0.0 || new_scale <= 0.0 || new_scale == old_scale {
+        // Exact equality is intended: the scale only changes in whole zoom steps.
         return;
     }
     let target = anchored_scroll(s.scroll_y, s.viewport_h, new_scale / old_scale);
@@ -1355,7 +1357,7 @@ fn table_el(table: &Table, t: &tok::Theme, link: rune::Color, scale: f32) -> El 
         .alignments
         .len()
         .max(table.head.len())
-        .max(table.rows.iter().map(|row| row.len()).max().unwrap_or(0));
+        .max(table.rows.iter().map(Vec::len).max().unwrap_or(0));
     let wrapper = el().w_full().pl(table.depth as f32 * INDENT);
     if columns == 0 {
         return wrapper;
@@ -2308,7 +2310,10 @@ mod tests {
     fn plain_wheel_scrolls_and_ctrl_wheel_anchors_the_viewport_center() {
         let markdown = format!(
             "{ZOOM_MARKDOWN}\n{}",
-            (0..80).map(|i| format!("line {i}\n\n")).collect::<String>()
+            (0..80)
+                .map(|i| format!("line {i}\n\n"))
+                .collect::<Vec<_>>()
+                .concat()
         );
         let state = State::new(nagira_render::items(&parse(&markdown)));
         let mut rt = Runtime::new(state, view, (480.0, 240.0), env());
@@ -2530,7 +2535,8 @@ mod tests {
             "# Head\n\n{}",
             (0..200)
                 .map(|i| format!("line {i}\n\n"))
-                .collect::<String>()
+                .collect::<Vec<_>>()
+                .concat()
         );
         let mut rt = Runtime::new(state_of(&long), view, (480.0, 240.0), env());
         rt.frame(0.0);
@@ -2633,7 +2639,7 @@ mod tests {
         rt.elements()
             .iter()
             .filter_map(|e| e.text.clone())
-            .filter(|t| t.ends_with(".md"))
+            .filter(|t| Path::new(t).extension().is_some_and(|ext| ext == "md"))
             .collect()
     }
 
@@ -2704,9 +2710,9 @@ mod tests {
         rt.drop_files(vec![fixture()], Some((400.0, 300.0)));
         settle(&mut rt);
         close_from_menu(&mut rt, "file-0");
-        assert!(panel_files(&rt).is_empty());
+        assert_eq!(panel_files(&rt).len(), 0);
         assert_eq!(rt.state.active, None);
-        assert!(rt.state.items.is_empty());
+        assert_eq!(rt.state.items.len(), 0);
         assert_eq!(
             rt.window_title(),
             Some("Nagira"),
@@ -2868,7 +2874,7 @@ mod tests {
             Some(second().as_path()),
             "the newest present file"
         );
-        assert!(!s.items.is_empty());
+        assert_ne!(s.items.len(), 0);
         let _ = fs::remove_dir_all(&config);
     }
 
@@ -3120,7 +3126,8 @@ mod tests {
     fn long_document(count: usize) -> String {
         (0..count)
             .map(|i| format!("Paragraph {i} with some words.\n\n"))
-            .collect()
+            .collect::<Vec<_>>()
+            .concat()
     }
 
     fn thumb_rect(rt: &Runtime<State>) -> [f32; 4] {

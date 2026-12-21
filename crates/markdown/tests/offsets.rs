@@ -196,7 +196,7 @@ fn leaf_text_matches_its_content_in_multibyte_text() {
 fn a_crlf_code_line_break_is_split_between_leaves() {
     let text = fixture("nested-crlf.md");
     let carriage_return = text.find("fn main() {}\r\n").unwrap() + "fn main() {}".len();
-    assert_eq!(&text[carriage_return..carriage_return + 1], "\r");
+    assert_eq!(&text[carriage_return..=carriage_return], "\r");
     let covered = leaves(&text)
         .into_iter()
         .any(|range| range.contains(&carriage_return));

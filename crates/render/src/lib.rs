@@ -150,7 +150,7 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                     let before = out.len();
                     push_blocks(&item.blocks, depth + 1, out);
                     if let Some(Item::Row(row)) = out.get_mut(before) {
-                        prefix_marker(row, ordered, index);
+                        prefix_marker(row, *ordered, index);
                     }
                 }
             }
@@ -194,7 +194,7 @@ fn table(
     let columns = column_alignments
         .len()
         .max(head.len())
-        .max(body.iter().map(|row| row.len()).max().unwrap_or(0));
+        .max(body.iter().map(Vec::len).max().unwrap_or(0));
     let mut alignments: Vec<ColumnAlign> = column_alignments
         .iter()
         .map(|alignment| match alignment {
@@ -230,7 +230,7 @@ fn cells_of(cells: &[Vec<Inline<'_>>], columns: usize) -> Vec<Cell> {
 }
 
 /// Prepends a list marker (`• ` or `3. `) to a row's text, shifting its spans.
-fn prefix_marker(row: &mut Row, ordered: &Option<u64>, index: usize) {
+fn prefix_marker(row: &mut Row, ordered: Option<u64>, index: usize) {
     let marker = match ordered {
         Some(start) => format!("{}.", start + index as u64),
         None => "•".to_string(),

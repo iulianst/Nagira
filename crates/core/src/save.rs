@@ -12,6 +12,10 @@ const UTF8_BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
 /// Writes `text` to `path`, with the UTF-8 byte-order mark first when `has_bom`. The bytes go to a
 /// temporary file beside `path` that then replaces it, so a failed write leaves the old file
 /// whole. The permissions of an existing file are kept.
+///
+/// # Errors
+///
+/// Fails when the temporary file cannot be written or put in place. The old file is left whole.
 pub fn write(path: &Path, has_bom: bool, text: &str) -> Result<(), CoreError> {
     let temp = temp_path(path);
     let result = write_temp(&temp, path, has_bom, text);

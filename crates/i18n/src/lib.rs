@@ -104,6 +104,7 @@ impl Message {
     ];
 
     /// The message's id in the catalogs.
+    #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
             Self::Save => "save",
@@ -207,6 +208,7 @@ pub fn languages() -> impl Iterator<Item = Language> {
 }
 
 /// The system's language tag, as the operating system reports it, if it reports one.
+#[must_use]
 pub fn system_locale() -> Option<String> {
     sys_locale::get_locale()
 }
@@ -244,12 +246,15 @@ pub struct Localizer {
 
 impl std::fmt::Debug for Localizer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Localizer").field("tag", &self.tag).finish()
+        f.debug_struct("Localizer")
+            .field("tag", &self.tag)
+            .finish_non_exhaustive()
     }
 }
 
 impl Localizer {
     /// The messages for the language `tag`, or English when no catalog matches or `tag` is `None`.
+    #[must_use]
     pub fn for_locale(tag: Option<&str>) -> Self {
         Self::from_catalog(pick(CATALOGS, &ENGLISH, tag))
     }
@@ -274,11 +279,9 @@ impl Localizer {
         let mut bundle = FluentBundle::new_concurrent(vec![language]);
         // Labels carry no invisible bidi marks, so a message's text is exactly its catalog text.
         bundle.set_use_isolating(false);
-        let resource = match FluentResource::try_new(catalog.source.to_owned()) {
-            Ok(resource) => resource,
-            // A broken catalog still gives its readable messages. The tests reject it.
-            Err((resource, _)) => resource,
-        };
+        // A broken catalog still gives its readable messages. The tests reject it.
+        let resource = FluentResource::try_new(catalog.source.to_owned())
+            .unwrap_or_else(|(resource, _)| resource);
         // Duplicate ids are rejected by the tests, so a failed add needs no handling here.
         let _ = bundle.add_resource(resource);
         Self {

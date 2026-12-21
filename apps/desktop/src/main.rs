@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn opening_the_fixture_renders_its_elements() {
         let state = nagira_ui::startup(Some(&fixture()), None, None).expect("fixture loads");
-        assert!(!state.items.is_empty());
+        assert_ne!(state.items.len(), 0);
         assert!(has_row(&state, |role| role == Role::Heading(1)));
         assert!(has_row(&state, |role| role == Role::Heading(6)));
         assert!(has_row(&state, |role| role == Role::CodeBlock));

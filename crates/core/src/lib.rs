@@ -49,27 +49,35 @@ pub struct ByteRange {
 
 impl ByteRange {
     /// The range covering `[start, end)`.
+    #[must_use]
     pub const fn new(start: u32, end: u32) -> Self {
         Self { start, end }
     }
 
     /// How many bytes the range covers.
+    #[must_use]
     pub const fn len(self) -> u32 {
         self.end - self.start
     }
 
     /// Whether the range covers no bytes.
+    #[must_use]
     pub const fn is_empty(self) -> bool {
         self.end <= self.start
     }
 
     /// Whether `offset` falls inside the range.
+    #[must_use]
     pub const fn contains(self, offset: u32) -> bool {
         self.start <= offset && offset < self.end
     }
 
     /// Converts a parser range (`Range<usize>`), rejecting documents above 4 GiB,
     /// which `u32` byte ranges cannot address.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CoreError::TooLarge`] when either end is above `u32::MAX`.
     pub fn from_range(range: std::ops::Range<usize>) -> Result<Self, CoreError> {
         let start = u32::try_from(range.start).map_err(|_| CoreError::TooLarge)?;
         let end = u32::try_from(range.end).map_err(|_| CoreError::TooLarge)?;
@@ -115,6 +123,11 @@ pub struct Source {
 
 impl Source {
     /// Reads `path` byte-exact. Fails only when the file cannot be read or is not UTF-8.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CoreError::Read`] when the file cannot be read, and with
+    /// [`CoreError::NotUtf8`] when its bytes are not UTF-8.
     pub fn load(path: &Path) -> Result<Self, CoreError> {
         let bytes = fs::read(path).map_err(|source| CoreError::Read {
             path: path.to_path_buf(),
@@ -127,11 +140,17 @@ impl Source {
     }
 
     /// The raw bytes, exactly as on disk, BOM included when present.
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
     /// The Markdown text for parsing: UTF-8, without a leading BOM when present.
+    ///
+    /// # Panics
+    ///
+    /// Never: `load` checked the bytes are UTF-8, and nothing else sets them.
+    #[must_use]
     pub fn text(&self) -> &str {
         match self.bytes.strip_prefix(UTF8_BOM) {
             Some(rest) => std::str::from_utf8(rest).expect("UTF-8 validated at load"),
@@ -140,6 +159,7 @@ impl Source {
     }
 
     /// Whether the file starts with a UTF-8 BOM.
+    #[must_use]
     pub fn has_bom(&self) -> bool {
         self.bytes.starts_with(UTF8_BOM)
     }

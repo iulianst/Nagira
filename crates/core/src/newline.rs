@@ -14,6 +14,7 @@ pub enum LineEnding {
 
 impl LineEnding {
     /// The bytes of this line ending.
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Lf => "\n",
@@ -24,6 +25,7 @@ impl LineEnding {
 
 /// The dominant line ending of `text`: CRLF when more of its line breaks are CRLF than bare LF.
 /// A text without line breaks is LF.
+#[must_use]
 pub fn dominant(text: &str) -> LineEnding {
     let crlf = text.matches("\r\n").count();
     let bare_lf = text.matches('\n').count() - crlf;
@@ -35,6 +37,7 @@ pub fn dominant(text: &str) -> LineEnding {
 }
 
 /// `text` with every line break, CRLF or bare LF, written as `ending`. Nothing else changes.
+#[must_use]
 pub fn normalize(text: &str, ending: LineEnding) -> String {
     text.replace("\r\n", "\n").replace('\n', ending.as_str())
 }

@@ -296,7 +296,7 @@ fn start<'a>(tag: Tag<'a>, range: ByteRange, stack: &mut Vec<Frame<'a>>) {
             row: Vec::new(),
         })),
         // Header cells sit directly under TableHead; rows are flushed by their End events.
-        Tag::TableHead | Tag::TableRow => {}
+        Tag::TableHead | Tag::TableRow | Tag::HtmlBlock | Tag::FootnoteDefinition(_) => {}
         Tag::TableCell => stack.push(Frame::Leaf {
             kind: LeafKind::Cell,
             inlines: Vec::new(),
@@ -327,7 +327,6 @@ fn start<'a>(tag: Tag<'a>, range: ByteRange, stack: &mut Vec<Frame<'a>>) {
             payload: Some(dest_url),
             inlines: Vec::new(),
         }),
-        Tag::HtmlBlock | Tag::FootnoteDefinition(_) => {}
     }
 }
 
@@ -341,139 +340,17 @@ fn info_of(kind: CodeBlockKind<'_>) -> Option<Cow<'_, str>> {
 fn end<'a>(end: TagEnd, range: ByteRange, stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
     match end {
         TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::CodeBlock | TagEnd::TableCell => {
-            let Some(Frame::Leaf {
-                kind,
-                inlines,
-                range,
-            }) = stack.pop()
-            else {
-                return;
-            };
-            match kind {
-                LeafKind::Heading(level) => push_block(
-                    Block::Heading {
-                        level,
-                        range,
-                        inlines,
-                    },
-                    stack,
-                    root,
-                ),
-                LeafKind::Paragraph => push_block(Block::Paragraph { range, inlines }, stack, root),
-                LeafKind::Code(info) => {
-                    // The code content arrives as Text events while the leaf is open; the
-                    // block range keys the whole fenced source (fences included).
-                    let block = Block::CodeBlock {
-                        range,
-                        info,
-                        text: flatten_text(&inlines),
-                    };
-                    push_block(block, stack, root)
-                }
-                LeafKind::Cell => {
-                    if let Some(Frame::Table(state)) = stack.last_mut() {
-                        state.row.push(inlines);
-                    }
-                }
-            }
+            end_leaf(stack, root);
         }
         TagEnd::Emphasis
         | TagEnd::Strong
         | TagEnd::Strikethrough
         | TagEnd::Link
-        | TagEnd::Image => {
-            let Some(Frame::InlineOpen {
-                kind,
-                payload,
-                inlines,
-            }) = stack.pop()
-            else {
-                return;
-            };
-            let inline = match kind {
-                InlineKind::Emphasis => Inline::Emphasis { inlines },
-                InlineKind::Strong => Inline::Strong { inlines },
-                InlineKind::Strikethrough => Inline::Strikethrough { inlines },
-                InlineKind::Link => Inline::Link {
-                    dest: payload.unwrap_or_default(),
-                    inlines,
-                },
-                InlineKind::Image => Inline::Image {
-                    dest: payload.unwrap_or_default(),
-                    alt: flatten_text(&inlines),
-                },
-            };
-            push_inline(inline, range, stack)
-        }
-        TagEnd::BlockQuote(_) => {
-            let Some(Frame::Container {
-                kind: ContainerKind::Quote,
-                blocks,
-                items: _,
-                loose,
-                loose_range,
-                range,
-            }) = stack.pop()
-            else {
-                return;
-            };
-            let mut blocks = blocks;
-            flush_loose(&mut blocks, loose, loose_range);
-            push_block(Block::Quote { range, blocks }, stack, root)
-        }
-        TagEnd::List(_) => {
-            let Some(Frame::Container {
-                kind: ContainerKind::List(ordered),
-                blocks: _,
-                items,
-                loose: _,
-                loose_range: _,
-                range,
-            }) = stack.pop()
-            else {
-                return;
-            };
-            push_block(
-                Block::List {
-                    ordered,
-                    range,
-                    items,
-                },
-                stack,
-                root,
-            )
-        }
-        TagEnd::Item => {
-            let Some(Frame::Container {
-                kind: ContainerKind::Item,
-                blocks,
-                items: _,
-                loose,
-                loose_range,
-                range,
-            }) = stack.pop()
-            else {
-                return;
-            };
-            let mut blocks = blocks;
-            flush_loose(&mut blocks, loose, loose_range);
-            push_item(ListItem { range, blocks }, stack, root)
-        }
-        TagEnd::Table => {
-            let Some(Frame::Table(state)) = stack.pop() else {
-                return;
-            };
-            push_block(
-                Block::Table {
-                    range: state.range,
-                    alignments: state.alignments,
-                    head: state.head,
-                    rows: state.rows,
-                },
-                stack,
-                root,
-            )
-        }
+        | TagEnd::Image => end_inline(range, stack),
+        TagEnd::BlockQuote(_) => end_quote(stack, root),
+        TagEnd::List(_) => end_list(stack, root),
+        TagEnd::Item => end_item(stack, root),
+        TagEnd::Table => end_table(stack, root),
         TagEnd::TableHead => {
             if let Some(Frame::Table(state)) = stack.last_mut() {
                 state.head = std::mem::take(&mut state.row);
@@ -486,6 +363,144 @@ fn end<'a>(end: TagEnd, range: ByteRange, stack: &mut Vec<Frame<'a>>, root: &mut
         }
         TagEnd::HtmlBlock | TagEnd::FootnoteDefinition => {}
     }
+}
+
+/// Closes the leaf frame of a paragraph, heading, code block or table cell.
+fn end_leaf<'a>(stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
+    let Some(Frame::Leaf {
+        kind,
+        inlines,
+        range,
+    }) = stack.pop()
+    else {
+        return;
+    };
+    match kind {
+        LeafKind::Heading(level) => push_block(
+            Block::Heading {
+                level,
+                range,
+                inlines,
+            },
+            stack,
+            root,
+        ),
+        LeafKind::Paragraph => push_block(Block::Paragraph { range, inlines }, stack, root),
+        LeafKind::Code(info) => {
+            // The code content arrives as Text events while the leaf is open; the block range
+            // keys the whole fenced source (fences included).
+            let block = Block::CodeBlock {
+                range,
+                info,
+                text: flatten_text(&inlines),
+            };
+            push_block(block, stack, root);
+        }
+        LeafKind::Cell => {
+            if let Some(Frame::Table(state)) = stack.last_mut() {
+                state.row.push(inlines);
+            }
+        }
+    }
+}
+
+/// Closes the inline frame of an emphasis, strong, strikethrough, link or image.
+fn end_inline(range: ByteRange, stack: &mut Vec<Frame<'_>>) {
+    let Some(Frame::InlineOpen {
+        kind,
+        payload,
+        inlines,
+    }) = stack.pop()
+    else {
+        return;
+    };
+    let inline = match kind {
+        InlineKind::Emphasis => Inline::Emphasis { inlines },
+        InlineKind::Strong => Inline::Strong { inlines },
+        InlineKind::Strikethrough => Inline::Strikethrough { inlines },
+        InlineKind::Link => Inline::Link {
+            dest: payload.unwrap_or_default(),
+            inlines,
+        },
+        InlineKind::Image => Inline::Image {
+            dest: payload.unwrap_or_default(),
+            alt: flatten_text(&inlines),
+        },
+    };
+    push_inline(inline, range, stack);
+}
+
+/// Closes a block quote, flushing its loose inlines as paragraphs first.
+fn end_quote<'a>(stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
+    let Some(Frame::Container {
+        kind: ContainerKind::Quote,
+        mut blocks,
+        loose,
+        loose_range,
+        range,
+        ..
+    }) = stack.pop()
+    else {
+        return;
+    };
+    flush_loose(&mut blocks, loose, loose_range);
+    push_block(Block::Quote { range, blocks }, stack, root);
+}
+
+/// Closes a list, with the items it collected.
+fn end_list<'a>(stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
+    let Some(Frame::Container {
+        kind: ContainerKind::List(ordered),
+        items,
+        range,
+        ..
+    }) = stack.pop()
+    else {
+        return;
+    };
+    push_block(
+        Block::List {
+            ordered,
+            range,
+            items,
+        },
+        stack,
+        root,
+    );
+}
+
+/// Closes a list item, flushing its loose inlines as paragraphs first.
+fn end_item<'a>(stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
+    let Some(Frame::Container {
+        kind: ContainerKind::Item,
+        mut blocks,
+        loose,
+        loose_range,
+        range,
+        ..
+    }) = stack.pop()
+    else {
+        return;
+    };
+    flush_loose(&mut blocks, loose, loose_range);
+    push_item(ListItem { range, blocks }, stack, root);
+}
+
+/// Closes a table, with its head and rows.
+fn end_table<'a>(stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
+    let Some(Frame::Table(state)) = stack.pop() else {
+        return;
+    };
+    push_block(
+        Block::Table {
+            range: state.range,
+            alignments: state.alignments,
+            head: state.head,
+            rows: state.rows,
+        },
+        stack,
+        root,
+    );
 }
 
 /// Moves a finished block into the open container, or the root when nothing is open.
@@ -526,8 +541,9 @@ fn push_item<'a>(item: ListItem<'a>, stack: &mut Vec<Frame<'a>>, root: &mut Vec<
 /// Appends text to whatever frame is collecting inlines.
 fn push_text<'a>(text: std::borrow::Cow<'a, str>, range: ByteRange, stack: &mut Vec<Frame<'a>>) {
     match stack.last_mut() {
-        Some(Frame::Leaf { inlines, .. }) => inlines.push(Inline::Text(text)),
-        Some(Frame::InlineOpen { inlines, .. }) => inlines.push(Inline::Text(text)),
+        Some(Frame::Leaf { inlines, .. } | Frame::InlineOpen { inlines, .. }) => {
+            inlines.push(Inline::Text(text));
+        }
         Some(Frame::Container {
             loose, loose_range, ..
         }) => {
@@ -541,8 +557,9 @@ fn push_text<'a>(text: std::borrow::Cow<'a, str>, range: ByteRange, stack: &mut 
 /// Appends a finished inline to whatever frame is collecting inlines.
 fn push_inline<'a>(inline: Inline<'a>, range: ByteRange, stack: &mut Vec<Frame<'a>>) {
     match stack.last_mut() {
-        Some(Frame::Leaf { inlines, .. }) => inlines.push(inline),
-        Some(Frame::InlineOpen { inlines, .. }) => inlines.push(inline),
+        Some(Frame::Leaf { inlines, .. } | Frame::InlineOpen { inlines, .. }) => {
+            inlines.push(inline);
+        }
         Some(Frame::Container {
             loose, loose_range, ..
         }) => {

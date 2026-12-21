@@ -92,6 +92,7 @@ pub struct Settings {
 
 impl Settings {
     /// The text form: one `key = value` line per setting.
+    #[must_use]
     pub fn to_text(&self) -> String {
         format!(
             "theme = {}\naccent = {}\nlanguage = {}\n",
@@ -103,6 +104,7 @@ impl Settings {
 
     /// Reads the text form. Unknown keys and values are skipped, so a damaged file keeps the
     /// defaults for the settings it does not state correctly.
+    #[must_use]
     pub fn from_text(text: &str) -> Self {
         let mut settings = Self::default();
         for line in text.lines() {
@@ -126,6 +128,10 @@ impl Settings {
 }
 
 /// Reads the settings at `path`. A file that does not exist yet gives the defaults.
+///
+/// # Errors
+///
+/// Fails when the file exists but cannot be read.
 pub fn load(path: &Path) -> Result<Settings, CoreError> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Settings::from_text(&text)),
@@ -138,6 +144,10 @@ pub fn load(path: &Path) -> Result<Settings, CoreError> {
 }
 
 /// Writes `settings` to `path`, creating its folder first if needed.
+///
+/// # Errors
+///
+/// Fails when the folder or the file cannot be written.
 pub fn save(path: &Path, settings: &Settings) -> Result<(), CoreError> {
     let write = || -> std::io::Result<()> {
         if let Some(folder) = path.parent() {

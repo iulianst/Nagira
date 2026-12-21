@@ -17,14 +17,18 @@ pub struct OpenFile {
 }
 
 /// The text form: one line per file, in list order.
+#[must_use]
 pub fn to_text(files: &[OpenFile]) -> String {
-    files
-        .iter()
-        .map(|file| format!("{}\t{}\n", file.opened_at, file.path.to_string_lossy()))
-        .collect()
+    use std::fmt::Write;
+    files.iter().fold(String::new(), |mut text, file| {
+        writeln!(text, "{}\t{}", file.opened_at, file.path.to_string_lossy())
+            .expect("a String accepts every write");
+        text
+    })
 }
 
 /// Reads the text form. A line without a time and a path is skipped.
+#[must_use]
 pub fn from_text(text: &str) -> Vec<OpenFile> {
     text.lines()
         .filter_map(|line| {
@@ -39,6 +43,10 @@ pub fn from_text(text: &str) -> Vec<OpenFile> {
 }
 
 /// Reads the list saved at `path`. A file that does not exist yet gives an empty list.
+///
+/// # Errors
+///
+/// Fails when the file exists but cannot be read.
 pub fn load(path: &Path) -> Result<Vec<OpenFile>, CoreError> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(from_text(&text)),
@@ -51,6 +59,10 @@ pub fn load(path: &Path) -> Result<Vec<OpenFile>, CoreError> {
 }
 
 /// Writes `files` to `path`, creating its folder first if needed.
+///
+/// # Errors
+///
+/// Fails when the folder or the file cannot be written.
 pub fn save(path: &Path, files: &[OpenFile]) -> Result<(), CoreError> {
     let write = || -> std::io::Result<()> {
         if let Some(folder) = path.parent() {
