@@ -41,6 +41,18 @@ Entry format:
 - **Suggested fix:** carry list markers as their own display metadata or item and draw them beside the
   first block of the item, instead of prepending text to a row.
 
+## Android spike counter read 2 before any tap
+
+- **Where:** `apps/android/src/lib.rs` (spike view), Rune's Android host (`dev.rune.RuneView`)
+- **Severity:** low
+- **Found:** 2026-12-21
+- **Problem:** on the first launch after `adb install`, the emulator (API 35, x86_64) showed "Taps: 2" with no
+  tap sent. A force-stop and relaunch showed "Taps: 0", and two real `adb shell input tap` gave 1 and 2. Not
+  reproduced since. The cause is not known; it may be an event from the install or launch sequence.
+- **Reproduce:** install the APK on a fresh emulator with `adb install -r`, launch it with `am start`, and read
+  the counter before tapping.
+- **Suggested fix:** capture `logcat -s Rune` and the touch events from the first launch to find the source.
+
 ## Cmd+Shift+3 is the macOS screenshot shortcut
 
 - **Where:** `crates/ui/src/mode.rs`, the Edit (WYSIWYG) mode shortcut
