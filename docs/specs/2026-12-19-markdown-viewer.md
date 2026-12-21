@@ -49,8 +49,9 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
   the title. A failed load keeps the current document, list and title. There is no extension filter:
   like the command-line path, any file is opened as Markdown text.
 - Left file panel, toggled by a chevron button that stays visible. Its toolbar has the open button
-  (plus icon). Each row shows the file name; pressing a row shows that file, and its close button
-  (X icon, at the row's right) removes it from the list. Closing the shown file shows a neighbour;
+  (plus icon). Each row shows the file name in a small font, on one line; a name too long for the row
+  fades out at its end. Pressing a row shows that file. A right press on a row opens its menu, whose
+  Close item removes the file from the list. Closing the shown file shows a neighbour;
   closing the last file empties the document and resets the title to the app name. The panel is
   shown by default.
 - The shown file reloads when it changes on disk, for example when an editor saves it. The new

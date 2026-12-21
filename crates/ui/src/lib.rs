@@ -22,9 +22,9 @@ use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
 use rune::tok::{self, type_};
 use rune::{
-    Cursor, Cx, Drag, El, FileDialogOptions, Icon, Label, Live, MagnifyEvent, Phase, PopupItem,
-    PopupMenu, ScrollPos, ScrollSpec, SelectionMenuContext, Shortcut, SpanBox, Tx, Waker,
-    WheelEvent, col, el, icon, labels, row, spacer, text,
+    Cursor, Cx, Drag, El, FileDialogOptions, Icon, Label, Live, MagnifyEvent, Phase, PointerPress,
+    PopupItem, PopupMenu, ScrollPos, ScrollSpec, SelectionMenuContext, Shortcut, SpanBox, Tx,
+    Waker, WheelEvent, col, el, icon, labels, row, spacer, text,
 };
 use watch::Watch;
 
@@ -763,19 +763,16 @@ fn file_list(s: &State, t: &tok::Theme) -> El {
         )
 }
 
-/// One file row in the panel: the name, which shows the file when pressed, and the close button.
-/// The close button is a child of the row, so its press closes the file without also showing it.
-/// A file that is missing has its name struck through.
+/// One file row in the panel: the name, which shows the file when pressed. A right press opens the
+/// item menu, whose Close item closes the file. The name stays on one line and fades out at the end
+/// of the row when it is too long. A file that is missing has its name struck through.
 fn file_item(s: &State, index: usize, listed: &Listed, t: &tok::Theme) -> El {
     let active = s.active == Some(index);
     let name = file_name(&listed.file.path);
-    let close_label = format!("Close {name}");
     let mut label = text(name.as_str())
         .key(format!("file-name-{index}"))
-        .font(type_::BODY)
-        .color(t.text)
-        .wrap()
-        .grow(1.0);
+        .font(PANEL_ITEM_FONT)
+        .color(t.text);
     if listed.missing {
         label = label.strike(0, name.len(), None);
     }
@@ -791,11 +788,28 @@ fn file_item(s: &State, index: usize, listed: &Listed, t: &tok::Theme) -> El {
         })
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut State, tx: &mut Tx| show_file(s, tx, index))
-        .child(label)
+        .on_secondary_press(move |_: &mut State, press, tx: &mut Tx| {
+            open_file_menu(press, index, tx)
+        })
         .child(
-            icon_button(format!("file-close-{index}"), &ICON_CLOSE, close_label, t)
-                .on_press(move |s: &mut State, tx: &mut Tx| close_file(s, tx, index)),
+            el().w_full()
+                .clip_fade_x_edges(0.0, PANEL_FADE)
+                .child(label),
         )
+}
+
+/// Opens the item menu for `files[index]` at the press point. Its Close item closes the file.
+fn open_file_menu(press: PointerPress, index: usize, tx: &mut Tx) {
+    let menu = PopupMenu::new().item(PopupItem::new(CLOSE_FILE, labels::label(Label::Close)));
+    tx.popup_menu(
+        menu,
+        press,
+        move |s: &mut State, picked: Option<&str>, tx: &mut Tx| {
+            if picked == Some(CLOSE_FILE) {
+                close_file(s, tx, index);
+            }
+        },
+    );
 }
 
 /// A square icon button: the glyph tinted with the theme text, pressable and focusable.
@@ -1026,8 +1040,15 @@ fn row_el(row: &Row, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
             .spans(rune_spans(&row.spans, link))
             .span_boxes(rune_code_boxes(&row.spans, t))
             .text_decorations(rune_decorations(&row.spans))
+            .selection_color(selection_fill(t))
             .pl(row.depth as f32 * INDENT),
     }
+}
+
+/// The highlight under selected document text: a lighter gray, taken from the text color so it is
+/// light on the dark theme and dark-gray-tinted on the light one.
+fn selection_fill(t: &tok::Theme) -> rune::Color {
+    t.text.alpha(SELECTION_ALPHA)
 }
 
 /// Paints a code block in a bordered card whose text wraps inside it.
@@ -1047,7 +1068,8 @@ fn code_el(row: &Row, t: &tok::Theme, scale: f32) -> El {
                 .font(code_font(scale))
                 .color(t.text)
                 .wrap()
-                .selectable(true),
+                .selectable(true)
+                .selection_color(selection_fill(t)),
         );
     let indent = row.depth as f32 * INDENT;
     if indent > 0.0 {
@@ -1153,6 +1175,7 @@ fn cell_el(
         .span_boxes(rune_code_boxes(&cell.spans, t))
         .text_decorations(rune_decorations(&cell.spans))
         .selectable(true)
+        .selection_color(selection_fill(t))
         .px(CELL_PAD_X)
         .py(CELL_PAD_Y)
         .border_sides(border, t.card_border);
@@ -1213,6 +1236,14 @@ const ICON_SIZE: f32 = 15.0;
 const PANEL_RADIUS: f32 = 5.0;
 /// Width of the document's scroll track, which holds the scroll thumb, in points.
 const SCROLL_BAR_WIDTH: f32 = 10.0;
+/// Opacity of the selection highlight in the document, over the text color.
+const SELECTION_ALPHA: f32 = 0.16;
+/// The item menu's Close entry, which closes the file the menu was opened on.
+const CLOSE_FILE: &str = "close-file";
+/// Font of the file names in the panel: smaller than the body text, so long names fit.
+const PANEL_ITEM_FONT: tok::TextStyle = tok::TextStyle::new(12.0, 400.0);
+/// Width of the fade at the end of a file name that is too long for the row, in points.
+const PANEL_FADE: f32 = 16.0;
 /// Shortest scroll thumb, in points, so it stays easy to grab on a long document.
 const SCROLL_THUMB_MIN: f32 = 32.0;
 /// Width of the settings dialog, in points.
@@ -2264,6 +2295,64 @@ mod tests {
         settle(rt);
     }
 
+    /// Closes a listed file through its item menu: a right press on its row, then Close.
+    fn close_from_menu(rt: &mut Runtime<State>, row: &str) {
+        let (x, y) = rt.find(row).unwrap_or_else(|| panic!("missing {row}"));
+        rt.pointer_move(x, y);
+        rt.secondary_down(x, y);
+        rt.frame(0.0);
+        rt.secondary_up(x, y);
+        rt.frame(0.0);
+        rt.resolve_popup(Some(CLOSE_FILE))
+            .expect("the item menu offers Close");
+        settle(rt);
+    }
+
+    #[test]
+    fn a_right_press_on_a_file_offers_close() {
+        let mut rt = Runtime::new(State::default(), view, (900.0, 600.0), env());
+        rt.frame(0.0);
+        rt.drop_files(vec![fixture()], Some((400.0, 300.0)));
+        settle(&mut rt);
+        let (x, y) = rt.find("file-0").expect("the file row");
+        rt.pointer_move(x, y);
+        rt.secondary_down(x, y);
+        rt.frame(0.0);
+        rt.secondary_up(x, y);
+        rt.frame(0.0);
+        let menu = rt.popup_menu().expect("right press opens the item menu");
+        let ids: Vec<&str> = menu
+            .entries()
+            .iter()
+            .filter_map(|entry| match entry {
+                PopupEntry::Item(item) => Some(item.id()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ids, [CLOSE_FILE]);
+    }
+
+    #[test]
+    fn a_long_file_name_stays_on_one_line() {
+        let long = scratch_copy(
+            "a-file-name-much-too-long-for-the-panel-row-so-it-must-not-wrap-onto-a-second-line",
+        );
+        let mut rt = Runtime::new(State::default(), view, (900.0, 600.0), env());
+        rt.frame(0.0);
+        rt.drop_files(vec![long], Some((400.0, 300.0)));
+        settle(&mut rt);
+        let label = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("file-name-0"))
+            .expect("the file name")
+            .rect;
+        assert!(
+            label[3] < PANEL_ITEM_FONT.size * 2.0,
+            "a name that wraps would be two lines tall: {label:?}"
+        );
+    }
+
     fn panel_files(rt: &Runtime<State>) -> Vec<String> {
         rt.elements()
             .iter()
@@ -2312,9 +2401,8 @@ mod tests {
         click(&mut rt, "file-0");
         assert_eq!(rt.state.active, Some(0));
 
-        // Closing the file after the shown one doesn't change what's shown, and the row press
-        // on the close button doesn't also show the closed file.
-        click(&mut rt, "file-close-1");
+        // Closing the file after the shown one doesn't change what's shown.
+        close_from_menu(&mut rt, "file-1");
         assert_eq!(panel_files(&rt), ["sample.md"]);
         assert_eq!(rt.state.active, Some(0));
         assert!(has_text(&rt, "Nagira sample"));
@@ -2327,7 +2415,7 @@ mod tests {
         rt.drop_files(vec![fixture()], Some((400.0, 300.0)));
         rt.drop_files(vec![second()], Some((400.0, 300.0)));
         settle(&mut rt);
-        click(&mut rt, "file-close-1");
+        close_from_menu(&mut rt, "file-1");
         assert_eq!(panel_files(&rt), ["sample.md"]);
         assert_eq!(rt.state.active, Some(0));
         assert!(has_text(&rt, "Nagira sample"), "the neighbour is shown");
@@ -2339,7 +2427,7 @@ mod tests {
         rt.frame(0.0);
         rt.drop_files(vec![fixture()], Some((400.0, 300.0)));
         settle(&mut rt);
-        click(&mut rt, "file-close-0");
+        close_from_menu(&mut rt, "file-0");
         assert!(panel_files(&rt).is_empty());
         assert_eq!(rt.state.active, None);
         assert!(rt.state.items.is_empty());
@@ -2541,10 +2629,20 @@ mod tests {
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].path, fixture());
         assert!(saved[0].opened_at > 0, "the open time is recorded");
-        click(&mut rt, "file-close-0");
+        close_from_menu(&mut rt, "file-0");
         let saved = open_files::load(&config.join(OPEN_FILES_FILE)).expect("loads");
         assert!(saved.is_empty(), "a closed file leaves the saved list");
         let _ = fs::remove_dir_all(&config);
+    }
+
+    #[test]
+    fn the_selection_is_a_translucent_gray_of_the_text_color() {
+        for dark in [false, true] {
+            let t = theme(dark);
+            let fill = selection_fill(&t);
+            assert_eq!(fill.a, SELECTION_ALPHA);
+            assert_eq!((fill.r, fill.g, fill.b), (t.text.r, t.text.g, t.text.b));
+        }
     }
 
     #[test]
