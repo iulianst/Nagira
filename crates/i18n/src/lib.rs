@@ -147,20 +147,39 @@ impl Message {
     }
 }
 
-/// A language's catalog: its tag, and its Fluent source compiled into the binary.
+/// A language the app ships a catalog for. The name is the language's own, as a picker shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Language {
+    /// The BCP 47 tag, such as `en`.
+    pub tag: &'static str,
+    /// The language's name in that language, such as `Deutsch`.
+    pub name: &'static str,
+}
+
+/// A language's catalog: its tag and name, and its Fluent source compiled into the binary.
 struct Catalog {
     tag: &'static str,
+    name: &'static str,
     source: &'static str,
 }
 
 /// The source catalog. Every other catalog must define the same messages.
 const ENGLISH: Catalog = Catalog {
     tag: "en",
+    name: "English",
     source: include_str!("../locales/en.ftl"),
 };
 
 /// The catalogs the app ships with.
 const CATALOGS: &[Catalog] = &[ENGLISH];
+
+/// Every language the app ships a catalog for, in the order of the catalogs, for a language picker.
+pub fn languages() -> impl Iterator<Item = Language> {
+    CATALOGS.iter().map(|catalog| Language {
+        tag: catalog.tag,
+        name: catalog.name,
+    })
+}
 
 /// The catalog for the language `tag` (BCP 47, such as `de-DE`): the first one whose language
 /// matches its primary subtag, else `fallback`.
@@ -270,6 +289,7 @@ mod tests {
     /// A second catalog, to show that a language is picked and read like the English one.
     const GERMAN: Catalog = Catalog {
         tag: "de",
+        name: "Deutsch",
         source: "save = Speichern\n",
     };
 
@@ -339,6 +359,32 @@ mod tests {
         let german = Localizer::from_catalog(&GERMAN);
         assert_eq!(german.tag(), "de");
         assert_eq!(german.text(Message::Save), "Speichern");
+    }
+
+    #[test]
+    fn every_language_has_a_tag_and_its_own_name() {
+        let tags: HashSet<&str> = languages().map(|language| language.tag).collect();
+        assert_eq!(tags.len(), languages().count(), "two catalogs share a tag");
+        for language in languages() {
+            assert!(!language.name.is_empty(), "{} has no name", language.tag);
+            assert!(
+                language
+                    .tag
+                    .parse::<unic_langid::LanguageIdentifier>()
+                    .is_ok(),
+                "{} is not a language tag",
+                language.tag
+            );
+        }
+    }
+
+    #[test]
+    fn the_english_catalog_is_listed_with_its_name() {
+        assert!(languages().any(|language| language
+            == Language {
+                tag: "en",
+                name: "English"
+            }));
     }
 
     #[test]
