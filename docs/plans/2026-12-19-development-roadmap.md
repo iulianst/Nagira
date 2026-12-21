@@ -35,7 +35,7 @@ The seven items under "First test version" in the project overview, in this orde
 5. `nagira-render` and `nagira-ui`: render the supported elements, virtualized (done 2026-12-21, see [the spec](../specs/2026-12-21-large-documents.md)), light/dark theme.
 6. `nagira-platform`: document picker on mobile (the desktop file dialog is in `nagira-ui`).
 7. Round-trip corpus and 20k+ line stress document in `tests/fixtures/` (done 2026-12-21, see [the corpus spec](../specs/2026-12-21-round-trip-corpus.md) and [the large-documents spec](../specs/2026-12-21-large-documents.md)). Edit-locality and property tests come with M3.
-8. CI for fmt, clippy, tests, deny and builds of all five targets.
+8. CI for fmt, clippy, tests, deny and builds of all five targets: the workflow is written (2026-12-21, see [the CI spec](../specs/2026-12-21-ci.md)); the first run on GitHub is pending. iOS is checked for the UI crate until the iOS shell exists.
 9. Performance check: startup, RAM and scrolling on desktop (done 2026-12-21, see [docs/performance.md](../performance.md)) and a mid-range phone (open).
 
 ## M3: Live-preview editing
