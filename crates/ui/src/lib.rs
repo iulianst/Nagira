@@ -20,9 +20,9 @@ use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
 use rune::tok::{self, type_};
 use rune::{
-    Cursor, Cx, El, FileDialogOptions, Icon, Label, MagnifyEvent, PopupItem, PopupMenu, ScrollPos,
-    ScrollSpec, SelectionMenuContext, Shortcut, SpanBox, Tx, Waker, WheelEvent, col, el, icon,
-    labels, row, text,
+    Cursor, Cx, Drag, El, FileDialogOptions, Icon, Label, Live, MagnifyEvent, Phase, PopupItem,
+    PopupMenu, ScrollPos, ScrollSpec, SelectionMenuContext, Shortcut, SpanBox, Tx, Waker,
+    WheelEvent, col, el, icon, labels, row, text,
 };
 use watch::Watch;
 
@@ -50,6 +50,15 @@ pub struct State {
     scroll_y: f32,
     /// Height of the document viewport, in points.
     viewport_h: f32,
+    /// The largest scroll offset of the document, in content points; 0 when it fits.
+    scroll_max_y: f32,
+    /// Where the scroll thumb starts in its track, in points. Live, so a scroll moves the thumb
+    /// without rebuilding the view.
+    thumb_top: Arc<Live<f32>>,
+    /// How long the scroll thumb is, in points; 0 when the document fits, so nothing is drawn.
+    thumb_len: Arc<Live<f32>>,
+    /// The scroll offset when a drag of the thumb began.
+    grab_scroll: f32,
 }
 
 impl Default for State {
@@ -65,6 +74,10 @@ impl Default for State {
             pending_notches: 0.0,
             scroll_y: 0.0,
             viewport_h: 0.0,
+            scroll_max_y: 0.0,
+            thumb_top: Arc::new(Live::new(0.0)),
+            thumb_len: Arc::new(Live::new(0.0)),
+            grab_scroll: 0.0,
         }
     }
 }
@@ -429,29 +442,91 @@ fn icon_button(
 
 /// The document area: the scrolling page column, centered and capped at the page width.
 fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
-    col()
-        .key("doc-area")
+    row()
+        .key("doc-row")
         .grow(1.0)
         .h_full()
-        .items_center()
         .child(
             col()
-                .key("doc")
-                .w_full()
-                .max_w(PAGE_WIDTH)
+                .key("doc-area")
                 .grow(1.0)
-                .shrink()
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .on_scroll_offset_state(track_scroll)
-                .selection_group(true)
-                .selection_menu(doc_menu, doc_menu_pick)
-                .px(PAGE_PAD_X)
-                .py(PAGE_PAD_Y)
-                .gap(ITEM_GAP)
-                .children(s.items.iter().map(|item| item_el(item, t, link, scale))),
+                .h_full()
+                .items_center()
+                .child(doc_viewport(s, t, link, scale)),
         )
+        .child(scroll_track(s, t))
+}
+
+/// The scrolling page column, centered and capped at the page width.
+fn doc_viewport(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+    col()
+        .key("doc")
+        .w_full()
+        .max_w(PAGE_WIDTH)
+        .grow(1.0)
+        .shrink()
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .on_scroll_offset_state(track_scroll)
+        .selection_group(true)
+        .selection_menu(doc_menu, doc_menu_pick)
+        .px(PAGE_PAD_X)
+        .py(PAGE_PAD_Y)
+        .gap(ITEM_GAP)
+        .children(s.items.iter().map(|item| item_el(item, t, link, scale)))
+}
+
+/// The track on the document's right edge, holding the scroll thumb. The track keeps its width
+/// while the document fits, so the page doesn't shift when the thumb appears; the thumb has no
+/// length then and draws nothing.
+fn scroll_track(s: &State, t: &tok::Theme) -> El {
+    col()
+        .key("scroll-track")
+        .h_full()
+        .w(SCROLL_BAR_WIDTH)
+        .child(
+            el().key("scroll-spacer")
+                .w_full()
+                .live_height(&*s.thumb_top),
+        )
+        .child(
+            el().key("scroll-thumb")
+                .w_full()
+                .live_height(&*s.thumb_len)
+                .radius(SCROLL_BAR_WIDTH / 2.0)
+                .fill(t.control_off)
+                .on_drag(drag_thumb),
+        )
+}
+
+/// Scrolls the document as the thumb is dragged: the thumb's travel maps onto the scroll range.
+fn drag_thumb(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
+    if drag.phase == Phase::Down {
+        s.grab_scroll = s.scroll_y;
+    }
+    let (_, len) = thumb_geometry(s.scroll_y, s.scroll_max_y, s.viewport_h);
+    let travel = s.viewport_h - len;
+    if travel <= 0.0 {
+        return;
+    }
+    let offset = s.grab_scroll + drag.dy * s.scroll_max_y / travel;
+    tx.scroll_to_y("doc", offset.max(0.0).min(s.scroll_max_y));
+}
+
+/// The scroll thumb's top and length in points, in a track as tall as the viewport. The length is
+/// the viewport's share of the content, at least [`SCROLL_THUMB_MIN`]; the top follows the offset.
+/// Without a scroll range there is no thumb: both are 0.
+fn thumb_geometry(offset: f32, max: f32, viewport: f32) -> (f32, f32) {
+    if max <= 0.0 || viewport <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let content = viewport + max;
+    let len = (viewport * viewport / content)
+        .max(SCROLL_THUMB_MIN)
+        .min(viewport);
+    let top = (viewport - len) * (offset / max).clamp(0.0, 1.0);
+    (top, len)
 }
 
 /// The pick id of the context menu's Select All item.
@@ -515,11 +590,16 @@ fn wheel_zoom(s: &mut State, e: WheelEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// Records where the document viewport is scrolled, so a zoom can keep its center anchored. The
-/// view never reads these, so `live_only` keeps a scroll from rebuilding the whole document.
+/// Records where the document viewport is scrolled, so a zoom can keep its center anchored, and
+/// moves the scroll thumb. The view never reads these, so `live_only` keeps a scroll from
+/// rebuilding the whole document; the thumb moves through live values instead.
 fn track_scroll(s: &mut State, pos: ScrollPos, tx: &mut Tx) {
     s.scroll_y = pos.offset[1];
     s.viewport_h = pos.viewport[1];
+    s.scroll_max_y = pos.max[1].max(0.0);
+    let (top, len) = thumb_geometry(s.scroll_y, s.scroll_max_y, s.viewport_h);
+    s.thumb_top.set(top);
+    s.thumb_len.set(len);
     tx.live_only();
 }
 
@@ -753,6 +833,10 @@ const ICON_BUTTON: f32 = 26.0;
 const ICON_SIZE: f32 = 15.0;
 /// Corner radius shared by the panel buttons and file rows, in points.
 const PANEL_RADIUS: f32 = 5.0;
+/// Width of the document's scroll track, which holds the scroll thumb, in points.
+const SCROLL_BAR_WIDTH: f32 = 10.0;
+/// Shortest scroll thumb, in points, so it stays easy to grab on a long document.
+const SCROLL_THUMB_MIN: f32 = 32.0;
 
 /// Opens a file: a folder.
 static ICON_OPEN: Icon = Icon {
@@ -2131,6 +2215,62 @@ mod tests {
             copied.text().contains("fn main() {}"),
             "{:?}",
             copied.text()
+        );
+    }
+
+    #[test]
+    fn a_thumb_has_no_length_without_a_scroll_range() {
+        assert_eq!(thumb_geometry(0.0, 0.0, 500.0), (0.0, 0.0));
+        assert_eq!(thumb_geometry(0.0, 100.0, 0.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn the_thumb_is_the_viewport_share_and_follows_the_offset() {
+        assert_eq!(thumb_geometry(0.0, 500.0, 500.0), (0.0, 250.0));
+        assert_eq!(thumb_geometry(250.0, 500.0, 500.0), (125.0, 250.0));
+        assert_eq!(thumb_geometry(500.0, 500.0, 500.0), (250.0, 250.0));
+    }
+
+    #[test]
+    fn the_thumb_keeps_a_minimum_length_and_stays_in_the_track() {
+        let (top, len) = thumb_geometry(1_000_000.0, 1_000_000.0, 100.0);
+        assert_eq!(len, SCROLL_THUMB_MIN);
+        assert_eq!(top, 100.0 - SCROLL_THUMB_MIN);
+    }
+
+    /// A document of `count` paragraphs, long enough to scroll in the test window.
+    fn long_document(count: usize) -> String {
+        (0..count)
+            .map(|i| format!("Paragraph {i} with some words.\n\n"))
+            .collect()
+    }
+
+    fn thumb_rect(rt: &Runtime<State>) -> [f32; 4] {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("scroll-thumb"))
+            .expect("scroll thumb")
+            .rect
+    }
+
+    #[test]
+    fn the_thumb_shows_only_when_the_document_scrolls() {
+        let (short, _) = copying_runtime(TWO_PARAGRAPHS);
+        assert_eq!(thumb_rect(&short)[3], 0.0);
+        let (long, _) = copying_runtime(&long_document(200));
+        assert!(thumb_rect(&long)[3] > 0.0);
+    }
+
+    #[test]
+    fn dragging_the_thumb_scrolls_the_document() {
+        let (mut rt, _board) = copying_runtime(&long_document(200));
+        let before = rt.state.scroll_y;
+        let (x, y) = centre(thumb_rect(&rt));
+        drag(&mut rt, (x, y), (x, y + 100.0));
+        assert!(
+            rt.state.scroll_y > before + 1.0,
+            "{before} -> {}",
+            rt.state.scroll_y
         );
     }
 
