@@ -19,6 +19,7 @@ mod mode;
 mod source;
 mod watch;
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -34,9 +35,9 @@ use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
 use rune::tok::{self, type_};
 use rune::{
-    Cursor, Cx, Drag, El, FileDialogOptions, Icon, KeyEvent, Label, Live, MagnifyEvent, Phase,
-    PointerPress, PopupItem, PopupMenu, ScrollPos, ScrollSpec, SelectionMenuContext, Shortcut,
-    SpanBox, Tx, Waker, WheelEvent, col, el, icon, labels, row, spacer, text,
+    Cursor, Cx, Drag, El, FileDialogOptions, GrowthSpec, Icon, KeyEvent, Label, Live, MagnifyEvent,
+    Phase, PointerPress, PopupItem, PopupMenu, ScrollPos, ScrollSpec, SelectionMenuContext,
+    Shortcut, SpanBox, Tx, Waker, WheelEvent, col, el, icon, labels, row, spacer, text,
 };
 use watch::Watch;
 
@@ -52,6 +53,9 @@ const OPEN_FILES_FILE: &str = "open-files.txt";
 pub struct State {
     /// The display items of the shown document, in document order, as the rendered page shows them.
     pub items: Vec<Item>,
+    /// Counts the replacements of `items`. The rendered rows carry it in their keys, so a new
+    /// document is measured afresh instead of reusing the heights of the one before.
+    items_revision: u64,
     /// The shown document's text as the editor holds it, with its unsaved edits. `None` when nothing
     /// is open.
     doc: Option<Document>,
@@ -102,6 +106,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             items: Vec::new(),
+            items_revision: 0,
             doc: None,
             mode: Mode::default(),
             files: Vec::new(),
@@ -220,6 +225,7 @@ impl State {
     fn show_loaded(&mut self, loaded: Loaded) {
         self.doc = Some(Document::from_text(&loaded.text, loaded.has_bom));
         self.items = loaded.items;
+        self.items_revision += 1;
     }
 
     /// Makes `files[index]` the shown document if it can be read, and reports whether it was. A
@@ -585,6 +591,7 @@ fn set_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
         && let Some(doc) = &s.doc
     {
         s.items = nagira_render::items(&parse(doc.text()));
+        s.items_revision += 1;
     }
     s.mode = mode;
     if mode == Mode::Source {
@@ -1114,13 +1121,9 @@ fn doc_toolbar(s: &State, t: &tok::Theme) -> El {
 /// The scrolling page column, centered and capped at the page width. It holds the rendered items,
 /// or the source editor when the Source Edit mode shows the shown document.
 fn doc_viewport(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
-    let content: Vec<El> = match (s.mode, &s.doc) {
-        (Mode::Source, Some(doc)) => vec![source::editor(doc, t, scale)],
-        _ => s
-            .items
-            .iter()
-            .map(|item| item_el(item, t, link, scale))
-            .collect(),
+    let content = match (s.mode, &s.doc) {
+        (Mode::Source, Some(doc)) => source::editor(doc, t, scale),
+        _ => rendered_items(s, t, link, scale),
     };
     col()
         .key("doc")
@@ -1136,8 +1139,26 @@ fn doc_viewport(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El 
         .selection_menu(doc_menu, doc_menu_pick)
         .px(PAGE_PAD_X)
         .py(PAGE_PAD_Y)
+        .child(content)
+}
+
+/// The rendered page's items, built only near the viewport: the rest is spacing that Rune sizes
+/// from the estimate, then the measured heights. A row's key carries the items revision and the
+/// zoom, so a new document or a zoom measures the rows again.
+fn rendered_items(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+    let t = *t;
+    let prefix = format!("{}-{}-", s.items_revision, scale.to_bits());
+    col()
+        .w_full()
+        .growth(GrowthSpec::default())
         .gap(ITEM_GAP)
-        .children(content)
+        .virtual_rows_version((s.items_revision, scale.to_bits()))
+        .virtual_rows(
+            s.items.len(),
+            ESTIMATED_ITEM_HEIGHT * scale,
+            move |_: &State, i| Cow::Owned(format!("{prefix}{i}")),
+            move |s: &State, i| item_el(&s.items[i], &t, link, scale),
+        )
 }
 
 /// The track on the document's right edge, holding the scroll thumb. The track keeps its width
@@ -1462,6 +1483,9 @@ const PAGE_PAD_X: f32 = 24.0;
 const PAGE_PAD_Y: f32 = 16.0;
 /// Vertical gap between display items, in points.
 const ITEM_GAP: f32 = 6.0;
+/// Height of an item not drawn yet, in points at the default zoom. Once drawn, its measured height
+/// replaces this estimate, so it only sets the scroll height until the reader gets there.
+const ESTIMATED_ITEM_HEIGHT: f32 = 40.0;
 /// How much one nesting level indents, in points.
 const INDENT: f32 = 20.0;
 /// Table cell horizontal padding, in points.
@@ -2543,27 +2567,62 @@ mod tests {
         settle(&mut rt);
         let (x, y) = rt.find("doc").expect("doc viewport");
         rt.pointer_move(x, y);
-        let scrolled_of = |rt: &Runtime<State>, text: &str| {
-            rt.elements()
-                .iter()
-                .find(|e| e.text.as_deref().is_some_and(|t| t.starts_with(text)))
-                .unwrap_or_else(|| panic!("missing text {text}"))
-                .scrolled[1]
-        };
         for _ in 0..10 {
             rt.wheel_event(WheelEvent::new(0.0, -120.0).at(x, y).precise(true));
             settle(&mut rt);
         }
-        assert!(
-            scrolled_of(&rt, "line 0") > 0.0,
-            "the old document is scrolled down"
-        );
+        assert!(rt.state.scroll_y > 0.0, "the old document is scrolled down");
         rt.drop_files(vec![fixture()], Some((200.0, 100.0)));
         settle(&mut rt);
         assert!(
-            scrolled_of(&rt, "Nagira sample") <= 0.0,
+            rt.state.scroll_y <= 0.0,
             "the new document starts at its top"
         );
+    }
+
+    #[test]
+    fn only_the_rows_near_the_viewport_are_built() {
+        let mut rt = Runtime::new(state_of(&long_document(2000)), view, (480.0, 240.0), env());
+        rt.frame(0.0);
+        settle(&mut rt);
+        let built = built_paragraphs(&rt);
+        assert!(
+            built.len() < 100,
+            "{} of 2000 rows built at the top",
+            built.len()
+        );
+        assert!(built.iter().any(|t| t.starts_with("Paragraph 0 ")));
+
+        rt.update(|_, tx| tx.scroll_to_y("doc", 1e6));
+        rt.frame(0.0);
+        let built = built_paragraphs(&rt);
+        assert!(
+            built.len() < 100,
+            "{} of 2000 rows built at the end",
+            built.len()
+        );
+        assert!(built.iter().any(|t| t.starts_with("Paragraph 1999 ")));
+        assert!(!built.iter().any(|t| t.starts_with("Paragraph 0 ")));
+    }
+
+    #[test]
+    fn select_all_covers_rows_that_are_not_built() {
+        let mut rt = Runtime::new(state_of(&long_document(2000)), view, (480.0, 240.0), env());
+        rt.frame(0.0);
+        settle(&mut rt);
+        rt.update(|_, tx| tx.select_all_text("doc"));
+        settle(&mut rt);
+        let selected = rt.selected_text().expect("the document is selected");
+        assert!(selected.contains("Paragraph 0 "));
+        assert!(selected.contains("Paragraph 1999 "));
+    }
+
+    fn built_paragraphs(rt: &Runtime<State>) -> Vec<String> {
+        rt.elements()
+            .iter()
+            .filter_map(|e| e.text.clone())
+            .filter(|t| t.starts_with("Paragraph "))
+            .collect()
     }
 
     fn second() -> PathBuf {
