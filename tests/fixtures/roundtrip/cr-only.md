@@ -1,0 +1,1 @@
+# Classic MacLines end with a lone CR.Last line.
