@@ -16,6 +16,34 @@ Entry format:
 - **Suggested fix:** if known
 ```
 
+## Source Edit takes about 3 s to show a 20k-line document
+
+- **Where:** `crates/ui/src/source.rs`, `source::editor` (one `text_input` over the whole document)
+- **Severity:** high
+- **Found:** 2026-12-21
+- **Problem:** Source Edit lays out the whole document as one field. The spike of the single field
+  (`spikes/live-preview`) takes 2.7 s to its first frame at 20,026 lines, and the field has no scroll
+  viewport of its own. Read mode does not have this cost.
+- **Reproduce:** open a 20,026-line Markdown file (the sample fixture repeated) in Source Edit. Measured
+  headless with `cargo run -p block-fields-spike --release -- --measure <file>`, single-field line.
+- **Suggested fix:** replace the single field with one field per block in a windowed scroll viewport, as
+  measured in [docs/spikes/2026-12-21-block-fields.md](spikes/2026-12-21-block-fields.md). That is the M3
+  editing model.
+
+## Rune does not cull off-screen `text_input`s when scrolling
+
+- **Where:** upstream Rune at `8a0a7bd` (`rune-el` text input under a scroll viewport)
+- **Severity:** medium
+- **Found:** 2026-12-21
+- **Problem:** Plain `text` children of a scroll column are culled: 5,798 of them scroll at about 2 ms a
+  frame. The same count of `text_input`s costs 250 to 320 ms a frame while scrolling, even though only
+  about 30 are on screen. The idle frame costs 0.3 ms, so the cost is in scrolling. The cost is in the
+  input itself: a bare input with no overlay, no handlers and no label is as slow.
+- **Reproduce:** `block-fields-spike --measure` on a 20k-line document: the "bare text input per block"
+  row against "plain text per block".
+- **Suggested fix:** report upstream with the repro. Until fixed, Nagira mounts only the fields near the
+  viewport (the window in `spikes/block-fields`).
+
 ## RaTeX draws `\tag` inline instead of as an equation number
 
 - **Where:** upstream `ratex-layout` 0.1.16 (math engine chosen in spike 3); Nagira's math renderer when it

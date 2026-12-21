@@ -87,6 +87,7 @@ requirement is a parser change. The performance result is the blocker: a single 
 20k-line document takes 3 s to first frame. Next:
 
 1. Keep `rune-edit` as the engine for the editing features, but not as one field for the whole document.
-2. Spike a field per block in a virtual list (M3 prerequisite): first frame and scroll at 20k lines, and
-   how selection, undo and find behave across blocks.
+2. A field per block in a windowed scroll viewport (M3 prerequisite). Done: at 20k lines, 29 ms to the first
+   frame and 0.4 ms a frame when scrolling. Mounting every block's field is not viable. See
+   [2026-12-21-block-fields.md](2026-12-21-block-fields.md) for the gaps (heights, undo, selection).
 3. Make `nagira-markdown` keep inline byte ranges (spike 4).
