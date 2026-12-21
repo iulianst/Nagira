@@ -22,6 +22,8 @@ The source buffer holds the file's raw bytes and is the only copy of the text. E
 
 ```
 nagira-core        no dependencies on UI or platform
+
+nagira-i18n        no dependencies on the other crates (Fluent and the system language only)
    ▲
 nagira-markdown    depends on core, rune-markdown
    ▲
@@ -39,7 +41,8 @@ apps/*             thin shells: desktop binary, Android and iOS projects
 | `nagira-core` | `crates/core` | Source buffer (raw bytes, never normalized). `ByteOffset`, `ByteRange`, `BlockId` newtypes. Detection (not conversion) of encoding, BOM and line endings. Load and save. Later: edits, undo, search. |
 | `nagira-markdown` | `crates/markdown` | Wraps `rune-markdown`. Turns parse events into a nested block tree keyed by byte range (nested lists, quotes and code blocks are kept, not flattened). Later: incremental re-parse by block. |
 | `nagira-render` | `crates/render` | Framework-free render model: per-block styled spans, hidden or dimmed markers, widgets (image, table, code block), all keyed by byte range. Bounded caches for highlighting and decoded images. |
-| `nagira-ui` | `crates/ui` | Nagira's thin view layer over Rune: virtualized block list, painting of the render model, input to commands, light and dark theme from the system setting. |
+| `nagira-i18n` | `crates/i18n` | Every text the user reads, as a `Message` enum. Fluent catalogs compiled in, the English one as the source. The system language picks the catalog. |
+| `nagira-ui` | `crates/ui` | Nagira's thin view layer over Rune: virtualized block list, painting of the render model, input to commands, light and dark theme from the system setting. Takes its text from `nagira-i18n`. |
 | `nagira-platform` | `crates/platform` | One small trait for OS services: file and document pickers, paths, app lifecycle, memory-pressure signals. Per-OS implementations live inside it. The only place for `cfg(target_os)` and for `unsafe`. |
 | app shells | `apps/desktop`, `apps/android`, `apps/ios` | Startup, allocator (`mimalloc`), logging setup, packaging. No logic. |
 
@@ -69,6 +72,7 @@ apps/desktop/           Windows, Linux and macOS binary
 apps/android/           Android project around the UI crate
 apps/ios/               Xcode project around the UI crate
 crates/core/
+crates/i18n/            messages and catalogs (locales/*.ftl)
 crates/markdown/
 crates/render/
 crates/ui/
