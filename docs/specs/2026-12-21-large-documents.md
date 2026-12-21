@@ -39,7 +39,7 @@ Provisional, to be checked against the baseline and then fixed in `docs/performa
 
 ## Measurement
 
-- `cargo run --release -p nagira-ui --example measure -- <file.md>` opens a document headless, prints the first
+- `cargo run --release -p nagira-ui --example measure --features measure -- <file.md>` opens a document headless, prints the first
   frame time, idle frame time, steady-scroll and fling frame times (p50 and p95), and the frame count.
 - The working set is read from the process after the run (`Get-Process` on Windows, `/proc` on Linux).
 - Results and their date go in [docs/performance.md](../performance.md). Each change that claims a speedup

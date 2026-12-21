@@ -5,7 +5,7 @@ Budgets and what they cover: [docs/specs/2026-12-21-large-documents.md](specs/20
 
 ## Method
 
-- Harness: `cargo run --release -p nagira-ui --example measure -- <file.md>`. It opens the file headless at
+- Harness: `cargo run --release -p nagira-ui --example measure --features measure -- <file.md>`. It opens the file headless at
   900 x 700 points, scale 2.0, and prints the load time, the first frame, a drawn idle frame, a steady scroll
   (60 points a frame, 60 frames) and a fling (5,000 points a frame, 30 frames).
 - Working set: the harness runs as a child process and the caller samples `WorkingSet64` every 20 ms
