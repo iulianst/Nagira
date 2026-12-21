@@ -1,0 +1,342 @@
+//! Headless tests of the document's modes, the source editor, saving, and the prompts about unsaved
+//! edits and changes on disk.
+
+use super::tests::{click, env, opened, primary, settle};
+use super::*;
+use crate::dialog::Prompt;
+use std::fs;
+
+use rune::{Key, KeyEvent, Mods, PopupEntry, Runtime};
+
+/// A Markdown file with `bytes` in a folder unique to `name`.
+fn scratch_file(name: &str, bytes: &[u8]) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("nagira-edit-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("scratch folder");
+    let path = dir.join("doc.md");
+    fs::write(&path, bytes).expect("write");
+    path
+}
+
+/// The primary-modifier chord `key` with Shift held, such as Ctrl+Shift+2.
+fn primary_shift(key: char) -> KeyEvent {
+    let mut ev = primary(key);
+    ev.mods.shift = true;
+    ev
+}
+
+/// Presses a shortcut the way the app's key handler sees it: a key no focused element took. The
+/// headless runtime has no app key handler, so the handler runs directly with the runtime's `Tx`.
+fn press(rt: &mut Runtime<State>, ev: KeyEvent) {
+    rt.update(move |s, tx| {
+        key(s, &ev, tx);
+    });
+    rt.frame(0.0);
+}
+
+/// A key that types `text`.
+fn typed(text: &str) -> KeyEvent {
+    KeyEvent {
+        key: Key::Text(text.into()),
+        mods: Mods::default(),
+    }
+}
+
+/// The Enter key.
+fn enter() -> KeyEvent {
+    KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    }
+}
+
+/// A runtime showing `path` in Source Edit, with the editor focused and the caret at `caret`.
+fn editing(path: &Path, caret: Option<usize>) -> Runtime<State> {
+    let mut rt = Runtime::new(opened(path), view, (900.0, 700.0), env());
+    rt.frame(0.0);
+    press(&mut rt, primary_shift('2'));
+    settle(&mut rt);
+    if let Some(caret) = caret {
+        doc_mut(&mut rt).edit.set_caret(caret);
+    }
+    rt
+}
+
+fn doc(rt: &Runtime<State>) -> &Document {
+    rt.state.doc.as_ref().expect("a document is shown")
+}
+
+fn doc_mut(rt: &mut Runtime<State>) -> &mut Document {
+    rt.state.doc.as_mut().expect("a document is shown")
+}
+
+fn text_of(rt: &Runtime<State>) -> String {
+    doc(rt).text().to_owned()
+}
+
+fn shows_text(rt: &Runtime<State>, content: &str) -> bool {
+    rt.elements()
+        .iter()
+        .any(|e| e.text.as_deref() == Some(content))
+}
+
+/// The change the watcher would report for `path` as it is now.
+fn disk_change(path: &Path) -> Change {
+    Change::Read {
+        path: path.to_path_buf(),
+        loaded: load_file(path).expect("loads"),
+    }
+}
+
+/// Applies the watcher's pending change through the runtime, as the app's poll does, and reports
+/// whether the view must be redrawn.
+fn poll_changes(rt: &mut Runtime<State>) -> bool {
+    let mut redraw = false;
+    rt.update(|s, _| redraw = apply_pending(s));
+    redraw
+}
+#[test]
+fn the_mode_shortcuts_choose_read_and_source_and_leave_the_unbuilt_edit_mode_alone() {
+    let file = scratch_file("shortcuts", b"# Title\n");
+    let mut rt = Runtime::new(opened(&file), view, (900.0, 700.0), env());
+    rt.frame(0.0);
+    press(&mut rt, primary_shift('2'));
+    rt.frame(0.0);
+    assert_eq!(rt.state.mode, Mode::Source);
+    press(&mut rt, primary_shift('3'));
+    rt.frame(0.0);
+    assert_eq!(
+        rt.state.mode,
+        Mode::Source,
+        "Edit (WYSIWYG) is not built yet"
+    );
+    press(&mut rt, primary_shift('1'));
+    rt.frame(0.0);
+    assert_eq!(rt.state.mode, Mode::Read);
+}
+
+#[test]
+fn the_mode_menu_checks_the_current_mode_and_greys_out_edit() {
+    let file = scratch_file("menu", b"# Title\n");
+    let mut rt = Runtime::new(opened(&file), view, (900.0, 700.0), env());
+    rt.frame(0.0);
+    click(&mut rt, "mode-button");
+    let menu = rt.popup_menu().expect("the mode button opens the menu");
+    let items: Vec<(&str, bool, bool)> = menu
+        .entries()
+        .iter()
+        .filter_map(|entry| match entry {
+            PopupEntry::Item(item) => Some((item.id(), item.checked, item.enabled)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        items,
+        [
+            ("mode-read", true, true),
+            ("mode-source", false, true),
+            ("mode-edit", false, false),
+        ]
+    );
+    rt.resolve_popup(Some("mode-source"))
+        .expect("Source Edit can be picked");
+    rt.frame(0.0);
+    assert_eq!(rt.state.mode, Mode::Source);
+}
+
+#[test]
+fn source_edit_shows_the_text_in_an_editor() {
+    let file = scratch_file("editor", b"# Title\n\nbody\n");
+    let rt = editing(&file, None);
+    assert!(rt.find(source::EDITOR_KEY).is_some());
+    assert!(
+        !shows_text(&rt, "body"),
+        "the source shows Markdown, not the page"
+    );
+}
+
+#[test]
+fn typing_and_ctrl_s_save_the_bytes_exactly() {
+    let original: &[u8] = b"# Title\r\n\r\nbody\r\n";
+    let file = scratch_file("save", original);
+    let mut rt = editing(&file, Some(original.len()));
+    rt.key(typed("x"));
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt), "# Title\r\n\r\nbody\r\nx");
+    assert!(doc(&rt).is_dirty());
+    assert!(rt.find("doc-toolbar").is_some());
+    assert!(shows_text(&rt, "Unsaved changes"));
+    press(&mut rt, primary('s'));
+    rt.frame(0.0);
+    assert_eq!(fs::read(&file).expect("reads"), b"# Title\r\n\r\nbody\r\nx");
+    assert!(!doc(&rt).is_dirty());
+}
+
+#[test]
+fn enter_in_a_crlf_document_writes_crlf() {
+    let file = scratch_file("enter", b"a\r\nb\r\n");
+    let mut rt = editing(&file, Some(1));
+    rt.key(enter());
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt), "a\r\n\r\nb\r\n");
+    press(&mut rt, primary('s'));
+    rt.frame(0.0);
+    assert_eq!(fs::read(&file).expect("reads"), b"a\r\n\r\nb\r\n");
+}
+
+#[test]
+fn pasted_text_takes_the_documents_line_breaks() {
+    let file = scratch_file("paste", b"a\r\nb");
+    let mut rt = editing(&file, Some(1));
+    rt.paste("x\ny");
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt), "ax\r\ny\r\nb");
+}
+
+#[test]
+fn ctrl_z_undoes_an_edit_back_to_the_saved_text() {
+    let file = scratch_file("undo", b"one\r\n");
+    let mut rt = editing(&file, Some(3));
+    rt.key(typed("x"));
+    rt.frame(0.0);
+    rt.key(primary('z'));
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt), "one\r\n");
+    assert!(!doc(&rt).is_dirty());
+}
+
+#[test]
+fn read_shows_the_edited_text_once_the_mode_changes_back() {
+    let file = scratch_file("read-after", b"# Title\n\nbody\n");
+    let mut rt = editing(&file, Some("# Title\n\nbody".len()));
+    rt.key(typed(" more"));
+    rt.frame(0.0);
+    press(&mut rt, primary_shift('1'));
+    settle(&mut rt);
+    assert!(shows_text(&rt, "body more"));
+    assert!(!shows_text(&rt, "body"));
+}
+
+#[test]
+fn leaving_unsaved_edits_asks_first_and_cancel_keeps_them() {
+    let file = scratch_file("ask", b"# A\n");
+    let other = scratch_file("ask-other", b"# B\n");
+    let mut rt = editing(&file, Some(4));
+    rt.key(typed("x"));
+    rt.frame(0.0);
+    rt.drop_files(vec![other.clone()], Some((400.0, 300.0)));
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.dialog,
+        Some(Dialog::Prompt(Prompt::Unsaved(Next::Open(other))))
+    );
+    assert_eq!(rt.state.shown_path(), Some(file.as_path()));
+    click(&mut rt, "prompt-Cancel");
+    settle(&mut rt);
+    assert_eq!(rt.state.dialog, None);
+    assert_eq!(text_of(&rt), "# A\nx");
+}
+
+#[test]
+fn discard_then_opens_the_other_file_and_keeps_the_old_file_as_it_was() {
+    let file = scratch_file("discard", b"# A\n");
+    let other = scratch_file("discard-other", b"# B\n");
+    let mut rt = editing(&file, Some(4));
+    rt.key(typed("x"));
+    rt.frame(0.0);
+    rt.drop_files(vec![other.clone()], Some((400.0, 300.0)));
+    settle(&mut rt);
+    click(&mut rt, "prompt-Discard");
+    settle(&mut rt);
+    assert_eq!(rt.state.shown_path(), Some(other.as_path()));
+    assert_eq!(fs::read(&file).expect("reads"), b"# A\n");
+}
+
+#[test]
+fn save_then_opens_the_other_file_and_writes_the_edits() {
+    let file = scratch_file("save-then", b"# A\n");
+    let other = scratch_file("save-then-other", b"# B\n");
+    let mut rt = editing(&file, Some(4));
+    rt.key(typed("x"));
+    rt.frame(0.0);
+    rt.drop_files(vec![other.clone()], Some((400.0, 300.0)));
+    settle(&mut rt);
+    click(&mut rt, "prompt-Save");
+    settle(&mut rt);
+    assert_eq!(fs::read(&file).expect("reads"), b"# A\nx");
+    assert_eq!(rt.state.shown_path(), Some(other.as_path()));
+}
+
+#[test]
+fn pressing_the_shown_file_again_keeps_its_unsaved_edits() {
+    let file = scratch_file("same", b"# A\n");
+    let mut rt = editing(&file, Some(4));
+    rt.key(typed("x"));
+    rt.frame(0.0);
+    click(&mut rt, "file-0");
+    settle(&mut rt);
+    assert_eq!(rt.state.dialog, None);
+    assert_eq!(text_of(&rt), "# A\nx");
+}
+
+#[test]
+fn a_file_changed_on_disk_while_edited_asks_and_reload_takes_the_disk_text() {
+    let file = scratch_file("changed", b"# A\n");
+    let mut rt = editing(&file, Some(4));
+    rt.key(typed("x"));
+    rt.frame(0.0);
+    fs::write(&file, "# Other\n").expect("write");
+    *rt.state.changes.lock().expect("not poisoned") = Some(disk_change(&file));
+    assert!(poll_changes(&mut rt));
+    assert_eq!(
+        rt.state.dialog,
+        Some(Dialog::Prompt(Prompt::Changed)),
+        "the edits are kept and the prompt asks"
+    );
+    assert_eq!(text_of(&rt), "# A\nx");
+    rt.frame(0.0);
+    click(&mut rt, "prompt-Reload");
+    settle(&mut rt);
+    assert_eq!(text_of(&rt), "# Other\n");
+    assert!(!doc(&rt).is_dirty());
+}
+
+#[test]
+fn saving_over_a_file_changed_on_disk_asks_before_overwriting() {
+    let file = scratch_file("overwrite", b"# A\n");
+    let mut rt = editing(&file, Some(4));
+    rt.key(typed("x"));
+    rt.frame(0.0);
+    fs::write(&file, "# Other\n").expect("write");
+    press(&mut rt, primary('s'));
+    rt.frame(0.0);
+    assert_eq!(rt.state.dialog, Some(Dialog::Prompt(Prompt::Changed)));
+    assert_eq!(fs::read(&file).expect("reads"), b"# Other\n");
+    click(&mut rt, "prompt-Overwrite");
+    settle(&mut rt);
+    assert_eq!(fs::read(&file).expect("reads"), b"# A\nx");
+}
+
+#[test]
+fn a_clean_file_changed_on_disk_is_shown_without_a_prompt() {
+    let file = scratch_file("clean-change", b"# A\n");
+    let mut rt = editing(&file, None);
+    fs::write(&file, "# Other\n").expect("write");
+    *rt.state.changes.lock().expect("not poisoned") = Some(disk_change(&file));
+    assert!(poll_changes(&mut rt));
+    assert_eq!(rt.state.dialog, None);
+    assert_eq!(text_of(&rt), "# Other\n");
+}
+
+#[test]
+fn the_echo_of_a_save_changes_nothing() {
+    let file = scratch_file("echo", b"# A\n");
+    let mut rt = editing(&file, Some(4));
+    rt.key(typed("x"));
+    press(&mut rt, primary('s'));
+    rt.frame(0.0);
+    *rt.state.changes.lock().expect("not poisoned") = Some(disk_change(&file));
+    assert!(!poll_changes(&mut rt));
+    assert_eq!(rt.state.dialog, None);
+    assert_eq!(text_of(&rt), "# A\nx");
+}

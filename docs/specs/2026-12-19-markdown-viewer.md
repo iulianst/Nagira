@@ -1,7 +1,8 @@
 # Spec: basic Markdown viewer (open and render a file)
 
 Date: 2026-12-19. Status: **done** (2026-12-20). This is the first test version from the project
-overview: read-only, one window, the Markdown source on disk is the only source of truth.
+overview: one window, the Markdown source on disk is the only source of truth. Source Edit was added
+after it (see Editing below).
 
 ## Result
 
@@ -57,7 +58,8 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
 - The shown file reloads when it changes on disk, for example when an editor saves it. The new
   content replaces the document after the file has been quiet for 150 ms, and keeps the scroll
   position and zoom. A file that can't be read keeps the current document. Only the shown file is
-  watched; a file in the list is read again when it is shown. The viewer never writes the file.
+  watched; a file in the list is read again when it is shown. The file is written only by Save (see
+  Editing below).
 - Renders, from parse events keyed by source byte range: headings H1–H6, paragraphs, emphasis, strong,
   strikethrough, inline code, links, bullet and ordered lists (nested), block quotes, fenced code
   blocks, thematic breaks, GFM pipe tables and images as placeholders with alt text.
@@ -80,13 +82,31 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
   the shown file changes on disk; a file that is not shown is not rechecked while the app runs.
 - The file panel is one step darker than the window. The shown file's row has a gray fill (Rune's control
   track color, visible in both appearances), padding around its name and a small corner radius.
+- Editing (Source Edit):
+  - Three modes, chosen from the mode menu (an icon at the left of the document toolbar: Read, Source
+    Edit, Edit (WYSIWYG)) or by shortcut: Ctrl+Shift+1 Read, Ctrl+Shift+2 Source Edit, Ctrl+Shift+3
+    Edit (WYSIWYG) (Cmd on macOS). The shortcuts avoid the Ctrl shortcuts of common IDEs (Ctrl+/ comments,
+    Ctrl+E recent files). Edit (WYSIWYG) is listed but not built yet. The mode applies to every file.
+  - Source Edit shows the file's Markdown text in a monospace editor. Typing, paste, selection and undo
+    (Ctrl+Z) work as in a text field. Enter and paste use the document's own line ending (CRLF or LF), so
+    a file never gets mixed endings. Leaving Source Edit rebuilds the rendered view from the edited text.
+  - Ctrl+S (Cmd+S on macOS) saves the shown file. The write keeps the BOM and line endings, goes through
+    a temporary file that is renamed over the original, and keeps the file's permissions. Saving is only
+    ever done by Ctrl+S; the viewer never saves on its own.
+  - The toolbar shows "Unsaved changes" while the text differs from the last saved text.
+  - Leaving the shown file (showing or opening another file, closing it, or quitting) while there are
+    unsaved edits asks Save, Discard or Cancel. Showing the file that is already shown keeps its edits.
+  - A file changed on disk while it is shown: a clean document takes the new text at once; a document with
+    unsaved edits asks Overwrite, Reload from disk or Cancel. Saving over a file that changed on disk asks
+    the same question first.
 - Virtualized scrolling of large documents is the next step of M2, not part of this goal.
 
 ## Constraints
 
-- **Round-trip fidelity** ([round-trip-fidelity.md](../round-trip-fidelity.md)): the viewer never
-  rewrites the file. Loading reads raw bytes; nothing is normalized, and the parsed model is keyed by
-  source byte ranges so every rendered element can point back at the bytes it came from.
+- **Round-trip fidelity** ([round-trip-fidelity.md](../round-trip-fidelity.md)): the file changes only
+  when it is saved. Loading reads raw bytes; saving writes the editor text, which keeps the original BOM
+  and line endings, and nothing is normalized. The parsed model is keyed by source byte ranges so every
+  rendered element can point back at the bytes it came from.
 - **Byte ranges are the shared language**: block and span boundaries are source byte ranges, never
   line numbers or re-derived strings.
 - **The UI thread only applies results**: parsing a document happens before the window opens for now;
@@ -97,8 +117,9 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
 
 1. `cargo run -p nagira-desktop -- <file.md>` opens the file and renders the elements above in one
    window; verified by a headless `--snap` PNG and a screen capture on Windows.
-2. Opening and saving an untouched file gives the same bytes (save arrives with the editor; the viewer
-   must at least not corrupt the file: it opens read-only).
+2. Opening and saving an untouched file gives the same bytes, and an edit changes only the bytes it has
+   to. Covered by headless tests (save, Enter and paste in CRLF files, undo) and checked in the real
+   window on Windows.
 3. Tests: byte-exact load; parser offsets for nested structures, CRLF and BOM; the block tree keeps
    nesting instead of flattening; the render model maps blocks to styled spans keyed by byte range.
 4. `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test` all clean.

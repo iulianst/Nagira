@@ -1,0 +1,194 @@
+//! The shown document as the editor holds it: its text, what the file holds as last saved, and the
+//! file's BOM and line-ending style, so a save writes the bytes back exactly.
+
+use std::path::Path;
+
+use nagira_core::newline::{self, LineEnding};
+use nagira_core::{CoreError, Source, save};
+use rune::TextEdit;
+
+/// An open document. The editor's text is `edit.text`; `saved` is the text the file holds as last
+/// loaded or saved. The two differ while there are unsaved edits.
+#[derive(Clone, Debug)]
+pub struct Document {
+    /// The editor's text and caret, without the BOM. Edits change it, and the rendered view and the
+    /// save read it.
+    pub edit: TextEdit,
+    /// The text the file holds, without the BOM, as last loaded or saved.
+    saved: String,
+    /// Whether the file starts with a UTF-8 BOM, which a save writes back.
+    has_bom: bool,
+    /// The style of the file's line breaks: a new break takes it.
+    ending: LineEnding,
+}
+
+impl Document {
+    /// A document holding `text`, as the file holds it, with or without its BOM.
+    pub fn from_text(text: &str, has_bom: bool) -> Self {
+        Self {
+            edit: TextEdit::new(text),
+            saved: text.to_owned(),
+            has_bom,
+            ending: newline::dominant(text),
+        }
+    }
+
+    /// The editor's text, without the BOM.
+    pub fn text(&self) -> &str {
+        &self.edit.text
+    }
+
+    /// Whether the text has edits the file does not hold.
+    pub fn is_dirty(&self) -> bool {
+        self.edit.text != self.saved
+    }
+
+    /// Whether the file holding `text` (with or without a BOM) is the one this document last saw.
+    pub fn holds(&self, text: &str, has_bom: bool) -> bool {
+        self.saved == text && self.has_bom == has_bom
+    }
+
+    /// Whether the file at `path` is no longer the one this document last saw. A file that is gone
+    /// counts as unchanged, since a save recreates it; one that can't be read counts as changed.
+    pub fn changed_on_disk(&self, path: &Path) -> bool {
+        match Source::load(path) {
+            Ok(source) => !self.holds(source.text(), source.has_bom()),
+            Err(_) => path.exists(),
+        }
+    }
+
+    /// Writes the text to `path` and records it as saved.
+    pub fn save_to(&mut self, path: &Path) -> Result<(), CoreError> {
+        save::write(path, self.has_bom, &self.edit.text)?;
+        self.saved.clone_from(&self.edit.text);
+        Ok(())
+    }
+
+    /// Inserts a line break at the caret, in the document's line-ending style, replacing the
+    /// selection.
+    pub fn insert_line_break(&mut self) {
+        self.edit.insert(self.ending.as_str());
+    }
+
+    /// Inserts pasted text at the caret, replacing the selection, with its line breaks in the
+    /// document's style.
+    pub fn insert_text(&mut self, text: &str) {
+        self.edit.insert(&newline::normalize(text, self.ending));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn scratch(name: &str, bytes: &[u8]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("nagira-doc-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("scratch folder");
+        let path = dir.join("doc.md");
+        fs::write(&path, bytes).expect("write");
+        path
+    }
+
+    fn with_caret(text: &str, caret: usize) -> Document {
+        let mut doc = Document::from_text(text, false);
+        doc.edit.set_caret(caret);
+        doc
+    }
+
+    #[test]
+    fn a_line_break_in_a_crlf_document_is_crlf() {
+        let mut doc = with_caret("a\r\nb", 1);
+        doc.insert_line_break();
+        assert_eq!(doc.text(), "a\r\n\r\nb");
+    }
+
+    #[test]
+    fn a_line_break_in_an_lf_document_is_lf() {
+        let mut doc = with_caret("a\nb", 1);
+        doc.insert_line_break();
+        assert_eq!(doc.text(), "a\n\nb");
+    }
+
+    #[test]
+    fn pasted_line_breaks_take_the_document_style_and_the_rest_is_kept() {
+        let mut doc = with_caret("a\r\nb", 1);
+        doc.insert_text("x\ny\r\nz");
+        assert_eq!(doc.text(), "ax\r\ny\r\nz\r\nb");
+    }
+
+    #[test]
+    fn a_paste_replaces_the_selection() {
+        let mut doc = Document::from_text("hello world", false);
+        doc.edit.set_selection(6, 11);
+        doc.insert_text("there");
+        assert_eq!(doc.text(), "hello there");
+    }
+
+    #[test]
+    fn undo_gives_back_the_original_bytes() {
+        let mut doc = with_caret("a\r\nb\r\n", 1);
+        doc.insert_line_break();
+        doc.insert_text("x\ny");
+        doc.edit.undo();
+        doc.edit.undo();
+        assert_eq!(doc.text(), "a\r\nb\r\n");
+        assert!(!doc.is_dirty());
+    }
+
+    #[test]
+    fn a_document_is_dirty_until_its_text_is_saved() {
+        let path = scratch("dirty", b"a");
+        let mut doc = Document::from_text("a", false);
+        doc.edit.set_caret(1);
+        doc.insert_text("b");
+        assert!(doc.is_dirty());
+        doc.save_to(&path).expect("saves");
+        assert!(!doc.is_dirty());
+    }
+
+    #[test]
+    fn an_unedited_document_saves_to_the_same_bytes() {
+        let bytes = [
+            &[0xEF, 0xBB, 0xBF][..],
+            b"# T\r\n\nmixed\nno final newline  ",
+        ]
+        .concat();
+        let path = scratch("identical", &bytes);
+        let source = Source::load(&path).expect("loads");
+        let mut doc = Document::from_text(source.text(), source.has_bom());
+        doc.save_to(&path).expect("saves");
+        assert_eq!(fs::read(&path).expect("reads"), bytes);
+    }
+
+    #[test]
+    fn edits_undone_before_a_save_save_the_original_bytes() {
+        let bytes = b"one\r\ntwo\n";
+        let path = scratch("undone", bytes);
+        let source = Source::load(&path).expect("loads");
+        let mut doc = Document::from_text(source.text(), source.has_bom());
+        doc.edit.set_caret(3);
+        doc.insert_line_break();
+        doc.insert_text("again");
+        doc.edit.undo();
+        doc.edit.undo();
+        doc.save_to(&path).expect("saves");
+        assert_eq!(fs::read(&path).expect("reads"), bytes);
+    }
+
+    #[test]
+    fn a_file_changed_on_disk_is_seen_and_a_missing_one_is_not() {
+        let path = scratch("disk", b"first");
+        let doc = Document::from_text("first", false);
+        assert!(!doc.changed_on_disk(&path));
+        fs::write(&path, "second").expect("write");
+        assert!(doc.changed_on_disk(&path));
+        fs::remove_file(&path).expect("remove");
+        assert!(
+            !doc.changed_on_disk(&path),
+            "a gone file is recreated by a save"
+        );
+    }
+}

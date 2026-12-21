@@ -41,6 +41,32 @@ Entry format:
 - **Suggested fix:** carry list markers as their own display metadata or item and draw them beside the
   first block of the item, instead of prepending text to a row.
 
+## Cmd+Shift+3 is the macOS screenshot shortcut
+
+- **Where:** `crates/ui/src/mode.rs`, the Edit (WYSIWYG) mode shortcut
+- **Severity:** low
+- **Found:** 2026-12-21
+- **Problem:** on macOS the mode shortcut for Edit (WYSIWYG) is Cmd+Shift+3, which the system uses for
+  a full-screen screenshot. The system usually takes the key before the app sees it, so the shortcut does
+  nothing there (the mode menu still works).
+- **Reproduce:** on macOS, press Cmd+Shift+3 with a document open.
+- **Suggested fix:** pick another chord for Edit (WYSIWYG) when that mode is built, or leave it on the
+  menu only on macOS.
+
+## File reads, writes and parsing run on the UI thread
+
+- **Where:** `crates/ui/src/lib.rs` (`load_file`, the reload on change) and `crates/ui/src/edits.rs`
+  (`save`, `reload`); parsing in `crates/render`
+- **Severity:** medium
+- **Found:** 2026-12-21
+- **Problem:** opening, reloading and saving a file, and parsing it when leaving Source Edit, all run on
+  the UI thread. On a 20,000-line file in a release build, opening takes about 25 ms, switching to Source
+  Edit about 30 ms, a save about 2 ms, and the first Read frame about 250 ms. The first frame is the
+  cost that virtualized scrolling (M2) is meant to remove; the others grow with file size.
+- **Reproduce:** open a file of 20,000 lines or more, and switch between modes or save.
+- **Suggested fix:** move file I/O and parsing to a worker thread and apply the result on the UI thread,
+  with the M2 virtualization for the first-frame cost.
+
 ## Settings and open files are not saved on Android and iOS
 
 - **Where:** `crates/core/src/lib.rs`, `config_dir`

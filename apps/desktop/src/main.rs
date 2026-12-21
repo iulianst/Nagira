@@ -5,7 +5,7 @@
 //! builds read `--snap` only with `--features tooling`. A
 //! file dropped onto the window opens it, replacing the current document. The shown
 //! file reloads when it changes on disk. The files open last time reopen at start, and a file that
-//! is gone stays in the list, struck through. The viewer only ever reads the files it shows.
+//! is gone stays in the list, struck through. The file is written only when an edit is saved.
 
 #![forbid(unsafe_code)]
 
@@ -40,6 +40,8 @@ fn main() {
         poll: Some(nagira_ui::poll),
         ..AppSpec::new(title, (900.0, 700.0), init, nagira_ui::view)
     })
+    .on_key_capture(nagira_ui::key)
+    .on_quit_request(nagira_ui::quit_request)
     .run();
 }
 

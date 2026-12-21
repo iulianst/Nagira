@@ -5,15 +5,25 @@
 //! a bordered card and a table is a grid of aligned cells. The scrolling viewport lays them out,
 //! Ctrl + mouse wheel zooms the text in small steps, and dropping a file onto the window opens it,
 //! replacing the current document. The shown file reloads when it changes on disk. The text can be
-//! selected and copied with the mouse, Ctrl+A and Ctrl+C, or the right-click menu.
+//! selected and copied with the mouse, Ctrl+A and Ctrl+C, or the right-click menu. The document's
+//! mode, chosen in its toolbar, is Read or Source Edit; Source Edit edits the Markdown text and Ctrl+S
+//! saves it, with unsaved edits asked about before the file is left.
 
 #![forbid(unsafe_code)]
 
+mod dialog;
+mod document;
+mod edits;
+mod mode;
+mod source;
 mod watch;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use dialog::{Dialog, Next};
+use document::Document;
+use mode::Mode;
 use nagira_core::open_files::{self, OpenFile};
 use nagira_core::settings::{self, Accent, Settings, ThemeMode};
 use nagira_core::{CoreError, Source};
@@ -22,11 +32,13 @@ use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
 use rune::tok::{self, type_};
 use rune::{
-    Cursor, Cx, Drag, El, FileDialogOptions, Icon, Label, Live, MagnifyEvent, Phase, PointerPress,
-    PopupItem, PopupMenu, ScrollPos, ScrollSpec, SelectionMenuContext, Shortcut, SpanBox, Tx,
-    Waker, WheelEvent, col, el, icon, labels, row, spacer, text,
+    Cursor, Cx, Drag, El, FileDialogOptions, Icon, KeyEvent, Label, Live, MagnifyEvent, Phase,
+    PointerPress, PopupItem, PopupMenu, ScrollPos, ScrollSpec, SelectionMenuContext, Shortcut,
+    SpanBox, Tx, Waker, WheelEvent, col, el, icon, labels, row, spacer, text,
 };
 use watch::Watch;
+
+pub use edits::quit_request;
 
 /// The settings file, in the config folder.
 const SETTINGS_FILE: &str = "settings.txt";
@@ -36,8 +48,13 @@ const OPEN_FILES_FILE: &str = "open-files.txt";
 /// The view state: the list of open files, the document being shown, and the text zoom.
 #[derive(Clone, Debug)]
 pub struct State {
-    /// The display items of the shown document, in document order.
+    /// The display items of the shown document, in document order, as the rendered page shows them.
     pub items: Vec<Item>,
+    /// The shown document's text as the editor holds it, with its unsaved edits. `None` when nothing
+    /// is open.
+    doc: Option<Document>,
+    /// How the shown document is presented.
+    mode: Mode,
     /// The open files, in list order. The panel lists them; the shown document is `files[active]`.
     files: Vec<Listed>,
     /// The index into `files` of the document being shown, or `None` when nothing is open.
@@ -66,8 +83,8 @@ pub struct State {
     thumb_len: Arc<Live<f32>>,
     /// The scroll offset when a drag of the thumb began.
     grab_scroll: f32,
-    /// Whether the settings dialog is shown over the window.
-    settings_open: bool,
+    /// The dialog shown over the window, if any.
+    dialog: Option<Dialog>,
     /// The theme and accent the user chose.
     settings: Settings,
     /// The app's config folder, where the settings and the open files are saved. `None` when the
@@ -79,6 +96,8 @@ impl Default for State {
     fn default() -> Self {
         Self {
             items: Vec::new(),
+            doc: None,
+            mode: Mode::default(),
             files: Vec::new(),
             active: None,
             panel_open: true,
@@ -92,7 +111,7 @@ impl Default for State {
             thumb_top: Arc::new(Live::new(0.0)),
             thumb_len: Arc::new(Live::new(0.0)),
             grab_scroll: 0.0,
-            settings_open: false,
+            dialog: None,
             settings: Settings::default(),
             config_dir: None,
         }
@@ -183,16 +202,29 @@ impl State {
         }
     }
 
+    /// The index in the list of the file at `path`, if it is listed.
+    fn index_of(&self, path: &Path) -> Option<usize> {
+        self.files
+            .iter()
+            .position(|listed| listed.file.path == path)
+    }
+
+    /// Makes `loaded` the shown document, with its display items.
+    fn show_loaded(&mut self, loaded: Loaded) {
+        self.doc = Some(Document::from_text(&loaded.text, loaded.has_bom));
+        self.items = loaded.items;
+    }
+
     /// Makes `files[index]` the shown document if it can be read, and reports whether it was. A
     /// file that is gone is marked missing; the shown document stays as it was.
     fn show_index(&mut self, index: usize) -> bool {
         let Some(path) = self.files.get(index).map(|listed| listed.file.path.clone()) else {
             return false;
         };
-        match load_items(&path) {
-            Ok(items) => {
+        match load_file(&path) {
+            Ok(loaded) => {
                 self.files[index].missing = false;
-                self.items = items;
+                self.show_loaded(loaded);
                 self.active = Some(index);
                 true
             }
@@ -230,11 +262,25 @@ fn now_secs() -> u64 {
         .map_or(0, |elapsed| elapsed.as_secs())
 }
 
-/// Loads `path` as a Markdown document into display items. Reading only: the file on disk is
-/// never rewritten, so opening and closing without edits leaves the original bytes untouched.
-pub fn load_items(path: &Path) -> Result<Vec<Item>, CoreError> {
+/// A file read for display: its text without the BOM, whether it had a BOM, and the display items
+/// of the text.
+#[derive(Debug)]
+struct Loaded {
+    text: String,
+    has_bom: bool,
+    items: Vec<Item>,
+}
+
+/// Reads `path` as a Markdown document. Loading never writes the file.
+fn load_file(path: &Path) -> Result<Loaded, CoreError> {
     let source = Source::load(path)?;
-    Ok(nagira_render::items(&parse(source.text())))
+    let text = source.text().to_owned();
+    let items = nagira_render::items(&parse(&text));
+    Ok(Loaded {
+        text,
+        has_bom: source.has_bom(),
+        items,
+    })
 }
 
 /// The window title: the app name, plus the open file's path when there is one.
@@ -249,7 +295,7 @@ pub fn window_title(path: Option<&Path>) -> String {
 #[derive(Debug)]
 enum Change {
     /// The file is there and was read again.
-    Read { path: PathBuf, items: Vec<Item> },
+    Read { path: PathBuf, loaded: Loaded },
     /// The file is no longer at its path: it was deleted, renamed or moved.
     Gone(PathBuf),
 }
@@ -280,11 +326,11 @@ pub fn startup(path: Option<&Path>, config_dir: Option<&Path>) -> Result<State, 
     }
     match path {
         Some(path) => {
-            let items = load_items(path)?;
+            let loaded = load_file(path)?;
             let index = s.join(path.to_path_buf());
             s.files[index].missing = false;
             s.active = Some(index);
-            s.items = items;
+            s.show_loaded(loaded);
             s.save_open_files();
         }
         None => {
@@ -308,10 +354,10 @@ pub fn startup(path: Option<&Path>, config_dir: Option<&Path>) -> Result<State, 
 pub fn setup(s: &mut State, wake: Waker) {
     let changes = s.changes.clone();
     let watch = Watch::spawn(move |path| {
-        let change = match load_items(path) {
-            Ok(items) => Change::Read {
+        let change = match load_file(path) {
+            Ok(loaded) => Change::Read {
                 path: path.to_path_buf(),
-                items,
+                loaded,
             },
             Err(_) if !path.exists() => Change::Gone(path.to_path_buf()),
             Err(err) => {
@@ -339,20 +385,19 @@ pub fn poll(s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
 }
 
 /// Takes the pending change, if any, and applies it. A file that was read again is shown when it
-/// is the shown file; scroll and zoom are kept. A file that is gone is struck through in the list,
-/// and the shown document stays on screen.
+/// is the shown file; scroll and zoom are kept, and unsaved edits are never replaced silently. A file
+/// that is gone is struck through in the list, and the shown document stays on screen.
 fn apply_pending(s: &mut State) -> bool {
     let Some(change) = s.changes.lock().ok().and_then(|mut slot| slot.take()) else {
         return false;
     };
     match change {
-        Change::Read { path, items } => {
+        Change::Read { path, loaded } => {
             let marked = set_missing(s, &path, false);
             if s.shown_path() != Some(path.as_path()) {
                 return marked;
             }
-            s.items = items;
-            true
+            edits::apply_disk(s, loaded) || marked
         }
         Change::Gone(path) => set_missing(s, &path, true),
     }
@@ -380,7 +425,7 @@ fn watch_shown(s: &State) {
 /// keeps the current document and title. The dropped file is only ever read.
 fn drop_open(s: &mut State, files: &[PathBuf], tx: &mut rune::Tx) {
     if let Some(path) = files.first() {
-        open_path(s, path.clone(), tx);
+        edits::leave_or_run(s, tx, Next::Open(path.clone()));
     }
 }
 
@@ -391,24 +436,42 @@ fn open_file_dialog(_s: &mut State, tx: &mut Tx) {
         ..Default::default()
     };
     tx.open_file(options, |s: &mut State, result, tx| match result {
-        Ok(Some(path)) => open_path(s, path, tx),
+        Ok(Some(path)) => edits::leave_or_run(s, tx, Next::Open(path)),
         Ok(None) => {}
         Err(err) => eprintln!("nagira: {err}"),
     });
 }
 
+/// Does a leave the user asked for, once it is clear to go ahead.
+fn run_next(s: &mut State, tx: &mut Tx, next: Next) {
+    match next {
+        Next::Show(path) => {
+            if let Some(index) = s.index_of(&path) {
+                show_file(s, tx, index);
+            }
+        }
+        Next::Close(path) => {
+            if let Some(index) = s.index_of(&path) {
+                close_file(s, tx, index);
+            }
+        }
+        Next::Open(path) => open_path(s, tx, path),
+        Next::Quit => tx.quit(),
+    }
+}
+
 /// Adds `path` to the list, or activates it when it is already listed, and shows it. A failed load
 /// leaves the list and the shown document untouched.
-fn open_path(s: &mut State, path: PathBuf, tx: &mut Tx) {
+fn open_path(s: &mut State, tx: &mut Tx, path: PathBuf) {
     if s.files.iter().any(|listed| listed.file.path == path) {
         let index = s.join(path);
         show_file(s, tx, index);
         return;
     }
-    match load_items(&path) {
-        Ok(items) => {
+    match load_file(&path) {
+        Ok(loaded) => {
             let index = s.join(path);
-            s.items = items;
+            s.show_loaded(loaded);
             s.active = Some(index);
             s.save_open_files();
             watch_shown(s);
@@ -421,8 +484,21 @@ fn open_path(s: &mut State, path: PathBuf, tx: &mut Tx) {
     }
 }
 
-/// Shows `files[index]` as the document: loads it, scrolls to its top and names the window.
+/// Asks to show or close the listed file at `index`, through the unsaved-edits check.
+fn leave_listed(s: &mut State, tx: &mut Tx, index: usize, next: fn(PathBuf) -> Next) {
+    if let Some(listed) = s.files.get(index) {
+        let path = listed.file.path.clone();
+        edits::leave_or_run(s, tx, next(path));
+    }
+}
+
+/// Shows `files[index]` as the document, scrolled to its top, and names the window. The file that
+/// is shown already keeps its unsaved edits, so it is not read again.
 fn show_file(s: &mut State, tx: &mut Tx, index: usize) {
+    if s.active == Some(index) && s.doc.is_some() {
+        tx.scroll_to_y("doc", 0.0);
+        return;
+    }
     if s.show_index(index) {
         watch_shown(s);
         tx.scroll_to_y("doc", 0.0);
@@ -442,6 +518,7 @@ fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
     if s.files.is_empty() {
         s.active = None;
         watch_shown(s);
+        s.doc = None;
         s.items.clear();
         tx.set_title(window_title(None));
         tx.scroll_to_y("doc", 0.0);
@@ -452,6 +529,7 @@ fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
         let next = index.min(s.files.len() - 1);
         show_file(s, tx, next);
         if s.active.is_none() {
+            s.doc = None;
             s.items.clear();
             watch_shown(s);
             tx.set_title(window_title(None));
@@ -470,11 +548,49 @@ fn toggle_panel(s: &mut State) {
 }
 
 fn open_settings(s: &mut State) {
-    s.settings_open = true;
+    s.dialog = Some(Dialog::Settings);
 }
 
-fn close_settings(s: &mut State) {
-    s.settings_open = false;
+/// Closes the dialog over the window, keeping any unsaved edits.
+fn close_dialog(s: &mut State) {
+    s.dialog = None;
+}
+
+/// Chooses a document mode, unless it is not built yet. Leaving Source Edit rebuilds the rendered
+/// page from the edited text, so Read shows the edits.
+fn set_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
+    if !mode.available() || mode == s.mode {
+        return;
+    }
+    if mode == Mode::Read
+        && let Some(doc) = &s.doc
+    {
+        s.items = nagira_render::items(&parse(doc.text()));
+    }
+    s.mode = mode;
+    if mode == Mode::Source {
+        tx.focus(source::EDITOR_KEY, false);
+    }
+}
+
+/// Handles the window's shortcuts before any focused element sees the key: Ctrl+S saves the shown
+/// document, and the mode shortcuts choose a mode. A dialog open over the window takes the keys
+/// instead.
+pub fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.dialog.is_some() {
+        return false;
+    }
+    if edits::is_save_key(ev, tx) {
+        edits::save(s);
+        return true;
+    }
+    match mode::from_key(ev, tx) {
+        Some(mode) => {
+            set_mode(s, tx, mode);
+            true
+        }
+        None => false,
+    }
 }
 
 /// Applies a theme choice and saves it.
@@ -531,8 +647,8 @@ fn file_name(path: &Path) -> String {
 }
 
 /// The app view: the toolbar across the top, then the toggle, the optional file panel on the left
-/// and the document area filling the rest with a centered page column of display items. The
-/// settings dialog, when open, covers the window.
+/// and the document area filling the rest, with its own toolbar over a centered page column. A
+/// dialog, when open, covers the window.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let system_accent = cx.accent();
     let dark = is_dark(s.settings.theme, cx.system_dark());
@@ -557,8 +673,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_drop_files(drop_open)
         .child(toolbar(&t))
         .child(body.child(doc_area(s, &t, link, scale)));
-    if s.settings_open {
-        root = root.child(settings_scrim(s, &t, dark, system_accent));
+    match &s.dialog {
+        Some(Dialog::Settings) => root = root.child(settings_scrim(s, &t, dark, system_accent)),
+        Some(Dialog::Prompt(prompt)) => {
+            root = root.child(dialog::prompt_scrim(s, prompt, &t, link))
+        }
+        None => {}
     }
     root
 }
@@ -586,7 +706,7 @@ fn settings_scrim(s: &State, t: &tok::Theme, dark: bool, system_accent: rune::Co
         .key("settings-dialog")
         .role("dialog")
         .label("Settings")
-        .modal(true, close_settings)
+        .modal(true, close_dialog)
         .w(SETTINGS_WIDTH)
         .padding(SETTINGS_PAD)
         .gap(SETTINGS_GAP)
@@ -601,7 +721,7 @@ fn settings_scrim(s: &State, t: &tok::Theme, dark: bool, system_accent: rune::Co
                 .child(spacer())
                 .child(
                     icon_button("settings-close", &ICON_CLOSE, "Close settings", t)
-                        .on_press(close_settings),
+                        .on_press(close_dialog),
                 ),
         )
         .child(setting_group(
@@ -619,7 +739,12 @@ fn settings_scrim(s: &State, t: &tok::Theme, dark: bool, system_accent: rune::Co
                 accent_swatch(accent, s.settings.accent, color, t)
             }),
         ));
-    el().key("settings-scrim")
+    scrim("settings-scrim", card)
+}
+
+/// A scrim over the whole window, dimming it, with `card` centered on it.
+fn scrim(key: &str, card: El) -> El {
+    el().key(key)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(rune::Color::BLACK.alpha(SCRIM_ALPHA))
         .center()
@@ -789,7 +914,7 @@ fn file_item(s: &State, index: usize, listed: &Listed, t: &tok::Theme) -> El {
             rune::Color::TRANSPARENT
         })
         .cursor(Cursor::Pointer)
-        .on_press(move |s: &mut State, tx: &mut Tx| show_file(s, tx, index))
+        .on_press(move |s: &mut State, tx: &mut Tx| leave_listed(s, tx, index, Next::Show))
         .on_secondary_press(move |_: &mut State, press, tx: &mut Tx| {
             open_file_menu(press, index, tx)
         })
@@ -808,7 +933,7 @@ fn open_file_menu(press: PointerPress, index: usize, tx: &mut Tx) {
         press,
         move |s: &mut State, picked: Option<&str>, tx: &mut Tx| {
             if picked == Some(CLOSE_FILE) {
-                close_file(s, tx, index);
+                leave_listed(s, tx, index, Next::Close);
             }
         },
     );
@@ -834,25 +959,64 @@ fn icon_button(
         .child(icon(glyph, ICON_SIZE).color(t.text))
 }
 
-/// The document area: the scrolling page column, centered and capped at the page width.
+/// The document area: its toolbar over the scrolling page column and the scroll track.
 fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
-    row()
-        .key("doc-row")
+    col()
+        .key("doc-column")
+        .w_full()
         .grow(1.0)
         .h_full()
+        .child(doc_toolbar(s, t))
         .child(
-            col()
-                .key("doc-area")
+            row()
+                .key("doc-row")
                 .grow(1.0)
                 .h_full()
-                .items_center()
-                .child(doc_viewport(s, t, link, scale)),
+                .child(
+                    col()
+                        .key("doc-area")
+                        .grow(1.0)
+                        .h_full()
+                        .items_center()
+                        .child(doc_viewport(s, t, link, scale)),
+                )
+                .child(scroll_track(s, t)),
         )
-        .child(scroll_track(s, t))
 }
 
-/// The scrolling page column, centered and capped at the page width.
+/// The toolbar of the document area: the mode button, and a note while the document has unsaved
+/// edits.
+fn doc_toolbar(s: &State, t: &tok::Theme) -> El {
+    let unsaved = if s.doc.as_ref().is_some_and(Document::is_dirty) {
+        text("Unsaved changes")
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+    } else {
+        el()
+    };
+    row()
+        .key("doc-toolbar")
+        .w_full()
+        .items_center()
+        .px(PANEL_PAD_X)
+        .py(PANEL_PAD_Y)
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
+        .child(mode::button(s.mode, t))
+        .child(spacer())
+        .child(unsaved)
+}
+
+/// The scrolling page column, centered and capped at the page width. It holds the rendered items,
+/// or the source editor when the Source Edit mode shows the shown document.
 fn doc_viewport(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+    let content: Vec<El> = match (s.mode, &s.doc) {
+        (Mode::Source, Some(doc)) => vec![source::editor(doc, t, scale)],
+        _ => s
+            .items
+            .iter()
+            .map(|item| item_el(item, t, link, scale))
+            .collect(),
+    };
     col()
         .key("doc")
         .w_full()
@@ -868,7 +1032,7 @@ fn doc_viewport(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El 
         .px(PAGE_PAD_X)
         .py(PAGE_PAD_Y)
         .gap(ITEM_GAP)
-        .children(s.items.iter().map(|item| item_el(item, t, link, scale)))
+        .children(content)
 }
 
 /// The track on the document's right edge, holding the scroll thumb. The track keeps its width
@@ -1453,7 +1617,7 @@ mod tests {
         State::new(nagira_render::items(&parse(markdown)))
     }
 
-    fn env() -> Env {
+    pub(super) fn env() -> Env {
         Env {
             system_dark: false,
             scale: 2.0,
@@ -2132,7 +2296,7 @@ mod tests {
         assert_scaled(&sizes(&rt), &base, 1.0);
     }
 
-    fn fixture() -> PathBuf {
+    pub(super) fn fixture() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/markdown/sample.md")
     }
 
@@ -2296,7 +2460,7 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/markdown/notes.md")
     }
 
-    fn click(rt: &mut Runtime<State>, key: &str) {
+    pub(super) fn click(rt: &mut Runtime<State>, key: &str) {
         let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
@@ -2481,7 +2645,7 @@ mod tests {
     }
 
     /// A copy of the sample document in a folder unique to `name`, so a test can change it.
-    fn scratch_copy(name: &str) -> PathBuf {
+    pub(super) fn scratch_copy(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("nagira-ui-{}-{name}", std::process::id()));
         fs::create_dir_all(&dir).expect("scratch folder");
         let file = dir.join("sample.md");
@@ -2507,7 +2671,7 @@ mod tests {
     }
 
     /// State with `path` open, with no config folder, so nothing is saved or restored.
-    fn opened(path: &Path) -> State {
+    pub(super) fn opened(path: &Path) -> State {
         startup(Some(path), None).expect("opens")
     }
 
@@ -2520,7 +2684,7 @@ mod tests {
         setup(&mut s, wake);
         save_until_shown(&mut s, &file);
         assert_ne!(s.items.len(), before);
-        assert_eq!(s.items.len(), load_items(&file).expect("loads").len());
+        assert_eq!(s.items.len(), load_file(&file).expect("loads").items.len());
     }
 
     #[test]
@@ -2538,7 +2702,7 @@ mod tests {
         save_until_shown(&mut rt.state, &second_file);
         assert_eq!(
             rt.state.items.len(),
-            load_items(&second_file).expect("loads").len()
+            load_file(&second_file).expect("loads").items.len()
         );
     }
 
@@ -2548,7 +2712,11 @@ mod tests {
         let before = s.items.len();
         *s.changes.lock().expect("not poisoned") = Some(Change::Read {
             path: second(),
-            items: Vec::new(),
+            loaded: Loaded {
+                text: String::new(),
+                has_bom: false,
+                items: Vec::new(),
+            },
         });
         assert!(!apply_pending(&mut s));
         assert_eq!(s.items.len(), before);
@@ -2612,7 +2780,7 @@ mod tests {
         fs::write(&file, "# Back\n").expect("write");
         *s.changes.lock().expect("not poisoned") = Some(Change::Read {
             path: file.clone(),
-            items: load_items(&file).expect("loads"),
+            loaded: load_file(&file).expect("loads"),
         });
         assert!(apply_pending(&mut s));
         assert!(!s.files[0].missing);
@@ -2662,7 +2830,7 @@ mod tests {
     }
 
     /// The primary-modifier shortcut for `c`: Cmd on macOS, Ctrl elsewhere, as Rune takes it.
-    fn primary(c: char) -> KeyEvent {
+    pub(super) fn primary(c: char) -> KeyEvent {
         let mods = if cfg!(target_os = "macos") {
             Mods {
                 cmd: true,
@@ -2947,7 +3115,7 @@ mod tests {
     }
 
     /// Runs frames until Rune's colour crossfade and entrance tracks land.
-    fn settle(rt: &mut Runtime<State>) {
+    pub(super) fn settle(rt: &mut Runtime<State>) {
         rt.frame(1.0 / 120.0);
         let mut frames = 0;
         while frames < 240 && rt.frame(1.0 / 120.0) {
@@ -2955,3 +3123,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod edit_tests;
