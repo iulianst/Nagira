@@ -1,0 +1,62 @@
+//! Line endings: the style a document's new line breaks take.
+//!
+//! A document keeps the line endings it has. A new break takes the document's dominant style, so a
+//! CRLF file gains CRLF line breaks, and nothing else in the text changes.
+
+/// The line ending a document's new line breaks take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineEnding {
+    /// `\n`, the ending of Unix and macOS files.
+    Lf,
+    /// `\r\n`, the ending of Windows files.
+    Crlf,
+}
+
+impl LineEnding {
+    /// The bytes of this line ending.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Lf => "\n",
+            Self::Crlf => "\r\n",
+        }
+    }
+}
+
+/// The dominant line ending of `text`: CRLF when more of its line breaks are CRLF than bare LF.
+/// A text without line breaks is LF.
+pub fn dominant(text: &str) -> LineEnding {
+    let crlf = text.matches("\r\n").count();
+    let bare_lf = text.matches('\n').count() - crlf;
+    if crlf > bare_lf {
+        LineEnding::Crlf
+    } else {
+        LineEnding::Lf
+    }
+}
+
+/// `text` with every line break, CRLF or bare LF, written as `ending`. Nothing else changes.
+pub fn normalize(text: &str, ending: LineEnding) -> String {
+    text.replace("\r\n", "\n").replace('\n', ending.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_dominant_ending_is_the_one_most_breaks_use() {
+        assert_eq!(dominant("a\r\nb\r\nc\n"), LineEnding::Crlf);
+        assert_eq!(dominant("a\nb\r\nc\n"), LineEnding::Lf);
+        assert_eq!(dominant("a\r\nb\n"), LineEnding::Lf, "a tie is LF");
+        assert_eq!(dominant("one line"), LineEnding::Lf);
+        assert_eq!(dominant(""), LineEnding::Lf);
+    }
+
+    #[test]
+    fn normalize_writes_every_break_in_the_given_ending() {
+        assert_eq!(normalize("a\nb\r\nc", LineEnding::Crlf), "a\r\nb\r\nc");
+        assert_eq!(normalize("a\nb\r\nc", LineEnding::Lf), "a\nb\nc");
+        assert_eq!(normalize("no breaks", LineEnding::Crlf), "no breaks");
+        assert_eq!(normalize("a\r\r\nb", LineEnding::Crlf), "a\r\r\nb");
+    }
+}

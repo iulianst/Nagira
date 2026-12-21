@@ -1,9 +1,10 @@
 //! Nagira core: the document as raw bytes, and the newtypes everything else keys on.
 //!
 //! The bytes on disk are the only source of truth. Loading never rewrites, normalizes or
-//! re-encodes them; detection (BOM) only reports, it never converts. Byte ranges in this
-//! crate key the *text* slice: the UTF-8 bytes of the document without a leading BOM,
-//! because the BOM is document metadata, not Markdown content.
+//! re-encodes them; detection (BOM) only reports, it never converts. Saving writes the text back
+//! with the BOM it had, so an unedited file keeps its bytes. Byte ranges in this crate key the
+//! *text* slice: the UTF-8 bytes of the document without a leading BOM, because the BOM is document
+//! metadata, not Markdown content.
 
 #![forbid(unsafe_code)]
 
@@ -13,7 +14,9 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
+pub mod newline;
 pub mod open_files;
+pub mod save;
 pub mod settings;
 
 /// The app's config folder: `Nagira` in the user's config location. `None` when the platform's
@@ -94,7 +97,7 @@ pub enum CoreError {
     /// The document is larger than 4 GiB, which `u32` byte ranges cannot address.
     #[error("document is larger than 4 GiB")]
     TooLarge,
-    /// A settings file could not be written to disk.
+    /// A file could not be written to disk.
     #[error("cannot write {}: {source}", path.display())]
     Write {
         /// The path that could not be written.
