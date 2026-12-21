@@ -2,6 +2,7 @@
 //! shows the rendered page. Source Edit shows and edits the Markdown text. Edit (WYSIWYG) will edit
 //! the rendered page; it is listed but not built yet.
 
+use nagira_i18n::{Localizer, Message};
 use rune::tok;
 use rune::{Chord, El, Icon, KeyEvent, PopupItem, PopupMenu, Shortcut, Tx};
 
@@ -29,11 +30,11 @@ impl Mode {
     }
 
     /// The mode's name in the menu.
-    pub const fn label(self) -> &'static str {
+    pub const fn message(self) -> Message {
         match self {
-            Self::Read => "Read",
-            Self::Source => "Source Edit",
-            Self::Edit => "Edit (WYSIWYG)",
+            Self::Read => Message::ReadMode,
+            Self::Source => Message::SourceMode,
+            Self::Edit => Message::EditMode,
         }
     }
 
@@ -79,20 +80,16 @@ pub fn from_key(ev: &KeyEvent, tx: &Tx) -> Option<Mode> {
 }
 
 /// The toolbar button that opens the mode menu. It shows the current mode's icon.
-pub fn button(current: Mode, t: &tok::Theme) -> El {
-    icon_button(
-        "mode-button",
-        current.icon(),
-        format!("Mode: {}", current.label()),
-        t,
-    )
-    .on_press(open_menu)
+pub fn button(current: Mode, t: &tok::Theme, localizer: &Localizer) -> El {
+    let name = localizer.text(current.message());
+    let label = localizer.text_with(Message::ModeButton, &[("mode", &name)]);
+    icon_button("mode-button", current.icon(), label, t).on_press(open_menu)
 }
 
 /// Opens the mode menu under the button. Picking an item chooses its mode.
 fn open_menu(s: &mut State, tx: &mut Tx) {
     let menu = Mode::ALL.into_iter().fold(PopupMenu::new(), |menu, mode| {
-        menu.item(menu_item(mode, s.mode))
+        menu.item(menu_item(mode, s.mode, &s.localizer))
     });
     tx.popup_menu(
         menu,
@@ -106,8 +103,8 @@ fn open_menu(s: &mut State, tx: &mut Tx) {
 }
 
 /// One mode in the menu: checked when it is the current mode, with its shortcut beside it.
-fn menu_item(mode: Mode, current: Mode) -> PopupItem {
-    let item = PopupItem::new(mode.id(), mode.label())
+fn menu_item(mode: Mode, current: Mode, localizer: &Localizer) -> PopupItem {
+    let item = PopupItem::new(mode.id(), localizer.text(mode.message()))
         .checked(mode == current)
         .enabled(mode.available());
     match mode.chord().parse::<Shortcut>() {

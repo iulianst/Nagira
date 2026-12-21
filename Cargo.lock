@@ -606,6 +606,7 @@ name = "nagira-desktop"
 version = "0.0.1"
 dependencies = [
  "nagira-core",
+ "nagira-i18n",
  "nagira-render",
  "nagira-ui",
  "rune",
@@ -641,6 +642,7 @@ name = "nagira-ui"
 version = "0.0.1"
 dependencies = [
  "nagira-core",
+ "nagira-i18n",
  "nagira-markdown",
  "nagira-render",
  "notify",

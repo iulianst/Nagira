@@ -14,6 +14,7 @@
 mod dialog;
 mod document;
 mod edits;
+mod language;
 mod mode;
 mod source;
 mod watch;
@@ -27,6 +28,7 @@ use mode::Mode;
 use nagira_core::open_files::{self, OpenFile};
 use nagira_core::settings::{self, Accent, Settings, ThemeMode};
 use nagira_core::{CoreError, Source};
+use nagira_i18n::{Localizer, Message};
 use nagira_markdown::parse;
 use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
@@ -90,6 +92,8 @@ pub struct State {
     /// The app's config folder, where the settings and the open files are saved. `None` when the
     /// platform has none, so choices last only for this run.
     config_dir: Option<PathBuf>,
+    /// The language of the app's text, chosen at startup.
+    localizer: Arc<Localizer>,
 }
 
 impl Default for State {
@@ -114,6 +118,7 @@ impl Default for State {
             dialog: None,
             settings: Settings::default(),
             config_dir: None,
+            localizer: Arc::new(Localizer::for_locale(None)),
         }
     }
 }
@@ -283,10 +288,13 @@ fn load_file(path: &Path) -> Result<Loaded, CoreError> {
     })
 }
 
-/// The window title: the app name, plus the open file's path when there is one.
-pub fn window_title(path: Option<&Path>) -> String {
-    match path {
-        Some(path) => format!("Nagira — {}", path.display()),
+/// The window title: the app name, plus the shown file's path when there is one.
+pub fn window_title(s: &State) -> String {
+    match s.shown_path() {
+        Some(path) => s.localizer.text_with(
+            Message::WindowTitle,
+            &[("path", &path.display().to_string())],
+        ),
         None => "Nagira".to_string(),
     }
 }
@@ -304,10 +312,18 @@ enum Change {
 /// missing if it is no longer there. `path`, the file on the command line, joins the list and is
 /// shown. Without it, the most recently opened file that still exists is shown. The saved settings
 /// are loaded from `config_dir`, and the list is saved back there when `path` joins it. Reading
-/// only: no file on disk is written.
-pub fn startup(path: Option<&Path>, config_dir: Option<&Path>) -> Result<State, CoreError> {
+/// only: no file on disk is written. The app's text is in `localizer`'s language, which also names
+/// Rune's own menu items.
+pub fn startup(
+    path: Option<&Path>,
+    config_dir: Option<&Path>,
+    localizer: Localizer,
+) -> Result<State, CoreError> {
+    let localizer = Arc::new(localizer);
+    language::apply(&localizer);
     let mut s = State {
         config_dir: config_dir.map(Path::to_path_buf),
+        localizer,
         ..State::default()
     };
     if let Some(dir) = config_dir {
@@ -430,9 +446,9 @@ fn drop_open(s: &mut State, files: &[PathBuf], tx: &mut rune::Tx) {
 }
 
 /// Asks the OS for a file to open; the answer joins the list and is shown on a later frame.
-fn open_file_dialog(_s: &mut State, tx: &mut Tx) {
+fn open_file_dialog(s: &mut State, tx: &mut Tx) {
     let options = FileDialogOptions {
-        title: "Open file".into(),
+        title: s.localizer.text(Message::OpenFile),
         ..Default::default()
     };
     tx.open_file(options, |s: &mut State, result, tx| match result {
@@ -478,7 +494,7 @@ fn open_path(s: &mut State, tx: &mut Tx, path: PathBuf) {
             // Rune keeps the scroll offset when the items change; a newly shown document starts
             // at its top, as one opened from the command line does.
             tx.scroll_to_y("doc", 0.0);
-            tx.set_title(window_title(s.shown_path()));
+            tx.set_title(window_title(s));
         }
         Err(err) => eprintln!("nagira: {err}"),
     }
@@ -502,7 +518,7 @@ fn show_file(s: &mut State, tx: &mut Tx, index: usize) {
     if s.show_index(index) {
         watch_shown(s);
         tx.scroll_to_y("doc", 0.0);
-        tx.set_title(window_title(s.shown_path()));
+        tx.set_title(window_title(s));
     }
 }
 
@@ -520,7 +536,7 @@ fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
         watch_shown(s);
         s.doc = None;
         s.items.clear();
-        tx.set_title(window_title(None));
+        tx.set_title(window_title(s));
         tx.scroll_to_y("doc", 0.0);
         return;
     }
@@ -532,7 +548,7 @@ fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
             s.doc = None;
             s.items.clear();
             watch_shown(s);
-            tx.set_title(window_title(None));
+            tx.set_title(window_title(s));
         }
     } else if let Some(a) = s.active {
         // Closing a file before the shown one shifts its index left; later ones are unchanged.
@@ -671,7 +687,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_magnify(magnify_zoom)
         .on_wheel(wheel_zoom)
         .on_drop_files(drop_open)
-        .child(toolbar(&t))
+        .child(toolbar(s, &t))
         .child(body.child(doc_area(s, &t, link, scale)));
     match &s.dialog {
         Some(Dialog::Settings) => root = root.child(settings_scrim(s, &t, dark, system_accent)),
@@ -684,7 +700,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 /// The app toolbar across the top of the window. Its icons sit at the right, settings first.
-fn toolbar(t: &tok::Theme) -> El {
+fn toolbar(s: &State, t: &tok::Theme) -> El {
     row()
         .key("toolbar")
         .w_full()
@@ -694,7 +710,13 @@ fn toolbar(t: &tok::Theme) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
         .child(spacer())
         .child(
-            icon_button("settings-button", &ICON_SETTINGS, "Settings", t).on_press(open_settings),
+            icon_button(
+                "settings-button",
+                &ICON_SETTINGS,
+                s.localizer.text(Message::Settings),
+                t,
+            )
+            .on_press(open_settings),
         )
 }
 
@@ -702,10 +724,12 @@ fn toolbar(t: &tok::Theme) -> El {
 /// theme and accent choices. The card is modal, so a press on the scrim or Escape closes it.
 fn settings_scrim(s: &State, t: &tok::Theme, dark: bool, system_accent: rune::Color) -> El {
     let link = accent_color(s.settings.accent, dark, system_accent);
+    let localizer = &s.localizer;
+    let title = localizer.text(Message::Settings);
     let card = col()
         .key("settings-dialog")
         .role("dialog")
-        .label("Settings")
+        .label(title.clone())
         .modal(true, close_dialog)
         .w(SETTINGS_WIDTH)
         .padding(SETTINGS_PAD)
@@ -717,26 +741,31 @@ fn settings_scrim(s: &State, t: &tok::Theme, dark: bool, system_accent: rune::Co
             row()
                 .w_full()
                 .items_center()
-                .child(text("Settings").font(type_::TITLE).color(t.text))
+                .child(text(title).font(type_::TITLE).color(t.text))
                 .child(spacer())
                 .child(
-                    icon_button("settings-close", &ICON_CLOSE, "Close settings", t)
-                        .on_press(close_dialog),
+                    icon_button(
+                        "settings-close",
+                        &ICON_CLOSE,
+                        localizer.text(Message::CloseSettings),
+                        t,
+                    )
+                    .on_press(close_dialog),
                 ),
         )
         .child(setting_group(
-            "Theme",
+            localizer.text(Message::Theme),
             t,
             ThemeMode::ALL
                 .into_iter()
-                .map(|mode| theme_choice(mode, s.settings.theme, link, t)),
+                .map(|mode| theme_choice(localizer, mode, s.settings.theme, link, t)),
         ))
         .child(setting_group(
-            "Accent",
+            localizer.text(Message::Accent),
             t,
             Accent::ALL.into_iter().map(|accent| {
                 let color = accent_color(accent, dark, system_accent);
-                accent_swatch(accent, s.settings.accent, color, t)
+                accent_swatch(localizer, accent, s.settings.accent, color, t)
             }),
         ));
     scrim("settings-scrim", card)
@@ -752,7 +781,7 @@ fn scrim(key: &str, card: El) -> El {
 }
 
 /// A titled group of settings choices, laid out in one row.
-fn setting_group(title: &str, t: &tok::Theme, choices: impl Iterator<Item = El>) -> El {
+fn setting_group(title: String, t: &tok::Theme, choices: impl Iterator<Item = El>) -> El {
     col()
         .w_full()
         .gap(SETTINGS_GROUP_GAP)
@@ -761,24 +790,25 @@ fn setting_group(title: &str, t: &tok::Theme, choices: impl Iterator<Item = El>)
 }
 
 /// A theme choice: the one in effect is filled with the accent.
-fn theme_choice(mode: ThemeMode, current: ThemeMode, link: rune::Color, t: &tok::Theme) -> El {
-    let label = match mode {
-        ThemeMode::Light => "Light",
-        ThemeMode::Auto => "Auto",
-        ThemeMode::Dark => "Dark",
-    };
-    choice(format!("theme-{label}"), label, mode == current, link, t)
-        .on_press(move |s: &mut State| set_theme(s, mode))
-}
-
-/// A text button in the settings dialog, filled with the accent when it is the current choice.
-fn choice(
-    key: String,
-    label: &'static str,
-    selected: bool,
+fn theme_choice(
+    localizer: &Localizer,
+    mode: ThemeMode,
+    current: ThemeMode,
     link: rune::Color,
     t: &tok::Theme,
 ) -> El {
+    choice(
+        format!("theme-{mode:?}"),
+        language::theme_name(localizer, mode),
+        mode == current,
+        link,
+        t,
+    )
+    .on_press(move |s: &mut State| set_theme(s, mode))
+}
+
+/// A text button in the settings dialog, filled with the accent when it is the current choice.
+fn choice(key: String, label: String, selected: bool, link: rune::Color, t: &tok::Theme) -> El {
     let (fill, ink) = if selected {
         (link, rune::Color::WHITE)
     } else {
@@ -786,7 +816,7 @@ fn choice(
     };
     el().key(key)
         .role("button")
-        .label(label)
+        .label(label.clone())
         .focusable(true)
         .cursor(Cursor::Pointer)
         .grow(1.0)
@@ -800,7 +830,13 @@ fn choice(
 }
 
 /// An accent swatch: a disc in the accent's color, ringed when it is the current choice.
-fn accent_swatch(accent: Accent, current: Accent, color: rune::Color, t: &tok::Theme) -> El {
+fn accent_swatch(
+    localizer: &Localizer,
+    accent: Accent,
+    current: Accent,
+    color: rune::Color,
+    t: &tok::Theme,
+) -> El {
     let ring = if accent == current {
         t.text
     } else {
@@ -808,7 +844,7 @@ fn accent_swatch(accent: Accent, current: Accent, color: rune::Color, t: &tok::T
     };
     el().key(format!("accent-{accent:?}"))
         .role("button")
-        .label(format!("{accent:?} accent"))
+        .label(language::accent_label(localizer, accent))
         .focusable(true)
         .cursor(Cursor::Pointer)
         .size(SWATCH_SIZE, SWATCH_SIZE)
@@ -820,10 +856,10 @@ fn accent_swatch(accent: Accent, current: Accent, color: rune::Color, t: &tok::T
 
 /// The thin left column holding the panel toggle, always present so the panel can be reopened.
 fn toggle_col(s: &State, t: &tok::Theme) -> El {
-    let (glyph, label) = if s.panel_open {
-        (&ICON_CHEVRON_LEFT, "Hide file panel")
+    let (glyph, message) = if s.panel_open {
+        (&ICON_CHEVRON_LEFT, Message::HideFilePanel)
     } else {
-        (&ICON_CHEVRON_RIGHT, "Show file panel")
+        (&ICON_CHEVRON_RIGHT, Message::ShowFilePanel)
     };
     col()
         .key("toggle-col")
@@ -831,7 +867,9 @@ fn toggle_col(s: &State, t: &tok::Theme) -> El {
         .fill(t.bg)
         .items_center()
         .py(PANEL_PAD_Y)
-        .child(icon_button("panel-toggle", glyph, label, t).on_press(toggle_panel))
+        .child(
+            icon_button("panel-toggle", glyph, s.localizer.text(message), t).on_press(toggle_panel),
+        )
 }
 
 /// The left panel: a toolbar with the open button over the scrollable list of open files.
@@ -842,7 +880,7 @@ fn panel_col(s: &State, t: &tok::Theme, fill: rune::Color) -> El {
         .h_full()
         .fill(fill)
         .border_sides([0.0, 1.0, 0.0, 0.0], t.separator)
-        .child(panel_toolbar(t))
+        .child(panel_toolbar(s, t))
         .child(file_list(s, t))
 }
 
@@ -857,14 +895,22 @@ fn panel_fill(dark: bool) -> rune::Color {
 }
 
 /// The panel toolbar: the open-file button.
-fn panel_toolbar(t: &tok::Theme) -> El {
+fn panel_toolbar(s: &State, t: &tok::Theme) -> El {
     row()
         .key("panel-toolbar")
         .w_full()
         .items_center()
         .px(PANEL_PAD_X)
         .py(PANEL_PAD_Y)
-        .child(icon_button("open-button", &ICON_OPEN, "Open file", t).on_press(open_file_dialog))
+        .child(
+            icon_button(
+                "open-button",
+                &ICON_OPEN,
+                s.localizer.text(Message::OpenFile),
+                t,
+            )
+            .on_press(open_file_dialog),
+        )
 }
 
 /// The scrollable list of open files.
@@ -988,7 +1034,7 @@ fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
 /// edits.
 fn doc_toolbar(s: &State, t: &tok::Theme) -> El {
     let unsaved = if s.doc.as_ref().is_some_and(Document::is_dirty) {
-        text("Unsaved changes")
+        text(s.localizer.text(Message::UnsavedChanges))
             .font(type_::LABEL)
             .color(t.text_secondary)
     } else {
@@ -1001,7 +1047,7 @@ fn doc_toolbar(s: &State, t: &tok::Theme) -> El {
         .px(PANEL_PAD_X)
         .py(PANEL_PAD_Y)
         .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
-        .child(mode::button(s.mode, t))
+        .child(mode::button(s.mode, t, &s.localizer))
         .child(spacer())
         .child(unsaved)
 }
@@ -2672,7 +2718,7 @@ mod tests {
 
     /// State with `path` open, with no config folder, so nothing is saved or restored.
     pub(super) fn opened(path: &Path) -> State {
-        startup(Some(path), None).expect("opens")
+        startup(Some(path), None, Localizer::for_locale(None)).expect("opens")
     }
 
     #[test]
@@ -2751,7 +2797,7 @@ mod tests {
             },
         ];
         open_files::save(&config.join(OPEN_FILES_FILE), &saved).expect("saves");
-        let s = startup(None, Some(&config)).expect("starts");
+        let s = startup(None, Some(&config), Localizer::for_locale(None)).expect("starts");
         let paths: Vec<&Path> = s.files.iter().map(|l| l.file.path.as_path()).collect();
         assert_eq!(
             paths,

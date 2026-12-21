@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use nagira_i18n::{Localizer, Message};
 use rune::tok::{self, type_};
 use rune::{El, Tx, col, row, text};
 
@@ -58,23 +59,23 @@ pub enum Answer {
 
 impl Answer {
     /// The button's text.
-    const fn label(self) -> &'static str {
+    const fn message(self) -> Message {
         match self {
-            Self::Save => "Save",
-            Self::Discard => "Discard",
-            Self::Overwrite => "Overwrite",
-            Self::Reload => "Reload from disk",
-            Self::Cancel => "Cancel",
+            Self::Save => Message::Save,
+            Self::Discard => Message::Discard,
+            Self::Overwrite => Message::Overwrite,
+            Self::Reload => Message::ReloadFromDisk,
+            Self::Cancel => Message::Cancel,
         }
     }
 }
 
 impl Prompt {
     /// The question, about the shown file `name`.
-    fn message(&self, name: &str) -> String {
+    fn question(&self, localizer: &Localizer, name: &str) -> String {
         match self {
-            Self::Unsaved(_) => format!("Save the changes to {name}?"),
-            Self::Changed => format!("{name} changed on disk while it has unsaved edits."),
+            Self::Unsaved(_) => localizer.text_with(Message::UnsavedQuestion, &[("name", name)]),
+            Self::Changed => localizer.text_with(Message::ChangedQuestion, &[("name", name)]),
         }
     }
 
@@ -102,11 +103,12 @@ const PROMPT_BORDER: f32 = 1.0;
 /// so Escape cancels it.
 pub fn prompt_scrim(s: &State, prompt: &Prompt, t: &tok::Theme, link: rune::Color) -> El {
     let name = s.shown_path().map(crate::file_name).unwrap_or_default();
+    let question = prompt.question(&s.localizer, &name);
     let buttons = prompt.answers().iter().enumerate().map(|(index, answer)| {
         let answer = *answer;
         choice(
             format!("prompt-{answer:?}"),
-            answer.label(),
+            s.localizer.text(answer.message()),
             index == 0,
             link,
             t,
@@ -116,7 +118,7 @@ pub fn prompt_scrim(s: &State, prompt: &Prompt, t: &tok::Theme, link: rune::Colo
     let card = col()
         .key("prompt-dialog")
         .role("dialog")
-        .label(prompt.message(&name))
+        .label(question.clone())
         .modal(true, crate::close_dialog)
         .w(PROMPT_WIDTH)
         .padding(PROMPT_PAD)
@@ -124,12 +126,7 @@ pub fn prompt_scrim(s: &State, prompt: &Prompt, t: &tok::Theme, link: rune::Colo
         .radius(PROMPT_RADIUS)
         .fill(t.card)
         .border(PROMPT_BORDER, t.separator)
-        .child(
-            text(prompt.message(&name))
-                .font(type_::BODY)
-                .color(t.text)
-                .wrap(),
-        )
+        .child(text(question).font(type_::BODY).color(t.text).wrap())
         .child(row().w_full().gap(crate::CHOICE_GAP).children(buttons));
     scrim("prompt-scrim", card)
 }

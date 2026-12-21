@@ -6,6 +6,7 @@ license = "MIT"
 
 [dependencies]
 nagira-core = { workspace = true }
+nagira-i18n = { workspace = true }
 nagira-markdown = { workspace = true }
 nagira-render = { workspace = true }
 notify = { workspace = true }

@@ -25,9 +25,9 @@ Answer the open risks before building on them. Each spike ends with a short writ
 The seven items under "First test version" in the project overview, in this order:
 
 1. Cargo workspace, toolchain, lints, release profile, `cargo-deny` config.
-2. Localization foundation: `nagira-i18n`, with every visible string taken from an English catalog, the
-   system language choosing the catalog, and Rune's own menu words following it. It comes before the viewer
-   adds more text, because strings are harder to move later. See [the spec](../specs/2026-12-21-i18n.md).
+2. Localization foundation (done 2026-12-21): `nagira-i18n`, with every visible string taken from an English
+   catalog, the system language choosing the catalog, and Rune's own menu words following it. It came before
+   the viewer adds more text, because strings are harder to move later. See [the spec](../specs/2026-12-21-i18n.md).
 3. `nagira-core`: byte-exact load, newtypes, encoding and line-ending detection.
 4. `nagira-markdown`: block tree from parse events, keyed by byte range.
 5. `nagira-render` and `nagira-ui`: render the supported elements, virtualized, light/dark theme.
