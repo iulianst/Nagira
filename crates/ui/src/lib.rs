@@ -15,13 +15,22 @@ use nagira_markdown::parse;
 use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
 use rune::tok::{self, type_};
-use rune::{Cx, El, MagnifyEvent, ScrollPos, ScrollSpec, SpanBox, Tx, WheelEvent, col, el, text};
+use rune::{
+    Cursor, Cx, El, FileDialogOptions, Icon, MagnifyEvent, ScrollPos, ScrollSpec, SpanBox, Tx,
+    WheelEvent, col, el, icon, row, text,
+};
 
-/// The view state: the display items of the open document and its text zoom.
-#[derive(Clone, Debug, Default)]
+/// The view state: the list of open files, the document being shown, and the text zoom.
+#[derive(Clone, Debug)]
 pub struct State {
-    /// The display items, in document order.
+    /// The display items of the shown document, in document order.
     pub items: Vec<Item>,
+    /// The open files, in list order. The panel lists them; the shown document is `files[active]`.
+    files: Vec<PathBuf>,
+    /// The index into `files` of the document being shown, or `None` when nothing is open.
+    active: Option<usize>,
+    /// Whether the left panel is shown.
+    panel_open: bool,
     /// Text zoom in whole steps of [`FONT_ZOOM_STEP`]; 0 is the default size.
     font_steps: i32,
     /// Wheel notches not yet enough for a whole font step.
@@ -33,13 +42,39 @@ pub struct State {
     viewport_h: f32,
 }
 
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            files: Vec::new(),
+            active: None,
+            panel_open: true,
+            font_steps: 0,
+            pending_notches: 0.0,
+            scroll_y: 0.0,
+            viewport_h: 0.0,
+        }
+    }
+}
+
 impl State {
-    /// Creates view state for `items` at the default text size.
+    /// Creates view state for `items` at the default text size, with no file list.
     pub fn new(items: Vec<Item>) -> Self {
         Self {
             items,
             ..Self::default()
         }
+    }
+
+    /// Creates view state with `path` open: the only file in the list and the shown document.
+    /// Reading only: the file on disk is never rewritten.
+    pub fn open_file(path: &Path) -> Result<Self, CoreError> {
+        Ok(Self {
+            items: load_items(path)?,
+            files: vec![path.to_path_buf()],
+            active: Some(0),
+            ..Self::default()
+        })
     }
 
     /// Font scale for the text zoom: 1.0 at the default size.
@@ -80,39 +115,245 @@ pub fn window_title(path: Option<&Path>) -> String {
     }
 }
 
-/// Opens the first file dropped on the window, replacing the current document. A failed load
+/// Opens the first file dropped on the window: it joins the list and is shown. A failed load
 /// keeps the current document and title. The dropped file is only ever read.
 fn drop_open(s: &mut State, files: &[PathBuf], tx: &mut rune::Tx) {
-    let Some(path) = files.first() else {
-        return;
+    if let Some(path) = files.first() {
+        open_path(s, path.clone(), tx);
+    }
+}
+
+/// Asks the OS for a file to open; the answer joins the list and is shown on a later frame.
+fn open_file_dialog(_s: &mut State, tx: &mut Tx) {
+    let options = FileDialogOptions {
+        title: "Open file".into(),
+        ..Default::default()
     };
-    match load_items(path) {
+    tx.open_file(options, |s: &mut State, result, tx| match result {
+        Ok(Some(path)) => open_path(s, path, tx),
+        Ok(None) => {}
+        Err(err) => eprintln!("nagira: {err}"),
+    });
+}
+
+/// Adds `path` to the list, or activates it when it is already open, and shows it. A failed load
+/// leaves the list and the shown document untouched.
+fn open_path(s: &mut State, path: PathBuf, tx: &mut Tx) {
+    if let Some(i) = s.files.iter().position(|p| p == &path) {
+        show_file(s, tx, i);
+        return;
+    }
+    match load_items(&path) {
         Ok(items) => {
+            s.files.push(path);
+            let i = s.files.len() - 1;
             s.items = items;
-            // Rune keeps the scroll offset when the items change; a newly opened document
-            // starts at its top, as one opened from the command line does.
+            s.active = Some(i);
+            // Rune keeps the scroll offset when the items change; a newly shown document starts
+            // at its top, as one opened from the command line does.
             tx.scroll_to_y("doc", 0.0);
-            tx.set_title(window_title(Some(path)));
+            tx.set_title(window_title(Some(s.files[i].as_path())));
         }
         Err(err) => eprintln!("nagira: {err}"),
     }
 }
 
-/// The app view: a centered page column of display items.
+/// Shows `files[index]` as the document: loads it, scrolls to its top and names the window.
+fn show_file(s: &mut State, tx: &mut Tx, index: usize) {
+    let Some(path) = s.files.get(index) else {
+        return;
+    };
+    match load_items(path) {
+        Ok(items) => {
+            s.items = items;
+            s.active = Some(index);
+            tx.scroll_to_y("doc", 0.0);
+            tx.set_title(window_title(Some(path.as_path())));
+        }
+        Err(err) => eprintln!("nagira: {err}"),
+    }
+}
+
+/// Closes `files[index]`. When it was the shown document, a neighbour takes its place; with the
+/// last file closed the document area empties and the title drops back to the app name.
+fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
+    if index >= s.files.len() {
+        return;
+    }
+    let was_active = s.active == Some(index);
+    s.files.remove(index);
+    if s.files.is_empty() {
+        s.active = None;
+        s.items.clear();
+        tx.set_title(window_title(None));
+        tx.scroll_to_y("doc", 0.0);
+        return;
+    }
+    if was_active {
+        let next = index.min(s.files.len() - 1);
+        show_file(s, tx, next);
+    } else if let Some(a) = s.active {
+        // Closing a file before the shown one shifts its index left; later ones are unchanged.
+        if index < a {
+            s.active = Some(a - 1);
+        }
+    }
+}
+
+/// Shows or hides the left panel.
+fn toggle_panel(s: &mut State) {
+    s.panel_open = !s.panel_open;
+}
+
+/// The file name the panel shows for `path`.
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The app view: the toggle, the optional file panel on the left, and the document area filling
+/// the rest with a centered page column of display items.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = cx.system_dark();
     let t = theme(dark);
     let link = tok::accent(0, dark);
     let scale = s.font_scale();
-    col()
+    let mut root = row()
         .key("app")
         .w_full()
         .h_full()
         .fill(t.bg)
-        .items_center()
         .on_magnify(magnify_zoom)
         .on_wheel(wheel_zoom)
-        .on_drop_files(drop_open)
+        .on_drop_files(drop_open);
+    root = root.child(toggle_col(s, &t));
+    if s.panel_open {
+        root = root.child(panel_col(s, &t));
+    }
+    root.child(doc_area(s, &t, link, scale))
+}
+
+/// The thin left column holding the panel toggle, always present so the panel can be reopened.
+fn toggle_col(s: &State, t: &tok::Theme) -> El {
+    let (glyph, label) = if s.panel_open {
+        (&ICON_CHEVRON_LEFT, "Hide file panel")
+    } else {
+        (&ICON_CHEVRON_RIGHT, "Show file panel")
+    };
+    col()
+        .key("toggle-col")
+        .h_full()
+        .fill(t.bg)
+        .items_center()
+        .py(PANEL_PAD_Y)
+        .child(icon_button("panel-toggle", glyph, label, t).on_press(toggle_panel))
+}
+
+/// The left panel: a toolbar with the open button over the scrollable list of open files.
+fn panel_col(s: &State, t: &tok::Theme) -> El {
+    col()
+        .key("panel")
+        .w(PANEL_WIDTH)
+        .h_full()
+        .fill(t.card)
+        .border_sides([0.0, 1.0, 0.0, 0.0], t.separator)
+        .child(panel_toolbar(t))
+        .child(file_list(s, t))
+}
+
+/// The panel toolbar: the open-file button.
+fn panel_toolbar(t: &tok::Theme) -> El {
+    row()
+        .key("panel-toolbar")
+        .w_full()
+        .items_center()
+        .px(PANEL_PAD_X)
+        .py(PANEL_PAD_Y)
+        .child(icon_button("open-button", &ICON_OPEN, "Open file", t).on_press(open_file_dialog))
+}
+
+/// The scrollable list of open files.
+fn file_list(s: &State, t: &tok::Theme) -> El {
+    col()
+        .key("file-list")
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .px(PANEL_PAD_X)
+        .pb(PANEL_PAD_Y)
+        .gap(PANEL_GAP)
+        .children(
+            s.files
+                .iter()
+                .enumerate()
+                .map(|(index, path)| file_item(s, index, path, t)),
+        )
+}
+
+/// One file row in the panel: the name, which shows the file when pressed, and the close button.
+/// The close button is a child of the row, so its press closes the file without also showing it.
+fn file_item(s: &State, index: usize, path: &Path, t: &tok::Theme) -> El {
+    let active = s.active == Some(index);
+    let name = file_name(path);
+    let close_label = format!("Close {name}");
+    row()
+        .key(format!("file-{index}"))
+        .w_full()
+        .items_center()
+        .radius(PANEL_RADIUS)
+        .fill(if active {
+            t.hover
+        } else {
+            rune::Color::TRANSPARENT
+        })
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut State, tx: &mut Tx| show_file(s, tx, index))
+        .child(
+            text(name.as_str())
+                .key(format!("file-name-{index}"))
+                .font(type_::BODY)
+                .color(t.text)
+                .wrap()
+                .grow(1.0),
+        )
+        .child(
+            icon_button(format!("file-close-{index}"), &ICON_CLOSE, close_label, t)
+                .on_press(move |s: &mut State, tx: &mut Tx| close_file(s, tx, index)),
+        )
+}
+
+/// A square icon button: the glyph tinted with the theme text, pressable and focusable.
+fn icon_button(
+    key: impl Into<String>,
+    glyph: &'static Icon,
+    label: impl Into<String>,
+    t: &tok::Theme,
+) -> El {
+    el().key(key.into())
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .size(ICON_BUTTON, ICON_BUTTON)
+        .radius(PANEL_RADIUS)
+        .center()
+        .hover(t.hover)
+        .press(t.press)
+        .child(icon(glyph, ICON_SIZE).color(t.text))
+}
+
+/// The document area: the scrolling page column, centered and capped at the page width.
+fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+    col()
+        .key("doc-area")
+        .grow(1.0)
+        .h_full()
+        .items_center()
         .child(
             col()
                 .key("doc")
@@ -127,7 +368,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .px(PAGE_PAD_X)
                 .py(PAGE_PAD_Y)
                 .gap(ITEM_GAP)
-                .children(s.items.iter().map(|item| item_el(item, &t, link, scale))),
+                .children(s.items.iter().map(|item| item_el(item, t, link, scale))),
         )
 }
 
@@ -389,6 +630,46 @@ const MAX_FONT_ZOOM_STEPS: i32 = 40;
 const WHEEL_NOTCH_POINTS: f32 = 40.0;
 /// Pixel-precise magnify delta (`dy / 200`) equivalent to one wheel notch.
 const WHEEL_NOTCH_MAGNIFY_DELTA: f32 = 0.2;
+/// Width of the left file panel, in points.
+const PANEL_WIDTH: f32 = 220.0;
+/// Horizontal padding inside the panel and its toolbar, in points.
+const PANEL_PAD_X: f32 = 10.0;
+/// Vertical padding inside the panel and its toolbar, in points.
+const PANEL_PAD_Y: f32 = 8.0;
+/// Gap between panel toolbar controls and between file list rows, in points.
+const PANEL_GAP: f32 = 6.0;
+/// Side of a square icon button, in points.
+const ICON_BUTTON: f32 = 26.0;
+/// Side of the glyph drawn inside an icon button, in points.
+const ICON_SIZE: f32 = 15.0;
+/// Corner radius shared by the panel buttons and file rows, in points.
+const PANEL_RADIUS: f32 = 5.0;
+
+/// Opens a file: a folder.
+static ICON_OPEN: Icon = Icon {
+    name: "nagira-open",
+    view: 16.0,
+    body: r#"<path d="M2.25 4.25C2.25 3.7 2.7 3.25 3.25 3.25H6.25L7.5 4.75H12.75C13.3 4.75 13.75 5.2 13.75 5.75V11.75C13.75 12.3 13.3 12.75 12.75 12.75H3.25C2.7 12.75 2.25 12.3 2.25 11.75Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" fill="none"/>"#,
+};
+/// Closes a file: an X.
+static ICON_CLOSE: Icon = Icon {
+    name: "nagira-close",
+    view: 16.0,
+    body: r#"<path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/>"#,
+};
+/// Collapses the panel: a left chevron.
+static ICON_CHEVRON_LEFT: Icon = Icon {
+    name: "nagira-chevron-left",
+    view: 16.0,
+    body: r#"<path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+/// Expands the panel: a right chevron.
+static ICON_CHEVRON_RIGHT: Icon = Icon {
+    name: "nagira-chevron-right",
+    view: 16.0,
+    body: r#"<path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
 /// Rune's theme with Nagira's washed-out white text in dark mode.
 fn theme(dark: bool) -> tok::Theme {
     let mut t = tok::theme(dark);
@@ -621,17 +902,22 @@ mod tests {
         let mut rt = Runtime::new(state_of("# Title\n\nbody\n"), view, (1600.0, 800.0), env());
         rt.frame(0.0);
         let elements = rt.elements();
-        let doc = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some("doc"))
-            .expect("doc column");
+        let rect_of = |key: &str| {
+            elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key}"))
+                .rect
+        };
+        let doc = rect_of("doc");
+        let area = rect_of("doc-area");
         assert!(
-            (doc.rect[2] - PAGE_WIDTH).abs() <= 0.5,
+            (doc[2] - PAGE_WIDTH).abs() <= 0.5,
             "doc width {} should be {PAGE_WIDTH}",
-            doc.rect[2]
+            doc[2]
         );
-        let left = doc.rect[0];
-        let right = 1600.0 - (doc.rect[0] + doc.rect[2]);
+        let left = doc[0] - area[0];
+        let right = area[0] + area[2] - (doc[0] + doc[2]);
         assert!(
             (left - right).abs() <= 0.5,
             "page margins {left} and {right} should match"
@@ -1121,10 +1407,11 @@ mod tests {
         let mut rt = Runtime::new(state, view, (480.0, 240.0), env());
         rt.frame(0.0);
         settle(&mut rt);
-        rt.pointer_move(200.0, 100.0);
+        let (x, y) = rt.find("doc").expect("doc viewport");
+        rt.pointer_move(x, y);
         // A plain wheel scrolls the document.
         let before = rt.state.scroll_y;
-        rt.wheel_event(WheelEvent::new(0.0, -120.0).at(200.0, 100.0).precise(true));
+        rt.wheel_event(WheelEvent::new(0.0, -120.0).at(x, y).precise(true));
         settle(&mut rt);
         assert!(
             (rt.state.scroll_y - before).abs() > 1.0,
@@ -1142,7 +1429,7 @@ mod tests {
         };
         rt.wheel_event(
             WheelEvent::new(0.0, WHEEL_NOTCH_POINTS)
-                .at(200.0, 100.0)
+                .at(x, y)
                 .mods(ctrl)
                 .precise(true),
         );
@@ -1341,7 +1628,8 @@ mod tests {
         let mut rt = Runtime::new(state_of(&long), view, (480.0, 240.0), env());
         rt.frame(0.0);
         settle(&mut rt);
-        rt.pointer_move(200.0, 100.0);
+        let (x, y) = rt.find("doc").expect("doc viewport");
+        rt.pointer_move(x, y);
         let scrolled_of = |rt: &Runtime<State>, text: &str| {
             rt.elements()
                 .iter()
@@ -1350,7 +1638,7 @@ mod tests {
                 .scrolled[1]
         };
         for _ in 0..10 {
-            rt.wheel_event(WheelEvent::new(0.0, -120.0).at(200.0, 100.0).precise(true));
+            rt.wheel_event(WheelEvent::new(0.0, -120.0).at(x, y).precise(true));
             settle(&mut rt);
         }
         assert!(
@@ -1363,6 +1651,137 @@ mod tests {
             scrolled_of(&rt, "Nagira sample") <= 0.0,
             "the new document starts at its top"
         );
+    }
+
+    fn second() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/markdown/notes.md")
+    }
+
+    fn click(rt: &mut Runtime<State>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(rt);
+    }
+
+    fn panel_files(rt: &Runtime<State>) -> Vec<String> {
+        rt.elements()
+            .iter()
+            .filter_map(|e| e.text.clone())
+            .filter(|t| t.ends_with(".md"))
+            .collect()
+    }
+
+    #[test]
+    fn a_dropped_file_joins_the_list_and_is_shown() {
+        let mut rt = Runtime::new(State::default(), view, (900.0, 600.0), env());
+        rt.frame(0.0);
+        rt.drop_files(vec![fixture()], Some((400.0, 300.0)));
+        settle(&mut rt);
+        assert_eq!(panel_files(&rt), ["sample.md"]);
+        assert!(has_text(&rt, "Nagira sample"), "the file is shown");
+        assert_eq!(rt.state.active, Some(0));
+    }
+
+    #[test]
+    fn pressing_a_listed_file_shows_it() {
+        let mut rt = Runtime::new(State::default(), view, (900.0, 600.0), env());
+        rt.frame(0.0);
+        rt.drop_files(vec![fixture()], Some((400.0, 300.0)));
+        rt.drop_files(vec![second()], Some((400.0, 300.0)));
+        settle(&mut rt);
+        assert_eq!(panel_files(&rt), ["sample.md", "notes.md"]);
+        assert_eq!(rt.state.active, Some(1), "the newest file is shown");
+
+        click(&mut rt, "file-0");
+        assert_eq!(rt.state.active, Some(0));
+        assert!(has_text(&rt, "Nagira sample"));
+        assert_eq!(
+            rt.window_title(),
+            Some(format!("Nagira — {}", fixture().display()).as_str())
+        );
+    }
+
+    #[test]
+    fn closing_a_file_removes_it_and_leaves_the_shown_one_alone() {
+        let mut rt = Runtime::new(State::default(), view, (900.0, 600.0), env());
+        rt.frame(0.0);
+        rt.drop_files(vec![fixture()], Some((400.0, 300.0)));
+        rt.drop_files(vec![second()], Some((400.0, 300.0)));
+        settle(&mut rt);
+        click(&mut rt, "file-0");
+        assert_eq!(rt.state.active, Some(0));
+
+        // Closing the file after the shown one doesn't change what's shown, and the row press
+        // on the close button doesn't also show the closed file.
+        click(&mut rt, "file-close-1");
+        assert_eq!(panel_files(&rt), ["sample.md"]);
+        assert_eq!(rt.state.active, Some(0));
+        assert!(has_text(&rt, "Nagira sample"));
+    }
+
+    #[test]
+    fn closing_the_shown_file_shows_its_neighbour() {
+        let mut rt = Runtime::new(State::default(), view, (900.0, 600.0), env());
+        rt.frame(0.0);
+        rt.drop_files(vec![fixture()], Some((400.0, 300.0)));
+        rt.drop_files(vec![second()], Some((400.0, 300.0)));
+        settle(&mut rt);
+        click(&mut rt, "file-close-1");
+        assert_eq!(panel_files(&rt), ["sample.md"]);
+        assert_eq!(rt.state.active, Some(0));
+        assert!(has_text(&rt, "Nagira sample"), "the neighbour is shown");
+    }
+
+    #[test]
+    fn closing_the_last_file_empties_the_document_and_the_title() {
+        let mut rt = Runtime::new(State::default(), view, (900.0, 600.0), env());
+        rt.frame(0.0);
+        rt.drop_files(vec![fixture()], Some((400.0, 300.0)));
+        settle(&mut rt);
+        click(&mut rt, "file-close-0");
+        assert!(panel_files(&rt).is_empty());
+        assert_eq!(rt.state.active, None);
+        assert!(rt.state.items.is_empty());
+        assert_eq!(
+            rt.window_title(),
+            Some("Nagira"),
+            "the title drops to the app name"
+        );
+    }
+
+    #[test]
+    fn the_toggle_hides_and_shows_the_panel() {
+        let mut rt = Runtime::new(State::default(), view, (900.0, 600.0), env());
+        rt.frame(0.0);
+        assert!(rt.find("file-list").is_some(), "the panel starts open");
+        click(&mut rt, "panel-toggle");
+        assert!(rt.find("file-list").is_none(), "the panel hides");
+        click(&mut rt, "panel-toggle");
+        assert!(rt.find("file-list").is_some(), "the panel shows again");
+    }
+
+    #[test]
+    fn the_open_button_asks_the_os_and_lists_the_answer() {
+        let mut rt = Runtime::new(State::default(), view, (900.0, 600.0), env());
+        rt.frame(0.0);
+        click(&mut rt, "open-button");
+        assert!(
+            rt.file_dialog().is_some(),
+            "the open button asks for a file"
+        );
+        rt.resolve_file_dialog(None).unwrap();
+        settle(&mut rt);
+        assert!(
+            panel_files(&rt).is_empty(),
+            "a cancelled dialog changes nothing"
+        );
+
+        click(&mut rt, "open-button");
+        rt.resolve_file_dialog(Some(fixture())).unwrap();
+        settle(&mut rt);
+        assert_eq!(panel_files(&rt), ["sample.md"]);
+        assert!(has_text(&rt, "Nagira sample"));
     }
 
     /// Runs frames until Rune's colour crossfade and entrance tracks land.

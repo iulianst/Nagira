@@ -51,9 +51,9 @@ fn file_arg() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Loads `path` into display items. Reading only: the file on disk is never touched.
+/// Opens `path` as the only file in the list. Reading only: the file on disk is never touched.
 fn open(path: &Path) -> Result<State, CoreError> {
-    Ok(State::new(nagira_ui::load_items(path)?))
+    State::open_file(path)
 }
 
 /// The window title: the app name, plus the open file's name when there is one.

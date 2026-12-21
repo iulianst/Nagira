@@ -28,7 +28,7 @@ The seven items under "First test version" in the project overview, in this orde
 2. `nagira-core`: byte-exact load, newtypes, encoding and line-ending detection.
 3. `nagira-markdown`: block tree from parse events, keyed by byte range.
 4. `nagira-render` and `nagira-ui`: render the supported elements, virtualized, light/dark theme.
-5. `nagira-platform`: file dialog on desktop, document picker on mobile.
+5. `nagira-platform`: document picker on mobile (the desktop file dialog is in `nagira-ui`).
 6. Round-trip corpus and 20k+ line stress document in `tests/fixtures/`.
 7. CI for fmt, clippy, tests, deny and builds of all five targets.
 8. Performance check: startup, RAM and scrolling on desktop and a mid-range phone.

@@ -42,11 +42,17 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
 
 ## What it does
 
-- Opens a Markdown file: path from the command line, or a file dropped onto the window (the native
-  file dialog arrives with `nagira-platform`; see the plan). A drop opens the first dropped file,
-  replacing the current document; the new document starts at its top and the title names it. A failed
-  load keeps the current document and title. There is no extension filter: like the command-line
-  path, any dropped file is opened as Markdown text.
+- Opens Markdown files: a path from the command line, a file dropped onto the window, or the open
+  button in the file panel, which shows the OS file dialog (Rune's `native-file-dialog` feature). Each
+  opened file joins a file list in a left panel; opening an already listed file shows it instead of
+  listing it twice. A drop or dialog answer shows the new file, starting at its top, and names it in
+  the title. A failed load keeps the current document, list and title. There is no extension filter:
+  like the command-line path, any file is opened as Markdown text.
+- Left file panel, toggled by a chevron button that stays visible. Its toolbar has the open button
+  (plus icon). Each row shows the file name; pressing a row shows that file, and its close button
+  (X icon, at the row's right) removes it from the list. Closing the shown file shows a neighbour;
+  closing the last file empties the document and resets the title to the app name. The panel is
+  shown by default.
 - Renders, from parse events keyed by source byte range: headings H1–H6, paragraphs, emphasis, strong,
   strikethrough, inline code, links, bullet and ordered lists (nested), block quotes, fenced code
   blocks, thematic breaks, GFM pipe tables and images as placeholders with alt text.

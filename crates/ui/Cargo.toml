@@ -8,4 +8,4 @@ license = "MIT"
 nagira-core = { workspace = true }
 nagira-markdown = { workspace = true }
 nagira-render = { workspace = true }
-rune = { workspace = true }
+rune = { workspace = true, features = ["native-file-dialog"] }
