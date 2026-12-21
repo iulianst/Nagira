@@ -6,8 +6,6 @@ Open suggestions not yet scheduled. Move an item into a spec or plan when work o
   notes and examples. Base the `apps/android` and `apps/ios` shells on them.
 - **Build mobile targets in CI early.** Android tools aren't installed on the dev PC yet, so CI must build Android
   from M1 to avoid skipping it. iOS builds on a macOS CI runner until a Mac is available.
-- **Add workspace config at the start of M2.** Workspace `Cargo.toml` (pedantic clippy, release profile with
-  `lto`, `codegen-units = 1`, `strip`), `.cargo/config.toml` with `+crt-static` for Windows, and `deny.toml`.
 - **Viewer render polish.** Quote bars and task-list checkboxes. The viewer ships indentation-only
   quotes for now (spec: basic Markdown viewer).
 - **Virtualized scrolling and the large-document performance check** (roadmap M2): lay out and draw only

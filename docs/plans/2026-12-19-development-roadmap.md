@@ -24,7 +24,9 @@ Answer the open risks before building on them. Each spike ends with a short writ
 
 The seven items under "First test version" in the project overview, in this order:
 
-1. Cargo workspace, toolchain, lints, release profile, `cargo-deny` config.
+1. Cargo workspace, toolchain, lints, release profile, `cargo-deny` config (done 2026-12-21): pedantic clippy
+   for the shipping crates, release profile (`lto`, `codegen-units = 1`, `strip`), static CRT on Windows,
+   and `deny.toml` with the license allow list the tree needs.
 2. Localization foundation (done 2026-12-21): `nagira-i18n`, with every visible string taken from an English
    catalog, the system language choosing the catalog, and Rune's own menu words following it. It came before
    the viewer adds more text, because strings are harder to move later. See [the spec](../specs/2026-12-21-i18n.md).
