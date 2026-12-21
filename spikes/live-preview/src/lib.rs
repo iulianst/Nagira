@@ -65,7 +65,7 @@ fn caret_moved(s: &mut State, _: &SelectionChange, _: &mut Tx) {
 /// The whole document, one editable field: what the spike shows.
 pub fn view(s: &State, _: &mut Cx<State>) -> El {
     let t = tok::theme(false);
-    let mut field = text_input(&s.edit, TextStyle::new(16.0, 400.0))
+    let field = text_input(&s.edit, TextStyle::new(16.0, 400.0))
         .key("document")
         .label("Markdown document")
         .w_full()
@@ -73,19 +73,24 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .decorations(s.overlay.spans.clone())
         .on_edit(edited)
         .on_selection_change(caret_moved);
-    for widget in &s.overlay.widgets {
-        field = match widget {
-            Widget::Table { at, rows } => field.line_widget_auto(*at, table(rows, &t)),
-            Widget::Image { at, alt } => field.line_widget(*at, IMAGE_HEIGHT, image(alt, &t)),
-            Widget::Rule { at } => field.line_widget(*at, RULE_HEIGHT, rule(&t)),
-        };
-    }
     col()
         .w_full()
         .h_full()
         .padding(24.0)
         .fill(t.bg)
-        .child(auto_grow(field, 1, usize::MAX))
+        .child(auto_grow(add_widgets(field, &s.overlay, &t), 1, usize::MAX))
+}
+
+/// Adds the overlay's widgets to a field as line widgets: tables, images and rules sit in the text flow.
+pub fn add_widgets(mut field: El, overlay: &Overlay, t: &tok::Theme) -> El {
+    for widget in &overlay.widgets {
+        field = match widget {
+            Widget::Table { at, rows } => field.line_widget_auto(*at, table(rows, t)),
+            Widget::Image { at, alt } => field.line_widget(*at, IMAGE_HEIGHT, image(alt, t)),
+            Widget::Rule { at } => field.line_widget(*at, RULE_HEIGHT, rule(t)),
+        };
+    }
+    field
 }
 
 fn table(rows: &[Vec<String>], t: &tok::Theme) -> El {
