@@ -16,6 +16,19 @@ Entry format:
 - **Suggested fix:** if known
 ```
 
+## RaTeX draws `\tag` inline instead of as an equation number
+
+- **Where:** upstream `ratex-layout` 0.1.16 (math engine chosen in spike 3); Nagira's math renderer when it
+  exists (M4)
+- **Severity:** medium
+- **Found:** 2026-12-21
+- **Problem:** `\tag{1}` is placed right after the formula, as `x(1)`, instead of right-aligned as an
+  equation number. Formulas with `\tag` look wrong, and the rest of the formula renders correctly.
+- **Reproduce:** render `x \tag{1}` with `ratex-layout` 0.1.16 (`spikes/math-render`, `--png`), see
+  `43.png`.
+- **Suggested fix:** report upstream first. Until fixed, Nagira's pre-processing can move `\tag{n}` into the
+  `gather`/`aligned` equation-number form before layout (an inline `\tag` in display math only).
+
 ## FindWindowW misses a window whose title matches exactly
 
 - **Where:** window-capture tooling (throwaway PowerShell scripts), Win32 `user32`

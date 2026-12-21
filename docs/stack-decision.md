@@ -30,7 +30,7 @@ same bytes, and an edit changes only the bytes it has to. Rules and tests are in
 | Large documents | Rune's `virtual-list` and `partial-damage` features | Lay out and redraw only visible blocks |
 | Code highlighting | `rune-highlights` (or `tree-sitter`) | Highlight visible blocks only, cache per block |
 | Diagrams | `rune-mermaid` | Render lazily, only when on screen |
-| Math | **Open question** | Needs a Rust math layout/rendering option. Evaluate early |
+| Math | **RaTeX** `ratex-parser` and `ratex-layout` 0.1.16 (MIT), pinned exactly. Parses KaTeX-style LaTeX and lays it out; Nagira paints the display list with Rune. Behind the `math` cargo feature, with `mhchem` (`\ce`, `\pu`) behind its own feature because it adds about 2.4 MB. Chosen in [spike 3](spikes/2026-12-21-math-rendering.md) |
 | Spellcheck | `rune-spell` / Hunspell (Rune's `hunspell` feature) | |
 | Accessibility | `rune-a11y` | |
 | File dialog | Rune's `native-file-dialog` feature (`Tx::open_file`) | Desktop OS dialog; the answer arrives on a later frame. Mobile document pickers come later |
@@ -84,7 +84,9 @@ becomes the base of the editor.
 - **The live-preview view may not fit `rune-edit` as-is** (hidden ranges, per-range styles, embedded widgets).
   An early spike decides this. Fallback: Nagira's own editor view on top of Rune's text layout, with
   `rune-edit` used only for caret, selection, IME and undo, or not at all.
-- **Math rendering** has no obvious Rune crate. Evaluate Rust options early.
+- **Math rendering** is decided ([spike 3](spikes/2026-12-21-math-rendering.md)): RaTeX. RaTeX has no
+  deadline or input cap, so Nagira runs layout on a worker thread with its own limits. The `\tag` placement
+  defect is logged in [known-issues.md](known-issues.md).
 - **Nested structures** (a code block inside a list item inside a quote) don't map onto a flat line/block
   model. The view must handle them from parse events instead of a simplified block list.
 
