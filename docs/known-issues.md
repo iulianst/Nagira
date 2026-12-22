@@ -140,3 +140,27 @@ Entry format:
 - **Suggested fix:** copy the list with `acl_get_file` and `acl_set_file` on macOS; on Windows rewrite in
   place when the owner is not the current user.
 
+
+## 14. The Android app crashes at launch on a Galaxy S8
+
+- **Where:** the pinned Rune commit, `crates/rune/src/platform/android/prewarm.rs` (GPU setup at launch)
+- **Severity:** high
+- **Found:** 2026-12-22
+- **Problem:** on a Galaxy S8 (Mali-G71, Android 9) the app never shows its window: `libGLES_mali.so`
+  dereferences null on a thread the driver starts during Rune's background GPU setup (the thread carries the
+  name `rune-embed-prew`). The emulator does not show it. With `App::cpu_first(CpuFirst::Only)` the app starts,
+  draws and takes taps. Whether Vulkan or OpenGL is the failing path is not yet known.
+- **Reproduce:** `rune android build -p nagira-android --abi arm64-v8a --release`, install on the phone, launch,
+  then `adb logcat -b crash`.
+- **Suggested fix:** find the failing backend with a patched Rune that offers only OpenGL, then either skip
+  Vulkan on the affected driver (upstream in Rune) or render on the CPU there.
+
+## 15. A drawn idle frame misses its budget on a phone
+
+- **Where:** `crates/ui`, measured with `nagira_ui::measure`
+- **Severity:** low
+- **Found:** 2026-12-22
+- **Problem:** on a Galaxy S8 a drawn idle frame takes 1.37 to 1.40 ms at p95 with the 20k-line document; the
+  budget is 1 ms. The median is 0.32 to 0.35 ms.
+- **Reproduce:** see [performance.md](performance.md), "Android phone".
+- **Suggested fix:** profile the slow idle frames on the phone before changing anything.

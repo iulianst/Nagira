@@ -75,3 +75,22 @@ APK was run once and is not recorded: debug numbers do not compare with release.
 
 Each run is a cold start: force-stop, clear logcat, launch. Every budget is met on the emulator with a wide margin.
 The desktop sections above use the same harness on the dev PC's own CPU, so the two compare in method, not in device.
+
+## Android phone (2026-12-22)
+
+Samsung Galaxy S8 (SM-G950F, Exynos 8895, 4 GB, Android 9), on USB power. A 2017 flagship, standing in for a
+mid-range phone. Same build and harness as the emulator, for arm64-v8a. The harness is headless, so these numbers
+are the CPU's share of a frame only; on this phone the app then crashes while setting up the GPU
+([known issue 14](known-issues.md)).
+
+| Measure | Run 1 | Run 2 | Run 3 | Budget |
+| --- | --- | --- | --- | --- |
+| Load (parse and build the items) | 66.2 ms | 79.8 ms | 61.4 ms | not budgeted |
+| First frame, including setup | 193.3 ms | 218.0 ms | 200.5 ms | 500 ms |
+| Drawn idle frame, p50 / p95 | 0.34 / 1.37 ms | 0.35 / 1.38 ms | 0.32 / 1.40 ms | 1 ms |
+| Steady scroll, p50 / p95 | 3.14 / 4.55 ms | 3.29 / 4.68 ms | 3.30 / 4.68 ms | p95 8 ms |
+| Fling, p50 / p95 | 7.48 / 10.14 ms | 8.02 / 11.05 ms | 8.17 / 11.27 ms | not budgeted |
+| Peak memory (VmHWM) | 161.3 MB | 162.1 MB | 164.5 MB | 250 MB |
+
+Each run is a cold start, 30 seconds after a force-stop. Every budget is met except the drawn idle frame at p95
+([known issue 15](known-issues.md)).
