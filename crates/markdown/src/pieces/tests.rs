@@ -93,6 +93,25 @@ fn empty_items_and_quotes_are_pieces() {
 }
 
 #[test]
+fn an_item_with_only_a_nested_list_has_a_piece() {
+    let nested = ("  - b", Paragraph, 2);
+    assert_eq!(pieces("- \n  - b"), [("- \n", Empty, 1), nested]);
+    assert_eq!(
+        pieces("- a\n-\n  - b"),
+        [("- a\n", Paragraph, 1), ("-\n", Empty, 1), nested]
+    );
+    let split = split("- \n  - b");
+    assert_eq!(split.pieces[0].content, ByteRange::new(2, 2));
+    assert!(item(&split.pieces[0]).starts);
+    let Level::Item(outer) = split.pieces[1].levels[0] else {
+        panic!("an item is around the nested one");
+    };
+    assert!(!outer.starts);
+    assert_eq!(pieces("- - b"), [("- - b", Paragraph, 2)]);
+    assert_eq!(pieces("-\n  > b").len(), 2);
+}
+
+#[test]
 fn text_without_a_block_is_source() {
     assert_eq!(
         pieces("[a]: x\n[b]: y\n\ntext\n"),

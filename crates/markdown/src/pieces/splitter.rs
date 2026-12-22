@@ -185,6 +185,7 @@ impl<'a> Splitter<'a> {
         self.close_implicit();
         let line = line_start(self.text, start);
         self.pass_lines(line);
+        self.close_marker_line(line);
         self.opened_at.get_or_insert(line);
         self.marker_end = marker_end;
         self.open.push(Open {
@@ -193,14 +194,31 @@ impl<'a> Splitter<'a> {
         });
     }
 
+    /// Gives an item a piece of its own when its marker is alone on a line before `line`, where a list
+    /// or quote in it starts. Without one, there would be no field to write its text in.
+    fn close_marker_line(&mut self, line: usize) {
+        let Some(open) = self.open.last() else {
+            return;
+        };
+        let has_piece = open.pieces_before < self.pieces.len();
+        if has_piece || open.level == Level::Quote || self.marker_end >= line {
+            return;
+        }
+        self.push_empty(line_start(self.text, self.marker_end));
+    }
+
+    /// Pushes a piece without text for the line at `line`, where the last marker is.
+    fn push_empty(&mut self, line: usize) {
+        let content = self.after_marker(self.marker_end);
+        let end = line_end(self.text, line);
+        self.push(PieceKind::Empty, line..end, content..content, Place::Only);
+    }
+
     fn close_container(&mut self, start: usize, end: usize) {
         self.close_implicit();
         self.pass_lines(end);
         if self.open.last().map(|open| open.pieces_before) == Some(self.pieces.len()) {
-            let line = line_start(self.text, self.marker_end.max(start));
-            let content = self.after_marker(self.marker_end);
-            let end = line_end(self.text, line);
-            self.push(PieceKind::Empty, line..end, content..content, Place::Only);
+            self.push_empty(line_start(self.text, self.marker_end.max(start)));
         }
         self.open.pop();
     }
