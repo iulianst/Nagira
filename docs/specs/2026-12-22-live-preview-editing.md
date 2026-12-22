@@ -292,14 +292,14 @@ done, so nobody meets it without undo, input methods or a selection across block
    - a composition in a field while the page around it changes, and committing it from code
 
    If any of these fails, the design comes back for a decision before stage 1.
-   [Done](../spikes/2026-12-22-live-preview-trial.md) but for the check with a real input method on Windows.
+   [Done](../spikes/2026-12-22-live-preview-trial.md). The check with a real input method on Windows moved to stage 4.
 1. **Groundwork**, no change on screen: inline byte ranges, block ranges with their context, the overlay in
    `nagira-render`, and line endings set by each edit instead of on save.
 2. **Writing:** the formatted page, click to place the caret, typing, the rules for hidden syntax, input methods
    inside a block, Enter, Backspace, Tab, arrows from block to block, save.
 3. **Undo and redo** across the document, shared with Source Edit, with their buttons and step list.
-4. **Selection across blocks** and everything that acts on it, input methods included. Menus on Linux. Then Edit
-   mode can be chosen.
+4. **Selection across blocks** and everything that acts on it, input methods included. Menus on Linux. The check
+   by hand with a real input method on Windows. Then Edit mode can be chosen.
 5. **Commands:** formatting from the toolbar, the context menu and the shortcuts, and the link form.
 6. **Finishing:** the budgets at 20k lines, the gaps found on the way.
 
@@ -329,7 +329,8 @@ done, so nobody meets it without undo, input methods or a selection across block
 - **Edits at hidden marks.** Not tried. Markdown's rules for where `*` and `_` can open and close are intricate, so
   some edits inside a word may not have a form that keeps the format. The plan for stage 2 has to list them.
 - **Input methods over a selection Nagira holds.** It works headless
-  ([the trial](../spikes/2026-12-22-live-preview-trial.md)). It is still to be checked with a real input method.
+  ([the trial](../spikes/2026-12-22-live-preview-trial.md)). It is still to be checked with a real input method, in
+  stage 4. If that fails, how text is composed has to change late.
 - **The context menu.** Rune lets an app add to the menu of a text field and of selectable text; the trials
   did not cover a menu over a selection Nagira holds. The menus drawn in the window on Linux have not been tried
   either.

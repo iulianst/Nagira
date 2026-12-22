@@ -2,7 +2,7 @@
 
 Date: 2026-12-22. Verdict: **go, with one check open**. Wrapped paragraphs and read-only fields work as
 [the spec](../specs/2026-12-22-live-preview-editing.md) needs, and so do compositions in headless tests. The
-check with a real input method on Windows is not done yet.
+check with a real input method on Windows moved to stage 4 of the spec.
 
 Prototype: `spikes/edit-trial` (crate `edit-trial-spike`), throwaway code. It reuses the overlay from
 `spikes/live-preview`. The plan is [here](../plans/2026-12-22-live-preview-trial.md).
@@ -67,6 +67,8 @@ Read-only fields cost what writable ones do. 20 fields were mounted. Splitting t
   selection and the composition goes on in what is left.
 
 ### Open: the check by hand
+
+Moved to stage 4 on 2026-12-22: it needs someone who types with an input method.
 
 `cargo run -p edit-trial-spike -- <file.md>` opens a window with the steps at the top; the terminal shows the text.
 To check with a Japanese input method: typing, each of Ctrl+1 to Ctrl+4 with a composition open when the check
