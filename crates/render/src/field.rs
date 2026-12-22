@@ -138,8 +138,7 @@ impl Builder {
             let end = at + line + ending;
             self.shown[at + prefix..at + line].fill(true);
             if ending > 0 {
-                self.shown[end - 1] = true;
-                self.text.replace_range(end - 1..end, "\n");
+                self.unit(at + line..end, "\n", UnitKind::Break);
             }
             at = end;
         }

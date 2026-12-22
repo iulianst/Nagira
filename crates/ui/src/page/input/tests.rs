@@ -70,6 +70,35 @@ fn typing_changes_only_its_bytes() {
 }
 
 #[test]
+fn typing_at_the_end_of_a_line_of_code_with_crlf_is_kept() {
+    for (before, after) in [
+        (
+            "```\r\na|b\r\ncd\r\n```\r\n",
+            "```\r\nabx|\r\ncd\r\n```\r\n",
+        ),
+        ("    a|b\r\n    cd\r\n", "    abx|\r\n    cd\r\n"),
+        ("<p>|a\r\nb\r\n", "<p>ax|\r\nb\r\n"),
+        (
+            "- ```\r\n  a\r\n|\r\n  b\r\n  ```",
+            "- ```\r\n  a\r\n  x|\r\n  b\r\n  ```",
+        ),
+    ] {
+        let mut rt = open(before);
+        key(&mut rt, Key::End);
+        types(&mut rt, "x");
+        assert_eq!(shown(&rt), after);
+    }
+    let mut rt = open("```\r\na\r\n|cd\r\n```");
+    for (pressed, after) in [
+        (Key::Left, "```\r\na|\r\ncd\r\n```"),
+        (Key::Delete, "```\r\na|cd\r\n```"),
+    ] {
+        key(&mut rt, pressed);
+        assert_eq!(shown(&rt), after);
+    }
+}
+
+#[test]
 fn a_bom_stays_through_typing_and_saving() {
     let (file, _) = files("bom", b"\xef\xbb\xbfa\r\n");
     let mut rt = editing(&file);

@@ -12,7 +12,7 @@ use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_markdown::edit::{Kept, Spot};
 use nagira_markdown::{Piece, PieceKind, Place, Split, split};
-use nagira_render::{Field, UnitKind, field, image_text};
+use nagira_render::{Field, Unit, UnitKind, field, image_text};
 use rune::TextEdit;
 
 pub(crate) use input::Waiting;
@@ -198,6 +198,7 @@ impl Page {
             caret,
             placed,
             start,
+            field,
             edit,
             ..
         } = &self.active;
@@ -205,7 +206,11 @@ impl Page {
         if self.active.place.field_piece().is_none() || shown == *placed {
             *caret
         } else {
-            start + shown as u32
+            // The caret can be drawn before the hidden rest of what stands for one character.
+            let place = shown as u32;
+            let inside = |unit: &&Unit| unit.range.start < place && place < unit.range.end;
+            let unit = field.units.iter().find(inside);
+            start + unit.map_or(place, |unit| unit.range.end)
         }
     }
 
