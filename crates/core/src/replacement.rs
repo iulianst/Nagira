@@ -60,6 +60,25 @@ impl Replacement {
         }
     }
 
+    /// As [`Replacement::apart`], with where `caret` is then. It is a place in the text as this
+    /// replacement alone would leave it.
+    #[must_use]
+    pub fn apart_at(self, text: &str, caret: u32) -> (Self, u32) {
+        let (start, length) = (self.range.start, self.text.len() as u32);
+        let has_newline = self.text.starts_with('\n');
+        let made = self.apart(text);
+        let before = u32::from(has_newline && made.text.starts_with('\r'));
+        let after = made.text.len() as u32 - length - before;
+        let mut moved = caret;
+        if caret > start {
+            moved += before;
+        }
+        if caret >= start + length {
+            moved += after;
+        }
+        (made, moved)
+    }
+
     /// This replacement and `next`, made after it, as one. `None` if `next` is not in the text that this
     /// one puts in.
     #[must_use]
@@ -135,6 +154,23 @@ mod tests {
         assert_eq!(both.and_then(|both| both.apply("abc")), after);
         assert_eq!(first.then(&replacement(0, 1, "")), None);
         assert_eq!(first.then(&replacement(4, 5, "")), None);
+    }
+
+    #[test]
+    fn a_caret_follows_what_keeps_line_breaks_apart() {
+        for (text, made, caret, expected) in [
+            ("a\rb", replacement(2, 2, "\n> "), 5, "a\r\r\n> |b"),
+            ("a\rb", replacement(2, 2, "\nc"), 2, "a\r|\r\ncb"),
+            ("a\nb", replacement(1, 1, "x\r"), 3, "ax\r\n|\nb"),
+            ("a\nb", replacement(1, 1, "x\r"), 4, "ax\r\n\n|b"),
+            ("a\rb\nc", replacement(2, 3, ""), 2, "a\r\n|\nc"),
+            ("ab", replacement(1, 1, "\n"), 2, "a\n|b"),
+        ] {
+            let (made, caret) = made.apart_at(text, caret);
+            let mut shown = made.apply(text).expect("it fits");
+            shown.insert(caret as usize, '|');
+            assert_eq!(shown, expected, "{text:?}");
+        }
     }
 
     #[test]

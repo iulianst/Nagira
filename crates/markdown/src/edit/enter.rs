@@ -40,6 +40,12 @@ pub fn enter(at: Spot<'_>, caret: u32) -> Option<Edited> {
     }
 }
 
+/// Puts an empty row for a paragraph below the block. In an item, the paragraph is in it too.
+#[must_use]
+pub fn row_below(at: Spot<'_>) -> Edited {
+    new_row(at, at.block_end())
+}
+
 /// Goes from the line of the opening fence to the code, which gets a line if it has none.
 fn enter_code(at: Spot<'_>, caret: usize) -> Edited {
     let piece = at.piece();

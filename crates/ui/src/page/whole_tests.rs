@@ -5,6 +5,7 @@ use nagira_markdown::PieceKind;
 use proptest::prelude::*;
 use rune::{Key, KeyEvent, Mods, Runtime};
 
+use super::Where;
 use super::tests::{assert_focused, click_at, open_at, page, text};
 use crate::State;
 use crate::documents::{files, nested};
@@ -117,6 +118,7 @@ proptest! {
         for act in acts {
             let before = text(&rt).to_owned();
             let near = near(&rt);
+            let place = page(&rt).active.place;
             match &act {
                 Act::Click(x, y) => click_at(&mut rt, *x, *y),
                 Act::Press(key, shift) => {
@@ -131,6 +133,13 @@ proptest! {
             assert_focused(&rt, &format!("{act:?} in {before:?}"));
             if let Act::Press(Key::Text(new), _) = &act {
                 check_typed(&before, near, text(&rt), new, &act)?;
+                if matches!(place, Where::Below(_) | Where::End) && new == "a" {
+                    let page = page(&rt);
+                    let piece = page.active.place.field_piece().expect("a block with the letter");
+                    let ByteRange { start, end } = page.split.pieces[piece].content;
+                    let content = &text(&rt)[start as usize..end as usize];
+                    prop_assert_eq!(content, "a", "{:?} in {:?}", place, before);
+                }
             }
             if act.moves() {
                 // A click can be on a task box, which it checks or clears.

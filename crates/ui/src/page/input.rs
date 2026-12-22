@@ -4,7 +4,7 @@ use std::fmt;
 
 use nagira_core::newline::{LineEnding, normalize};
 use nagira_core::{ByteRange, Replacement};
-use nagira_markdown::edit::{Edited, Kept, Spot, delete, enter, insert, insert_on_row, source};
+use nagira_markdown::edit::{Edited, Kept, Spot, delete, insert, insert_on_row, row_below, source};
 use rune::{ClipboardContent, El, Key, KeyEvent, Mods, Tx};
 
 use super::keys::page_key;
@@ -163,7 +163,8 @@ impl Page {
         self.make(doc, edited);
     }
 
-    fn edited(
+    /// The edit that puts `new` in place of `range`, as the rules for hidden marks say.
+    pub(super) fn edited(
         &self,
         text: &str,
         ending: LineEnding,
@@ -180,7 +181,7 @@ impl Page {
         match self.active.place {
             Where::Row | Where::End => on_row(text, self.active.caret),
             Where::Below(piece) => {
-                let row = enter(at(piece), self.active.caret)?;
+                let row = row_below(at(piece));
                 let written = on_row(&row.made.apply(text)?, row.caret)?;
                 Some(Edited {
                     made: row.made.then(&written.made)?,
@@ -201,8 +202,8 @@ impl Page {
     /// changes nothing only moves the caret.
     pub(super) fn make(&mut self, doc: &mut Document, edited: Option<Edited>) {
         let made = edited.and_then(|edited| {
-            let made = doc.replace(edited.made)?;
-            Some((made, edited.caret, edited.kept))
+            let (made, caret) = doc.replace_at(edited.made, edited.caret)?;
+            Some((made, caret, edited.kept))
         });
         if let Some((made, caret, _)) = &made
             && made.range.is_empty()

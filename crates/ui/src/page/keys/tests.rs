@@ -298,7 +298,7 @@ fn down_works_after_scrolling_away() {
         let mut rt = open_at(&source, start);
         rt.update(|s, tx| {
             let id = s.page.as_ref().expect("the page").active.id;
-            tx.scroll_into_view(super::row_key(s.font_scale(), id));
+            tx.scroll_into_view(s.page_row_key(id));
         });
         settle(&mut rt);
         assert!(rt.state.scroll_y > 1000.0);
@@ -379,6 +379,38 @@ fn enter_over_a_selection_deletes_it_first() {
     });
     press(&mut rt, Key::Enter);
     assert_eq!(shown(&rt), "a\n\n|d");
+}
+
+#[test]
+fn shift_enter_over_a_selection_deletes_only_where_it_breaks() {
+    for (source, selected, after) in [
+        ("# abcd", (1, 3), "# abc|d"),
+        ("a `bcd` e", (4, 5), "a `bc|d` e"),
+        ("abcd", (0, 2), "ab|cd"),
+        ("abcd", (1, 3), "a\\\n|d"),
+        ("```\nabcd\n```", (1, 3), "```\na\n|d\n```"),
+    ] {
+        let start = if source.starts_with('`') { 4 } else { 0 };
+        let mut rt = open_at(source, start);
+        rt.update(move |s, _| {
+            let page = s.page.as_mut().expect("the page");
+            page.active.edit.set_selection(selected.0, selected.1);
+        });
+        settle(&mut rt);
+        press_with(&mut rt, Key::Enter, shift());
+        assert_eq!(shown(&rt), after, "{source:?}");
+    }
+}
+
+#[test]
+fn enter_below_html_at_the_end_starts_a_paragraph() {
+    let source = "<div>\nraw\n</div>";
+    let mut rt = open_at(source, 0);
+    click_at(&mut rt, 500.0, 1200.0);
+    assert_eq!(page(&rt).active.place, Where::End);
+    press(&mut rt, Key::Enter);
+    press(&mut rt, Key::Text("x".into()));
+    assert_eq!(shown(&rt), format!("{source}\n\nx|"));
 }
 
 #[test]

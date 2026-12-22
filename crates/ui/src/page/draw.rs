@@ -42,11 +42,11 @@ pub(crate) fn page_el(s: &State, page: &Page, t: &tok::Theme, link: rune::Color,
     let rows = col()
         .w_full()
         .growth(GrowthSpec::default())
-        .virtual_rows_version((page.revision, scale.to_bits()))
+        .virtual_rows_version((s.page_count, page.revision, scale.to_bits()))
         .virtual_rows(
             count,
             ESTIMATED_ITEM_HEIGHT * scale,
-            move |s: &State, i| Cow::Owned(key_of_row(s, i, scale)),
+            move |s: &State, i| Cow::Owned(key_of_row(s, i)),
             move |s: &State, i| page_row(s, i, &look),
         );
     let end = el()
@@ -72,17 +72,19 @@ fn text_of(s: &State) -> &str {
     s.doc.as_ref().map_or("", |doc| doc.text())
 }
 
-/// The key of the row with this id. A zoom measures the rows again.
-pub(crate) fn row_key(scale: f32, id: BlockId) -> String {
-    format!("{}-{id}", scale.to_bits())
+impl State {
+    /// The key of the row of the page with this id. Another page or a zoom measures the rows again.
+    pub(crate) fn page_row_key(&self, id: BlockId) -> String {
+        format!("{}-{}-{id}", self.page_count, self.font_scale().to_bits())
+    }
 }
 
-fn key_of_row(s: &State, index: usize, scale: f32) -> String {
+fn key_of_row(s: &State, index: usize) -> String {
     let id = s.page.as_ref().map(|page| {
         let slot = page.slot(text_of(s), index);
         page.id_of(slot)
     });
-    row_key(scale, id.unwrap_or_default())
+    s.page_row_key(id.unwrap_or_default())
 }
 
 fn page_row(s: &State, index: usize, look: &Look) -> El {
@@ -409,7 +411,14 @@ fn press_box(s: &mut State, tx: &mut Tx, id: BlockId) {
             let made = spot.and_then(toggle_task);
             if let Some(made) = made.and_then(|made| doc.replace(made)) {
                 let caret = made.moved(page.caret());
+                let place = page.active.place;
                 page.update(doc.text(), &made, caret);
+                // In a row below a block, text goes on in a paragraph of its own.
+                match place {
+                    Where::Below(_) => page.set_caret(doc.text(), caret),
+                    Where::End => page.set_caret_at_end(doc.text()),
+                    _ => {}
+                }
             }
             page.take_focus();
         });

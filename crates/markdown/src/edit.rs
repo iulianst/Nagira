@@ -21,7 +21,7 @@ use crate::pieces::{Piece, PieceKind, Split, line_end, line_start, trim_break};
 use paragraph::Paragraph;
 
 pub use copy::source;
-pub use enter::{enter, hard_break};
+pub use enter::{enter, hard_break, row_below};
 pub use join::{backspace_at_start, delete_at_end};
 pub use lists::{indent, toggle_task, unindent};
 pub use rows::{backspace_on_row, delete_on_row, enter_on_row};

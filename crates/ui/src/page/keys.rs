@@ -5,13 +5,13 @@ use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_markdown::PieceKind;
 use nagira_markdown::edit::{
     Edited, Kept, Spot, backspace_at_start, backspace_on_row, delete, delete_at_end, delete_on_row,
-    enter, enter_on_row, hard_break, indent, unindent,
+    enter, enter_on_row, hard_break, indent, row_below, unindent,
 };
 use nagira_render::{Field, UnitKind};
 use rune::text::Affinity;
 use rune::{Key, KeyEvent, KeyPlatform, Mods, TextLine, Tx};
 
-use super::draw::{Target, field_key, row_key};
+use super::draw::{Target, field_key};
 use super::{Page, Where};
 use crate::State;
 use crate::document::Document;
@@ -47,7 +47,7 @@ pub(super) fn page_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn reveal(tx: &mut Tx, id: BlockId) {
     tx.text_line(field_key(id), 0, move |s: &mut State, line, tx| {
         if line.is_none() {
-            tx.scroll_into_view(row_key(s.font_scale(), id));
+            tx.scroll_into_view(s.page_row_key(id));
         }
     });
 }
@@ -171,7 +171,7 @@ fn find_caret(tx: &mut Tx, id: BlockId, arrow: KeyEvent, tries: u32) {
         if line.is_some() {
             tx.send_key(arrow);
         } else if tries > 0 {
-            tx.scroll_into_view(row_key(s.font_scale(), id));
+            tx.scroll_into_view(s.page_row_key(id));
             find_caret(tx, id, arrow, tries - 1);
         }
     };
@@ -184,7 +184,7 @@ fn find_line(tx: &mut Tx, target: Target, column: f32, down: bool, tries: u32) {
     let found = move |s: &mut State, offset: Option<usize>, tx: &mut Tx| match offset {
         Some(offset) => go_to_column(s, target, offset, column, down),
         None if tries > 0 => {
-            tx.scroll_into_view(row_key(s.font_scale(), target.id));
+            tx.scroll_into_view(s.page_row_key(target.id));
             find_line(tx, target, column, down, tries - 1);
         }
         None => {}
@@ -214,6 +214,9 @@ impl Page {
     /// Makes the edit of a key, if there is one here.
     fn press(&mut self, doc: &mut Document, press: Press) {
         let selected = self.selection();
+        if press == Press::HardBreak && !self.can_break(doc, selected) {
+            return;
+        }
         if matches!(press, Press::Enter | Press::HardBreak) && !selected.is_empty() {
             self.write(doc, selected, "");
         }
@@ -221,6 +224,23 @@ impl Page {
         if edited.is_some() {
             self.make(doc, edited);
         }
+    }
+
+    /// Whether a line can break in place of `selected`. Otherwise its text stays.
+    fn can_break(&self, doc: &Document, selected: ByteRange) -> bool {
+        if selected.is_empty() {
+            return true;
+        }
+        let breaks = || {
+            let (text, ending) = (doc.text(), doc.ending());
+            let Edited { made, caret, .. } = self.edited(text, ending, selected, "")?;
+            let (made, caret) = made.apart_at(text, caret);
+            let text = made.apply(text)?;
+            let mut split = self.split.clone();
+            split.update(&text, &made);
+            hard_break(Spot::find(&text, ending, &split, caret)?, caret)
+        };
+        breaks().is_some()
     }
 
     fn pressed(&self, doc: &Document, press: Press) -> Option<Edited> {
@@ -248,7 +268,7 @@ impl Page {
             piece,
         };
         match (self.active.place, press) {
-            (Where::End, Press::Enter) => enter(at, at.block_end() as u32),
+            (Where::End, Press::Enter) => Some(row_below(at)),
             (_, Press::Enter) => enter(at, caret),
             (Where::End | Where::Below(_), Press::Backspace) => self.backspace_below(at),
             (Where::After(_) | Where::Language(_), Press::Backspace) => {

@@ -89,6 +89,8 @@ pub struct State {
     /// Counts the replacements of `items`. The rendered rows carry it in their keys, so a new
     /// document is measured afresh instead of reusing the heights of the one before.
     items_revision: u64,
+    /// Counts the pages of Edit mode, whose rows carry it in their keys for the same reason.
+    page_count: u64,
     /// The shown document's text as the editor holds it, with its unsaved edits. `None` when nothing
     /// is open.
     doc: Option<Document>,
@@ -160,6 +162,7 @@ impl Default for State {
         Self {
             items: Vec::new(),
             items_revision: 0,
+            page_count: 0,
             doc: None,
             mode: Mode::default(),
             page: None,
@@ -290,6 +293,7 @@ impl State {
     /// Builds the page of Edit mode from the shown document, with the caret where the document has it.
     fn open_page(&mut self) {
         let doc = self.doc.as_ref().filter(|_| self.mode == Mode::Edit);
+        self.page_count += 1;
         self.page = doc.map(|doc| {
             let mut page = Page::new(doc.text(), doc.edit.range().1 as u32);
             page.take_focus();

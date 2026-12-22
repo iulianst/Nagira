@@ -258,14 +258,24 @@ impl Document {
     /// Makes one replacement, kept [apart](Replacement::apart), as one undo step. Returns it as it was
     /// made. Nothing else is changed in the text.
     pub fn replace(&mut self, replacement: Replacement) -> Option<Replacement> {
-        let made = replacement.apart(&self.edit.text);
+        self.replace_at(replacement, 0).map(|(made, _)| made)
+    }
+
+    /// As [`Document::replace`], with where `caret` is after it. It is a place in the text as
+    /// `replacement` alone would leave it.
+    pub fn replace_at(
+        &mut self,
+        replacement: Replacement,
+        caret: u32,
+    ) -> Option<(Replacement, u32)> {
+        let (made, caret) = replacement.apart_at(&self.edit.text, caret);
         if !made.fits(&self.edit.text) {
             return None;
         }
         let ByteRange { start, end } = made.range;
         self.edit.set_selection(start as usize, end as usize);
         self.edit.insert(&made.text);
-        Some(made)
+        Some((made, caret))
     }
 
     /// The style of the file's line breaks.

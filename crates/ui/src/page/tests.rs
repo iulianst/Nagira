@@ -59,6 +59,13 @@ pub(crate) fn click_at(rt: &mut Runtime<State>, x: f32, y: f32) {
     settle(rt);
 }
 
+/// Clicks the task box of a piece.
+pub(crate) fn click_box(rt: &mut Runtime<State>, piece: usize) {
+    let key = format!("box-{}", page(rt).ids[piece]);
+    let (x, y) = centre(rect_of(rt, &key));
+    click_at(rt, x, y);
+}
+
 fn rect_of(rt: &Runtime<State>, key: &str) -> [f32; 4] {
     let elements = rt.elements();
     let found = elements.iter().find(|e| e.key.as_deref() == Some(key));
@@ -409,12 +416,10 @@ fn the_language_shows_only_with_the_caret_there() {
 #[test]
 fn a_click_on_a_task_box_checks_it() {
     let mut rt = open("a|\n\n- [ ] b\r\n- [x] c\n");
-    let key = format!("box-{}", page(&rt).ids[1]);
-    let (x, y) = centre(rect_of(&rt, &key));
-    click_at(&mut rt, x, y);
+    click_box(&mut rt, 1);
     assert_eq!(shown(&rt), "a|\n\n- [x] b\r\n- [x] c\n");
     assert_focused(&rt, "after the click");
-    click_at(&mut rt, x, y);
+    click_box(&mut rt, 1);
     assert_eq!(shown(&rt), "a|\n\n- [ ] b\r\n- [x] c\n");
 }
 
@@ -442,4 +447,28 @@ fn an_edit_of_the_page_shows_in_read_mode() {
     rt.update(|s, tx| crate::show_mode(s, tx, Mode::Read));
     settle(&mut rt);
     assert!(drawn(&rt).iter().any(|(shown, _)| shown == "one!"));
+}
+
+#[test]
+fn another_document_does_not_get_the_heights_of_the_last_one() {
+    let long = "word ".repeat(600);
+    let tall = [long.as_str(); 150].join("\n\n");
+    let short = ["a"; 150].join("\n\n");
+    let height = |rt: &Runtime<State>| rect_of(rt, super::draw::PAGE_KEY)[3];
+    let mut rt = open_at(&tall, 0);
+    for piece in (0..150).step_by(2) {
+        rt.update(move |s, tx| {
+            let id = s.page.as_ref().expect("the page").ids[piece];
+            tx.scroll_into_view(s.page_row_key(id));
+        });
+        settle(&mut rt);
+    }
+    rt.update(|s, _| {
+        s.doc = Some(Document::from_text(&short, false));
+        s.open_page();
+    });
+    settle(&mut rt);
+    // The rows built while it scrolls back are measured, and the others are estimated.
+    let apart = (height(&rt) - height(&open_at(&short, 0))).abs();
+    assert!(apart < crate::view::ESTIMATED_ITEM_HEIGHT, "{apart}");
 }

@@ -10,7 +10,7 @@ use crate::files::Loaded;
 use crate::mode::Mode;
 use crate::page::Where;
 use crate::page::tests::{
-    assert_focused, click_at, field_rect, open, open_at, page, put_caret, shown, text,
+    assert_focused, click_at, click_box, field_rect, open, open_at, page, put_caret, shown, text,
 };
 use crate::tests::helpers::{env, primary, settle};
 use crate::{State, edits, io, quit_request, show_mode, startup, view};
@@ -426,6 +426,11 @@ fn disk(rt: &mut Runtime<State>, file: &Path, text: &str) {
         path: file.to_path_buf(),
         loaded,
     };
+    report(rt, change);
+}
+
+/// What the watcher reports, taken at the next poll.
+fn report(rt: &mut Runtime<State>, change: crate::changes::Change) {
     *rt.state.changes.lock().expect("the changes") = Some(change);
     rt.update(|s, tx| {
         crate::poll(s, 0.0, tx);
@@ -451,4 +456,70 @@ fn a_change_on_disk_during_a_composition_loses_nothing() {
     assert_eq!(text(&rt), "にa\n");
     assert_eq!(rt.state.dialog, Some(Dialog::Prompt(Prompt::Changed(None))));
     assert!(rt.state.doc.as_ref().is_some_and(Document::is_dirty));
+}
+
+#[test]
+fn text_below_an_image_in_an_item_stays_in_the_item() {
+    for (source, after) in [
+        ("- ![x](u)", "- ![x](u)\n\n  bc|"),
+        ("- [ ] ![x](u)\n- d", "- [ ] ![x](u)\n\n  bc|\n\n- d"),
+        ("1. ![x](u)\n", "1. ![x](u)\n\n   bc|\n"),
+        ("> ![x](u)", "> ![x](u)\n>\n> bc|"),
+    ] {
+        let mut rt = open_at(source, source.find('!').expect("an image") as u32);
+        assert_eq!(page(&rt).active.place, Where::Below(0), "{source:?}");
+        types(&mut rt, "bc");
+        assert_eq!(shown(&rt), after, "{source:?}");
+    }
+}
+
+#[test]
+fn checking_a_box_leaves_the_caret_below_a_block() {
+    for (block, is_last) in [
+        ("---", false),
+        ("| a |\n|---|", false),
+        ("![a](u)", false),
+        ("---", true),
+        ("<p>", true),
+    ] {
+        let source = format!("- [ ] a\n\n{block}{}", if is_last { "" } else { "\n\nb" });
+        let mut rt = open_at(&source, 9);
+        if is_last {
+            click_at(&mut rt, 500.0, 1200.0);
+            assert_eq!(page(&rt).active.place, Where::End);
+        }
+        let place = page(&rt).active.place;
+        click_box(&mut rt, 0);
+        assert_eq!(page(&rt).active.place, place, "{block:?}");
+        types(&mut rt, "x");
+        let after = if is_last { "" } else { "\n\nb" };
+        assert_eq!(shown(&rt), format!("- [x] a\n\n{block}\n\nx|{after}"));
+    }
+}
+
+#[test]
+fn enter_after_a_lone_carriage_return_works_again_and_again() {
+    let mut rt = open("```\na\r|b\nc\nd\n```");
+    key(&mut rt, Key::Enter);
+    assert_eq!(shown(&rt), "```\na\r\r\n|b\nc\nd\n```");
+    key(&mut rt, Key::Enter);
+    assert_eq!(shown(&rt), "```\na\r\r\n\n|b\nc\nd\n```");
+}
+
+#[test]
+fn a_report_of_the_apps_own_save_leaves_a_composition() {
+    let (file, other) = files("own", b"a\n");
+    let mut rt = composing(&file);
+    disk(&mut rt, &file, "a\n");
+    assert!(rt.state.is_composing(), "the file has not changed");
+    disk(&mut rt, &other, "c\n");
+    assert!(rt.state.is_composing(), "another file has");
+    let change = crate::changes::Change::Gone(file);
+    report(&mut rt, change);
+    assert!(
+        rt.state.is_composing(),
+        "a file that is gone changes no text"
+    );
+    commit(&mut rt, "に");
+    assert_eq!(text(&rt), "にa\n");
 }

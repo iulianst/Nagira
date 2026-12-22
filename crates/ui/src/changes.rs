@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::State;
+use crate::document::Document;
 use crate::edits;
 use crate::files::{Loaded, load_file};
 use crate::io::{self, Io};
@@ -60,7 +61,7 @@ pub fn setup(s: &mut State, wake: Waker) {
 /// app poll. The worker goes first: the watcher may be reporting a write it made.
 pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
     let arrived = io::apply_arrived(s, tx);
-    if s.is_composing() && s.changes.lock().is_ok_and(|slot| slot.is_some()) {
+    if s.is_composing() && changes_document(s) {
         // The text being composed is an edit too, once it is written.
         s.when_written(tx, |s, _| {
             apply_pending(s);
@@ -68,6 +69,23 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
         return true;
     }
     apply_pending(s) || arrived
+}
+
+/// Whether the pending change is one of the shown document. The app's own save is reported too, and
+/// changes nothing.
+fn changes_document(s: &State) -> bool {
+    let Ok(slot) = s.changes.lock() else {
+        return false;
+    };
+    let (path, is_new) = match slot.as_ref() {
+        Some(Change::Read { path, loaded }) => {
+            let holds = |doc: &Document| doc.holds(&loaded.text, loaded.has_bom);
+            (path, !s.doc.as_ref().is_some_and(holds))
+        }
+        Some(Change::Unreadable { path, .. }) => (path, true),
+        Some(Change::Gone(_)) | None => return false,
+    };
+    is_new && s.shown_path() == Some(path.as_path())
 }
 
 /// Takes the pending change, if any, and applies it. A file that was read again is shown when it
