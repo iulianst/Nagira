@@ -199,3 +199,14 @@ Entry format:
 - **Problem:** with the 20k-line document, frames reach the 60 Hz screen at 30 to 60 per second while scrolling.
 - **Reproduce:** see [performance.md](performance.md), "Scrolling on the phone".
 - **Suggested fix:** try by hand first; then profile the CPU painter, or use the GPU once known issue 14 is fixed.
+
+## 19. Links are barely readable in the light theme on the Android emulator
+
+- **Where:** `crates/ui`, the link colour taken from the system accent
+- **Severity:** medium
+- **Found:** 2026-12-22
+- **Problem:** on the Android 15 emulator in the light theme, link text is a very pale blue on an almost white
+  page. The likely cause is that the system accent is used as it comes; this has not been checked.
+- **Reproduce:** run the Android app on the emulator in light mode and scroll to a link.
+- **Suggested fix:** darken or lighten the accent until it contrasts with the page, or use the app's own colour
+  when it does not.
