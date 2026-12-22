@@ -184,6 +184,7 @@ Markdown reads `**x.**b` as plain text with four stars, so showing it as bold wo
   - Inside bold, italic or strikethrough it closes the marks before the break and opens them again after it.
   - In a list it starts the next item with the same marker, or the next number, and an empty box in a task list.
     Later items keep their numbers. A list with blank lines between its items gets one here too.
+  - In a second paragraph of an item it starts the next item too, so that paragraph cannot be split in place.
   - In a quote it starts a new paragraph in the quote.
   - On an empty item or an empty row in a quote it goes out one level. What is nested in the item goes out with it. On
     any other empty row it does nothing.
@@ -356,6 +357,7 @@ done, so nobody meets it without undo, input methods or a selection across block
    [Done](../plans/2026-12-22-live-preview-groundwork.md).
 2. **Writing:** the formatted page, click to place the caret, typing, the rules for hidden syntax, input methods
    inside a block, Enter, Backspace, Tab, arrows from block to block, save.
+   [Done](../plans/2026-12-22-live-preview-writing.md), behind the feature `edit-mode`.
 3. **Undo and redo** across the document, shared with Source Edit, with their buttons and step list.
 4. **Selection across blocks** and everything that acts on it, input methods included. Menus on Linux. The check
    by hand with a real input method on Windows. Then Edit mode can be chosen.

@@ -91,7 +91,7 @@ Task 1 writes them into it.
 8. **Deep lists indent at every level.** The limit of three came from Rune's block styles, which pieces do not need.
 9. **Spaces Markdown cannot hold are not written:** at the start of a block, after a shown line break, and a second
    one before a shown line break, which would make it a hard break. The space that completes a marker, as in `# `, `- `
-   and `- [ ] `, is written. A space that a deletion leaves at such a place goes too, and comes back with the
+   and `- [x] `, is written. A space that a deletion leaves at such a place goes too, and comes back with the
    text typed next. Left in an item, it would move what is nested in the item out of it.
 10. **Enter in a link or inline code** ends it before the break and starts it again after, as for bold. In a heading,
     what follows the caret becomes a paragraph. An underline and closing `#`s stay with the heading.
@@ -142,14 +142,14 @@ impl Replacement {
 that was in the range is copied. `newline::restyle` is not used here. It would change the ending of a line whose prefix
 changes, as with Tab over several lines.
 
-- [ ] Move the tests of `document.rs` to `document/tests.rs`, as a commit of its own:
+- [x] Move the tests of `document.rs` to `document/tests.rs`, as a commit of its own:
   `refactor(ui): move the document's tests to their own file`.
-- [ ] Tests in `replacement.rs`: `only_the_range_is_replaced`, `a_range_outside_the_text_is_refused`,
+- [x] Tests in `replacement.rs`: `only_the_range_is_replaced`, `a_range_outside_the_text_is_refused`,
   `a_range_that_cuts_a_character_or_a_crlf_is_refused`, `places_move_with_the_text`: for `2..4` replaced by `xyz`, 1
   stays 1, 2 stays 2, 3 becomes 5 and 6 becomes 7. For `2..2` replaced by `x`, 2 becomes 3. `line_breaks_stay_apart`:
   `b` deleted from `a\rb\nc` gives `a\r\n\nc`.
-- [ ] Write the decisions above into the spec.
-- [ ] Commit: `feat(core): add a replacement of a byte range`
+- [x] Write the decisions above into the spec.
+- [x] Commit: `feat(core): add a replacement of a byte range`
 
 ## Task 2: split again after a change
 
@@ -188,7 +188,7 @@ than four columns, tabs counted. The start of the text is one too.
 
 `Definitions` loses the `span` of each definition, which would be wrong after any edit above it, and gets `PartialEq`.
 
-- [ ] Tests in `pieces/tests.rs`:
+- [x] Tests in `pieces/tests.rs`:
   - `an_item_with_only_a_nested_list_has_a_piece`: `- \n  - b` gives `Empty` and `b`; so does `- a\n-\n  - b` after `a`.
     `- - b` stays one piece. It is a commit of its own: `fix(markdown): give an item without text a piece`.
   - `open_code_ends_in_an_empty_line`: the content of "```\nx\n" is `x\n`, and with the prefix of a quote or item too.
@@ -203,13 +203,13 @@ than four columns, tabs counted. The start of the text is one too.
   - `a_changed_definition_is_reported`, and one that only moved is not. One case changes only the address, `x` to `y`,
     so that the piece itself is equal.
   - `a_text_can_become_empty_and_be_typed_in_again`.
-- [ ] A property in `tests/again.rs` over the generator in `tests/common`: one to five `nested()` documents in a row,
+- [x] A property in `tests/again.rs` over the generator in `tests/common`: one to five `nested()` documents in a row,
   in a quarter each after closed front matter, unclosed `---`, unclosed `+++` or nothing. Then six edits in a row, each
   replacing up to 30 bytes with one of the snippets `x`, a space, line breaks, `#`, `- `, `> `, a fence, `---`, `+++`,
   `===`, four spaces, a tab, `<div>`, `<!--`, `-->`, `|`, `[a]: x`, `1. `, `*`, a backtick or nothing. After each,
   `update` equals a fresh `split`, definitions included. The fixture files too.
-- [ ] Benchmarks: a letter in the middle of the 20k-line document stays under 1 ms.
-- [ ] Commit: `feat(markdown): split only around a change`
+- [x] Benchmarks: a letter in the middle of the 20k-line document stays under 1 ms.
+- [x] Commit: `feat(markdown): split only around a change`
 
 ## Task 3: text in and out beside hidden marks
 
@@ -288,7 +288,7 @@ line with it.
 takes the document's ending, and the prefix of the containers and of the code follows it. In bold, italic, struck text,
 inline code or a link, text with a blank line closes the marks before it and opens them again after it, as Enter does.
 
-- [ ] Tests in `edit/tests.rs`, one per line:
+- [x] Tests in `edit/tests.rs`, one per line:
   - `**ab|** c` + `x` → `**abx|** c`; `[a|](u)` + `x` → `[a](u)x|`; `` `a|` `` + `x` → `` `a`x| ``.
   - `[*a*|](u)` + `x` → `[*a*](u)x|`, and in `**[a|](u)**` the `x` is bold.
   - At the start of a line, `|**a**` + `x` → `**x|a**`.
@@ -317,13 +317,13 @@ inline code or a link, text with a blank line closes the marks before it and ope
   - A soft break beside the caret: a letter goes before or after `\r\n> ` as a whole, and deleting takes all of it.
   - `a\nb\nc` without `b` → `a\nc`.
   - Each row of the table of edits without a form gives the result named there.
-- [ ] A property in `tests/edit.rs`: the mix of formatted words, spaces, commas, brackets and links of the prototype.
+- [x] A property in `tests/edit.rs`: the mix of formatted words, spaces, commas, brackets and links of the prototype.
   Typing `x`, a space and `.` at each place, and deleting and replacing one to five characters. The shown characters are
   the wanted ones, bytes outside the replacement are the same, no `_` became `*`, no backslash is new, and typing takes
   no format off text that was there. A letter typed after formatted text and a space, with what was kept, starts no new
   marks. The same paragraphs as a heading, in a quote and in an item, with each line ending. Spaces left without a
   neighbour are left out of the comparison.
-- [ ] Commit: `feat(markdown): edit beside hidden marks`
+- [x] Commit: `feat(markdown): edit beside hidden marks`
 
 ## Task 4: Enter, Backspace, Delete and Tab
 
@@ -337,7 +337,7 @@ inline code or a link, text with a blank line closes the marks before it and ope
 characters between had been deleted. Blank lines are added where a line after the edit would otherwise be read with the
 one before it: under a new row, before a list that does not start at 1, and around a paragraph that leaves a list.
 
-- [ ] Tests, one per line. The new lines copy the prefix of the containers around them.
+- [x] Tests, one per line. The new lines copy the prefix of the containers around them.
 
 | Key | Before | After |
 |---|---|---|
@@ -352,7 +352,7 @@ one before it: under a new row, before a list that does not start at 1, and arou
 | Enter | `[a\|b](u)` | `[a](u)\n\n[\|b](u)`, and inline code the same way |
 | Enter | `- a\|` | `- a\n- \|` |
 | Enter | `9. a\|\n10. b` | `9. a\n10. \|\n10. b` |
-| Enter | `- [x] a\|` | `- [x] a\n- [ ] \|` |
+| Enter | `- [x] a\|` | `- [x] a\n- [x] \|` |
 | Enter | `- a\|\n\n- b` | `- a\n\n- \|\n\n- b` |
 | Enter | `> a\|` | `> a\n>\n> \|` |
 | Enter | `- a\n- \|` | `- a\n\n\|` |
@@ -401,21 +401,21 @@ one before it: under a new row, before a list that does not start at 1, and arou
 | Shift+Tab | `1. a\n   - b\|` | `1. a\n2. b\|` |
 | Tab | code | four spaces at the start of the line, or a tab where the code has tabs |
 
-- [ ] A property over `nested()`: each key at each place it applies to.
+- [x] A property over `nested()`: each key at each place it applies to.
   - The characters shown before are shown after, in the same order. Left out of the comparison are spaces beside the
     caret and text that the new line turns into Markdown, such as `[x] a` or `1. a` at the start of a line.
   - Tab and Shift+Tab show exactly the same characters and formats.
   - Bytes outside the replacement are the same, and so is every line break inside it that is not deleted.
   - The caret is on a character boundary and never inside a CRLF.
-- [ ] Tests of whole sequences, each from an empty text. Backspace from the end of each result leads back
+- [x] Tests of whole sequences, each from an empty text. Backspace from the end of each result leads back
   to an empty text.
   - `a **b** c` typed key by key, then `x` → `a **b** cx`.
   - `- a`, Enter, Tab, `b`, Enter, Shift+Tab, `c`, Enter, Enter, `d` → `- a\n\n  - b\n- c\n\nd`.
   - "```rust", Enter, `x`, Enter, `y`, Enter, "```", Enter, `z` → "```rust\nx\ny\n```\n\nz". In a quote and an item too.
   - `a`, Shift+Enter, `b` → `a  \nb`. `---`, Enter, `a` → `---\n\na`.
-- [ ] A replacement can touch several lines (Tab with nested items). It is then one range from the first to the last,
+- [x] A replacement can touch several lines (Tab with nested items). It is then one range from the first to the last,
   and only prefixes differ inside it.
-- [ ] Commit: `feat(markdown): add the rules for Enter, Backspace, Delete and Tab`
+- [x] Commit: `feat(markdown): add the rules for Enter, Backspace, Delete and Tab`
 
 ## Task 5: the page
 
@@ -458,15 +458,15 @@ of hidden text it is. `Active` holds its `Where`. In `Row` and `End` text goes t
 others through `insert`, at the caret kept and not at the one of the field. A caret that would be inside a CRLF goes
 after it.
 
-- [ ] **Try first,** in a test that stays: a page of read-only fields built while drawing, with only the active one in
+- [x] **Try first,** in a test that stays: a page of read-only fields built while drawing, with only the active one in
   the state. A click has to reach the page's own handler and place the caret through `Tx::text_at_in`, and the
   focus has to go to the field that becomes writable. If Rune needs the `TextEdit` of each field, keep those of the
   mounted pieces in the state, as the trial did. Try `on_input_press` too, which gives the place in the field directly.
-- [ ] Tests in `document/tests.rs`: `a_replacement_is_written_as_it_is` in a file of mixed endings,
+- [x] Tests in `document/tests.rs`: `a_replacement_is_written_as_it_is` in a file of mixed endings,
   `a_replacement_marks_the_document_unsaved`, `a_replacement_is_one_undo_step_in_source_edit`.
-- [ ] `Document::replace` uses `TextEdit::set_selection` and `insert`, so that Source Edit can undo it. Measure it at
+- [x] `Document::replace` uses `TextEdit::set_selection` and `insert`, so that Source Edit can undo it. Measure it at
   20k lines: over 1 ms, find out why before going on.
-- [ ] Tests in `page/tests.rs`, headless, with the mode set from the test:
+- [x] Tests in `page/tests.rs`, headless, with the mode set from the test:
   - `edit_mode_is_still_greyed_out`, without the feature.
   - `the_page_shows_no_syntax`: for each kind of block, the texts drawn are those of Read mode.
   - `a_click_puts_the_caret_under_the_pointer`: in a heading, a nested item, after a hidden mark and in the second line
@@ -481,12 +481,12 @@ after it.
     After open code there is none.
   - `the_language_shows_only_with_the_caret_there`: `rust` at the opening fence, never the fence itself.
   - `a_click_on_a_task_box_checks_it`: `[ ]` becomes `[x]` and back, one byte changes, the caret stays.
-- [ ] Draw a piece as Read mode draws its row, with the same fonts, gaps, indents and cards, sharing the code in
+- [x] Draw a piece as Read mode draws its row, with the same fonts, gaps, indents and cards, sharing the code in
   `view/items.rs`. The marker of an item is a text of its own before the field. A cut code block is one card over its
   pieces. A table goes through `parse` and `items`. An image shows its `alt`, as in Read mode.
-- [ ] Going to Edit mode builds the page, with the caret where Source Edit had it. Going from it gives the caret back.
-- [ ] From this task on, clippy and the tests also run with `--features nagira-ui/edit-mode`.
-- [ ] Commit: `feat(ui): draw the page of Edit mode`
+- [x] Going to Edit mode builds the page, with the caret where Source Edit had it. Going from it gives the caret back.
+- [x] From this task on, clippy and the tests also run with `--features nagira-ui/edit-mode`.
+- [x] Commit: `feat(ui): draw the page of Edit mode`
 
 ## Task 6: typing, input methods and save
 
@@ -498,7 +498,7 @@ the piece's content starts. It starts from `edit_between`
 and `whole_breaks` in `spikes/edit-trial/src/wrapped.rs`. The spike stays as it is. `Document::ending` gives the rules
 the document's `LineEnding`, and `Page` gets a `kept: Kept`, which a move of the caret clears.
 
-- [ ] Tests:
+- [x] Tests:
   - `edit_of`: a space typed before and after a shown line break; one of two equal letters deleted; a letter of several
     bytes; a selection that starts inside a unit; a piece that does not start at 0.
   - `typing_changes_only_its_bytes`, in a heading, item, quote, code and wrapped paragraph, with CRLF and a BOM.
@@ -516,22 +516,22 @@ the document's `LineEnding`, and `Page` gets a `kept: Kept`, which a move of the
   - `a_reload_from_disk_keeps_the_caret_near`.
   - `a_change_on_disk_during_a_composition_loses_nothing`: the text is committed first, and the person is then asked, as
     for any unsaved edit. Today it would be lost, since text being composed does not count as unsaved.
-- [ ] After each change the active field is given its new `Field`, and its old one when a rule returns `None`. During a
+- [x] After each change the active field is given its new `Field`, and its old one when a rule returns `None`. During a
   composition nothing touches it.
-- [ ] A commit from code follows the spec: `Tx::blur`, go on when the field reports the loss of focus, then give it
+- [x] A commit from code follows the spec: `Tx::blur`, go on when the field reports the loss of focus, then give it
   back.
-- [ ] Closing the window during a composition: `quit_request` answers `Defer`, takes the focus off the field, and asks
+- [x] Closing the window during a composition: `quit_request` answers `Defer`, takes the focus off the field, and asks
   again once the text is written. Today it would answer `Quit`, since text being composed does not count as unsaved.
-- [ ] A place found before a commit from code goes through `Replacement::moved` before it is used.
-- [ ] The field's own history is cleared after each edit (`TextEdit::clear_history`), and dragging is off
+- [x] A place found before a commit from code goes through `Replacement::moved` before it is used.
+- [x] The field's own history is cleared after each edit (`TextEdit::clear_history`), and dragging is off
   (`drag_selection(false)`, `accepts_text_drop(false)`). Pasted text goes through `newline::normalize` first.
-- [ ] Commit: `feat(ui): write in Edit mode`
+- [x] Commit: `feat(ui): write in Edit mode`
 
 ## Task 7: keys between and at the edges of blocks
 
 **Files:** create `crates/ui/src/page/keys.rs` and its tests; modify `lib.rs`.
 
-- [ ] Tests:
+- [x] Tests:
   - `right_goes_through_the_whole_document`: from the start, pressing Right until nothing changes visits each shown
     character once and changes no byte. Left the same way back. Over every round-trip file.
   - `down_keeps_the_column` across paragraphs, a heading, code, and past a table, a rule and an image; Up too. A short
@@ -545,25 +545,25 @@ the document's `LineEnding`, and `Page` gets a `kept: Kept`, which a move of the
   - Enter, Shift+Enter, Backspace, Delete, Tab and Shift+Tab each reach the rule of task 4: one test per key.
   - `an_empty_row_goes_when_the_caret_leaves`, and the text stays.
   - During a composition every key goes to the field.
-- [ ] A table, rule or image alone in its piece has no field. The arrows go past it, or to the row after the last one.
-- [ ] Commit: `feat(ui): move and edit across blocks`
+- [x] A table, rule or image alone in its piece has no field. The arrows go past it, or to the row after the last one.
+- [x] Commit: `feat(ui): move and edit across blocks`
 
 ## Task 8: check it as a whole
 
 **Files:** `crates/ui/src/page/tests.rs`, `crates/ui/src/measure.rs`, the spec, `docs/performance.md`.
 
-- [ ] `every_file_opened_and_written_is_the_same`: each round-trip file, opened in Edit mode, the caret moved through
+- [x] `every_file_opened_and_written_is_the_same`: each round-trip file, opened in Edit mode, the caret moved through
   it, and the write forced.
-- [ ] A property: 30 random keys and clicks in a `nested()` document, headless. After each, the page's pieces are those
+- [x] A property: 30 random keys and clicks in a `nested()` document, headless. After each, the page's pieces are those
   of a fresh split, the caret is in the active field, and bytes far from the edit are the same. No panic.
-- [ ] `measure` gets Edit mode at 20k lines: first frame, scroll, idle frame, a letter typed in the middle, a fence
+- [x] `measure` gets Edit mode at 20k lines: first frame, scroll, idle frame, a letter typed in the middle, a fence
   typed at the top, and a letter in the list of 20,000 items. Write the numbers down. Only what is over a budget and not
   named in decision 1 has to be fixed here.
-- [ ] Measure Read mode before and after: no change.
+- [x] Measure Read mode before and after: no change.
 - [ ] Build with `edit-mode` and try it by hand: write a page with each kind of block. Give the person the program to
   try.
-- [ ] `cargo deny check`, `cargo machete`, a fresh review of the whole branch, and stage 2 marked done in the spec.
-- [ ] Commit: `test(ui): check Edit mode as a whole`
+- [x] `cargo deny check`, `cargo machete`, a fresh review of the whole branch, and stage 2 marked done in the spec.
+- [x] Commit: `test(ui): check Edit mode as a whole`
 
 ## Inputs to look at in review
 
