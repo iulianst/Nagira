@@ -2,14 +2,18 @@
 //! Only the piece with the caret is writable. The text itself is the document's.
 
 pub(crate) mod draw;
+mod input;
+mod reading;
 
 use nagira_core::newline::LineEnding;
 use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{BlockId, ByteRange, Replacement};
-use nagira_markdown::edit::Spot;
+use nagira_markdown::edit::{Kept, Spot};
 use nagira_markdown::{Piece, PieceKind, Place, Split, split};
 use nagira_render::{Field, UnitKind, field, image_text};
 use rune::TextEdit;
+
+pub(crate) use input::Waiting;
 
 /// The pieces of the shown document, and where the caret is.
 #[derive(Clone, Debug)]
@@ -20,6 +24,10 @@ pub(crate) struct Page {
     /// The id made last.
     last_id: BlockId,
     active: Active,
+    /// What the last edit left for the text typed next, until the caret moves.
+    kept: Kept,
+    /// Where the last click aimed at, until the caret goes there.
+    aim: Option<u32>,
     /// Counts the changes of what the rows are, so that Rune asks for their keys again.
     revision: u64,
 }
@@ -46,8 +54,11 @@ pub(crate) enum Where {
     Piece(usize),
     /// What follows the opening fence of code.
     Language(usize),
-    /// A piece, at a place its field does not show. The caret is in a row below it.
+    /// A piece, at a place its field does not show, such as after a `---` just typed. The caret is in a
+    /// row below it, and text goes on where it is.
     After(usize),
+    /// A piece without a field. The caret is in a row below it, and text starts a paragraph there.
+    Below(usize),
     /// A row in blank lines.
     Row,
     /// The row after the last block, where nothing is written yet.
@@ -81,6 +92,8 @@ impl Page {
                 field: empty_field(),
                 edit: TextEdit::new(""),
             },
+            kept: Kept::default(),
+            aim: None,
             revision: 0,
         };
         page.last_id = last_id;
@@ -91,6 +104,8 @@ impl Page {
     /// Takes over an edit of the document, whose text is now `text`, and puts the caret at `caret`. The
     /// field with the caret stays the one with the caret.
     pub(crate) fn update(&mut self, text: &str, made: &Replacement, caret: u32) {
+        self.kept = Kept::default();
+        self.aim_moved(made);
         let change = self.split.update(text, made);
         let mut gone = self.ids[change.removed.clone()].to_vec();
         gone.reverse();
@@ -124,15 +139,18 @@ impl Page {
         if is_inside_crlf(text, at) {
             at += 1;
         }
-        let place = self.place_of(text, at as u32);
-        let caret = match place {
+        let (place, caret) = match self.place_of(text, at as u32) {
+            Where::After(piece) if self.is_fielded(text, piece) => {
+                (Where::Piece(piece), self.split.pieces[piece].content.end)
+            }
             // Between the lines of a table, text would go where it is not seen.
             Where::After(piece) => {
-                let at = self.spot(text, piece);
-                at.map_or(caret, |at| at.block_end() as u32)
+                let end = self.spot(text, piece).map(Spot::block_end);
+                (Where::Below(piece), end.unwrap_or(at) as u32)
             }
-            _ => at as u32,
+            place => (place, at as u32),
         };
+        self.kept = Kept::default();
         self.go_to(text, place, caret);
     }
 
@@ -269,6 +287,12 @@ impl Page {
         }
     }
 
+    /// Whether the caret goes to the end of a piece from the syntax after its text.
+    fn is_fielded(&self, text: &str, piece: usize) -> bool {
+        let is_code = matches!(self.split.pieces[piece].kind, PieceKind::Code(_));
+        !is_code && self.has_field(text, piece)
+    }
+
     /// Whether a piece has text of its own that the caret can be in.
     fn has_field(&self, text: &str, piece: usize) -> bool {
         let piece = &self.split.pieces[piece];
@@ -301,7 +325,7 @@ impl Page {
     fn row_index(&self, text: &str) -> Option<usize> {
         match self.active.place {
             Where::Piece(_) | Where::Language(_) => None,
-            Where::After(piece) => Some(piece + 1),
+            Where::After(piece) | Where::Below(piece) => Some(piece + 1),
             Where::End => Some(self.split.pieces.len()),
             Where::Row => {
                 let caret = self.active.caret;
@@ -318,7 +342,9 @@ impl Page {
     /// How deep in quotes the empty row with the caret is.
     fn row_depth(&self, text: &str) -> usize {
         match self.active.place {
-            Where::After(piece) => return self.split.pieces[piece].levels.len(),
+            Where::After(piece) | Where::Below(piece) => {
+                return self.split.pieces[piece].levels.len();
+            }
             Where::Row => {}
             _ => return 0,
         }
@@ -354,7 +380,7 @@ impl Where {
     fn field_piece(self) -> Option<usize> {
         match self {
             Self::Piece(piece) | Self::Language(piece) => Some(piece),
-            Self::After(_) | Self::Row | Self::End => None,
+            Self::After(_) | Self::Below(_) | Self::Row | Self::End => None,
         }
     }
 }

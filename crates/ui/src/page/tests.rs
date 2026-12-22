@@ -361,7 +361,7 @@ fn a_click_on_what_has_no_field_goes_below_it() {
         let place = drawn(&rt).into_iter().find(|(shown, _)| shown == what);
         let (x, y) = centre(place.expect("it is drawn").1);
         click_at(&mut rt, x, y);
-        assert_eq!(page(&rt).active.place, Where::After(1), "{text:?}");
+        assert_eq!(page(&rt).active.place, Where::Below(1), "{text:?}");
         assert_eq!(page(&rt).row_index(super::tests::text(&rt)), Some(2));
         assert_focused(&rt, text);
     }

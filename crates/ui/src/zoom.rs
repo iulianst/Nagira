@@ -112,10 +112,18 @@ pub(crate) fn magnify_zoom(s: &mut State, e: MagnifyEvent, tx: &mut Tx) -> bool 
     if !notches.is_finite() || notches == 0.0 {
         return false;
     }
-    let old_scale = s.font_scale();
-    s.zoom_by_notches(notches);
-    anchor_zoom(s, old_scale, tx);
+    zoom(s, tx, notches);
     true
+}
+
+/// Makes the text larger by a number of steps of the wheel.
+pub(crate) fn zoom(s: &mut State, tx: &mut Tx, notches: f32) {
+    // The fields of a page are made again in the new size.
+    s.when_written(tx, move |s, tx| {
+        let old_scale = s.font_scale();
+        s.zoom_by_notches(notches);
+        anchor_zoom(s, old_scale, tx);
+    });
 }
 
 /// Handles Ctrl + wheel on platforms where it arrives as a wheel event (macOS).
@@ -130,9 +138,7 @@ pub(crate) fn wheel_zoom(s: &mut State, e: WheelEvent, tx: &mut Tx) -> bool {
     if !notches.is_finite() || notches == 0.0 {
         return false;
     }
-    let old_scale = s.font_scale();
-    s.zoom_by_notches(notches);
-    anchor_zoom(s, old_scale, tx);
+    zoom(s, tx, notches);
     true
 }
 

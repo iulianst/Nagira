@@ -11,6 +11,7 @@ use rune::{
     El, GrowthSpec, InputPress, TextEdit, Tx, col, edit_access_opt, el, row, text, text_input,
 };
 
+use super::input::with_input;
 use super::{Page, Slot, Where, edit_of};
 use crate::State;
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill};
@@ -194,11 +195,11 @@ impl Drawn<'_> {
             .pr(style.size * SPACE_WIDTH);
         let id = self.id;
         Some(if is_task {
-            marker
-                .key(format!("box-{id}"))
-                .on_background_press(move |s: &mut State| {
-                    press_box(s, id);
-                })
+            marker.key(format!("box-{id}")).on_background_press(
+                move |s: &mut State, tx: &mut Tx| {
+                    press_box(s, tx, id);
+                },
+            )
         } else {
             marker
         })
@@ -216,8 +217,8 @@ impl Drawn<'_> {
             .read_only(true)
             // Without this, Rune passes over a field that is bound to no state.
             .focusable(true)
-            .on_input_press(move |s: &mut State, press: &InputPress, _: &mut Tx| {
-                press_field(s, id, press.offset().unwrap_or_default());
+            .on_input_press(move |s: &mut State, press: &InputPress, tx: &mut Tx| {
+                press_field(s, tx, id, press.offset().unwrap_or_default());
                 true
             })
     }
@@ -240,8 +241,8 @@ impl Drawn<'_> {
         let id = self.id;
         el().w_full()
             .key(field_key(id))
-            .on_background_press(move |s: &mut State| {
-                press_field(s, id, 0);
+            .on_background_press(move |s: &mut State, tx: &mut Tx| {
+                press_field(s, tx, id, 0);
             })
             .child(table.inert())
     }
@@ -288,10 +289,8 @@ fn card(place: Place, t: &tok::Theme) -> El {
 fn active_el(page: &Page, style: TextStyle, look: &Look) -> El {
     let active = &page.active;
     let id = active.id;
-    field_el(&active.edit, &active.field, style, look)
+    with_input(field_el(&active.edit, &active.field, style, look))
         .key(field_key(id))
-        .drag_selection(false)
-        .accepts_text_drop(false)
         .on_edit_opt(edit_access_opt(move |s: &mut State| {
             s.page.as_mut().and_then(|page| page.edit_mut(id))
         }))
@@ -313,14 +312,20 @@ fn field_el(edit: &TextEdit, field: &Field, style: TextStyle, look: &Look) -> El
 }
 
 /// Puts the caret at byte `offset` of the field that was clicked.
-fn press_field(s: &mut State, id: BlockId, offset: usize) {
-    let (Some(page), Some(doc)) = (&mut s.page, &s.doc) else {
+fn press_field(s: &mut State, tx: &mut Tx, id: BlockId, offset: usize) {
+    let Some(page) = &mut s.page else {
         return;
     };
-    if let Some(start) = page.field_start(id) {
-        page.set_caret(doc.text(), start + offset as u32);
-    }
-    page.take_focus();
+    // Text that is written first moves the place.
+    page.aim = page.field_start(id).map(|start| start + offset as u32);
+    s.when_written(tx, |s, _| {
+        s.on_page(|page, doc| {
+            if let Some(aim) = page.aim.take() {
+                page.set_caret(doc.text(), aim);
+            }
+            page.take_focus();
+        });
+    });
 }
 
 /// A click between two blocks goes to the nearest text.
@@ -335,47 +340,47 @@ fn press_between(_: &mut State, tx: &mut Tx) {
         };
         // Beside the text and not above or below it, where the answer is its start or its end.
         let y = y.clamp(top + 1.0, (top + height - 1.0).max(top + 1.0));
-        tx.text_at_in(PAGE_KEY, x, y, true, |s: &mut State, hit, _| {
+        tx.text_at_in(PAGE_KEY, x, y, true, |s: &mut State, hit, tx| {
             if let Some(hit) = hit {
-                press_text(s, hit.key(), hit.offset());
+                press_text(s, tx, hit.key(), hit.offset());
             }
         });
     });
 }
 
 /// Puts the caret at byte `offset` of the field with this key.
-fn press_text(s: &mut State, key: Option<&str>, offset: usize) {
+fn press_text(s: &mut State, tx: &mut Tx, key: Option<&str>, offset: usize) {
     let is_hit = |id: &BlockId| key == Some(field_key(*id).as_str());
     let ids = s.page.as_ref().map(|page| page.ids.iter().copied());
     if let Some(id) = ids.and_then(|mut ids| ids.find(is_hit)) {
-        press_field(s, id, offset);
+        press_field(s, tx, id, offset);
     } else if let Some(page) = &mut s.page {
         page.take_focus();
     }
 }
 
 /// A click below the last block.
-fn press_below(s: &mut State) {
-    if let (Some(page), Some(doc)) = (&mut s.page, &s.doc) {
-        page.set_caret_at_end(doc.text());
-        page.take_focus();
-    }
+fn press_below(s: &mut State, tx: &mut Tx) {
+    s.when_written(tx, |s, _| {
+        s.on_page(|page, doc| {
+            page.set_caret_at_end(doc.text());
+            page.take_focus();
+        });
+    });
 }
 
 /// Checks the box of a task, or clears it. The caret stays.
-fn press_box(s: &mut State, id: BlockId) {
-    let (Some(page), Some(doc)) = (&mut s.page, &mut s.doc) else {
-        return;
-    };
-    let piece = page.ids.iter().position(|other| *other == id);
-    let spot = piece.and_then(|piece| page.spot(doc.text(), piece));
-    let Some(made) = spot
-        .and_then(toggle_task)
-        .and_then(|made| doc.replace(made))
-    else {
-        return;
-    };
-    let caret = made.moved(page.caret());
-    page.update(doc.text(), &made, caret);
-    page.take_focus();
+fn press_box(s: &mut State, tx: &mut Tx, id: BlockId) {
+    s.when_written(tx, move |s, _| {
+        s.on_page(|page, doc| {
+            let piece = page.ids.iter().position(|other| *other == id);
+            let spot = piece.and_then(|piece| page.spot(doc.text(), piece));
+            let made = spot.and_then(toggle_task);
+            if let Some(made) = made.and_then(|made| doc.replace(made)) {
+                let caret = made.moved(page.caret());
+                page.update(doc.text(), &made, caret);
+            }
+            page.take_focus();
+        });
+    });
 }

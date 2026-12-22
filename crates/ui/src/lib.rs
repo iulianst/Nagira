@@ -82,7 +82,7 @@ struct Phone {
 }
 
 /// The view state: the list of open files, the document being shown, and the text zoom.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct State {
     /// The display items of the shown document, in document order, as the rendered page shows them.
     pub items: Vec<Item>,
@@ -96,6 +96,8 @@ pub struct State {
     mode: Mode,
     /// The page of Edit mode, while the document is shown in it.
     page: Option<Page>,
+    /// What waits until the text being composed in the page is written.
+    waiting: page::Waiting,
     /// The open files, in list order. The panel lists them; the shown document is `files[active]`.
     files: Vec<Listed>,
     /// The index into `files` of the document being shown, or `None` when nothing is open.
@@ -161,6 +163,7 @@ impl Default for State {
             doc: None,
             mode: Mode::default(),
             page: None,
+            waiting: page::Waiting::default(),
             files: Vec::new(),
             active: None,
             panel_open: true,
@@ -316,7 +319,7 @@ fn close_dialog(s: &mut State) {
 /// Chooses a document mode, unless it cannot be chosen yet.
 fn set_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
     if mode.available() && mode != s.mode {
-        show_mode(s, tx, mode);
+        s.when_written(tx, move |s, tx| show_mode(s, tx, mode));
     }
 }
 

@@ -300,6 +300,15 @@ pub(crate) fn loaded(
     request: LoadRequest,
     result: Result<Loaded, LoadFailure>,
 ) {
+    s.when_written(tx, |s, tx| loaded_written(s, tx, request, result));
+}
+
+fn loaded_written(
+    s: &mut State,
+    tx: &mut Tx,
+    request: LoadRequest,
+    result: Result<Loaded, LoadFailure>,
+) {
     if s.loading.as_ref().map(|pending| pending.number) != Some(request.number) {
         return;
     }

@@ -4,6 +4,7 @@
 //! A rule takes the text and a place, and gives one replacement of a byte range. It never exchanges
 //! `*` and `_` and never adds a backslash: see the fidelity rule in `docs/round-trip-fidelity.md`.
 
+mod copy;
 mod enter;
 mod join;
 mod levels;
@@ -19,6 +20,7 @@ use nagira_core::{ByteRange, Replacement};
 use crate::pieces::{Piece, PieceKind, Split, line_end, line_start, trim_break};
 use paragraph::Paragraph;
 
+pub use copy::source;
 pub use enter::{enter, hard_break};
 pub use join::{backspace_at_start, delete_at_end};
 pub use lists::{indent, toggle_task, unindent};

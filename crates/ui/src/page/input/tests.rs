@@ -1,0 +1,425 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use rune::a11y::{Action, ActionData};
+use rune::{Ime, Key, KeyEvent, Mods, QuitResponse, Runtime};
+
+use crate::dialog::{Dialog, Next, Prompt};
+use crate::document::Document;
+use crate::files::Loaded;
+use crate::mode::Mode;
+use crate::page::Where;
+use crate::page::tests::{
+    assert_focused, click_at, field_rect, open, open_at, page, put_caret, shown, text,
+};
+use crate::tests::helpers::{env, primary, settle};
+use crate::{State, edits, io, quit_request, show_mode, startup, view};
+
+fn key(rt: &mut Runtime<State>, key: Key) {
+    let mods = Mods::default();
+    rt.key(KeyEvent { key, mods });
+    settle(rt);
+}
+
+/// Types each character as a key, and checks that there is a field to type in after each.
+fn types(rt: &mut Runtime<State>, new: &str) {
+    for character in new.chars() {
+        key(rt, Key::Text(character.to_string()));
+        assert_focused(rt, new);
+    }
+}
+
+fn typed(before: &str, new: &str, after: &str) {
+    let mut rt = open(before);
+    types(&mut rt, new);
+    assert_eq!(shown(&rt), after, "{new:?} in {before:?}");
+}
+
+fn compose(rt: &mut Runtime<State>, text: &str) {
+    let end = text.len();
+    rt.ime(Ime::Preedit(text.into(), Some((end, end)), Vec::new()));
+    settle(rt);
+}
+
+fn commit(rt: &mut Runtime<State>, text: &str) {
+    rt.ime(Ime::Commit(text.into()));
+    settle(rt);
+}
+
+/// Selects bytes of the text in the field with the caret.
+fn select(rt: &mut Runtime<State>, from: usize, to: usize) {
+    rt.update(move |s, _| {
+        let page = s.page.as_mut().expect("the page");
+        page.active.edit.set_selection(from, to);
+    });
+    settle(rt);
+}
+
+#[test]
+fn typing_changes_only_its_bytes() {
+    typed("# a|b\r\n\r\nc\n", "x", "# ax|b\r\n\r\nc\n");
+    typed("- a\r\n  - b|\r\nc", "x", "- a\r\n  - bx|\r\nc");
+    typed("> a\r\n> |b\r\n", "x", "> a\r\n> x|b\r\n");
+    typed(
+        "```\r\na|\r\n\r\nb\r\n```\r\n",
+        "x",
+        "```\r\nax|\r\n\r\nb\r\n```\r\n",
+    );
+    typed("one\r\ntw|o\nthree\rfour", "x", "one\r\ntwx|o\nthree\rfour");
+    typed("a\n\n\n|\n\n\nb", "xy", "a\n\n\nxy|\n\n\nb");
+}
+
+#[test]
+fn a_bom_stays_through_typing_and_saving() {
+    let (file, _) = files("bom", b"\xef\xbb\xbfa\r\n");
+    let mut rt = editing(&file);
+    types(&mut rt, "x");
+    save(&mut rt);
+    assert_eq!(fs::read(&file).expect("reads"), b"\xef\xbb\xbfxa\r\n");
+}
+
+#[test]
+fn typing_markdown_formats_it() {
+    typed("|", "**a**", "**a**|");
+    typed("|", "**a** b", "**a** b|");
+    typed("|", "***b***", "***b***|");
+    typed("|", "# a", "# a|");
+    typed("|", "- a", "- a|");
+    typed("|", "1. a", "1. a|");
+    typed("|", "> a", "> a|");
+    typed("|", "---", "---|");
+    typed("|", "![x](u) y", "![x](u) y|");
+    typed("|", "```rust", "```rust|");
+    typed("```\na\n|", "```", "```\na\n```|");
+    typed("|", "`a` [b](c) d", "`a` [b](c) d|");
+    typed("|", "a & b &amp; c", "a & b &amp; c|");
+    let mut rt = open("|");
+    types(&mut rt, "**a**");
+    let field = &page(&rt).active.field;
+    assert_eq!(field.hidden.len(), 2, "the marks are hidden");
+}
+
+#[test]
+fn typing_next_to_hidden_marks_goes_where_the_caret_was() {
+    typed("a **b**| c", "x", "a **bx|** c");
+    typed("a |**b** c", "x", "a x|**b** c");
+    typed("a [b](u)| c", "x", "a [b](u)x| c");
+}
+
+#[test]
+fn a_space_after_bold_then_a_letter_stays_bold() {
+    typed("**a|**", " ", "**a** |");
+    typed("**a|**", " b", "**a b|**");
+    let mut rt = open("**a|**");
+    types(&mut rt, " ");
+    key(&mut rt, Key::Left);
+    key(&mut rt, Key::Right);
+    types(&mut rt, "b");
+    assert_eq!(shown(&rt), "**a** b|", "a move of the caret forgets it");
+}
+
+#[test]
+fn text_below_a_block_without_a_field_is_a_paragraph() {
+    for block in ["| a |\n|---|", "---", "![a](u)"] {
+        let source = format!("{block}\n\nb\n");
+        let mut rt = open_at(&source, 0);
+        assert_eq!(page(&rt).active.place, Where::Below(0), "{block:?}");
+        types(&mut rt, "xy");
+        assert_eq!(shown(&rt), format!("{block}\n\nxy|\n\nb\n"));
+    }
+    let mut rt = open("|a\n\n---\n");
+    click_at(&mut rt, 500.0, 1200.0);
+    types(&mut rt, "x");
+    assert_eq!(shown(&rt), "a\n\n---\n\nx|");
+}
+
+#[test]
+fn keys_typed_while_a_block_changes_kind_are_not_lost() {
+    let mut rt = open("|");
+    for character in "1. ab # c".chars() {
+        let mods = Mods::default();
+        let key = Key::Text(character.to_string());
+        rt.key(KeyEvent { key, mods });
+    }
+    settle(&mut rt);
+    assert_eq!(shown(&rt), "1. ab # c|");
+}
+
+#[test]
+fn deleting_takes_what_shows() {
+    let deleted = |before: &str, pressed: Key, after: &str| {
+        let mut rt = open(before);
+        key(&mut rt, pressed);
+        assert_eq!(shown(&rt), after, "in {before:?}");
+        assert_focused(&rt, after);
+    };
+    deleted("ab|c", Key::Backspace, "a|c");
+    deleted("a|bc", Key::Delete, "a|c");
+    deleted("a **bc**|", Key::Backspace, "a **b|**");
+    deleted("a &amp;| b", Key::Backspace, "a | b");
+    deleted("a\\*|", Key::Backspace, "a|");
+    deleted("a\r\nb|", Key::Backspace, "a|");
+    deleted("a👍🏽|", Key::Backspace, "a|");
+}
+
+#[test]
+fn a_composition_is_one_change() {
+    for (before, after) in [
+        ("a\r\n\r\n|b\r\n", "a\r\n\r\n日本|b\r\n"),
+        ("a\n\n|\n\nb", "a\n\n日本|\n\nb"),
+        ("|", "日本|"),
+        ("**a|** b", "**a日本|** b"),
+    ] {
+        let mut rt = open(before);
+        let source = text(&rt).to_owned();
+        let revision = page(&rt).revision;
+        compose(&mut rt, "に");
+        compose(&mut rt, "にほ");
+        assert_eq!(text(&rt), source, "nothing is written yet");
+        assert_eq!(page(&rt).revision, revision);
+        assert!(rt.state.is_composing());
+        commit(&mut rt, "日本");
+        assert_eq!(shown(&rt), after);
+        assert_focused(&rt, after);
+    }
+}
+
+#[test]
+fn a_mode_change_commits_a_composition_first() {
+    let mut rt = open("a|\n");
+    compose(&mut rt, "に");
+    rt.update(|s, tx| s.when_written(tx, |s, tx| show_mode(s, tx, Mode::Source)));
+    settle(&mut rt);
+    assert_eq!(rt.state.mode, Mode::Source);
+    assert_eq!(text(&rt), "aに\n");
+}
+
+#[test]
+fn a_click_elsewhere_lands_where_it_was_aimed() {
+    let mut rt = open("a|\n\nword\n");
+    compose(&mut rt, "にほ");
+    let rect = field_rect(&rt, 1);
+    click_at(&mut rt, rect[0] + 1.0, rect[1] + 5.0);
+    assert_eq!(shown(&rt), "aにほ\n\n|word\n");
+    assert_focused(&rt, "in the other block");
+    types(&mut rt, "x");
+    assert_eq!(shown(&rt), "aにほ\n\nx|word\n");
+}
+
+#[test]
+fn a_zoom_during_a_composition_loses_nothing() {
+    let mut rt = open("a|\n\nb");
+    compose(&mut rt, "に");
+    rt.update(|s, tx| crate::zoom::zoom(s, tx, 2.0));
+    settle(&mut rt);
+    assert_eq!(shown(&rt), "aに|\n\nb");
+    assert_focused(&rt, "after the zoom");
+    types(&mut rt, "x");
+    assert_eq!(shown(&rt), "aにx|\n\nb");
+}
+
+#[test]
+fn copy_gives_the_source() {
+    for (source, piece, from, to, copied) in [
+        ("**a** b", 0, 2, 3, "**a**"),
+        ("**abc**", 0, 3, 4, "b"),
+        ("**ab** c", 0, 3, 8, "**b** c"),
+        ("a **bc**", 0, 0, 5, "a **b**"),
+        ("[a](u) b", 0, 1, 2, "[a](u)"),
+        ("***a***", 0, 3, 4, "***a***"),
+        ("> a\n> b", 0, 0, 5, "a\nb"),
+        ("a &amp; b", 0, 2, 7, "&amp;"),
+        ("- ```\n  a\n  b\n  ```", 0, 0, 7, "a\nb"),
+    ] {
+        let mut rt = open(&format!("|{source}"));
+        let board = rune::clipboard::memory();
+        rt.use_clipboard(&board);
+        let start = page(&rt).split.pieces[piece].content.start;
+        put_caret(&mut rt, start);
+        select(&mut rt, from, to);
+        rt.key(primary('c'));
+        settle(&mut rt);
+        assert_eq!(board.text().as_deref().map(String::as_str), Some(copied));
+        assert_eq!(text(&rt), source, "copying changes nothing");
+    }
+}
+
+#[test]
+fn cut_takes_what_it_copies() {
+    let mut rt = open("|x **a** b");
+    let board = rune::clipboard::memory();
+    rt.use_clipboard(&board);
+    select(&mut rt, 4, 5);
+    rt.key(primary('x'));
+    settle(&mut rt);
+    assert_eq!(board.text().as_deref().map(String::as_str), Some("**a**"));
+    assert!(!text(&rt).contains(['*', 'a']), "{:?}", shown(&rt));
+}
+
+#[test]
+fn paste_takes_the_documents_line_breaks() {
+    let mut rt = open("a|\r\n");
+    rt.paste("x\ny");
+    settle(&mut rt);
+    assert_eq!(shown(&rt), "ax\r\ny|\r\n");
+    let mut rt = open("> a|\r\n");
+    rt.paste("x\n\ny");
+    settle(&mut rt);
+    assert_eq!(shown(&rt), "> ax\r\n>\r\n> y|\r\n");
+    let mut rt = open("|abc");
+    select(&mut rt, 1, 2);
+    rt.paste("**x**");
+    settle(&mut rt);
+    assert_eq!(shown(&rt), "a**x**|c");
+    assert_focused(&rt, "after pasting");
+}
+
+#[test]
+fn undo_does_nothing() {
+    let mut rt = open("a|");
+    types(&mut rt, "xy");
+    for shortcut in ['z', 'y'] {
+        rt.key(primary(shortcut));
+        settle(&mut rt);
+    }
+    assert_eq!(shown(&rt), "axy|");
+}
+
+#[test]
+fn text_dragged_in_a_field_stays() {
+    let mut rt = open("|word and more words\n");
+    select(&mut rt, 0, 4);
+    let [x, y, ..] = field_rect(&rt, 0);
+    crate::tests::helpers::drag(&mut rt, (x + 10.0, y + 9.0), (x + 90.0, y + 9.0));
+    settle(&mut rt);
+    assert_eq!(text(&rt), "word and more words\n");
+}
+
+#[test]
+fn text_set_by_an_assistive_tool_is_one_change() {
+    let mut rt = open("a\r\n\r\n**b|** c\r\n");
+    let key = crate::page::draw::field_key(page(&rt).active.id);
+    let data = Some(ActionData::Value("x".into()));
+    assert!(rt.accessibility_action(&key, Action::ReplaceSelectedText, data));
+    settle(&mut rt);
+    assert_eq!(shown(&rt), "a\r\n\r\n**bx|** c\r\n");
+}
+
+/// Two files in a folder of their own, the first with these bytes.
+fn files(name: &str, bytes: &[u8]) -> (PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("nagira-page-{}-{name}", std::process::id()));
+    fs::create_dir_all(&dir).expect("a folder");
+    let (a, b) = (dir.join("a.md"), dir.join("b.md"));
+    fs::write(&a, bytes).expect("writes");
+    fs::write(&b, "other\n").expect("writes");
+    (
+        nagira_core::open_files::resolve(&a),
+        nagira_core::open_files::resolve(&b),
+    )
+}
+
+/// `file` in Edit mode, with the work of the file worker held back.
+fn editing(file: &Path) -> Runtime<State> {
+    let mut s = startup(Some(file), None, None);
+    s.mode = Mode::Edit;
+    s.open_page();
+    let mut rt = Runtime::new(s, view, (900.0, 700.0), env());
+    io::hold(&mut rt.state);
+    settle(&mut rt);
+    rt
+}
+
+fn run_jobs(rt: &mut Runtime<State>) {
+    for _ in 0..3 {
+        rt.update(io::run_held);
+        settle(rt);
+    }
+}
+
+fn save(rt: &mut Runtime<State>) {
+    rt.key(primary('s'));
+    rt.update(edits::save);
+    settle(rt);
+    run_jobs(rt);
+}
+
+/// `file` with `に` being composed at its start.
+fn composing(file: &Path) -> Runtime<State> {
+    let mut rt = editing(file);
+    compose(&mut rt, "に");
+    rt
+}
+
+#[test]
+fn saving_commits_a_composition_first() {
+    let (file, _) = files("save", b"a\n");
+    let mut rt = composing(&file);
+    save(&mut rt);
+    assert_eq!(fs::read_to_string(&file).expect("reads"), "にa\n");
+    assert_eq!(shown(&rt), "に|a\n");
+    assert_focused(&rt, "after the save");
+}
+
+#[test]
+fn opening_another_file_commits_a_composition_first() {
+    let (file, other) = files("open", b"a\n");
+    let mut rt = composing(&file);
+    let next = Next::Open(other);
+    let asked = Dialog::Prompt(Prompt::Unsaved(next.clone()));
+    rt.update(move |s, tx| edits::leave_or_run(s, tx, next));
+    settle(&mut rt);
+    assert_eq!(text(&rt), "にa\n");
+    assert_eq!(rt.state.dialog, Some(asked));
+}
+
+#[test]
+fn closing_the_window_commits_a_composition_first() {
+    let (file, _) = files("quit", b"a\n");
+    let mut rt = composing(&file);
+    let mut response = QuitResponse::Quit;
+    rt.update(|s, tx| response = quit_request(s, tx));
+    assert_eq!(response, QuitResponse::Defer);
+    settle(&mut rt);
+    assert_eq!(text(&rt), "にa\n");
+    assert_eq!(
+        rt.state.dialog,
+        Some(Dialog::Prompt(Prompt::Unsaved(Next::Quit)))
+    );
+}
+
+fn disk(rt: &mut Runtime<State>, file: &Path, text: &str) {
+    let loaded = Loaded {
+        text: text.to_owned(),
+        has_bom: false,
+        items: Vec::new(),
+    };
+    let change = crate::changes::Change::Read {
+        path: file.to_path_buf(),
+        loaded,
+    };
+    *rt.state.changes.lock().expect("the changes") = Some(change);
+    rt.update(|s, tx| {
+        crate::poll(s, 0.0, tx);
+    });
+    settle(rt);
+}
+
+#[test]
+fn a_reload_from_disk_keeps_the_caret_near() {
+    let (file, _) = files("reload", b"one\n\ntwo\n");
+    let mut rt = editing(&file);
+    put_caret(&mut rt, 6);
+    disk(&mut rt, &file, "one\n\ntwo\n\nthree\n");
+    assert_eq!(shown(&rt), "one\n\nt|wo\n\nthree\n");
+    assert_focused(&rt, "after the reload");
+}
+
+#[test]
+fn a_change_on_disk_during_a_composition_loses_nothing() {
+    let (file, _) = files("changed", b"a\n");
+    let mut rt = composing(&file);
+    disk(&mut rt, &file, "b\n");
+    assert_eq!(text(&rt), "にa\n");
+    assert_eq!(rt.state.dialog, Some(Dialog::Prompt(Prompt::Changed(None))));
+    assert!(rt.state.doc.as_ref().is_some_and(Document::is_dirty));
+}

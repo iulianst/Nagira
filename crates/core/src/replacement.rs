@@ -60,6 +60,19 @@ impl Replacement {
         }
     }
 
+    /// This replacement and `next`, made after it, as one. `None` if `next` is not in the text that this
+    /// one puts in.
+    #[must_use]
+    pub fn then(&self, next: &Self) -> Option<Self> {
+        let start = next.range.start.checked_sub(self.range.start)? as usize;
+        let end = next.range.end.checked_sub(self.range.start)? as usize;
+        let (before, after) = (self.text.get(..start)?, self.text.get(end..)?);
+        Some(Self {
+            range: self.range,
+            text: [before, &next.text, after].concat(),
+        })
+    }
+
     fn ends(&self) -> (usize, usize) {
         (self.range.start as usize, self.range.end as usize)
     }
@@ -110,6 +123,18 @@ mod tests {
         assert_eq!(moved, [1, 2, 5, 5, 7]);
         let put_in = replacement(2, 2, "x");
         assert_eq!([1, 2, 3].map(|at| put_in.moved(at)), [1, 3, 4]);
+    }
+
+    #[test]
+    fn two_in_one_place_are_one() {
+        let first = replacement(1, 2, "xyz");
+        let both = first.then(&replacement(2, 3, "Y!"));
+        assert_eq!(both, Some(replacement(1, 2, "xY!z")));
+        let text = first.apply("abc").expect("it fits");
+        let after = replacement(2, 3, "Y!").apply(&text);
+        assert_eq!(both.and_then(|both| both.apply("abc")), after);
+        assert_eq!(first.then(&replacement(0, 1, "")), None);
+        assert_eq!(first.then(&replacement(4, 5, "")), None);
     }
 
     #[test]

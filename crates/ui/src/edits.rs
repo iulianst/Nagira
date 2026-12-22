@@ -23,6 +23,10 @@ pub fn is_save_key(ev: &KeyEvent, tx: &Tx) -> bool {
 /// Saves the shown document's edits to its file. The file is not written over when it changed on
 /// disk: the Changed prompt asks first. With a save under way, another follows it.
 pub fn save(s: &mut State, tx: &mut Tx) {
+    s.when_written(tx, save_written);
+}
+
+fn save_written(s: &mut State, tx: &mut Tx) {
     let Some(path) = s.shown_path().map(Path::to_path_buf) else {
         return;
     };
@@ -160,6 +164,10 @@ pub fn leaves_edits(s: &State, next: &Next) -> bool {
 /// Does `next` now, unless it would leave unsaved edits behind. Edits being saved are waited for;
 /// for others the Unsaved prompt asks first.
 pub fn leave_or_run(s: &mut State, tx: &mut Tx, next: Next) {
+    s.when_written(tx, |s, tx| leave_written(s, tx, next));
+}
+
+fn leave_written(s: &mut State, tx: &mut Tx, next: Next) {
     // A quit that is waiting stands: nothing that arrives or is clicked meanwhile replaces it.
     let quitting = s.after_save.leave == Some(Next::Quit)
         || waiting_leave(s.dialog.clone()) == Some(Next::Quit);
@@ -282,7 +290,15 @@ pub fn apply_disk(s: &mut State, loaded: Loaded) -> bool {
 /// Asks before the app quits while the shown document has unsaved edits. Quitting waits for the
 /// answer, which quits the app or keeps it open, or for the save that is writing them. Asked again
 /// during that save, it offers the answer.
-pub fn quit_request(s: &mut State, _tx: &mut Tx) -> QuitResponse {
+pub fn quit_request(s: &mut State, tx: &mut Tx) -> QuitResponse {
+    if s.is_composing() {
+        s.when_written(tx, |s, tx| {
+            if quit_request(s, tx) != QuitResponse::Defer {
+                tx.quit();
+            }
+        });
+        return QuitResponse::Defer;
+    }
     let response = quit_response(s);
     if response != QuitResponse::Defer {
         s.io.flush();

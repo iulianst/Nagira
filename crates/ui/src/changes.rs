@@ -60,6 +60,13 @@ pub fn setup(s: &mut State, wake: Waker) {
 /// app poll. The worker goes first: the watcher may be reporting a write it made.
 pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
     let arrived = io::apply_arrived(s, tx);
+    if s.is_composing() && s.changes.lock().is_ok_and(|slot| slot.is_some()) {
+        // The text being composed is an edit too, once it is written.
+        s.when_written(tx, |s, _| {
+            apply_pending(s);
+        });
+        return true;
+    }
     apply_pending(s) || arrived
 }
 

@@ -268,6 +268,11 @@ impl Document {
         Some(made)
     }
 
+    /// The style of the file's line breaks.
+    pub fn ending(&self) -> LineEnding {
+        self.ending
+    }
+
     /// Inserts a line break at the caret, in the document's line-ending style, replacing the
     /// selection.
     pub fn insert_line_break(&mut self) {
