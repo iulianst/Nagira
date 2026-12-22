@@ -218,3 +218,28 @@ fn a_task_draws_a_box_that_shows_whether_it_is_checked() {
     let bold = checked.spans[0].range;
     assert_eq!(&checked.text[bold.start as usize..bold.end as usize], "b");
 }
+
+#[test]
+fn a_table_is_the_same_as_in_the_whole_document() {
+    for text in [
+        "a\n\n| [b] | c |\n|---|:-:|\n| **d** | [e](u) |\n\n[b]: x",
+        "> - | [b][C d] |\n>   |---|\n>   | e |\n\n[c D]: x",
+        "- a\n\n      - | b |\n        |---|\r\n        | e |",
+        "| a |\n|---|",
+    ] {
+        let split = nagira_markdown::split(text);
+        let piece = split.pieces.iter();
+        let mut tables = piece.filter(|piece| piece.kind == nagira_markdown::PieceKind::Table);
+        let found = tables
+            .next()
+            .and_then(|table| table_of(text, table, &split.definitions));
+        let whole = items(&parse(text)).into_iter().find_map(|item| match item {
+            Item::Table(table) => Some(table),
+            Item::Row(_) => None,
+        });
+        let drawn = |table: Option<Table>| {
+            table.map(|table| (table.depth, table.alignments, table.head, table.rows))
+        };
+        assert_eq!(drawn(found), drawn(whole), "{text:?}");
+    }
+}

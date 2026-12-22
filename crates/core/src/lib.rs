@@ -72,6 +72,25 @@ impl ByteRange {
     }
 }
 
+/// Names a block of an open document while it is moved or edited, so that what is kept for it can be
+/// found again.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct BlockId(u64);
+
+impl BlockId {
+    /// The id made after this one.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
+}
+
+impl std::fmt::Display for BlockId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 /// Why a document could not be loaded.
 #[derive(Debug, Error)]
 pub enum CoreError {

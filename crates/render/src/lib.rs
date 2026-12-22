@@ -12,7 +12,7 @@
 mod field;
 
 use nagira_core::ByteRange;
-use nagira_markdown::{Alignment, Block, Inline};
+use nagira_markdown::{Alignment, Block, Definitions, Inline, Piece, parse};
 
 pub use field::{Field, Unit, UnitKind, field};
 
@@ -250,6 +250,43 @@ fn marker(ordered: Option<u64>, index: usize, task: Option<bool>) -> String {
     }
 }
 
+/// The marker of a list item with this `number`, if its list is numbered, and task box.
+#[must_use]
+pub fn item_marker(number: Option<u64>, task: Option<bool>) -> String {
+    marker(number, 0, task)
+}
+
+/// What is shown for an image.
+#[must_use]
+pub fn image_text(alt: &str) -> String {
+    if alt.is_empty() {
+        "[image]".to_owned()
+    } else {
+        format!("[image: {alt}]")
+    }
+}
+
+/// The table that `piece` of `text` is.
+#[must_use]
+pub fn table_of(text: &str, piece: &Piece, definitions: &Definitions) -> Option<Table> {
+    let mut source = piece.unprefixed(text);
+    if source.contains('[') {
+        source.push_str("\n\n");
+        source.push_str(&definitions.labels());
+    }
+    let table = items(&parse(&source))
+        .into_iter()
+        .find_map(|item| match item {
+            Item::Table(table) => Some(table),
+            Item::Row(_) => None,
+        })?;
+    Some(Table {
+        depth: piece.levels.len() as u32,
+        source: piece.content,
+        ..table
+    })
+}
+
 /// Draws a list item's marker. It starts the item's first row when that row is running text;
 /// before code, a table or a rule, it gets a row of its own, so it never becomes part of them.
 fn mark_item(out: &mut Vec<Item>, first: usize, depth: u32, source: ByteRange, marker: &str) {
@@ -305,15 +342,7 @@ fn flatten_into(inlines: &[Inline<'_>], text: &mut String, spans: &mut Vec<Span>
             Inline::Strong { inlines } => styled(inlines, text, spans, Style::Strong),
             Inline::Strikethrough { inlines } => styled(inlines, text, spans, Style::Strikethrough),
             Inline::Link { inlines, .. } => styled(inlines, text, spans, Style::Link),
-            Inline::Image { alt, .. } => {
-                if alt.is_empty() {
-                    text.push_str("[image]");
-                } else {
-                    text.push_str("[image: ");
-                    text.push_str(alt);
-                    text.push(']');
-                }
-            }
+            Inline::Image { alt, .. } => text.push_str(&image_text(alt)),
         }
     }
 }

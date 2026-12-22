@@ -326,3 +326,26 @@ fn a_line_loses_its_markers_and_the_indent_of_code() {
     // The quote takes one column of the tab and the code takes the others.
     assert_eq!(unprefixed(">\t\ta\n"), ["\ta"]);
 }
+
+#[test]
+fn the_language_is_what_follows_an_opening_fence() {
+    let language = |text: &str| -> Vec<Option<String>> {
+        let range = |piece: &Piece| piece.language(text);
+        let shown = |range: ByteRange| text[range.start as usize..range.end as usize].to_owned();
+        let pieces = split(text).pieces;
+        pieces.iter().map(|piece| range(piece).map(shown)).collect()
+    };
+    let some = |text: &str| vec![Some(text.to_owned())];
+    assert_eq!(language("```rust\na\n```"), some("rust"));
+    assert_eq!(language("```rust"), some("rust"));
+    assert_eq!(language("```"), some(""));
+    assert_eq!(language("```\r\n"), some(""));
+    assert_eq!(language("```\n```"), some(""));
+    assert_eq!(language("\n\n~~~~ a b\r\n~~~~"), some(" a b"));
+    assert_eq!(language("> - ```c\n>   a"), some("c"));
+    assert_eq!(language("> - ```c\n>   ```"), some("c"));
+    assert_eq!(language("    ```\n    a"), [None]);
+    assert_eq!(language("---\na: b\n---\n"), [None]);
+    let long = format!("```c\n{}```", "a\n".repeat(PIECE_LINES + 1));
+    assert_eq!(language(&long), [Some("c".to_owned()), None]);
+}

@@ -18,29 +18,21 @@ impl Page {
     fn press(&mut self, key: Key) -> bool {
         let split = split(&self.text);
         let (text, ending, caret) = (self.text.clone(), self.ending, self.caret);
-        let at = |piece| Spot {
-            text: &text,
-            ending,
-            split: &split,
-            piece,
-        };
-        let inside = (0..split.pieces.len()).find(|&piece| {
-            (at(piece).block_start()..=at(piece).block_end()).contains(&(caret as usize))
-        });
+        let inside = Spot::find(&text, ending, &split, caret);
         let edited = match (inside, key) {
             (None, Enter) => enter_on_row(&text, ending, caret),
             (None, Backspace) => backspace_on_row(&text, ending, &split, caret),
             (None, Delete) => delete_on_row(&text, ending, &split, caret),
             (None, _) => None,
-            (Some(piece), Enter) => enter(at(piece), caret),
-            (Some(piece), HardBreak) => hard_break(at(piece), caret),
-            (Some(piece), Tab) => indent(at(piece), caret),
-            (Some(piece), Untab) => unindent(at(piece), caret),
-            (Some(piece), Backspace) => match before(at(piece), caret) {
-                Some(range) => Some(delete(at(piece), range, &self.kept)),
-                None => backspace_at_start(at(piece)),
+            (Some(at), Enter) => enter(at, caret),
+            (Some(at), HardBreak) => hard_break(at, caret),
+            (Some(at), Tab) => indent(at, caret),
+            (Some(at), Untab) => unindent(at, caret),
+            (Some(at), Backspace) => match before(at, caret) {
+                Some(range) => Some(delete(at, range, &self.kept)),
+                None => backspace_at_start(at),
             },
-            (Some(piece), Delete) => delete_at_end(at(piece)),
+            (Some(at), Delete) => delete_at_end(at),
         };
         let Some(edited) = edited else {
             return false;
@@ -373,4 +365,25 @@ fn whole_texts_can_be_typed_and_deleted() {
     sequence("- [ ] a\nb", "- [ ] a\n- [ ] b|");
     sequence("> ```\nx\ny\n```\nz", "> ```\n> x\n> y\n> ```\n>\n> z|");
     sequence("- ```\nx\ny\n```\nz", "- ```\n  x\n  y\n  ```\n\n  z|");
+}
+
+#[test]
+fn a_click_on_a_box_changes_one_character() {
+    for (before, after) in [
+        ("- [ ] a", "- [x] a"),
+        ("- [x] a", "- [ ] a"),
+        ("- [X] [b]", "- [ ] [b]"),
+        ("> 1. [ ] a\n> b", "> 1. [x] a\n> b"),
+        ("- - [ ] a", "- - [x] a"),
+        ("a\n\n- [ ] b", "a\n\n- [x] b"),
+    ] {
+        let split = split(before);
+        let end = before.len() as u32;
+        let at = Spot::find(before, LineEnding::Lf, &split, end).expect("in the item");
+        let made = toggle_task(at).expect("a task");
+        assert_eq!(made.apply(before).as_deref(), Some(after));
+    }
+    let split = split("- a");
+    let at = Spot::find("- a", LineEnding::Lf, &split, 3).expect("in the item");
+    assert_eq!(toggle_task(at), None);
 }

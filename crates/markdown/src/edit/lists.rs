@@ -3,6 +3,7 @@
 use std::mem;
 
 use nagira_core::newline::is_break;
+use nagira_core::{ByteRange, Replacement};
 
 use super::levels::{Relevel, runs_on, starts};
 use super::shown::read;
@@ -66,6 +67,27 @@ pub fn unindent(at: Spot<'_>, caret: u32) -> Option<Edited> {
     }
     let edited = outdent(at, caret)?;
     shows_the_same(at, &edited).then_some(edited)
+}
+
+/// Checks the box of the task that starts in the piece, or clears it.
+#[must_use]
+pub fn toggle_task(at: Spot<'_>) -> Option<Replacement> {
+    let task = at
+        .piece()
+        .levels
+        .iter()
+        .rev()
+        .find_map(|level| match level {
+            Level::Item(item) if item.starts => item.task,
+            _ => None,
+        })?;
+    let start = at.block_start();
+    let marker = &at.text[start..at.piece().content.start as usize];
+    let inside = (start + marker.rfind('[')? + 1) as u32;
+    Some(Replacement {
+        range: ByteRange::new(inside, inside + 1),
+        text: if task { " " } else { "x" }.to_owned(),
+    })
 }
 
 /// Makes the item around the caret the one after the item it is in.

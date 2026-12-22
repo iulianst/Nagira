@@ -57,7 +57,8 @@ impl<'a> Spot<'a> {
     }
 
     /// Where the first line of the piece that is not blank starts. Its items start on it.
-    pub(super) fn block_start(self) -> usize {
+    #[must_use]
+    pub fn block_start(self) -> usize {
         let range = self.piece().range;
         let mut line = range.start as usize;
         while line < range.end as usize {
@@ -71,7 +72,8 @@ impl<'a> Spot<'a> {
     }
 
     /// Where the last line of the piece that is not blank ends, without its line break.
-    pub(super) fn block_end(self) -> usize {
+    #[must_use]
+    pub fn block_end(self) -> usize {
         let range = self.piece().range;
         let mut content = self.piece().content.end as usize;
         if self.has_no_line() {

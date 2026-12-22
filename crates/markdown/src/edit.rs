@@ -21,7 +21,7 @@ use paragraph::Paragraph;
 
 pub use enter::{enter, hard_break};
 pub use join::{backspace_at_start, delete_at_end};
-pub use lists::{indent, unindent};
+pub use lists::{indent, toggle_task, unindent};
 pub use rows::{backspace_on_row, delete_on_row, enter_on_row};
 #[doc(hidden)]
 pub use shown::{IMAGE, MarkKind, Marks, Reading, Shown, read};
@@ -96,6 +96,22 @@ impl Formats {
 }
 
 impl<'a> Spot<'a> {
+    /// The piece whose text or syntax the caret is in. `None` when it is in blank lines, which are in
+    /// no block.
+    #[must_use]
+    pub fn find(text: &'a str, ending: LineEnding, split: &'a Split, caret: u32) -> Option<Self> {
+        let starts = |piece: &Piece| piece.range.start <= caret;
+        let piece = split.pieces.partition_point(starts).checked_sub(1)?;
+        let spot = Self {
+            text,
+            ending,
+            split,
+            piece,
+        };
+        let caret = caret as usize;
+        (spot.block_start() <= caret && caret <= spot.block_end()).then_some(spot)
+    }
+
     fn piece(&self) -> &'a Piece {
         &self.split.pieces[self.piece]
     }

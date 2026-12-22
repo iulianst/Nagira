@@ -105,6 +105,36 @@ impl Piece {
         line + walk.bytes() - at
     }
 
+    /// What follows the opening fence of code on its line, such as `rust`. `None` for a piece without
+    /// that line, and for front matter.
+    #[must_use]
+    pub fn language(&self, text: &str) -> Option<ByteRange> {
+        let is_first = matches!(self.place, Place::Only | Place::First);
+        if !is_first || !matches!(self.kind, PieceKind::Code(Some(_))) {
+            return None;
+        }
+        let content = self.content.start as usize;
+        let mut line = line_start(text, content);
+        // Without a line of its own, the content is at the end of the fence.
+        if line == content && line > self.range.start as usize {
+            line = line_start(text, trim_break(text, line));
+        }
+        let end = trim_break(text, line_end(text, line));
+        let mut walk = Walk::new(&text[line..end]);
+        walk.levels(self.levels.iter().copied(), self.has_marker());
+        let opening = &text[line + walk.bytes()..end];
+        let fence = opening.trim_start_matches([' ', '\t']);
+        let mark = fence.chars().next().filter(|mark| "`~".contains(*mark))?;
+        let info = fence.trim_start_matches(mark);
+        Some(ByteRange::new((end - info.len()) as u32, end as u32))
+    }
+
+    /// The content of the piece without what the quotes and items around it add to its lines.
+    #[must_use]
+    pub fn unprefixed(&self, text: &str) -> String {
+        crate::inline::unprefixed(text, self)
+    }
+
     /// What a new line of the piece starts with: the quote markers around it as they are written, the
     /// indent of its items, and the indent of its code.
     #[must_use]
@@ -260,6 +290,14 @@ fn split_from(text: &str, front: Front) -> Split {
 }
 
 impl Definitions {
+    /// Definitions of the same labels as Markdown, for text that is parsed by itself. They all lead
+    /// nowhere.
+    #[must_use]
+    pub fn labels(&self) -> String {
+        let labels = self.0.iter().map(|(label, _)| format!("\n[{label}]: #"));
+        labels.collect()
+    }
+
     fn of(found: &ReferenceDefinitions<'_>) -> Self {
         let mut owned = ReferenceDefinitions::new();
         for (label, link) in found.iter() {
