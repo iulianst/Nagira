@@ -37,7 +37,7 @@ pub fn put_caret(rt: &mut Runtime<Page>, id: u64, at: usize) {
     rt.update(move |page, _| {
         let block = page.block_mut(id).expect("the block");
         block.text.edit.set_caret(at);
-        block.text.refresh(true);
+        block.text.refresh();
     });
     settle(rt);
 }

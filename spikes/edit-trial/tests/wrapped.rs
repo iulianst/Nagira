@@ -114,10 +114,7 @@ fn the_arrows_stop_once_at_each_character() {
         let shown = Wrapped::new(source).edit.display_plain().chars().count();
         let stops = stops(source);
         println!("{source:?}: {stops:?}");
-        // A quote's marker shows while the caret is in it, so only its own stops are extra.
-        if !source.starts_with('>') {
-            assert_eq!(stops.len(), shown + 1, "{source:?}: {stops:?}");
-        }
+        assert_eq!(stops.len(), shown + 1, "{source:?}: {stops:?}");
     }
 }
 
@@ -234,4 +231,43 @@ fn a_marker_typed_after_a_shown_line_break_ends_the_paragraph() {
     assert_eq!(rt.state.source(), "one\n- two\n");
     assert_eq!(rt.state.blocks[0].text.edit.text, "one\n- two");
     assert_eq!(rt.state.blocks[0].text.edit.range(), (6, 6));
+}
+
+#[test]
+fn moving_the_caret_never_changes_the_document() {
+    let mut changed = Vec::new();
+    for source in [
+        "one\n",
+        "> one\n",
+        "> one\n\nnext\n",
+        "- one\n",
+        "1. one\n",
+        "# one\n",
+        "```\none\n```\n",
+        "```\none\n```\n\nnext\n",
+    ] {
+        for key in [
+            Key::Right,
+            Key::Down,
+            Key::Left,
+            Key::Up,
+            Key::Home,
+            Key::End,
+        ] {
+            let mut rt = open(source, Others::ReadOnly);
+            let end = rt.state.blocks[0].text.body().len();
+            let start = if matches!(key, Key::Right | Key::Down | Key::End) {
+                end
+            } else {
+                0
+            };
+            put_caret(&mut rt, 0, start);
+            press(&mut rt, key.clone());
+            press(&mut rt, key.clone());
+            if rt.state.source() != source {
+                changed.push((source, key, rt.state.source()));
+            }
+        }
+    }
+    assert!(changed.is_empty(), "{changed:#?}");
 }

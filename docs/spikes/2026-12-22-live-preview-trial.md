@@ -26,12 +26,16 @@ What it takes, now in the spec:
   line break beside it.
 - **Markdown at the start of a hidden line counts.** `- ` typed after the space of a break starts a list, in
   what looks like the middle of a paragraph. This follows from keeping the document's line breaks.
+- **Arrow keys must be kept from the field at its end.** At the end of a quote or code block, Right and Down make
+  Rune add a line to the text, so moving the caret would change the file. The trial stops those keys
+  (`on_input_key`), and a test covers all the keys that move the caret.
 
 ## B. Read-only fields: they draw the same
 
 - Every field of two documents has the same place and size read-only as writable, and the page has the same
   pixels. When a click makes a block writable, only the caret is added.
-- With the caret in formatted text its symbols show, as designed, and that does move the text after them.
+- The first version of the trial showed the symbols at the caret, which moved the text after them. They are now
+  always hidden, as the spec has it since.
 - **`selectable` is not usable.** Rune draws a read-only field with `selectable(true)` as plain text: a table or
   image in it is gone, its height differs, and a click does not focus it.
 

@@ -55,11 +55,8 @@ fn it_survives_changes_to_the_blocks_around_it() {
         page.block_mut(last)
             .expect("four")
             .text
-            .replace(1..5, "FOUR", false);
-        page.block_mut(0)
-            .expect("one")
-            .text
-            .replace(0..3, "ONE", false);
+            .replace(1..5, "FOUR");
+        page.block_mut(0).expect("one").text.replace(0..3, "ONE");
     });
     settle(&mut rt);
     assert_eq!(preedit(&rt).as_deref(), Some("にほ"));
@@ -89,8 +86,8 @@ fn it_survives_changes_to_its_own_block() {
     let mut rt = composing(TEXT);
     rt.update(|page, _| {
         let text = &mut page.block_mut(1).expect("two").text;
-        text.replace(5..10, "LINES", true);
-        text.replace(0..0, "**b** ", true);
+        text.replace(5..10, "LINES");
+        text.replace(0..0, "**b** ");
     });
     settle(&mut rt);
     assert_eq!(preedit(&rt).as_deref(), Some("にほ"));

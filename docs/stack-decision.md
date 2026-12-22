@@ -61,10 +61,10 @@ same bytes, and an edit changes only the bytes it has to. Rules and tests are in
 | Saving | Serialize the model to Markdown | Write the buffer |
 | Round-trip fidelity | Lossy: `*` vs `_`, wrapping, spacing, table padding and unknown syntax get normalized or lost | Exact by construction |
 
-The view hides or dims syntax markers (`**`, `#`, `` ` ``, `[]()`) and shows them again when the caret is
-inside that construct. Tables, images, math and diagrams are rendered as widgets whose actions turn into
-minimal source edits. `rune-edit`'s own rich-text model and its HTML import/export are **not** used for
-saving.
+The view hides syntax markers (`**`, `#`, `` ` ``, `[]()`), also at the caret, so it works as a rich text editor
+over the raw bytes. Source Edit shows them. Tables, images, math and diagrams are rendered as widgets
+whose actions turn into minimal source edits. `rune-edit`'s own rich-text model and its HTML import/export are
+**not** used for saving.
 
 The viewer uses the same pipeline (parse events with byte offsets, rendering keyed by byte range), so it
 becomes the base of the editor.

@@ -10,10 +10,9 @@ in the mode menu, greyed out today.
 
 ## What it looks like
 
-- The page reads like Read mode. Headings, emphasis, lists, quotes, code and links are formatted, and their
-  Markdown symbols are hidden.
-- Clicking puts the caret there. The symbols of the construct at the caret show, dimmed, and hide again when the
-  caret leaves it.
+- It is a rich text editor. The page reads like Read mode: headings, emphasis, lists, quotes, code and links are
+  formatted, and their Markdown symbols are never shown, not at the caret either. Source Edit is where they are.
+- Clicking puts the caret there, and nothing on the page moves.
 - Typing, Enter, Backspace, paste, undo and Ctrl+S work as in an editor. Arrow keys move through the whole
   document, from one block into the next.
 - A selection can start and end anywhere. Copying it gives the Markdown source.
@@ -28,8 +27,8 @@ in the mode menu, greyed out today.
 
 ## Non-goals (M3)
 
-- Editing tables, images, math and diagrams as widgets (M4). Here they show as their source, and are edited as
-  text.
+- Editing tables, images, math and diagrams (M4). Here they show as in Read mode. The caret goes past them, and
+  they can be selected, copied and deleted whole. Their content is changed in Source Edit.
 - Editing on Android and iOS. Phones stay read-only until M5 brings touch selection.
 - A faster Source Edit. It keeps its single field, so it still takes about 3 s to show 20k lines
   ([known issue 1](../known-issues.md)). The fields built here can replace it after M3.
@@ -112,6 +111,29 @@ a field. This works ([the trial](../spikes/2026-12-22-live-preview-trial.md)), w
   the next. Text typed there can begin a list, a heading or a quote, and the block then changes as it does for
   any other edit.
 
+### Hidden syntax
+
+What is hidden is still in the document, so each edit has a rule for it:
+
+- **At the edge of formatted text** the caret has one stop, and new text takes the format of the character before
+  it, as in other rich text editors. A link and inline code are the exceptions: text typed at their end is
+  outside. At the start of a line, new text takes the format of the character after it.
+- **Text command without a selection or a word:** the next typed text gets the format, or loses it. The marks are
+  written with the first character, so no empty marks are left in the document.
+- **Spaces at the edge** of bold, italic or strikethrough are written outside the marks, because `**word **` is
+  not bold in Markdown. When a letter follows, the space moves inside with it.
+- **Deleting** removes the characters that can be seen, and keeps the marks in pairs. Marks with nothing left
+  between them go too.
+- **Typing Markdown** works: `**word**` or `# ` formats as soon as it is complete, and its symbols are then
+  hidden. Until then the characters show as typed.
+- **Links:** Ctrl+K on a link, or Edit link in its context menu, opens a small form with its text and address.
+- **Code blocks:** the fence lines are hidden. The context menu of the block sets its language.
+- **Task boxes** are drawn, and a click changes `[ ]` to `[x]` and back.
+- **Escapes and entities** (`\*`, `&amp;`) show the character they stand for, and are deleted whole.
+
+Text that has no formatted form shows as it is written: link definitions, raw HTML and broken syntax. Hiding it
+would let someone delete it without knowing.
+
 ### Editing
 
 - Only the block with the caret is writable. The others are read-only, and draw the same. They are not
@@ -134,6 +156,9 @@ a field. This works ([the trial](../spikes/2026-12-22-live-preview-trial.md)), w
 - Enter and paste use the document's line ending. Dropped text does too, but text moved or copied within the
   document keeps its own line endings. Both are as in Source Edit.
 - A click places the caret at the character under the pointer (`Tx::text_at_in`).
+- Right and Down at the end of a block go to the next block, and at the end of the document do nothing. The field
+  must not get them there: at the end of a quote or code block Rune adds a line to the text. No key that only
+  moves the caret may change the document.
 
 ### Input methods
 
@@ -209,7 +234,7 @@ holds at most 1,000 steps and 16 MB of text, and drops the oldest first. The las
 | Crate | Gets |
 |---|---|
 | `nagira-markdown` | Byte ranges for inline constructs; the block ranges of a document; the text and block commands as replacements |
-| `nagira-render` | What a block hides, marks and styles, given its text, its context, the caret and the document's link definitions, without Rune |
+| `nagira-render` | What a block hides, marks and styles, given its text, its context and the document's link definitions, without Rune |
 | `nagira-core` | Replacements of byte ranges, moving offsets across them, the undo history |
 | `nagira-ui` | The fields in the windowed viewport, input, the selection, its painting, toolbar and menu |
 | `nagira-i18n` | The names of the commands and undo steps, in all four catalogs |
@@ -261,12 +286,12 @@ done, so nobody meets it without undo, input methods or a selection across block
    [Done](../spikes/2026-12-22-live-preview-trial.md) but for the check with a real input method on Windows.
 1. **Groundwork**, no change on screen: inline byte ranges, block ranges with their context, the overlay in
    `nagira-render`, and line endings set by each edit instead of on save.
-2. **Writing:** the formatted page, click to place the caret, typing, input methods inside a block, Enter,
-   Backspace, arrows, save.
+2. **Writing:** the formatted page, click to place the caret, typing, the rules for hidden syntax, input methods
+   inside a block, Enter, Backspace, arrows, save.
 3. **Undo and redo** across the document, shared with Source Edit, with their buttons and step list.
 4. **Selection across blocks** and everything that acts on it, input methods included. Menus on Linux. Then Edit
    mode can be chosen.
-5. **Commands:** formatting from the toolbar, the context menu and the shortcuts.
+5. **Commands:** formatting from the toolbar, the context menu and the shortcuts, and the link form.
 6. **Finishing:** the budgets at 20k lines, the gaps found on the way.
 
 ## Acceptance
@@ -278,6 +303,9 @@ done, so nobody meets it without undo, input methods or a selection across block
 - Undo after a save gives back the earlier bytes, in a file with mixed endings too.
 - Property tests: random edits never touch bytes outside their ranges, and undoing them all gives the original.
   After each edit, once the worker is done, the blocks are the same as those of the whole text split afresh.
+- No Markdown symbol of formatted text shows, wherever the caret is, and moving the caret moves nothing on the
+  page. No key that moves the caret changes the document. Typing and deleting at each edge of each kind of
+  formatted text leaves text that formats as before.
 - Each piece of a cut block formats as it does in the whole block.
 - Headless tests for click placement, moving between blocks, a selection across blocks, the toolbar, and undo
   to a step picked from the list.
@@ -289,6 +317,8 @@ done, so nobody meets it without undo, input methods or a selection across block
 
 ## Risks
 
+- **Edits at hidden marks.** Not tried. Markdown's rules for where `*` and `_` can open and close are intricate, so
+  some edits inside a word may not have a form that keeps the format. The plan for stage 2 has to list them.
 - **Input methods over a selection Nagira holds.** It works headless
   ([the trial](../spikes/2026-12-22-live-preview-trial.md)). It is still to be checked with a real input method.
 - **The context menu.** Rune lets an app add to the menu of a text field and of selectable text; the trials

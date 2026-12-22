@@ -147,7 +147,7 @@ fn run(page: &mut Page, check: Check, tx: &mut Tx) {
             let active = page.active.and_then(|id| page.index_of(id)).unwrap_or(0);
             page.insert(active, "A block added above.\n\n");
             if let Some(next) = page.blocks.get_mut(active + 2) {
-                next.text.replace(0..0, "Changed: ", false);
+                next.text.replace(0..0, "Changed: ");
             }
         }
         Check::ScrollAway => tx.scroll_to_y(PAGE_KEY, 1.0e6),

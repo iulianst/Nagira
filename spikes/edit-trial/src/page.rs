@@ -4,10 +4,8 @@ use std::ops::Range;
 
 use live_preview_spike::add_widgets;
 use rune::tok::{self, Theme};
-use rune::{
-    Cx, El, ScrollPos, ScrollSpec, SelectionChange, TextStyle, Tx, col, edit_access_opt, el,
-    text_input,
-};
+use rune::{Cx, El, ScrollPos, ScrollSpec, TextStyle, Tx, col, edit_access_opt, el, text_input};
+use rune::{Key, KeyEvent};
 use rune_markdown::{Event, Options, Parser};
 
 use crate::wrapped::Wrapped;
@@ -141,9 +139,9 @@ impl Page {
         let kept = if keeps_first { first } else { last };
         let text = &mut self.blocks[kept].text;
         if keeps_first {
-            text.replace(start..text.source().len(), &tail, true);
+            text.replace(start..text.source().len(), &tail);
         } else {
-            text.replace(0..end, &head, true);
+            text.replace(0..end, &head);
         }
         let mut index = 0;
         self.blocks.retain(|_| {
@@ -151,19 +149,6 @@ impl Page {
             index += 1;
             keep
         });
-    }
-
-    fn activate(&mut self, id: u64) {
-        if self.active == Some(id) {
-            return;
-        }
-        let before = self.active.replace(id);
-        if let Some(block) = before.and_then(|id| self.block_mut(id)) {
-            block.text.refresh(false);
-        }
-        if let Some(block) = self.block_mut(id) {
-            block.text.refresh(true);
-        }
     }
 
     fn heights(&self) -> impl Iterator<Item = f32> + '_ {
@@ -293,20 +278,24 @@ fn field(page: &Page, block: &Block, t: &Theme) -> El {
             }
             page.block_mut(id).map(|b| &mut b.text.edit)
         }))
+        .on_input_key(move |page: &mut Page, ev: &KeyEvent, _: &mut Tx| {
+            // At the end of a quote or code block, Rune adds a line for these keys. The editor
+            // will go to the next block instead; here nothing happens.
+            matches!(ev.key, Key::Right | Key::Down)
+                && !ev.mods.shift
+                && page.block_mut(id).is_some_and(|b| {
+                    let edit = &b.text.edit;
+                    !edit.is_composing() && edit.range() == (edit.text.len(), edit.text.len())
+                })
+        })
         .on_input_change(move |page: &mut Page, _: &mut Tx| {
             if let Some(block) = page.block_mut(id) {
                 block.text.sync();
             }
         })
-        .on_selection_change(move |page: &mut Page, _: &SelectionChange, _: &mut Tx| {
-            let active = page.active == Some(id);
-            if let Some(block) = page.block_mut(id) {
-                block.text.refresh(active);
-            }
-        })
         .on_focus_change(move |page: &mut Page, focused, tx: &mut Tx| {
             if focused {
-                page.activate(id);
+                page.active = Some(id);
             } else if page.returning == Some(id) {
                 page.returning = None;
                 page.committed = Some(page.source());

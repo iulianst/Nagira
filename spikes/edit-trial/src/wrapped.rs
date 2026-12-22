@@ -8,7 +8,7 @@ use live_preview_spike::{Overlay, decorate};
 use rune::TextEdit;
 use rune_markdown::{Event, Options, Parser};
 
-/// No caret in the block, so all its syntax is hidden.
+/// The overlay shows the syntax at the caret. This is no place in a text, so all syntax is hidden.
 const NO_CARET: Range<usize> = usize::MAX..usize::MAX;
 
 /// A line break shown as a space, with the bytes that belong to it.
@@ -101,7 +101,7 @@ impl Wrapped {
             edit,
             overlay: Overlay::default(),
         };
-        block.refresh(false);
+        block.refresh();
         block
     }
 
@@ -117,10 +117,10 @@ impl Wrapped {
 
     /// Replaces a range of the source from code, as a command would. The caret and an open
     /// composition stay with the text around them.
-    pub fn replace(&mut self, range: Range<usize>, text: &str, active: bool) {
+    pub fn replace(&mut self, range: Range<usize>, text: &str) {
         self.source.replace_range(range, text);
         self.body_end = body_end(&self.source);
-        self.refresh(active);
+        self.refresh();
     }
 
     /// Takes the edit just made in the field into the source. Returns it as a replacement.
@@ -130,26 +130,19 @@ impl Wrapped {
         let range = whole_breaks(range, &copied.joints);
         self.source.replace_range(range.clone(), &text);
         self.body_end = self.body_end - range.len() + text.len();
-        self.refresh(true);
+        self.refresh();
         Some((range, text))
     }
 
-    /// Derives the field's copy and overlay from the source. With `active`, the syntax at the
-    /// caret is shown.
-    pub fn refresh(&mut self, active: bool) {
+    /// Derives the field's copy and overlay from the source.
+    pub fn refresh(&mut self) {
         let copied = copy(self.body());
         if copied.text != self.edit.text {
             self.edit.amend_text(copied.text.clone());
         }
-        let reveal = if active {
-            let (start, end) = self.edit.range();
-            start..end
-        } else {
-            NO_CARET
-        };
         // Parsed with the document's line breaks. Only a lone `\r` differs, and it means the same.
         let lines = self.body_with_feeds();
-        let mut overlay = decorate(&lines, reveal);
+        let mut overlay = decorate(&lines, NO_CARET);
         overlay.concealed.extend(copied.hidden);
         let starts = std::iter::once(0).chain(lines.match_indices('\n').map(|(at, _)| at + 1));
         // The field has one block style per line it shows, so a joined line has none of its own.
