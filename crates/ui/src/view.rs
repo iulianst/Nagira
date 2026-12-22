@@ -1,0 +1,224 @@
+//! The window: the toolbar, the file panel, the document area and any dialog over them.
+
+pub(crate) mod items;
+pub(crate) mod options;
+pub(crate) mod panel;
+
+use std::borrow::Cow;
+
+use crate::dialog::Dialog;
+use crate::document::Document;
+use crate::files::drop_open;
+use crate::mode::Mode;
+use crate::preferences::{accent_color, is_dark};
+use crate::style::{PANEL_PAD_X, PANEL_PAD_Y, icon_button, theme};
+use crate::view::items::item_el;
+use crate::view::options::settings_scrim;
+use crate::view::panel::{panel_col, panel_fill, toggle_col};
+use crate::zoom::{magnify_zoom, scroll_track, track_scroll, wheel_zoom};
+use crate::{State, open_settings};
+use crate::{dialog, mode, source};
+use nagira_i18n::Message;
+use rune::tok::{self, type_};
+use rune::{
+    Cx, El, GrowthSpec, Icon, Label, PopupItem, PopupMenu, ScrollSpec, SelectionMenuContext,
+    Shortcut, Tx, col, el, labels, row, spacer, text,
+};
+
+/// The app view: the toolbar across the top, then the toggle, the optional file panel on the left
+/// and the document area filling the rest, with its own toolbar over a centered page column. A
+/// dialog, when open, covers the window.
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let system_accent = cx.accent();
+    let dark = is_dark(s.settings.theme, cx.system_dark());
+    let t = theme(dark);
+    let link = accent_color(s.settings.accent, dark, system_accent);
+    let scale = s.font_scale();
+    let mut body = row()
+        .key("body")
+        .w_full()
+        .grow(1.0)
+        .child(toggle_col(s, &t));
+    if s.panel_open {
+        body = body.child(panel_col(s, &t, panel_fill(dark)));
+    }
+    let mut root = col()
+        .key("app")
+        .w_full()
+        .h_full()
+        .fill(t.bg)
+        .on_magnify(magnify_zoom)
+        .on_wheel(wheel_zoom)
+        .on_drop_files(drop_open)
+        .child(toolbar(s, &t))
+        .child(body.child(doc_area(s, &t, link, scale)));
+    match &s.dialog {
+        Some(Dialog::Settings) => root = root.child(settings_scrim(s, &t, dark, system_accent)),
+        Some(Dialog::Prompt(prompt)) => {
+            root = root.child(dialog::prompt_scrim(s, prompt, &t, link));
+        }
+        Some(Dialog::Error(failure)) => {
+            root = root.child(dialog::error_scrim(s, failure, &t, link));
+        }
+        None => {}
+    }
+    root
+}
+
+/// The app toolbar across the top of the window. Its icons sit at the right, settings first.
+pub(crate) fn toolbar(s: &State, t: &tok::Theme) -> El {
+    row()
+        .key("toolbar")
+        .w_full()
+        .items_center()
+        .px(PANEL_PAD_X)
+        .py(PANEL_PAD_Y)
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
+        .child(spacer())
+        .child(
+            icon_button(
+                "settings-button",
+                &ICON_SETTINGS,
+                s.localizer.text(Message::Settings),
+                t,
+            )
+            .on_press(open_settings),
+        )
+}
+
+/// The document area: its toolbar over the scrolling page column and the scroll track.
+pub(crate) fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+    col()
+        .key("doc-column")
+        .w_full()
+        .grow(1.0)
+        .h_full()
+        .child(doc_toolbar(s, t))
+        .child(
+            row()
+                .key("doc-row")
+                .grow(1.0)
+                .h_full()
+                .child(
+                    col()
+                        .key("doc-area")
+                        .grow(1.0)
+                        .h_full()
+                        .items_center()
+                        .child(doc_viewport(s, t, link, scale)),
+                )
+                .child(scroll_track(s, t)),
+        )
+}
+
+/// The toolbar of the document area: the mode button, and a note while the document has unsaved
+/// edits.
+pub(crate) fn doc_toolbar(s: &State, t: &tok::Theme) -> El {
+    let unsaved = if s.doc.as_ref().is_some_and(Document::is_dirty) {
+        text(s.localizer.text(Message::UnsavedChanges))
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+    } else {
+        el()
+    };
+    row()
+        .key("doc-toolbar")
+        .w_full()
+        .items_center()
+        .px(PANEL_PAD_X)
+        .py(PANEL_PAD_Y)
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
+        .child(mode::button(s.mode, t, &s.localizer))
+        .child(spacer())
+        .child(unsaved)
+}
+
+/// The scrolling page column, centered and capped at the page width. It holds the rendered items,
+/// or the source editor when the Source Edit mode shows the shown document.
+pub(crate) fn doc_viewport(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+    let content = match (s.mode, &s.doc) {
+        (Mode::Source, Some(doc)) => source::editor(doc, t, scale),
+        _ => rendered_items(s, t, link, scale),
+    };
+    col()
+        .key("doc")
+        .w_full()
+        .max_w(PAGE_WIDTH)
+        .grow(1.0)
+        .shrink()
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .on_scroll_offset_state(track_scroll)
+        .selection_group(true)
+        .selection_menu(doc_menu, doc_menu_pick)
+        .px(PAGE_PAD_X)
+        .py(PAGE_PAD_Y)
+        .child(content)
+}
+
+/// The rendered page's items, built only near the viewport: the rest is spacing that Rune sizes
+/// from the estimate, then the measured heights. A row's key carries the items revision and the
+/// zoom, so a new document or a zoom measures the rows again.
+pub(crate) fn rendered_items(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+    let t = *t;
+    let prefix = format!("{}-{}-", s.items_revision, scale.to_bits());
+    col()
+        .w_full()
+        .growth(GrowthSpec::default())
+        .gap(ITEM_GAP)
+        .virtual_rows_version((s.items_revision, scale.to_bits()))
+        .virtual_rows(
+            s.items.len(),
+            ESTIMATED_ITEM_HEIGHT * scale,
+            move |_: &State, i| Cow::Owned(format!("{prefix}{i}")),
+            move |s: &State, i| item_el(&s.items[i], &t, link, scale),
+        )
+}
+
+/// The pick id of the context menu's Select All item.
+pub(crate) const SELECT_ALL: &str = "select-all";
+
+/// Adds Select All below Rune's Copy item in the menu it opens on the document's text.
+pub(crate) fn doc_menu(_s: &State, _ctx: &SelectionMenuContext, menu: PopupMenu) -> PopupMenu {
+    menu.separator().item(select_all_item())
+}
+
+/// Selects the whole document when Select All is picked. Copy is Rune's own item.
+pub(crate) fn doc_menu_pick(_s: &mut State, id: &str, _ctx: &SelectionMenuContext, tx: &mut Tx) {
+    if id == SELECT_ALL {
+        tx.select_all_text("doc");
+    }
+}
+
+/// The Select All item, with its keyboard shortcut shown beside it.
+pub(crate) fn select_all_item() -> PopupItem {
+    let item = PopupItem::new(SELECT_ALL, labels::label(Label::SelectAll));
+    match "mod+a".parse::<Shortcut>() {
+        Ok(shortcut) => item.key_equivalent(shortcut),
+        Err(_) => item,
+    }
+}
+
+/// Maximum width of the readable page column, in points.
+pub(crate) const PAGE_WIDTH: f32 = 800.0;
+
+/// Page column horizontal padding, in points.
+pub(crate) const PAGE_PAD_X: f32 = 24.0;
+
+/// Page column vertical padding, in points.
+pub(crate) const PAGE_PAD_Y: f32 = 16.0;
+
+/// Vertical gap between display items, in points.
+pub(crate) const ITEM_GAP: f32 = 6.0;
+
+/// Height of an item not drawn yet, in points at the default zoom. Once drawn, its measured height
+/// replaces this estimate, so it only sets the scroll height until the reader gets there.
+pub(crate) const ESTIMATED_ITEM_HEIGHT: f32 = 40.0;
+
+/// Opens the settings: a gear.
+pub(crate) static ICON_SETTINGS: Icon = Icon {
+    name: "nagira-settings",
+    view: 24.0,
+    body: r#"<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2" fill="none"/>"#,
+};

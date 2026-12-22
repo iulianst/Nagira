@@ -1,8 +1,10 @@
 //! Headless tests of the document's modes, the source editor, saving, and the prompts about unsaved
 //! edits and changes on disk.
 
-use super::tests::{click, env, opened, primary, settle};
+use super::tests::helpers::{click, env, opened, primary, settle};
 use super::*;
+use crate::changes::*;
+use crate::dialog::Next;
 use crate::dialog::{Answer, Prompt};
 use nagira_core::open_files;
 use std::fs;

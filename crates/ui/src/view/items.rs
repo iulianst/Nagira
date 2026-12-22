@@ -1,0 +1,252 @@
+//! One display item of the rendered page: a row, a code card or a table.
+
+use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill, table_head_font};
+use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
+use rune::el::{Align, GridTrack};
+use rune::tok::{self};
+use rune::{El, SpanBox, el, text};
+
+/// Paints one display item.
+pub(crate) fn item_el(item: &Item, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+    match item {
+        Item::Row(row) => row_el(row, t, link, scale),
+        Item::Table(table) => table_el(table, t, link, scale),
+    }
+}
+
+/// Paints one display row.
+pub(crate) fn row_el(row: &Row, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+    match row.role {
+        Role::ThematicBreak => el()
+            .w_full()
+            .h(1.0)
+            .fill(t.separator)
+            .pl(row.depth as f32 * INDENT),
+        Role::CodeBlock => code_el(row, t, scale),
+        _ => text(row.text.as_str())
+            .font(font(row.role, scale))
+            .color(t.text)
+            .wrap()
+            .selectable(true)
+            .spans(rune_spans(&row.spans, link))
+            .span_boxes(rune_code_boxes(&row.spans, t))
+            .text_decorations(rune_decorations(&row.spans))
+            .selection_color(selection_fill(t))
+            .pl(row.depth as f32 * INDENT),
+    }
+}
+
+/// Paints a code block in a bordered card whose text wraps inside it.
+pub(crate) fn code_el(row: &Row, t: &tok::Theme, scale: f32) -> El {
+    let card = el()
+        .role("code")
+        .w_full()
+        .fill(t.card)
+        .border(BORDER_WIDTH, t.card_border)
+        .radius(CARD_RADIUS)
+        .clip_rounded(CARD_RADIUS)
+        .px(CODE_PAD_X)
+        .py(CODE_PAD_Y)
+        .child(
+            text(row.text.as_str())
+                .w_full()
+                .font(code_font(scale))
+                .color(t.text)
+                .wrap()
+                .selectable(true)
+                .selection_color(selection_fill(t)),
+        );
+    let indent = row.depth as f32 * INDENT;
+    if indent > 0.0 {
+        el().w_full().pl(indent).child(card)
+    } else {
+        card
+    }
+}
+
+/// Paints a table as a grid with shared columns, grid lines and per-column alignment.
+pub(crate) fn table_el(table: &Table, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+    let columns = table
+        .alignments
+        .len()
+        .max(table.head.len())
+        .max(table.rows.iter().map(Vec::len).max().unwrap_or(0));
+    let wrapper = el().w_full().pl(table.depth as f32 * INDENT);
+    if columns == 0 {
+        return wrapper;
+    }
+    let rows = table.rows.len() + 1;
+    let tracks = vec![GridTrack::auto(); columns];
+    let mut grid = el()
+        .role("table")
+        .w_full()
+        .grid_columns(&tracks)
+        .row_count(rows)
+        .column_count(columns)
+        .fill(t.card)
+        .radius(CARD_RADIUS)
+        .border(BORDER_WIDTH, t.card_border)
+        .clip_rounded(CARD_RADIUS);
+    for row in 0..rows {
+        let header = row == 0;
+        let cells = if header {
+            table.head.as_slice()
+        } else {
+            table.rows.get(row - 1).map_or(&[][..], Vec::as_slice)
+        };
+        for (column, cell) in cells.iter().enumerate() {
+            let slot = CellSlot {
+                column,
+                columns,
+                row,
+                rows,
+                header,
+            };
+            let alignment = table.alignments.get(column).copied().unwrap_or_default();
+            grid = grid.child(cell_el(cell, slot, alignment, t, link, scale));
+        }
+    }
+    wrapper.child(grid)
+}
+
+/// Where one cell sits in the table grid, for accessible indices and grid lines.
+#[derive(Clone, Copy)]
+pub(crate) struct CellSlot {
+    pub(crate) column: usize,
+    pub(crate) columns: usize,
+    pub(crate) row: usize,
+    pub(crate) rows: usize,
+    pub(crate) header: bool,
+}
+
+/// Paints one table cell: text aligned inside its grid column, with grid lines.
+pub(crate) fn cell_el(
+    cell: &Cell,
+    slot: CellSlot,
+    alignment: ColumnAlign,
+    t: &tok::Theme,
+    link: rune::Color,
+    scale: f32,
+) -> El {
+    let font = if slot.header {
+        table_head_font(scale)
+    } else {
+        body_font(scale)
+    };
+    // Border sides run top, right, bottom, left; the container draws the outer frame.
+    let border = [
+        0.0,
+        if slot.column + 1 < slot.columns {
+            BORDER_WIDTH
+        } else {
+            0.0
+        },
+        if slot.row + 1 < slot.rows {
+            BORDER_WIDTH
+        } else {
+            0.0
+        },
+        0.0,
+    ];
+    let style = text(cell.text.as_str())
+        .role(if slot.header { "columnheader" } else { "cell" })
+        .row_index(slot.row + 1)
+        .column_index(slot.column + 1)
+        .font(font)
+        .color(t.text)
+        .wrap()
+        .align(rune_align(alignment))
+        .spans(rune_spans(&cell.spans, link))
+        .span_boxes(rune_code_boxes(&cell.spans, t))
+        .text_decorations(rune_decorations(&cell.spans))
+        .selectable(true)
+        .selection_color(selection_fill(t))
+        .px(CELL_PAD_X)
+        .py(CELL_PAD_Y)
+        .border_sides(border, t.card_border);
+    if slot.header { style.fill(t.bg) } else { style }
+}
+
+/// How much one nesting level indents, in points.
+pub(crate) const INDENT: f32 = 20.0;
+
+/// Table cell horizontal padding, in points.
+pub(crate) const CELL_PAD_X: f32 = 10.0;
+
+/// Table cell vertical padding, in points.
+pub(crate) const CELL_PAD_Y: f32 = 6.0;
+
+/// Code box horizontal padding, in points.
+pub(crate) const CODE_PAD_X: f32 = 12.0;
+
+/// Code box vertical padding, in points.
+pub(crate) const CODE_PAD_Y: f32 = 10.0;
+
+/// Corner radius shared by the table and code boxes, in points.
+pub(crate) const CARD_RADIUS: f32 = 6.0;
+
+/// Inline code chip horizontal padding, in points.
+pub(crate) const INLINE_CODE_PAD_X: f32 = 4.0;
+
+/// Inline code chip vertical padding, in points.
+pub(crate) const INLINE_CODE_PAD_Y: f32 = 1.0;
+
+/// Inline code chip corner radius, in points.
+pub(crate) const INLINE_CODE_RADIUS: f32 = 4.0;
+
+/// Maps a table column's alignment to Rune's horizontal text alignment.
+pub(crate) fn rune_align(alignment: ColumnAlign) -> Align {
+    match alignment {
+        ColumnAlign::Left => Align::Start,
+        ColumnAlign::Center => Align::Center,
+        ColumnAlign::Right => Align::End,
+    }
+}
+
+/// Maps the display spans to Rune's decoration spans.
+pub(crate) fn rune_spans(spans: &[Span], link: rune::Color) -> Vec<rune::Span> {
+    spans
+        .iter()
+        .map(|span| {
+            let mut s = rune::Span::new(span.range.start as usize, span.range.end as usize);
+            s = match span.style {
+                Style::Strong => s.bold(),
+                Style::Emphasis => s.italic(),
+                Style::Code => s.mono(),
+                Style::Link => s.color(link),
+                Style::Strikethrough => s,
+            };
+            s
+        })
+        .collect()
+}
+
+/// Maps inline code spans to padded, bordered chips matching the code block cards.
+pub(crate) fn rune_code_boxes<'a>(
+    spans: &'a [Span],
+    t: &tok::Theme,
+) -> impl Iterator<Item = (std::ops::Range<usize>, SpanBox)> + 'a {
+    let chip = SpanBox::new()
+        .bg(t.card)
+        .border(t.card_border, BORDER_WIDTH)
+        .pad_x(INLINE_CODE_PAD_X, INLINE_CODE_PAD_X)
+        .pad_y(INLINE_CODE_PAD_Y, INLINE_CODE_PAD_Y)
+        .radius(INLINE_CODE_RADIUS);
+    spans
+        .iter()
+        .filter(|span| span.style == Style::Code)
+        .map(move |span| (span.range.start as usize..span.range.end as usize, chip))
+}
+
+/// Maps strikethrough spans to Rune's text decorations.
+pub(crate) fn rune_decorations(spans: &[Span]) -> impl Iterator<Item = rune::TextDecoration> + '_ {
+    spans
+        .iter()
+        .filter(|span| span.style == Style::Strikethrough)
+        .map(|span| {
+            rune::TextDecoration::new(
+                span.range.start as usize..span.range.end as usize,
+                rune::DecorationLine::Strikethrough,
+            )
+        })
+}

@@ -96,7 +96,7 @@ Entry format:
 
 ## File reads, writes and parsing run on the UI thread
 
-- **Where:** `crates/ui/src/lib.rs` (`load_file`, the reload on change) and `crates/ui/src/edits.rs`
+- **Where:** `crates/ui/src/files.rs` (`load_file`, also the reload on change) and `crates/ui/src/edits.rs`
   (`save`, `reload`); parsing in `crates/render`
 - **Severity:** medium
 - **Found:** 2026-12-21
@@ -110,7 +110,7 @@ Entry format:
 
 ## Settings and open files are not saved on Android and iOS
 
-- **Where:** `crates/core/src/lib.rs`, `config_dir`
+- **Where:** `crates/platform/src/lib.rs`, `config_dir`
 - **Severity:** medium
 - **Found:** 2026-12-21
 - **Problem:** the config folder is looked up from `APPDATA`, `HOME` or `XDG_CONFIG_HOME`. Android and iOS
@@ -140,4 +140,16 @@ Entry format:
 - **Problem:** `- [x] done` shows as `• done`, so checked and unchecked tasks look the same in Read.
 - **Reproduce:** open a file holding `- [ ] a` and `- [x] b`.
 - **Suggested fix:** carry the state on the list item and draw it beside the marker.
+
+## Line breaks typed by a mobile keyboard may not take the document's style
+
+- **Where:** `crates/ui/src/source.rs`
+- **Severity:** medium
+- **Found:** 2026-12-22
+- **Problem:** Enter, paste and drop write the document's line ending. A line break that an on-screen
+  keyboard or an input method commits as text, or a custom macOS key binding, does not pass through them
+  and may add a bare LF to a CRLF file. Not observed; no mobile editor build has been tried.
+- **Reproduce:** on Android or iOS, type a line break in a CRLF file in Source Edit and save.
+- **Suggested fix:** repair inserted bare LFs after input of those causes, as `Document::repair_drop` does
+  after a drop.
 
