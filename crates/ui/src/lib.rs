@@ -230,6 +230,15 @@ impl State {
         self.items_revision += 1;
     }
 
+    /// Replaces the shown document with a newer reading of the same file, keeping the caret.
+    fn reload_shown(&mut self, loaded: Loaded) {
+        let earlier = self.doc.take();
+        self.show_loaded(loaded);
+        if let (Some(doc), Some(earlier)) = (self.doc.as_mut(), earlier) {
+            doc.keep_caret(&earlier);
+        }
+    }
+
     /// Makes `files[index]` the shown document if it can be read, and reports whether it was. A
     /// file that is gone is marked missing; the shown document stays as it was.
     fn show_index(&mut self, index: usize) -> bool {
@@ -607,6 +616,9 @@ fn set_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
 pub fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.dialog.is_some() {
         return false;
+    }
+    if s.mode == Mode::Source && source::editor_key(s, ev, tx) {
+        return true;
     }
     if edits::is_save_key(ev, tx) {
         edits::save(s);

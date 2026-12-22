@@ -54,7 +54,7 @@ fn reload(s: &mut State) {
         return;
     };
     match crate::load_file(&path) {
-        Ok(loaded) => s.show_loaded(loaded),
+        Ok(loaded) => s.reload_shown(loaded),
         Err(err) => eprintln!("nagira: {err}"),
     }
 }
@@ -128,7 +128,7 @@ pub fn apply_disk(s: &mut State, loaded: Loaded) -> bool {
             true
         }
         _ => {
-            s.show_loaded(loaded);
+            s.reload_shown(loaded);
             true
         }
     }

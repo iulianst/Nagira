@@ -25,12 +25,30 @@ pub struct Document {
 impl Document {
     /// A document holding `text`, as the file holds it, with or without its BOM.
     pub fn from_text(text: &str, has_bom: bool) -> Self {
+        let mut edit = TextEdit::new(text);
+        edit.set_caret(0);
         Self {
-            edit: TextEdit::new(text),
+            edit,
             saved: text.to_owned(),
             has_bom,
             ending: newline::dominant(text),
         }
+    }
+
+    /// Puts the caret where `earlier` had it, or as near as this text allows. A reload of the same
+    /// file keeps the reader's place.
+    pub fn keep_caret(&mut self, earlier: &Document) {
+        let (_, mut caret) = earlier.edit.range();
+        caret = caret.min(self.edit.text.len());
+        while !self.edit.text.is_char_boundary(caret) {
+            caret -= 1;
+        }
+        self.edit.set_caret(caret);
+    }
+
+    /// Whether the document's new line breaks are CRLF.
+    pub fn uses_crlf(&self) -> bool {
+        self.ending == LineEnding::Crlf
     }
 
     /// The editor's text, without the BOM.

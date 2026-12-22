@@ -340,3 +340,79 @@ fn the_echo_of_a_save_changes_nothing() {
     assert_eq!(rt.state.dialog, None);
     assert_eq!(text_of(&rt), "# A\nx");
 }
+
+/// Where the editor's text lies, as `[x, y, width, height]`.
+fn editor_rect(rt: &Runtime<State>) -> [f32; 4] {
+    rt.elements()
+        .iter()
+        .find(|e| e.key.as_deref() == Some(source::EDITOR_KEY))
+        .expect("the editor is drawn")
+        .rect
+}
+
+#[test]
+fn dragging_a_selection_leaves_crlf_line_breaks_alone() {
+    let text = "first\r\nsecond\r\nthird\r\n";
+    let path = scratch_file("drag", text.as_bytes());
+    let mut rt = editing(&path, None);
+    rt.update(|s, _| {
+        s.doc
+            .as_mut()
+            .expect("a document")
+            .edit
+            .set_selection(0, 15);
+    });
+    settle(&mut rt);
+    let [x, y, _, h] = editor_rect(&rt);
+    rt.pointer_down(x + 12.0, y + h / 8.0);
+    rt.frame(0.5);
+    for step in 1..=4 {
+        rt.pointer_move(x + 12.0, y + h * (0.125 + 0.2 * step as f32));
+        rt.frame(1.0 / 60.0);
+    }
+    rt.pointer_up(x + 12.0, y + h * 0.925);
+    settle(&mut rt);
+    assert_eq!(text_of(&rt), text);
+}
+
+#[test]
+fn pasting_something_without_text_keeps_the_selection() {
+    let path = scratch_file("paste-empty", b"keep me");
+    let mut rt = editing(&path, None);
+    doc_mut(&mut rt).edit.set_selection(0, 7);
+    let files_only = rune::ClipboardContent::new("").with_files([path.clone()]);
+    assert!(!files_only.has_plain());
+    rt.paste_content(files_only);
+    settle(&mut rt);
+    assert_eq!(text_of(&rt), "keep me");
+}
+
+#[test]
+fn source_edit_opens_at_the_top_and_a_reload_keeps_the_caret() {
+    let path = scratch_file("caret", b"one\ntwo\n");
+    let mut rt = editing(&path, None);
+    assert_eq!(doc(&rt).edit.range(), (0, 0));
+    doc_mut(&mut rt).edit.set_caret(5);
+    fs::write(&path, "one\ntwo\nthree\n").expect("write");
+    rt.state
+        .changes
+        .lock()
+        .expect("lock")
+        .replace(disk_change(&path));
+    assert!(poll_changes(&mut rt));
+    assert_eq!(doc(&rt).edit.range(), (5, 5));
+}
+
+#[test]
+fn tab_types_a_tab_in_the_editor() {
+    let path = scratch_file("tab", b"item");
+    let mut rt = editing(&path, Some(0));
+    press(
+        &mut rt,
+        KeyEvent {
+            key: Key::Tab,
+            mods: Mods::default(),
+        },
+    );
+    assert_eq!(text_of(&rt), "\titem");
+}
