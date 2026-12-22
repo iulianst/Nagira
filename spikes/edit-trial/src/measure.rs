@@ -60,10 +60,8 @@ fn measure(source: &str, others: Others) {
         .iter()
         .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("block-")))
         .count();
-    let window = rt.state.window();
-    println!("  mounted: {mounted} fields, window {window:?}");
-    assert!(window.start > 0, "the page scrolled");
-    assert_eq!(mounted, window.len() + 1, "the window and the active block");
+    println!("  mounted: {mounted} fields");
+    assert!(mounted < 100, "only the blocks near the view");
 
     rt.update(|_, tx| tx.scroll_to_y(PAGE_KEY, 0.0));
     rt.frame(1.0);

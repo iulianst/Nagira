@@ -105,12 +105,17 @@ fn it_survives_being_scrolled_out_of_view() {
     rt.update(|_, tx| tx.scroll_to_y(PAGE_KEY, 8000.0));
     settle(&mut rt);
     settle(&mut rt);
-    assert!(rt.state.window().start > 100, "{:?}", rt.state.window());
+    let far = mounted(&rt);
+    assert!(
+        !far.contains(&1),
+        "Rune keeps the field without drawing it: {far:?}"
+    );
+    assert!(far.iter().any(|&id| id > 100), "{far:?}");
     assert_eq!(preedit(&rt).as_deref(), Some("にほ"));
     // The next key of the composition brings the field back into view, as typing does.
     compose(&mut rt, "にほん");
     settle(&mut rt);
-    println!("window after the next key: {:?}", rt.state.window());
+    assert!(field_rect(&rt, 1)[1] >= 0.0, "the field is in view again");
     commit(&mut rt, "日本");
     assert_eq!(rt.state.source(), source.replacen("two", "two日本", 1));
 }
@@ -218,4 +223,19 @@ fn deleting_the_selection_first_and_composing_after_works_too() {
             "active {active}"
         );
     }
+}
+
+#[test]
+fn typing_goes_on_after_the_block_is_scrolled_out_of_view() {
+    let source = format!("one\n\ntwo\n\n{}", "more\n\n".repeat(400));
+    let mut rt = open(&source, Others::ReadOnly);
+    put_caret(&mut rt, 1, 3);
+    rt.update(|_, tx| tx.scroll_to_y(PAGE_KEY, 8000.0));
+    settle(&mut rt);
+    settle(&mut rt);
+    assert!(!mounted(&rt).contains(&1));
+    press(&mut rt, rune::Key::Text("X".into()));
+    settle(&mut rt);
+    assert_eq!(rt.state.source(), source.replacen("two", "twoX", 1));
+    assert!(field_rect(&rt, 1)[1] >= 0.0, "the field is in view again");
 }

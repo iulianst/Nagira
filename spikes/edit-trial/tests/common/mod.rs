@@ -86,6 +86,14 @@ pub fn ink(pixels: &[u8]) -> usize {
     pixels.chunks(4).filter(|p| *p != &pixels[..4]).count()
 }
 
+/// The ids of the mounted blocks, in the order drawn.
+pub fn mounted(rt: &Runtime<Page>) -> Vec<u64> {
+    rt.elements()
+        .iter()
+        .filter_map(|e| e.key.as_deref()?.strip_prefix("block-")?.parse().ok())
+        .collect()
+}
+
 pub fn field_rect(rt: &Runtime<Page>, id: u64) -> [f32; 4] {
     let key = field_key(id);
     rt.elements()

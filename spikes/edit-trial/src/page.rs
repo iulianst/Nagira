@@ -1,10 +1,10 @@
 //! The page: a windowed column of blocks in which only the block with the caret is writable.
 
-use std::ops::Range;
+use std::borrow::Cow;
 
 use live_preview_spike::add_widgets;
 use rune::tok::{self, Theme};
-use rune::{Cx, El, ScrollPos, ScrollSpec, TextStyle, Tx, col, edit_access_opt, el, text_input};
+use rune::{Cx, El, GrowthSpec, ScrollSpec, TextStyle, Tx, col, edit_access_opt, el, text_input};
 use rune::{Key, KeyEvent};
 use rune_markdown::{Event, Options, Parser};
 
@@ -15,12 +15,8 @@ pub const PAGE_KEY: &str = "page";
 const PAGE_PAD: f32 = 24.0;
 /// The space between blocks, in points.
 const GAP: f32 = 12.0;
-/// A block's estimated height is its line count times this, in points.
-const LINE_HEIGHT: f32 = 24.0;
-/// Blocks mounted beyond each edge of the viewport, in viewport heights.
-const OVERSCAN: f32 = 1.0;
-/// The viewport height before the first scroll reports the real one.
-const INITIAL_VIEWPORT_H: f32 = 700.0;
+/// The height of a block not drawn yet, in points. Its measured height then replaces this.
+const ESTIMATED_HEIGHT: f32 = 40.0;
 
 /// How the blocks without the caret are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,8 +48,6 @@ pub struct Page {
     /// The block that gets focus back once its composition is written.
     returning: Option<u64>,
     next_id: u64,
-    scroll_y: f32,
-    viewport_h: f32,
 }
 
 impl Page {
@@ -67,8 +61,6 @@ impl Page {
             committed: None,
             returning: None,
             next_id: 0,
-            scroll_y: 0.0,
-            viewport_h: INITIAL_VIEWPORT_H,
         };
         let mut bounds = vec![0];
         bounds.extend(block_starts(source).into_iter().filter(|&at| at > 0));
@@ -150,40 +142,6 @@ impl Page {
             keep
         });
     }
-
-    fn heights(&self) -> impl Iterator<Item = f32> + '_ {
-        self.blocks.iter().map(|b| {
-            let lines = b.text.body().matches('\n').count() + 1;
-            lines as f32 * LINE_HEIGHT + GAP
-        })
-    }
-
-    #[must_use]
-    pub fn height_of(&self, blocks: Range<usize>) -> f32 {
-        self.heights().skip(blocks.start).take(blocks.len()).sum()
-    }
-
-    /// The blocks to mount for the scroll position. The active block is mounted besides.
-    #[must_use]
-    pub fn window(&self) -> Range<usize> {
-        let top = self.scroll_y - OVERSCAN * self.viewport_h;
-        let bottom = self.scroll_y + (1.0 + OVERSCAN) * self.viewport_h;
-        let mut first = None;
-        let mut end = self.blocks.len();
-        let mut at = 0.0;
-        for (index, height) in self.heights().enumerate() {
-            if first.is_none() && at + height > top {
-                first = Some(index);
-            }
-            if at >= bottom {
-                end = index;
-                break;
-            }
-            at += height;
-        }
-        let first = first.unwrap_or(self.blocks.len());
-        first..end.max(first)
-    }
 }
 
 fn block_starts(source: &str) -> Vec<usize> {
@@ -206,28 +164,17 @@ fn block_starts(source: &str) -> Vec<usize> {
     starts
 }
 
+/// The page. Rune mounts the rows near the view and measures them. A field with the focus goes on
+/// working when its row is out of view.
+#[must_use]
 pub fn view(page: &Page, _: &mut Cx<Page>) -> El {
     let t = tok::theme(false);
-    let window = page.window();
-    let active = page
-        .active
-        .and_then(|id| page.index_of(id))
-        .filter(|index| !window.contains(index));
-    let mut mounted: Vec<usize> = window.collect();
-    if let Some(active) = active {
-        mounted.push(active);
-        mounted.sort_unstable();
-    }
-    let mut children = Vec::with_capacity(mounted.len() * 2 + 1);
-    let mut next = 0;
-    for index in mounted {
-        if index > next {
-            children.push(spacer(page.height_of(next..index)));
-        }
-        children.push(field(page, &page.blocks[index], &t));
-        next = index + 1;
-    }
-    children.push(spacer(page.height_of(next..page.blocks.len())));
+    let rows = col().w_full().growth(GrowthSpec::default()).virtual_rows(
+        page.blocks.len(),
+        ESTIMATED_HEIGHT,
+        |page: &Page, i| Cow::Owned(row_key(page.blocks[i].id)),
+        move |page: &Page, i| field(page, &page.blocks[i], &t),
+    );
     col()
         .key(PAGE_KEY)
         .w_full()
@@ -237,21 +184,13 @@ pub fn view(page: &Page, _: &mut Cx<Page>) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .on_scroll_offset_state(track_scroll)
-        .children(children)
+        .child(rows)
 }
 
-fn spacer(height: f32) -> El {
-    el().w_full().h(height)
-}
-
-fn track_scroll(page: &mut Page, pos: ScrollPos, tx: &mut Tx) {
-    let before = page.window();
-    page.scroll_y = pos.offset[1];
-    page.viewport_h = pos.viewport[1];
-    if page.window() == before {
-        tx.live_only();
-    }
+/// The key of a block's row.
+#[must_use]
+pub fn row_key(id: u64) -> String {
+    format!("row-{id}")
 }
 
 /// The key of a block's field.
@@ -307,8 +246,8 @@ fn field(page: &Page, block: &Block, t: &Theme) -> El {
         .read_only(!writable)
         .selectable(!writable && page.others == Others::Selectable);
     col()
-        .key(format!("row-{id}"))
+        .key(row_key(id))
         .w_full()
         .child(add_widgets(field, &block.text.overlay, t))
-        .child(spacer(GAP))
+        .child(el().w_full().h(GAP))
 }

@@ -18,8 +18,7 @@ fn read_only_fields_draw_as_writable_ones() {
         let expected = pixels(&mut writable);
         assert!(ink(&expected) > 5000, "something is drawn");
         let mut rt = open(source, Others::ReadOnly);
-        for id in rt.state.window() {
-            let id = id as u64;
+        for id in mounted(&rt) {
             assert_eq!(field_rect(&rt, id), field_rect(&writable, id), "{id}");
         }
         assert_eq!(difference(&pixels(&mut rt), &expected), None);
@@ -48,8 +47,7 @@ fn nothing_moves_when_a_block_becomes_writable() {
 fn selectable_fields_are_not_the_same_as_fields() {
     let writable = open(SAMPLE, Others::Writable);
     let mut rt = open(SAMPLE, Others::Selectable);
-    for id in rt.state.window() {
-        let id = id as u64;
+    for id in mounted(&rt) {
         let (a, b) = (field_rect(&writable, id), field_rect(&rt, id));
         if a[3] != b[3] {
             println!(

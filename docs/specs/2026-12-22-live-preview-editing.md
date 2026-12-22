@@ -81,8 +81,8 @@ A long block is cut into pieces, so that its fields stay small:
   (first, middle or last). Formatting takes the context together with the text.
 
 Each block has a `BlockId` that keys its field. Splitting again keeps the id of every block it does not change,
-and the block with the caret keeps its id and its field. The block with the caret stays mounted when it is
-scrolled out of view, so typing, copying and a composition go on working.
+and the block with the caret keeps its id and its field. Rune keeps the field with the focus
+working when it is scrolled out of view, so typing, copying and a composition go on.
 
 ### Blank lines
 
@@ -149,16 +149,24 @@ would let someone delete it without knowing.
 - **Shift+Enter** writes a hard break, since a plain line break would show as a space. It uses the form the
   document already uses nearby, two spaces or `\`, and otherwise `\`, which can be seen in the source. In a code
   block it is the same as Enter.
-- **Backspace at the start** of a heading, list item or quote removes its marker, going out one level. Blank
-  lines are added where the text would otherwise run into its neighbour. At the start of a paragraph it deletes
-  the line breaks before it, which joins it to the block above.
+- **Backspace at the start** of a list item removes its bullet, number or box, and the item becomes a paragraph. A
+  second Backspace joins its text to the end of the item above, if there is one. An empty item is gone then.
+  In a nested item the paragraph belongs to the item it was nested in. On a heading it removes the marker, and
+  in a quote it goes out one level. Blank lines are added where the text would otherwise run into its
+  neighbour. At the start of any other paragraph it deletes the line breaks before it, which joins it to the
+  block above.
+- **Tab and Shift+Tab** change the indent and never move the focus. In a list, Tab nests the item under the one
+  above it, with everything nested in it, and Shift+Tab takes it out one level. The first item of a list cannot
+  be nested. In a code block they add or remove one indent at the start of the line. Elsewhere they do nothing,
+  since Markdown has no indent for a paragraph.
 - **Delete at the end** of a block joins the text of the next one to it, without that block's marker.
 - Enter and paste use the document's line ending. Dropped text does too, but text moved or copied within the
   document keeps its own line endings. Both are as in Source Edit.
 - A click places the caret at the character under the pointer (`Tx::text_at_in`).
-- Right and Down at the end of a block go to the next block, and at the end of the document do nothing. The field
-  must not get them there: at the end of a quote or code block Rune adds a line to the text. No key that only
-  moves the caret may change the document.
+- The arrow keys go on into the next or previous block: Right and Down at the end or on the last line of a block,
+  Left and Up at the start or on the first line. Up and Down keep the caret's place across the page. At the ends
+  of the document they do nothing. The field must not get them there: at the end of a quote or code block Rune
+  adds a line to the text. No key that only moves the caret may change the document.
 
 ### Input methods
 
@@ -243,9 +251,10 @@ Overlay and windowing start from the spike code; the spikes themselves stay as t
 
 ### Large documents
 
-Only blocks near the viewport are mounted, as in [the trial](../spikes/2026-12-21-block-fields.md). Block
-heights are estimated until a block has been laid out, then remembered, so that content does not jump while
-scrolling. Only mounted blocks keep what is derived from their text; the others keep a range and a height.
+Only blocks near the viewport are mounted. As in Read mode, Rune does it (`El::virtual_rows`): it measures each
+block it lays out and keeps the content in place. A window of our own with estimated heights left the bottom of
+the page blank ([the trial](../spikes/2026-12-22-live-preview-trial.md)). Only mounted blocks keep what is
+derived from their text; the others keep a range.
 
 After an edit, blocks are split again from one whole top-level block before the first one touched. An edit
 can join a block to the one above: without its `#`, a heading right under a paragraph becomes part of it.
@@ -287,7 +296,7 @@ done, so nobody meets it without undo, input methods or a selection across block
 1. **Groundwork**, no change on screen: inline byte ranges, block ranges with their context, the overlay in
    `nagira-render`, and line endings set by each edit instead of on save.
 2. **Writing:** the formatted page, click to place the caret, typing, the rules for hidden syntax, input methods
-   inside a block, Enter, Backspace, arrows, save.
+   inside a block, Enter, Backspace, Tab, arrows from block to block, save.
 3. **Undo and redo** across the document, shared with Source Edit, with their buttons and step list.
 4. **Selection across blocks** and everything that acts on it, input methods included. Menus on Linux. Then Edit
    mode can be chosen.

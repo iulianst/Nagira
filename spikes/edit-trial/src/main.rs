@@ -197,6 +197,7 @@ mod tests {
         }
         rt.settle_all();
         rt.frame(0.1);
-        assert!(rt.state.window().start > 0, "{:?}", rt.state.window());
+        let top = rt.find("block-0").map(|(_, y)| y);
+        assert!(top.is_none_or(|y| y < 0.0), "scrolled: {top:?}");
     }
 }
