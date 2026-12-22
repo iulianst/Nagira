@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 14
+Next number: 21
 
 Entry format:
 
@@ -210,3 +210,15 @@ Entry format:
 - **Reproduce:** run the Android app on the emulator in light mode and scroll to a link.
 - **Suggested fix:** darken or lighten the accent until it contrasts with the page, or use the app's own colour
   when it does not.
+
+## 20. Pop-up menus probably do not open on Linux
+
+- **Where:** `crates/ui/src/mode.rs`, `crates/ui/src/view/panel.rs`, `crates/ui/src/view.rs` (menus)
+- **Severity:** medium
+- **Found:** 2026-12-22
+- **Problem:** the pinned Rune commit has native pop-up menus only on macOS and Windows. Elsewhere an app
+  has to draw them itself (`App::on_popup_menu`), and Nagira does not. So on Linux the mode menu, the file
+  list's menu and the menu on the document's text should not appear. Found by reading Rune's source; not
+  tried on a Linux machine.
+- **Reproduce:** run on Linux and press the mode button.
+- **Suggested fix:** draw the menus in the window with `App::on_popup_menu`.
