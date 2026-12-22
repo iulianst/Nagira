@@ -110,11 +110,12 @@ fn the_mode_shortcuts_choose_read_and_source_and_leave_the_unbuilt_edit_mode_alo
     assert_eq!(rt.state.mode, Mode::Source);
     press(&mut rt, primary_shift('3'));
     rt.frame(0.0);
-    assert_eq!(
-        rt.state.mode,
-        Mode::Source,
-        "Edit (WYSIWYG) is not built yet"
-    );
+    let expected = if cfg!(feature = "edit-mode") {
+        Mode::Edit
+    } else {
+        Mode::Source
+    };
+    assert_eq!(rt.state.mode, expected, "Edit (WYSIWYG) is not finished");
     press(&mut rt, primary_shift('1'));
     rt.frame(0.0);
     assert_eq!(rt.state.mode, Mode::Read);
@@ -140,7 +141,7 @@ fn the_mode_menu_checks_the_current_mode_and_greys_out_edit() {
         [
             ("mode-read", true, true),
             ("mode-source", false, true),
-            ("mode-edit", false, false),
+            ("mode-edit", false, cfg!(feature = "edit-mode")),
         ]
     );
     rt.resolve_popup(Some("mode-source"))

@@ -77,6 +77,7 @@ pub(crate) fn picked(
         Ok(loaded) => {
             // No `Document`: with no path there is nothing to edit or save.
             s.doc = None;
+            s.page = None;
             s.mode = Mode::Read;
             s.items = loaded.items;
             s.items_revision += 1;

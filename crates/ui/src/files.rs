@@ -88,6 +88,7 @@ impl State {
         self.doc = Some(Document::from_text(&loaded.text, loaded.has_bom));
         self.items = loaded.items;
         self.items_revision += 1;
+        self.open_page();
     }
 
     /// Shows that `what` could not be done. A dialog that is open, an earlier failure included,
@@ -107,10 +108,14 @@ impl State {
 
     /// Replaces the shown document with a newer reading of the same file, keeping the caret.
     pub(crate) fn reload_shown(&mut self, loaded: Loaded) {
-        let earlier = self.doc.take();
+        let mut earlier = self.doc.take();
+        if let (Some(page), Some(earlier)) = (&self.page, &mut earlier) {
+            earlier.edit.set_caret(page.caret() as usize);
+        }
         self.show_loaded(loaded);
         if let (Some(doc), Some(earlier)) = (self.doc.as_mut(), earlier) {
             doc.keep_caret(&earlier);
+            self.open_page();
         }
     }
 
@@ -413,6 +418,7 @@ pub(crate) fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
     if was_active {
         s.active = None;
         s.doc = None;
+        s.page = None;
         s.items.clear();
         watch_shown(s);
         tx.set_title(window_title(s));

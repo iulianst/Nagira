@@ -38,8 +38,26 @@ pub(crate) fn row_el(row: &Row, t: &tok::Theme, link: rune::Color, scale: f32) -
 
 /// Paints a code block in a bordered card whose text wraps inside it.
 pub(crate) fn code_el(row: &Row, t: &tok::Theme, scale: f32) -> El {
-    let card = el()
-        .role("code")
+    let card = code_card(t).child(
+        text(row.text.as_str())
+            .w_full()
+            .font(code_font(scale))
+            .color(t.text)
+            .wrap()
+            .selectable(true)
+            .selection_color(selection_fill(t)),
+    );
+    let indent = row.depth as f32 * INDENT;
+    if indent > 0.0 {
+        el().w_full().pl(indent).child(card)
+    } else {
+        card
+    }
+}
+
+/// The bordered card of a code block.
+pub(crate) fn code_card(t: &tok::Theme) -> El {
+    el().role("code")
         .w_full()
         .fill(t.card)
         .border(BORDER_WIDTH, t.card_border)
@@ -47,21 +65,6 @@ pub(crate) fn code_el(row: &Row, t: &tok::Theme, scale: f32) -> El {
         .clip_rounded(CARD_RADIUS)
         .px(CODE_PAD_X)
         .py(CODE_PAD_Y)
-        .child(
-            text(row.text.as_str())
-                .w_full()
-                .font(code_font(scale))
-                .color(t.text)
-                .wrap()
-                .selectable(true)
-                .selection_color(selection_fill(t)),
-        );
-    let indent = row.depth as f32 * INDENT;
-    if indent > 0.0 {
-        el().w_full().pl(indent).child(card)
-    } else {
-        card
-    }
 }
 
 /// Paints a table as a grid with shared columns, grid lines and per-column alignment.

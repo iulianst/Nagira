@@ -284,3 +284,61 @@ mod properties {
         }
     }
 }
+
+#[test]
+fn a_replacement_is_written_as_it_is() {
+    let mut doc = Document::from_text("a\r\nb\nc\rd", false);
+    let made = Replacement {
+        range: ByteRange::new(3, 4),
+        text: "x\ny\r\nz\rw".to_owned(),
+    };
+    assert_eq!(doc.replace(made.clone()), Some(made));
+    assert_eq!(doc.text(), "a\r\nx\ny\r\nz\rw\nc\rd");
+    let outside = Replacement {
+        range: ByteRange::new(3, 99),
+        text: String::new(),
+    };
+    assert_eq!(doc.replace(outside), None);
+}
+
+#[test]
+fn a_replacement_joins_no_line_breaks() {
+    let mut doc = Document::from_text("a\rx\nb", false);
+    let made = Replacement {
+        range: ByteRange::new(2, 3),
+        text: String::new(),
+    };
+    let made = doc.replace(made).expect("it fits");
+    assert_eq!(made.apply("a\rx\nb").as_deref(), Some(doc.text()));
+    assert!(!doc.text().contains("\r\n") || doc.text().matches(['\r', '\n']).count() > 2);
+}
+
+#[test]
+fn a_replacement_marks_the_document_unsaved() {
+    let mut doc = Document::from_text("ab", true);
+    assert!(!doc.is_dirty());
+    let made = Replacement {
+        range: ByteRange::new(1, 1),
+        text: "x".to_owned(),
+    };
+    doc.replace(made);
+    assert!(doc.is_dirty());
+    assert_eq!(doc.start_save().text, "axb");
+}
+
+#[test]
+fn a_replacement_is_one_undo_step_in_source_edit() {
+    let mut doc = Document::from_text("one\r\ntwo", false);
+    for (start, end, text) in [(3, 5, "\r\n\r\n"), (0, 1, "O")] {
+        let range = ByteRange::new(start, end);
+        doc.replace(Replacement {
+            range,
+            text: text.to_owned(),
+        });
+    }
+    assert_eq!(doc.text(), "One\r\n\r\ntwo");
+    doc.edit.undo();
+    assert_eq!(doc.text(), "one\r\n\r\ntwo");
+    doc.edit.undo();
+    assert_eq!(doc.text(), "one\r\ntwo");
+}

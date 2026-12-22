@@ -17,7 +17,7 @@ use crate::view::options::settings_scrim;
 use crate::view::panel::{ICON_OPEN, panel_col, panel_fill, toggle_col};
 use crate::zoom::{magnify_zoom, scroll_track, track_scroll, wheel_zoom};
 use crate::{State, open_settings};
-use crate::{dialog, mode, picker, source};
+use crate::{dialog, mode, page, picker, source};
 use nagira_i18n::Message;
 use rune::tok::{self, type_};
 use rune::{
@@ -164,6 +164,10 @@ pub(crate) fn doc_toolbar(s: &State, t: &tok::Theme) -> El {
 pub(crate) fn doc_viewport(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
     let content = match (s.mode, &s.doc) {
         (Mode::Source, Some(doc)) => source::editor(doc, t, scale),
+        (Mode::Edit, Some(_)) => match &s.page {
+            Some(page) => page::draw::page_el(s, page, t, link, scale),
+            None => el(),
+        },
         _ => rendered_items(s, t, link, scale),
     };
     col()

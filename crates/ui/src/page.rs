@@ -1,0 +1,407 @@
+//! The page of Edit mode: the shown document cut into pieces, each drawn as a field, and the caret.
+//! Only the piece with the caret is writable. The text itself is the document's.
+
+pub(crate) mod draw;
+
+use nagira_core::newline::LineEnding;
+use nagira_core::replacement::is_inside_crlf;
+use nagira_core::{BlockId, ByteRange, Replacement};
+use nagira_markdown::edit::Spot;
+use nagira_markdown::{Piece, PieceKind, Place, Split, split};
+use nagira_render::{Field, UnitKind, field, image_text};
+use rune::TextEdit;
+
+/// The pieces of the shown document, and where the caret is.
+#[derive(Clone, Debug)]
+pub(crate) struct Page {
+    split: Split,
+    /// The id of each piece.
+    ids: Vec<BlockId>,
+    /// The id made last.
+    last_id: BlockId,
+    active: Active,
+    /// Counts the changes of what the rows are, so that Rune asks for their keys again.
+    revision: u64,
+}
+
+/// The field with the caret.
+#[derive(Clone, Debug)]
+struct Active {
+    id: BlockId,
+    place: Where,
+    /// The caret in the document. The field cannot say on which side of hidden text it is.
+    caret: u32,
+    /// The caret of the field when `caret` was set. Rune moves the one of the field by itself.
+    placed: usize,
+    /// Where in the document the text of the field starts.
+    start: u32,
+    field: Field,
+    edit: TextEdit,
+}
+
+/// What the caret is in.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Where {
+    /// The text of a piece.
+    Piece(usize),
+    /// What follows the opening fence of code.
+    Language(usize),
+    /// A piece, at a place its field does not show. The caret is in a row below it.
+    After(usize),
+    /// A row in blank lines.
+    Row,
+    /// The row after the last block, where nothing is written yet.
+    End,
+}
+
+/// What a row of the page is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Slot {
+    Piece(usize),
+    /// The empty row with the caret.
+    Row,
+}
+
+impl Page {
+    /// The page of `text`, with the caret at `caret`.
+    pub(crate) fn new(text: &str, caret: u32) -> Self {
+        let split = split(text);
+        let mut last_id = BlockId::default();
+        let ids = split.pieces.iter().map(|_| fresh(&mut last_id)).collect();
+        let mut page = Self {
+            split,
+            ids,
+            last_id,
+            active: Active {
+                id: fresh(&mut last_id),
+                place: Where::Row,
+                caret: 0,
+                placed: 0,
+                start: 0,
+                field: empty_field(),
+                edit: TextEdit::new(""),
+            },
+            revision: 0,
+        };
+        page.last_id = last_id;
+        page.set_caret(text, caret);
+        page
+    }
+
+    /// Takes over an edit of the document, whose text is now `text`, and puts the caret at `caret`. The
+    /// field with the caret stays the one with the caret.
+    pub(crate) fn update(&mut self, text: &str, made: &Replacement, caret: u32) {
+        let change = self.split.update(text, made);
+        let mut gone = self.ids[change.removed.clone()].to_vec();
+        gone.reverse();
+        let last_id = &mut self.last_id;
+        let new: Vec<_> = (0..change.added)
+            .map(|_| gone.pop().unwrap_or_else(|| fresh(last_id)))
+            .collect();
+        self.ids.splice(change.removed, new);
+        let place = self.place_of(text, caret);
+        let id = self.active.id;
+        let holder = self.ids.iter().position(|other| *other == id);
+        let piece = place.field_piece();
+        if holder != piece {
+            if let Some(holder) = holder {
+                self.ids[holder] = fresh(&mut self.last_id);
+            }
+            if let Some(piece) = piece {
+                self.ids[piece] = id;
+            }
+        }
+        self.revision += 1;
+        self.activate(text, id, place, caret);
+    }
+
+    /// Puts the caret at `caret`, or beside it where it cannot be.
+    pub(crate) fn set_caret(&mut self, text: &str, caret: u32) {
+        let mut at = (caret as usize).min(text.len());
+        while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        if is_inside_crlf(text, at) {
+            at += 1;
+        }
+        let place = self.place_of(text, at as u32);
+        let caret = match place {
+            // Between the lines of a table, text would go where it is not seen.
+            Where::After(piece) => {
+                let at = self.spot(text, piece);
+                at.map_or(caret, |at| at.block_end() as u32)
+            }
+            _ => at as u32,
+        };
+        self.go_to(text, place, caret);
+    }
+
+    /// Puts the caret in the row after the last block, or at the end of the text if it can go on there.
+    pub(crate) fn set_caret_at_end(&mut self, text: &str) {
+        let Some(last) = self.split.pieces.len().checked_sub(1) else {
+            self.set_caret(text, self.active.caret);
+            return;
+        };
+        let piece = &self.split.pieces[last];
+        let is_closed = match piece.kind {
+            PieceKind::Code(Some(fence)) => fence.closed,
+            PieceKind::Html | PieceKind::Table | PieceKind::Rule => true,
+            _ => !self.has_field(text, last),
+        };
+        if is_closed {
+            self.go_to(text, Where::End, text.len() as u32);
+        } else {
+            self.set_caret(text, piece.content.end);
+        }
+    }
+
+    /// The caret's place in the document.
+    pub(crate) fn caret(&self) -> u32 {
+        let Active {
+            caret,
+            placed,
+            start,
+            edit,
+            ..
+        } = &self.active;
+        let shown = edit.range().1;
+        if self.active.place.field_piece().is_none() || shown == *placed {
+            *caret
+        } else {
+            start + shown as u32
+        }
+    }
+
+    /// Gives the keyboard to the field with the caret.
+    pub(crate) fn take_focus(&mut self) {
+        self.active.edit.focused = true;
+    }
+
+    /// Where in the document the text of a piece's field starts.
+    fn field_start(&self, id: BlockId) -> Option<u32> {
+        let piece = self.ids.iter().position(|other| *other == id)?;
+        let is_active = self.active.place.field_piece() == Some(piece);
+        Some(if is_active {
+            self.active.start
+        } else {
+            self.split.pieces[piece].content.start
+        })
+    }
+
+    /// The field with the caret, which Rune edits.
+    pub(crate) fn edit_mut(&mut self, id: BlockId) -> Option<&mut TextEdit> {
+        (self.active.id == id).then_some(&mut self.active.edit)
+    }
+
+    /// A move of the caret, which changes no id.
+    fn go_to(&mut self, text: &str, place: Where, caret: u32) {
+        let id = match place.field_piece() {
+            Some(piece) => self.ids[piece],
+            None if self.active.place.field_piece().is_none() => self.active.id,
+            None => fresh(&mut self.last_id),
+        };
+        self.activate(text, id, place, caret);
+    }
+
+    fn activate(&mut self, text: &str, id: BlockId, place: Where, caret: u32) {
+        let row = self.row_index(text);
+        let focused = self.active.edit.focused;
+        let (start, field) = self.field_at(text, place);
+        let caret = match place {
+            Where::Piece(_) | Where::Language(_) => {
+                caret.clamp(start, start + field.text.len() as u32)
+            }
+            _ => caret,
+        };
+        let mut edit = edit_of(&field);
+        if place.field_piece().is_some() {
+            edit.set_caret((caret - start) as usize);
+        }
+        edit.focused = focused;
+        let before = (row, self.active.id);
+        self.active = Active {
+            id,
+            place,
+            caret,
+            placed: edit.range().1,
+            start,
+            field,
+            edit,
+        };
+        let after = (self.row_index(text), id);
+        if before != after && (before.0.is_some() || after.0.is_some()) {
+            self.revision += 1;
+        }
+    }
+
+    /// The text that the field in `place` shows, and where it starts.
+    fn field_at(&self, text: &str, place: Where) -> (u32, Field) {
+        let piece = match place {
+            Where::Piece(piece) | Where::Language(piece) => &self.split.pieces[piece],
+            _ => return (0, empty_field()),
+        };
+        if let (Where::Language(_), Some(range)) = (place, piece.language(text)) {
+            let mut field = empty_field();
+            text[range.start as usize..range.end as usize].clone_into(&mut field.text);
+            return (range.start, field);
+        }
+        let field = field(text, piece, &self.split.definitions);
+        (piece.content.start, field)
+    }
+
+    /// What the place `caret` is in.
+    fn place_of(&self, text: &str, caret: u32) -> Where {
+        let Some(at) = Spot::find(text, LineEnding::Lf, &self.split, caret) else {
+            return Where::Row;
+        };
+        let index = at.piece;
+        let piece = &self.split.pieces[index];
+        if let Some(language) = piece.language(text) {
+            let content = piece.content.start;
+            if caret <= language.end && (caret < content || language.end == content) {
+                return Where::Language(index);
+            }
+        }
+        if caret > piece.content.end || !self.has_field(text, index) {
+            Where::After(index)
+        } else {
+            Where::Piece(index)
+        }
+    }
+
+    /// Whether a piece has text of its own that the caret can be in.
+    fn has_field(&self, text: &str, piece: usize) -> bool {
+        let piece = &self.split.pieces[piece];
+        match piece.kind {
+            PieceKind::Table | PieceKind::Rule => false,
+            PieceKind::Paragraph | PieceKind::Heading(_) if !piece.content.is_empty() => {
+                let field = field(text, piece, &self.split.definitions);
+                let whole = ByteRange::new(0, field.text.len() as u32);
+                field.hidden != [whole]
+            }
+            _ => true,
+        }
+    }
+
+    fn spot<'a>(&'a self, text: &'a str, piece: usize) -> Option<Spot<'a>> {
+        (piece < self.split.pieces.len()).then_some(Spot {
+            text,
+            ending: LineEnding::Lf,
+            split: &self.split,
+            piece,
+        })
+    }
+
+    /// How many rows the page has.
+    fn row_count(&self, text: &str) -> usize {
+        self.split.pieces.len() + usize::from(self.row_index(text).is_some())
+    }
+
+    /// Which row is the empty one with the caret, if there is one.
+    fn row_index(&self, text: &str) -> Option<usize> {
+        match self.active.place {
+            Where::Piece(_) | Where::Language(_) => None,
+            Where::After(piece) => Some(piece + 1),
+            Where::End => Some(self.split.pieces.len()),
+            Where::Row => {
+                let caret = self.active.caret;
+                let after = |piece: &Piece| piece.range.start <= caret;
+                let count = self.split.pieces.partition_point(after);
+                // Blank lines at the start are in the first piece.
+                let first = self.spot(text, 0);
+                let is_above = first.is_some_and(|at| (caret as usize) < at.block_start());
+                Some(if is_above { 0 } else { count })
+            }
+        }
+    }
+
+    /// How deep in quotes the empty row with the caret is.
+    fn row_depth(&self, text: &str) -> usize {
+        match self.active.place {
+            Where::After(piece) => return self.split.pieces[piece].levels.len(),
+            Where::Row => {}
+            _ => return 0,
+        }
+        let before = &text[..self.active.caret as usize];
+        let line = before.rfind(['\r', '\n']).map_or(0, |found| found + 1);
+        before[line..].matches('>').count()
+    }
+
+    fn slot(&self, text: &str, row: usize) -> Slot {
+        match self.row_index(text) {
+            Some(own) if row == own => Slot::Row,
+            Some(own) if row > own => Slot::Piece(row - 1),
+            _ => Slot::Piece(row),
+        }
+    }
+
+    /// The id that keys a row.
+    fn id_of(&self, slot: Slot) -> BlockId {
+        match slot {
+            Slot::Piece(piece) => self.ids[piece],
+            Slot::Row => self.active.id,
+        }
+    }
+
+    /// Whether the next piece goes on with the block of this one.
+    fn goes_on(&self, piece: usize) -> bool {
+        matches!(self.split.pieces[piece].place, Place::First | Place::Middle)
+    }
+}
+
+impl Where {
+    /// The piece whose field has the caret.
+    fn field_piece(self) -> Option<usize> {
+        match self {
+            Self::Piece(piece) | Self::Language(piece) => Some(piece),
+            Self::After(_) | Self::Row | Self::End => None,
+        }
+    }
+}
+
+/// A new id.
+fn fresh(last: &mut BlockId) -> BlockId {
+    *last = last.next();
+    *last
+}
+
+fn empty_field() -> Field {
+    Field {
+        text: String::new(),
+        hidden: Vec::new(),
+        units: Vec::new(),
+        spans: Vec::new(),
+    }
+}
+
+/// The field as Rune holds it. An image shows as in Read mode.
+fn edit_of(field: &Field) -> TextEdit {
+    let place = |range: ByteRange| range.start as usize..range.end as usize;
+    let images = field.units.iter().filter_map(|unit| match &unit.kind {
+        UnitKind::Image { alt } => Some((unit.range, image_text(alt))),
+        _ => None,
+    });
+    let images: Vec<_> = images.collect();
+    let mut hidden = Vec::new();
+    let mut left = images.iter().map(|(range, _)| *range).peekable();
+    for range in &field.hidden {
+        let mut start = range.start;
+        // What is hidden is not replaced, so the images are left out of it.
+        while let Some(image) = left.next_if(|image| image.start < range.end) {
+            hidden.push(start as usize..image.start as usize);
+            start = image.end;
+        }
+        hidden.push(start as usize..range.end as usize);
+    }
+    let mut edit = TextEdit::new(field.text.as_str());
+    edit.set_concealed(hidden.into_iter().filter(|range| range.start < range.end));
+    edit.set_replacements(
+        images
+            .into_iter()
+            .map(|(range, shown)| (place(range), shown)),
+    );
+    edit
+}
+
+#[cfg(test)]
+mod tests;

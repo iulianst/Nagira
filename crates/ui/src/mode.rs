@@ -1,6 +1,6 @@
 //! The document's modes, chosen from the icon menu in the document toolbar or by a shortcut. Read
-//! shows the rendered page. Source Edit shows and edits the Markdown text. Edit (WYSIWYG) will edit
-//! the rendered page; it is listed but not built yet.
+//! shows the rendered page. Source Edit shows and edits the Markdown text. Edit (WYSIWYG) edits the
+//! rendered page; it is listed but not finished, so it cannot be chosen yet.
 
 use nagira_i18n::{Localizer, Message};
 use rune::tok;
@@ -16,7 +16,7 @@ pub enum Mode {
     Read,
     /// The Markdown source, edited as text.
     Source,
-    /// The rendered page, edited in place. Not built yet.
+    /// The rendered page, edited in place. Not finished yet.
     Edit,
 }
 
@@ -24,9 +24,10 @@ impl Mode {
     /// Every mode, in menu order.
     pub const ALL: [Self; 3] = [Self::Read, Self::Source, Self::Edit];
 
-    /// Whether the mode can be chosen. Edit (WYSIWYG) is listed in the menu but greyed out.
+    /// Whether the mode can be chosen. Edit (WYSIWYG) is listed in the menu but greyed out, unless the
+    /// app is built with the feature `edit-mode`.
     pub const fn available(self) -> bool {
-        !matches!(self, Self::Edit)
+        !matches!(self, Self::Edit) || cfg!(feature = "edit-mode")
     }
 
     /// The mode's name in the menu.

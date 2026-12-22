@@ -1,8 +1,8 @@
 //! The shown document as the editor holds it: its text, what the file holds as last saved, and the
 //! file's BOM and line-ending style, so a save writes the bytes back exactly.
 
-use nagira_core::ByteRange;
 use nagira_core::newline::{self, LineEnding};
+use nagira_core::{ByteRange, Replacement};
 use rune::TextEdit;
 use rune::edit::LastEdit;
 
@@ -253,6 +253,19 @@ impl Document {
             }
         }
         self.edit.set_selection(start, start + restored.len());
+    }
+
+    /// Makes one replacement, kept [apart](Replacement::apart), as one undo step. Returns it as it was
+    /// made. Nothing else is changed in the text.
+    pub fn replace(&mut self, replacement: Replacement) -> Option<Replacement> {
+        let made = replacement.apart(&self.edit.text);
+        if !made.fits(&self.edit.text) {
+            return None;
+        }
+        let ByteRange { start, end } = made.range;
+        self.edit.set_selection(start as usize, end as usize);
+        self.edit.insert(&made.text);
+        Some(made)
     }
 
     /// Inserts a line break at the caret, in the document's line-ending style, replacing the

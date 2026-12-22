@@ -21,6 +21,7 @@ mod language;
 #[cfg(feature = "measure")]
 pub mod measure;
 mod mode;
+mod page;
 mod picker;
 mod preferences;
 mod source;
@@ -45,6 +46,7 @@ use nagira_core::settings::{self, Settings};
 use nagira_i18n::{Localizer, Message};
 use nagira_markdown::parse;
 use nagira_render::Item;
+use page::Page;
 use preferences::use_language;
 use rune::{KeyEvent, Live, Tx};
 use style::{CHOICE_GAP, choice, code_font, icon_button, scrim, selection_fill};
@@ -92,6 +94,8 @@ pub struct State {
     doc: Option<Document>,
     /// How the shown document is presented.
     mode: Mode,
+    /// The page of Edit mode, while the document is shown in it.
+    page: Option<Page>,
     /// The open files, in list order. The panel lists them; the shown document is `files[active]`.
     files: Vec<Listed>,
     /// The index into `files` of the document being shown, or `None` when nothing is open.
@@ -156,6 +160,7 @@ impl Default for State {
             items_revision: 0,
             doc: None,
             mode: Mode::default(),
+            page: None,
             files: Vec::new(),
             active: None,
             panel_open: true,
@@ -278,6 +283,18 @@ impl State {
     }
 }
 
+impl State {
+    /// Builds the page of Edit mode from the shown document, with the caret where the document has it.
+    fn open_page(&mut self) {
+        let doc = self.doc.as_ref().filter(|_| self.mode == Mode::Edit);
+        self.page = doc.map(|doc| {
+            let mut page = Page::new(doc.text(), doc.edit.range().1 as u32);
+            page.take_focus();
+            page
+        });
+    }
+}
+
 /// Shows or hides the left panel.
 fn toggle_panel(s: &mut State) {
     s.panel_open = !s.panel_open;
@@ -296,11 +313,18 @@ fn close_dialog(s: &mut State) {
     };
 }
 
-/// Chooses a document mode, unless it is not built yet. Leaving Source Edit rebuilds the rendered
-/// page from the edited text, so Read shows the edits.
+/// Chooses a document mode, unless it cannot be chosen yet.
 fn set_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
-    if !mode.available() || mode == s.mode {
-        return;
+    if mode.available() && mode != s.mode {
+        show_mode(s, tx, mode);
+    }
+}
+
+/// Goes to a mode. Read gets the edits of the others: its page is built again from the text. The caret
+/// goes with the document from one kind of editing to the other.
+fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
+    if let (Some(page), Some(doc)) = (s.page.take(), &mut s.doc) {
+        doc.edit.set_caret(page.caret() as usize);
     }
     if mode == Mode::Read
         && let Some(doc) = &s.doc
@@ -309,8 +333,10 @@ fn set_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
         s.items_revision += 1;
     }
     s.mode = mode;
-    if mode == Mode::Source {
-        tx.focus(source::EDITOR_KEY, false);
+    match mode {
+        Mode::Read => {}
+        Mode::Source => tx.focus(source::EDITOR_KEY, false),
+        Mode::Edit => s.open_page(),
     }
 }
 
