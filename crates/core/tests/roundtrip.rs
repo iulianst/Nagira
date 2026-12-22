@@ -51,8 +51,13 @@ fn every_corpus_file_saves_back_to_its_own_bytes() {
     for (index, path) in files.iter().enumerate() {
         let source = Source::load(path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
         let copy = dir.join(format!("{index}.md"));
-        save::write(&copy, source.has_bom(), source.text())
-            .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        save::write(
+            &copy,
+            source.has_bom(),
+            source.text(),
+            save::Replacer::PLAIN,
+        )
+        .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
         let saved = fs::read(&copy).expect("the save wrote the copy");
         assert!(
             saved == source.as_bytes(),

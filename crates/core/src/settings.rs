@@ -155,7 +155,11 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), CoreError> {
             source,
         })?;
     }
-    save::replace(path, &[settings.to_text().as_bytes()])
+    save::replace(
+        path,
+        &[settings.to_text().as_bytes()],
+        save::Replacer::PLAIN,
+    )
 }
 
 #[cfg(test)]

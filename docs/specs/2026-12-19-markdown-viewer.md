@@ -61,7 +61,7 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
   watched; a file in the list is read again when it is shown. The file is written only by Save (see
   Editing below).
 - Renders, from parse events keyed by source byte range: headings H1–H6, paragraphs, emphasis, strong,
-  strikethrough, inline code, links, bullet and ordered lists (nested), block quotes, fenced code
+  strikethrough, inline code, links, bullet and ordered lists (nested), task lists (a box, ticked when done), block quotes, fenced code
   blocks, thematic breaks, GFM pipe tables and images as placeholders with alt text.
 - Light and dark themes following the system setting.
 - Ctrl + mouse wheel zooms text in 5% steps between 50% and 300%, keeping the viewport center anchored
@@ -94,8 +94,11 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
     dropped text keeps its line endings, and text dropped from another app takes the document's. The editor opens at
     the top, and a reload keeps the caret. Leaving Source Edit rebuilds the rendered view from the edited text.
   - Ctrl+S (Cmd+S on macOS) saves the shown file. The write keeps the BOM and line endings, goes through
-    a new temporary file that is flushed to disk and renamed over the original, and keeps the file's permissions. A symbolic link stays a link and its target is
-    written. A read-only file is not replaced. Saving is only
+    a new temporary file that is flushed to disk and renamed over the original, and keeps the file's
+    permissions, owner and attributes. A file a new one cannot stand in for (other hard links, or an owner or
+    attribute that cannot be passed on) is rewritten in place, with the temporary file kept until that
+    succeeds. A swap that fails is reported as a failed save, and nothing is overwritten. A symbolic link stays
+    a link and its target is written. A read-only file is not replaced. Saving is only
     ever done by Ctrl+S; the viewer never saves on its own.
   - The toolbar shows "Unsaved changes" while the text differs from the last saved text.
   - Leaving the shown file (showing or opening another file, closing it, or quitting) while there are

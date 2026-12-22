@@ -324,7 +324,7 @@ mod tests {
     /// Saves as the worker does.
     fn save_to(doc: &mut Document, path: &Path) {
         let write = doc.start_save();
-        nagira_core::save::write(path, write.has_bom, &write.text).expect("saves");
+        nagira_core::save::write(path, write.has_bom, &write.text, crate::FILES).expect("saves");
         doc.saved(write.text);
     }
 

@@ -143,7 +143,11 @@ pub fn save(path: &Path, files: &[OpenFile], paths: PathBytes) -> Result<(), Cor
             source,
         })?;
     }
-    save::replace(path, &[to_text(files, paths).as_bytes()])
+    save::replace(
+        path,
+        &[to_text(files, paths).as_bytes()],
+        save::Replacer::PLAIN,
+    )
 }
 
 #[cfg(test)]

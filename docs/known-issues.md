@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 13
+Next number: 14
 
 Entry format:
 
@@ -127,45 +127,30 @@ Entry format:
   Application Support folder) and pass it in from the platform glue, instead of reading environment
   variables.
 
-## 9. Saving does not keep hard links, ownership or extended attributes
+## 11. Some system-made edits can still add a bare LF to a CRLF file
 
-- **Where:** `crates/core/src/save.rs`, `replace`
+- **Where:** `crates/ui/src/source.rs`, `repair_breaks`
 - **Severity:** low
 - **Found:** 2026-12-22
-- **Problem:** a save puts a new file in place of the old one, so another hard link to the old file keeps
-  the old text, and the new file belongs to the user who saved, without the old file's ACLs or extended
-  attributes. Writing in place would keep them but could leave a damaged file after a crash.
-- **Reproduce:** `ln a.md b.md`, edit and save `a.md`, then read `b.md`.
-- **Suggested fix:** copy ownership and attributes through the platform crate; leave hard links as they are.
+- **Problem:** breaks typed, committed by an input method or made by a line-break command take the
+  document's style. Three kinds of edit do not: a replacement by accessibility or dictation services, a
+  macOS key binding that deletes and then breaks the line, and several insertions in one key binding,
+  where only the last is restyled. None has been tried.
+- **Reproduce:** in a CRLF file in Source Edit, have an accessibility service replace the selection with
+  two lines, and save.
+- **Suggested fix:** compare the text before and after such an edit, restyling only what it added; a
+  replacement of the whole field must not touch the breaks it kept.
 
-## 10. Task list checkboxes are not drawn
+## 13. A save can still lose an access list on macOS, or the owner on Windows
 
-- **Where:** `crates/markdown/src/lib.rs`, `parse` (`Event::TaskListMarker` is discarded)
-- **Severity:** medium
-- **Found:** 2026-12-22
-- **Problem:** `- [x] done` shows as `• done`, so checked and unchecked tasks look the same in Read.
-- **Reproduce:** open a file holding `- [ ] a` and `- [x] b`.
-- **Suggested fix:** carry the state on the list item and draw it beside the marker.
-
-## 11. Line breaks typed by a mobile keyboard may not take the document's style
-
-- **Where:** `crates/ui/src/source.rs`
-- **Severity:** medium
-- **Found:** 2026-12-22
-- **Problem:** Enter, paste and drop write the document's line ending. A line break that an on-screen
-  keyboard or an input method commits as text, or a custom macOS key binding, does not pass through them
-  and may add a bare LF to a CRLF file. Not observed; no mobile editor build has been tried.
-- **Reproduce:** on Android or iOS, type a line break in a CRLF file in Source Edit and save.
-- **Suggested fix:** repair inserted bare LFs after input of those causes, as `Document::repair_drop` does
-  after a drop.
-
-## 12. A panic on the file worker would stop all file work
-
-- **Where:** `crates/ui/src/io.rs`, `Io::spawn`
+- **Where:** `crates/platform/src/file.rs`, `carry_over` and `rename_over`
 - **Severity:** low
 - **Found:** 2026-12-22
-- **Problem:** nothing catches a panic in a job. The worker would end, the job and those queued behind it
-  would give no result, and a document being saved would stay "saving", so Ctrl+S would write nothing
-  until another file is opened. No input that panics is known.
-- **Reproduce:** none known; it needs a panic in loading, parsing or saving.
-- **Suggested fix:** catch the panic for each job and report it as that job's failure.
+- **Problem:** a save puts a new file in place of the old one and passes on what it can. On macOS an access
+  control list is not an extended attribute, so it is not copied. On Windows the new file keeps the old
+  access rules but belongs to the user who saved. Neither has been tried.
+- **Reproduce:** on macOS, `chmod +a "everyone allow read" doc.md`, edit and save, then `ls -le`. On
+  Windows, save a file owned by another account and check its owner.
+- **Suggested fix:** copy the list with `acl_get_file` and `acl_set_file` on macOS; on Windows rewrite in
+  place when the owner is not the current user.
+

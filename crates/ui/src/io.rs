@@ -21,7 +21,7 @@ use crate::dialog::Next;
 use crate::document::Write;
 use crate::edits::SaveEnd;
 use crate::files::{self, LoadRequest, Loaded, load_file};
-use crate::{PATHS, State, edits};
+use crate::{FILES, PATHS, State, edits};
 
 /// How long quitting waits for the writes still to be done, so a folder that does not answer
 /// cannot keep the app open.
@@ -306,7 +306,7 @@ fn save_document(path: &Path, write: &Write, overwrite: bool) -> Saved {
     if !overwrite && changed_on_disk(path, &write.expected, write.has_bom) {
         return Saved::Changed;
     }
-    match save::write(path, write.has_bom, &write.text) {
+    match save::write(path, write.has_bom, &write.text, FILES) {
         Ok(()) => Saved::Written,
         Err(err) => Saved::Failed(err),
     }

@@ -39,6 +39,7 @@ use files::{Listed, Loaded, Pending, file_name, load_file, run_next};
 use io::{Inbox, Io};
 use mode::Mode;
 use nagira_core::open_files::{self, PathBytes};
+use nagira_core::save::Replacer;
 use nagira_core::settings::{self, Settings};
 use nagira_i18n::{Localizer, Message};
 use nagira_markdown::parse;
@@ -57,6 +58,12 @@ const SETTINGS_FILE: &str = "settings.txt";
 
 /// The list of open files, in the config folder.
 const OPEN_FILES_FILE: &str = "open-files.txt";
+
+/// How a saved document takes the old file's place on this system.
+const FILES: Replacer = Replacer {
+    carry_over: nagira_platform::carry_over,
+    rename_over: nagira_platform::rename_over,
+};
 
 /// How the list of open files stores paths.
 const PATHS: PathBytes = PathBytes {

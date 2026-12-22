@@ -7,5 +7,11 @@ license = "MIT"
 [dependencies]
 thiserror = { workspace = true }
 
+[dev-dependencies]
+nagira-platform = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+xattr = "1"
+
 [lints]
 workspace = true
