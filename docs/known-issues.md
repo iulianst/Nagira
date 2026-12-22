@@ -143,17 +143,20 @@ Entry format:
 
 ## 14. The Android app crashes at launch on a Galaxy S8
 
-- **Where:** the pinned Rune commit, `crates/rune/src/platform/android/prewarm.rs` (GPU setup at launch)
+- **Where:** the pinned Rune commit, its Vulkan renderer on Android (`crates/rune-gpu`)
 - **Severity:** high
 - **Found:** 2026-12-22
 - **Problem:** on a Galaxy S8 (Mali-G71, Android 9) the app never shows its window: `libGLES_mali.so`
-  dereferences null on a thread the driver starts during Rune's background GPU setup (the thread carries the
-  name `rune-embed-prew`). The emulator does not show it. With `App::cpu_first(CpuFirst::Only)` the app starts,
-  draws and takes taps. Whether Vulkan or OpenGL is the failing path is not yet known.
+  dereferences null on a thread the driver starts while Rune sets up Vulkan. The emulator does not show it.
+  Tried with patched copies of Rune on the phone:
+  - Without the background GPU setup at launch, the same crash comes from the setup for the window.
+  - Without Vulkan, the app stays up on Rune's CPU renderer. This Rune commit has no OpenGL renderer: its
+    OpenGL fallback ends in "Vulkan loader unavailable".
+  - With the unpatched Rune and `App::cpu_first(CpuFirst::Only)`, the app starts, draws and takes taps.
 - **Reproduce:** `rune android build -p nagira-android --abi arm64-v8a --release`, install on the phone, launch,
   then `adb logcat -b crash`.
-- **Suggested fix:** find the failing backend with a patched Rune that offers only OpenGL, then either skip
-  Vulkan on the affected driver (upstream in Rune) or render on the CPU there.
+- **Suggested fix:** draw on the CPU on affected phones (after checking that nothing the viewer draws forces the
+  GPU on, and how fast CPU scrolling is), and report the crash to Rune with the phone's details.
 
 ## 15. A drawn idle frame misses its budget on a phone
 
