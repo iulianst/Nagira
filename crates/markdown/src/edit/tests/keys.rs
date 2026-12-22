@@ -463,3 +463,10 @@ fn a_line_in_an_item_right_after_a_quote_marker_has_the_whole_indent() {
         ">-     a\n>       x|\n>       b",
     );
 }
+
+#[test]
+fn a_heading_emptied_in_a_quote_keeps_the_blank_line_below() {
+    deletes("> # a|\n>\n> b", "a", "> # |\n>\n> b");
+    deletes("> a|\n> ===\n>\n> b", "a", "> |\n>\n> b");
+    deletes("- a|\n  ---\n\n  b", "a", "- |\n\n  b");
+}

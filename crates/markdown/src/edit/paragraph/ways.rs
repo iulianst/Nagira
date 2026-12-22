@@ -2,12 +2,11 @@
 
 use std::ops::Range;
 
-use nagira_core::newline::is_break;
-
 use super::{Paragraph, Wanted};
+use crate::edit::is_blank;
 use crate::edit::marks::{Link, with_less_format, write};
 use crate::edit::shown::read;
-use crate::pieces::{Piece, PieceKind, split};
+use crate::pieces::{Piece, PieceKind, line_end, split, trim_break};
 
 /// How well a way of writing an edit shows what is wanted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -175,10 +174,15 @@ impl Paragraph<'_> {
     /// The paragraph without any text. The underline of a heading goes too: alone it would be text.
     pub(super) fn emptied(&self) -> Written {
         let content = self.piece.content.start as usize..self.piece.content.end as usize;
-        let lines = self.source.trim_end_matches(is_break).len();
+        let below = line_end(self.source, content.end);
+        let underline = below..line_end(self.source, below);
         let has_underline = matches!(self.piece.kind, PieceKind::Heading(_))
-            && self.source[content.end..].trim_end().contains(is_break);
-        let end = if has_underline { lines } else { content.end };
+            && !is_blank(&self.source[underline.clone()]);
+        let end = if has_underline {
+            trim_break(self.source, underline.end)
+        } else {
+            content.end
+        };
         Written {
             source: [&self.source[..content.start], &self.source[end..]].concat(),
             caret: content.start,

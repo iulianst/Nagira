@@ -108,6 +108,12 @@ impl Press<'_> {
         if self.name.starts_with("type") && !is_code && count(&is) != count(&was) + 1 {
             return problem("the letter does not show".into());
         }
+        if self.name == "delete a letter" {
+            let (first, last) = (self.spot().block_start(), self.spot().block_end());
+            if !after.starts_with(&text[..first]) || !after.ends_with(&text[last..]) {
+                return problem("bytes outside the block".into());
+            }
+        }
         let is_same = if self.name == "delete a letter" {
             is.chars().count() == was.chars().count() - 1
         } else {
