@@ -27,12 +27,18 @@ pub fn config_dir() -> Option<PathBuf> {
     } else if cfg!(target_os = "macos") {
         PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support")
     } else {
-        match std::env::var_os("XDG_CONFIG_HOME") {
-            Some(config) => PathBuf::from(config),
+        match xdg_config(std::env::var_os("XDG_CONFIG_HOME")) {
+            Some(config) => config,
             None => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
         }
     };
     Some(base.join("Nagira"))
+}
+
+/// The folder `XDG_CONFIG_HOME` names. The XDG specification says to ignore a value that is empty
+/// or relative.
+fn xdg_config(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    value.map(PathBuf::from).filter(|path| path.is_absolute())
 }
 
 /// The UTF-8 byte-order mark, as the three bytes `EF BB BF`.
@@ -175,6 +181,14 @@ mod tests {
         let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
         path
+    }
+
+    #[test]
+    fn an_empty_or_relative_xdg_config_home_is_ignored() {
+        assert_eq!(xdg_config(Some("".into())), None);
+        assert_eq!(xdg_config(Some("relative".into())), None);
+        let absolute = std::env::temp_dir();
+        assert_eq!(xdg_config(Some(absolute.clone().into())), Some(absolute));
     }
 
     #[test]

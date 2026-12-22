@@ -132,3 +132,14 @@ Entry format:
 - **Suggested fix:** take the app's data folder from the platform (the Android app files directory, the iOS
   Application Support folder) and pass it in from the platform glue, instead of reading environment
   variables.
+
+## Saving does not keep hard links, ownership or extended attributes
+
+- **Where:** `crates/core/src/save.rs`, `replace`
+- **Severity:** low
+- **Found:** 2026-12-22
+- **Problem:** a save puts a new file in place of the old one, so another hard link to the old file keeps
+  the old text, and the new file belongs to the user who saved, without the old file's ACLs or extended
+  attributes. Writing in place would keep them but could leave a damaged file after a crash.
+- **Reproduce:** `ln a.md b.md`, edit and save `a.md`, then read `b.md`.
+- **Suggested fix:** copy ownership and attributes through the platform crate; leave hard links as they are.

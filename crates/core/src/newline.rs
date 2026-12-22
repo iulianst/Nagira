@@ -10,6 +10,8 @@ pub enum LineEnding {
     Lf,
     /// `\r\n`, the ending of Windows files.
     Crlf,
+    /// A lone `\r`, the ending of classic Mac files.
+    Cr,
 }
 
 impl LineEnding {
@@ -19,18 +21,22 @@ impl LineEnding {
         match self {
             Self::Lf => "\n",
             Self::Crlf => "\r\n",
+            Self::Cr => "\r",
         }
     }
 }
 
-/// The dominant line ending of `text`: CRLF when more of its line breaks are CRLF than bare LF.
-/// A text without line breaks is LF.
+/// The dominant line ending of `text`: the one most of its line breaks use. A tie, or a text
+/// without line breaks, is LF.
 #[must_use]
 pub fn dominant(text: &str) -> LineEnding {
     let crlf = text.matches("\r\n").count();
-    let bare_lf = text.matches('\n').count() - crlf;
-    if crlf > bare_lf {
+    let lf = text.matches('\n').count() - crlf;
+    let cr = text.matches('\r').count() - crlf;
+    if crlf > lf && crlf >= cr {
         LineEnding::Crlf
+    } else if cr > lf && cr > crlf {
+        LineEnding::Cr
     } else {
         LineEnding::Lf
     }
@@ -53,12 +59,14 @@ mod tests {
         assert_eq!(dominant("a\r\nb\n"), LineEnding::Lf, "a tie is LF");
         assert_eq!(dominant("one line"), LineEnding::Lf);
         assert_eq!(dominant(""), LineEnding::Lf);
+        assert_eq!(dominant("a\rb\rc"), LineEnding::Cr);
     }
 
     #[test]
     fn normalize_writes_every_break_in_the_given_ending() {
         assert_eq!(normalize("a\nb\r\nc", LineEnding::Crlf), "a\r\nb\r\nc");
         assert_eq!(normalize("a\nb\r\nc", LineEnding::Lf), "a\nb\nc");
+        assert_eq!(normalize("a\nb\r\nc", LineEnding::Cr), "a\rb\rc");
         assert_eq!(normalize("no breaks", LineEnding::Crlf), "no breaks");
         assert_eq!(normalize("a\r\r\nb", LineEnding::Crlf), "a\r\r\nb");
     }

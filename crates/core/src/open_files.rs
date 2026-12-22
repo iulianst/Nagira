@@ -6,7 +6,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use crate::CoreError;
+use crate::{CoreError, save};
 
 /// A file the app had open: its path and when it was opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,16 +64,13 @@ pub fn load(path: &Path) -> Result<Vec<OpenFile>, CoreError> {
 ///
 /// Fails when the folder or the file cannot be written.
 pub fn save(path: &Path, files: &[OpenFile]) -> Result<(), CoreError> {
-    let write = || -> std::io::Result<()> {
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        fs::write(path, to_text(files))
-    };
-    write().map_err(|source| CoreError::Write {
-        path: path.to_path_buf(),
-        source,
-    })
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).map_err(|source| CoreError::Write {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    }
+    save::replace(path, &[to_text(files).as_bytes()])
 }
 
 #[cfg(test)]

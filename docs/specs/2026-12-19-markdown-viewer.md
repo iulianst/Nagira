@@ -91,7 +91,8 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
     (Ctrl+Z) work as in a text field. Enter and paste use the document's own line ending (CRLF or LF), so
     a file never gets mixed endings. Leaving Source Edit rebuilds the rendered view from the edited text.
   - Ctrl+S (Cmd+S on macOS) saves the shown file. The write keeps the BOM and line endings, goes through
-    a temporary file that is renamed over the original, and keeps the file's permissions. Saving is only
+    a new temporary file that is flushed to disk and renamed over the original, and keeps the file's permissions. A symbolic link stays a link and its target is
+    written. A read-only file is not replaced. Saving is only
     ever done by Ctrl+S; the viewer never saves on its own.
   - The toolbar shows "Unsaved changes" while the text differs from the last saved text.
   - Leaving the shown file (showing or opening another file, closing it, or quitting) while there are

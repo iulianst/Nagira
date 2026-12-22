@@ -6,7 +6,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use crate::CoreError;
+use crate::{CoreError, save};
 
 /// Which appearance the window uses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -149,16 +149,13 @@ pub fn load(path: &Path) -> Result<Settings, CoreError> {
 ///
 /// Fails when the folder or the file cannot be written.
 pub fn save(path: &Path, settings: &Settings) -> Result<(), CoreError> {
-    let write = || -> std::io::Result<()> {
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        fs::write(path, settings.to_text())
-    };
-    write().map_err(|source| CoreError::Write {
-        path: path.to_path_buf(),
-        source,
-    })
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).map_err(|source| CoreError::Write {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    }
+    save::replace(path, &[settings.to_text().as_bytes()])
 }
 
 #[cfg(test)]
