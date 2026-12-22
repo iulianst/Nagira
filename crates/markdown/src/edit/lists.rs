@@ -244,10 +244,12 @@ fn shows_the_same(at: Spot<'_>, edited: &Edited) -> bool {
     compare(at, edited, look)
 }
 
-/// Whether the document has the same kinds of blocks after `edited`.
+/// Whether the document has the same blocks after `edited`, which only changes blank space.
 fn keeps_the_blocks(at: Spot<'_>, edited: &Edited) -> bool {
-    compare(at, edited, |_, piece, _| {
-        (mem::discriminant(&piece.kind), piece.levels.clone())
+    compare(at, edited, |text, piece, _| {
+        let mut words = piece.unprefixed(text);
+        words.retain(|c| !c.is_whitespace());
+        (mem::discriminant(&piece.kind), piece.levels.clone(), words)
     })
 }
 

@@ -301,6 +301,8 @@ fn tab_indents_a_line_of_code() {
     presses(Untab, "```\n    a|\n```", "```\na|\n```");
     presses(Untab, "```\n\ta|\n```", "```\na|\n```");
     does_nothing(Untab, "```\na|\n```");
+    // Without its indent, the line would close the code, and the blocks after it would be others.
+    does_nothing(Untab, "~~~ b\n    ~~~~|\na\n~~~\na\n~~~ b\n~~~~");
 }
 
 /// Types a text key by key. A line break is Enter, and the arrows are Tab, Shift+Tab and Shift+Enter.
