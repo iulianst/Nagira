@@ -1,7 +1,7 @@
 # Plan: writing in live preview (stage 2)
 
 Date: 2026-12-22. Spec: [live-preview editing](../specs/2026-12-22-live-preview-editing.md), stage 2.
-Status: **proposed**.
+Status: **approved**.
 
 **Goal:** the formatted page can be written in: click, type, compose, Enter, Backspace, Delete, Tab, arrows from block
 to block, and save. Undo, a selection across blocks and the toolbar are later stages.
