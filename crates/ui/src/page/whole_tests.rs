@@ -1,5 +1,7 @@
 //! Edit mode as a whole: random keys and clicks, and files that are opened and saved.
 
+use nagira_core::ByteRange;
+use nagira_markdown::PieceKind;
 use proptest::prelude::*;
 use rune::{Key, KeyEvent, Mods, Runtime};
 
@@ -68,6 +70,41 @@ fn check(rt: &Runtime<State>) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+/// The bytes of the block with the caret and of the ones beside it. `None` with text selected, or outside
+/// a block.
+fn near(rt: &Runtime<State>) -> Option<ByteRange> {
+    let page = page(rt);
+    let piece = page.active.place.field_piece()?;
+    let pieces = &page.split.pieces;
+    let first = &pieces[piece.saturating_sub(1)];
+    let last = &pieces[(piece + 1).min(pieces.len() - 1)];
+    let is_caret = page.active.edit.range().0 == page.active.edit.range().1;
+    is_caret.then(|| ByteRange::new(first.range.start, last.range.end))
+}
+
+/// Checks that typed text is in the document, and that nothing far from the caret changed.
+fn check_typed(
+    before: &str,
+    near: Option<ByteRange>,
+    after: &str,
+    new: &str,
+    act: &Act,
+) -> Result<(), TestCaseError> {
+    let Some(near) = near else {
+        return Ok(());
+    };
+    let (start, end) = (near.start as usize, near.end as usize);
+    prop_assert!(after.starts_with(&before[..start]), "{act:?} in {before:?}");
+    prop_assert!(after.ends_with(&before[end..]), "{act:?} in {before:?}");
+    let count = |text: &str| text.matches(new).count();
+    let is_letter = new.chars().all(char::is_alphabetic);
+    prop_assert!(
+        !is_letter || count(after) == count(before) + 1,
+        "{act:?} in {before:?} gave {after:?}"
+    );
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 
@@ -79,6 +116,7 @@ proptest! {
         let mut rt = open_at(&source, 0);
         for act in acts {
             let before = text(&rt).to_owned();
+            let near = near(&rt);
             match &act {
                 Act::Click(x, y) => click_at(&mut rt, *x, *y),
                 Act::Press(key, shift) => {
@@ -91,6 +129,9 @@ proptest! {
                 TestCaseError::fail(format!("{act:?} in {before:?}: {problem}"))
             })?;
             assert_focused(&rt, &format!("{act:?} in {before:?}"));
+            if let Act::Press(Key::Text(new), _) = &act {
+                check_typed(&before, near, text(&rt), new, &act)?;
+            }
             if act.moves() {
                 // A click can be on a task box, which it checks or clears.
                 let is_click = matches!(act, Act::Click(..));
@@ -105,6 +146,56 @@ proptest! {
             }
         }
     }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    #[test]
+    fn a_letter_typed_in_code_and_taken_back_changes_nothing(
+        source in nested(),
+        moves in prop::collection::vec(0..4_usize, 30),
+    ) {
+        let mut rt = open_at(&source, 0);
+        for at in moves {
+            let keys = [Key::Right, Key::Down, Key::End, Key::Left];
+            press(&mut rt, keys[at].clone());
+            // In words the rules for hidden marks can join what is beside the letter.
+            let piece = page(&rt).active.place.field_piece();
+            let kind = piece.map(|piece| page(&rt).split.pieces[piece].kind);
+            let is_code = matches!(
+                kind,
+                Some(PieceKind::Code(_) | PieceKind::Html | PieceKind::Source)
+            );
+            if !is_code {
+                continue;
+            }
+            let place = page(&rt).caret();
+            press(&mut rt, Key::Text("x".to_owned()));
+            let typed = text(&rt).to_owned();
+            press(&mut rt, Key::Backspace);
+            // A line of code can need an indent or a line break of its own with the letter, and keeps it.
+            let words = |text: &str| text.replace([' ', '\t', '>', '\r', '\n'], "");
+            prop_assert_eq!(
+                words(text(&rt)), words(&source), "at {} by {:?}", place, typed
+            );
+            let lines = |text: &str| text.lines().filter(|line| !is_blank(line)).count();
+            prop_assert_eq!(
+                lines(text(&rt)), lines(&source), "at {} by {:?}", place, typed
+            );
+        }
+    }
+}
+
+/// Whether a line has nothing but quote markers.
+fn is_blank(line: &str) -> bool {
+    line.trim_matches([' ', '\t', '>', '\r']).is_empty()
+}
+
+fn press(rt: &mut Runtime<State>, key: Key) {
+    let mods = Mods::default();
+    rt.key(KeyEvent { key, mods });
+    settle(rt);
 }
 
 #[test]
