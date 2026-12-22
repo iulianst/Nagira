@@ -34,8 +34,8 @@ The seven items under "First test version" in the project overview, in this orde
 4. `nagira-markdown`: block tree from parse events, keyed by byte range.
 5. `nagira-render` and `nagira-ui`: render the supported elements, virtualized (done 2026-12-21, see [the spec](../specs/2026-12-21-large-documents.md)), light/dark theme.
 6. `nagira-platform`: document picker on mobile (the desktop file dialog is in `nagira-ui`). The Android app that
-   shows the viewer, with a bundled document, is done (2026-12-22, see [its spec](../specs/2026-12-22-android-viewer.md)). The Android picker is built (see
-   [its spec](../specs/2026-12-22-android-picker.md)) and not yet tried on a phone; the iOS app is not started.
+   shows the viewer, with a bundled document, is done (2026-12-22, see [its spec](../specs/2026-12-22-android-viewer.md)). The Android picker is done (2026-12-22, tried
+   on a Galaxy S8, see [its spec](../specs/2026-12-22-android-picker.md)); the iOS app is not started.
 7. Round-trip corpus and 20k+ line stress document in `tests/fixtures/` (done 2026-12-21, see [the corpus spec](../specs/2026-12-21-round-trip-corpus.md) and [the large-documents spec](../specs/2026-12-21-large-documents.md)). Edit-locality and property tests come with M3.
 8. CI for fmt, clippy, tests, deny and builds of all five targets: the workflow is written (2026-12-21, see [the CI spec](../specs/2026-12-21-ci.md)); the first run on GitHub is pending. iOS is checked for the UI crate until the iOS shell exists.
 9. Performance check: startup, RAM and scrolling on desktop (done 2026-12-21, see [docs/performance.md](../performance.md)) and the Android emulator (done 2026-12-21, see [the phone spec](../specs/2026-12-21-phone-performance.md)); a physical phone (measured 2026-12-22; open: the app crashes there, [known issue 14](../known-issues.md)).
