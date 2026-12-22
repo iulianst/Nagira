@@ -389,3 +389,16 @@ fn a_click_on_a_box_changes_one_character() {
     let at = Spot::find("- a", LineEnding::Lf, &split, 3).expect("in the item");
     assert_eq!(toggle_task(at), None);
 }
+
+#[test]
+fn a_line_of_code_that_looks_blank_is_in_the_code() {
+    let long = format!("```\n{}\n\nb\n```", "a\n".repeat(63));
+    for text in ["a\n\n    >\n    b", "<!--\n\na\n-->", long.as_str()] {
+        let split = split(text);
+        for (index, piece) in split.pieces.iter().enumerate() {
+            let start = piece.content.start;
+            let at = Spot::find(text, LineEnding::Lf, &split, start);
+            assert_eq!(at.map(|at| at.piece), Some(index), "{text:?} at {start}");
+        }
+    }
+}

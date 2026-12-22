@@ -56,14 +56,16 @@ impl<'a> Spot<'a> {
         Self { piece, ..self }
     }
 
-    /// Where the first line of the piece that is not blank starts. Its items start on it.
+    /// Where the first line of the piece that is not blank starts. Its items start on it. The first line of
+    /// code is in the piece also when it looks blank.
     #[must_use]
     pub fn block_start(self) -> usize {
-        let range = self.piece().range;
+        let Piece { range, content, .. } = self.piece();
         let mut line = range.start as usize;
         while line < range.end as usize {
             let end = line_end(self.text, line);
-            if !is_blank(&self.text[line..end]) {
+            let has_content = !content.is_empty() && end > content.start as usize;
+            if has_content || !is_blank(&self.text[line..end]) {
                 return line;
             }
             line = end;
