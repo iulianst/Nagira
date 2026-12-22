@@ -15,7 +15,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         PathBuf::from,
     );
     measure::run(&path.display().to_string(), || {
-        nagira_ui::startup(Some(&path), None, None)
+        Ok::<_, std::convert::Infallible>(nagira_ui::startup(Some(&path), None, None))
     })?;
     Ok(())
 }

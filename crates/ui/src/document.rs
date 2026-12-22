@@ -18,6 +18,9 @@ pub struct Document {
     saved: String,
     /// Whether the file starts with a UTF-8 BOM, which a save writes back.
     has_bom: bool,
+    /// Whether the file was seen to differ from `saved` while there were edits. Until a save or a
+    /// reload, the document counts as unsaved even with every edit undone.
+    stale: bool,
     /// The style of the file's line breaks: a new break takes it.
     ending: LineEnding,
 }
@@ -31,6 +34,7 @@ impl Document {
             edit,
             saved: text.to_owned(),
             has_bom,
+            stale: false,
             ending: newline::dominant(text),
         }
     }
@@ -58,7 +62,18 @@ impl Document {
 
     /// Whether the text has edits the file does not hold.
     pub fn is_dirty(&self) -> bool {
-        self.edit.text != self.saved
+        self.stale || self.edit.text != self.saved
+    }
+
+    /// Records that the file on disk no longer holds what this document last saw.
+    pub fn mark_stale(&mut self) {
+        self.stale = true;
+    }
+
+    /// Records that the file holds what this document last saw after all. Returns whether it had
+    /// been marked stale.
+    pub fn clear_stale(&mut self) -> bool {
+        std::mem::take(&mut self.stale)
     }
 
     /// Whether the file holding `text` (with or without a BOM) is the one this document last saw.
@@ -79,6 +94,7 @@ impl Document {
     pub fn save_to(&mut self, path: &Path) -> Result<(), CoreError> {
         save::write(path, self.has_bom, &self.edit.text)?;
         self.saved.clone_from(&self.edit.text);
+        self.stale = false;
         Ok(())
     }
 

@@ -102,6 +102,10 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
   - A file changed on disk while it is shown: a clean document takes the new text at once; a document with
     unsaved edits asks Overwrite, Reload from disk or Cancel. Saving over a file that changed on disk asks
     the same question first.
+  - A discard keeps the edits until the next file has loaded. A quit, open or close that was waiting when
+    the file changed on disk goes ahead after Overwrite or Reload from disk.
+  - A file that cannot be opened, saved or reloaded, and settings or a file list that cannot be read or
+    saved, are reported in a dialog. A file of Nagira's own that could not be read is not written over.
 - Virtualized scrolling of large documents is the next step of M2, not part of this goal.
 
 ## Constraints

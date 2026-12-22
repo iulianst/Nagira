@@ -50,3 +50,8 @@ restore = Restaurar
 
 language = Idioma
 language-system = Predeterminado del sistema
+
+save-failed = No se ha podido guardar el archivo.
+open-failed = No se ha podido abrir el archivo.
+own-files-failed = No se han podido leer o guardar los archivos propios de Nagira.
+ok = Aceptar

@@ -3,7 +3,7 @@
 
 use super::tests::{click, env, opened, primary, settle};
 use super::*;
-use crate::dialog::Prompt;
+use crate::dialog::{Answer, Prompt};
 use std::fs;
 
 use rune::{Key, KeyEvent, Mods, PopupEntry, Runtime};
@@ -290,7 +290,7 @@ fn a_file_changed_on_disk_while_edited_asks_and_reload_takes_the_disk_text() {
     assert!(poll_changes(&mut rt));
     assert_eq!(
         rt.state.dialog,
-        Some(Dialog::Prompt(Prompt::Changed)),
+        Some(Dialog::Prompt(Prompt::Changed(None))),
         "the edits are kept and the prompt asks"
     );
     assert_eq!(text_of(&rt), "# A\nx");
@@ -310,7 +310,7 @@ fn saving_over_a_file_changed_on_disk_asks_before_overwriting() {
     fs::write(&file, "# Other\n").expect("write");
     press(&mut rt, primary('s'));
     rt.frame(0.0);
-    assert_eq!(rt.state.dialog, Some(Dialog::Prompt(Prompt::Changed)));
+    assert_eq!(rt.state.dialog, Some(Dialog::Prompt(Prompt::Changed(None))));
     assert_eq!(fs::read(&file).expect("reads"), b"# Other\n");
     click(&mut rt, "prompt-Overwrite");
     settle(&mut rt);
@@ -415,4 +415,83 @@ fn tab_types_a_tab_in_the_editor() {
         },
     );
     assert_eq!(text_of(&rt), "\titem");
+}
+
+#[test]
+fn discard_keeps_the_edits_when_the_next_file_cannot_be_opened() {
+    let path = scratch_file("discard-fails", b"mine");
+    let bad = path.with_file_name("bad.md");
+    fs::write(&bad, [0xFF, 0xFE]).expect("write");
+    let mut rt = editing(&path, Some(4));
+    rt.update(|s, _| s.doc.as_mut().expect("a document").insert_text("!"));
+    rt.update(move |s, tx| {
+        edits::leave_or_run(s, tx, Next::Open(bad.clone()));
+        edits::answer(s, tx, Answer::Discard);
+    });
+    assert_eq!(text_of(&rt), "mine!");
+    assert!(matches!(rt.state.dialog, Some(Dialog::Error(_))));
+}
+
+#[test]
+fn a_pending_leave_survives_the_file_changing_before_the_save() {
+    let path = scratch_file("pending", b"mine");
+    let mut rt = editing(&path, Some(4));
+    rt.update(|s, _| s.doc.as_mut().expect("a document").insert_text("!"));
+    fs::write(&path, "theirs").expect("write");
+    let next = Next::Close(rt.state.files[0].file.path.clone());
+    rt.update(move |s, tx| {
+        edits::leave_or_run(s, tx, next);
+        edits::answer(s, tx, Answer::Save);
+    });
+    assert!(matches!(
+        rt.state.dialog,
+        Some(Dialog::Prompt(Prompt::Changed(Some(Next::Close(_)))))
+    ));
+    rt.update(|s, tx| edits::answer(s, tx, Answer::Overwrite));
+    assert_eq!(fs::read(&path).expect("reads"), b"mine!");
+    assert!(rt.state.files.is_empty(), "the close went ahead");
+}
+
+#[test]
+fn undoing_every_edit_does_not_hide_that_the_file_changed() {
+    let path = scratch_file("stale", b"mine");
+    let mut rt = editing(&path, Some(4));
+    rt.update(|s, _| s.doc.as_mut().expect("a document").insert_text("!"));
+    fs::write(&path, "theirs").expect("write");
+    rt.state
+        .changes
+        .lock()
+        .expect("lock")
+        .replace(disk_change(&path));
+    poll_changes(&mut rt);
+    rt.update(|s, tx| {
+        edits::answer(s, tx, Answer::Cancel);
+        s.doc.as_mut().expect("a document").edit.undo();
+    });
+    assert!(doc(&rt).is_dirty());
+    rt.update(|s, _| {
+        edits::save(s);
+    });
+    assert_eq!(rt.state.dialog, Some(Dialog::Prompt(Prompt::Changed(None))));
+}
+
+#[test]
+fn a_failed_save_is_shown_and_keeps_the_prompt_behind_it() {
+    let path = scratch_file("save-fails", b"mine");
+    let mut rt = editing(&path, Some(4));
+    rt.update(|s, _| s.doc.as_mut().expect("a document").insert_text("!"));
+    let mut permissions = fs::metadata(&path).expect("metadata").permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&path, permissions).expect("protect");
+    rt.update(|s, tx| {
+        edits::leave_or_run(s, tx, Next::Quit);
+        edits::answer(s, tx, Answer::Save);
+    });
+    rt.frame(0.0);
+    assert!(rt.find("error-ok").is_some(), "the failure is shown");
+    rt.update(|s, _| close_dialog(s));
+    assert_eq!(
+        rt.state.dialog,
+        Some(Dialog::Prompt(Prompt::Unsaved(Next::Quit)))
+    );
 }

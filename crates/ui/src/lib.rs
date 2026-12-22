@@ -25,7 +25,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use dialog::{Dialog, Next};
+use dialog::{Dialog, Failure, Next};
 use document::Document;
 use mode::Mode;
 use nagira_core::open_files::{self, OpenFile};
@@ -102,6 +102,10 @@ pub struct State {
     localizer: Arc<Localizer>,
     /// The system's language tag, read at startup. `None` when the system reports none.
     system_tag: Option<String>,
+    /// Set when the saved settings could not be read, so they are not written over.
+    keep_settings_file: bool,
+    /// Set when the saved file list could not be read, so it is not written over.
+    keep_list_file: bool,
 }
 
 impl Default for State {
@@ -129,6 +133,8 @@ impl Default for State {
             config_dir: None,
             localizer: Arc::new(Localizer::for_locale(None)),
             system_tag: None,
+            keep_settings_file: false,
+            keep_list_file: false,
         }
     }
 }
@@ -230,6 +236,19 @@ impl State {
         self.items_revision += 1;
     }
 
+    /// Shows that `what` could not be done. A dialog that is open comes back afterwards.
+    fn report(&mut self, what: Message, detail: &dyn std::fmt::Display) {
+        let then = match self.dialog.take() {
+            Some(Dialog::Error(earlier)) => earlier.then,
+            other => other.map(Box::new),
+        };
+        self.dialog = Some(Dialog::Error(Failure {
+            what,
+            detail: detail.to_string(),
+            then,
+        }));
+    }
+
     /// Replaces the shown document with a newer reading of the same file, keeping the caret.
     fn reload_shown(&mut self, loaded: Loaded) {
         let earlier = self.doc.take();
@@ -257,24 +276,27 @@ impl State {
                 false
             }
             Err(err) => {
-                eprintln!("nagira: {err}");
+                self.report(Message::OpenFailed, &err);
                 false
             }
         }
     }
 
     /// Saves the list of open files to the config folder, if there is one.
-    fn save_open_files(&self) {
+    fn save_open_files(&mut self) {
         let Some(dir) = &self.config_dir else {
             return;
         };
+        if self.keep_list_file {
+            return;
+        }
         let files: Vec<OpenFile> = self
             .files
             .iter()
             .map(|listed| listed.file.clone())
             .collect();
         if let Err(err) = open_files::save(&dir.join(OPEN_FILES_FILE), &files) {
-            eprintln!("nagira: {err}");
+            self.report(Message::OwnFilesFailed, &err);
         }
     }
 }
@@ -323,6 +345,8 @@ pub fn window_title(s: &State) -> String {
 enum Change {
     /// The file is there and was read again.
     Read { path: PathBuf, loaded: Loaded },
+    /// The file is there and cannot be read as a document.
+    Unreadable { path: PathBuf, detail: String },
     /// The file is no longer at its path: it was deleted, renamed or moved.
     Gone(PathBuf),
 }
@@ -334,15 +358,10 @@ enum Change {
 /// only: no file on disk is written. The app's text is in the language the settings pick, or else
 /// `system_tag`, the system's language. That language also names Rune's own menu items.
 ///
-/// # Errors
-///
-/// Fails when `path` is given and the file cannot be read or is not UTF-8. The settings and the
-/// open-file list are read best-effort and never fail the startup.
-pub fn startup(
-    path: Option<&Path>,
-    config_dir: Option<&Path>,
-    system_tag: Option<&str>,
-) -> Result<State, CoreError> {
+/// Never fails: a file that cannot be read is shown as a failure over the window, and settings or
+/// a file list that cannot be read are left on disk as they are.
+#[must_use]
+pub fn startup(path: Option<&Path>, config_dir: Option<&Path>, system_tag: Option<&str>) -> State {
     let mut s = State {
         config_dir: config_dir.map(Path::to_path_buf),
         system_tag: system_tag.map(str::to_owned),
@@ -351,7 +370,10 @@ pub fn startup(
     if let Some(dir) = config_dir {
         match settings::load(&dir.join(SETTINGS_FILE)) {
             Ok(saved) => s.settings = saved,
-            Err(err) => eprintln!("nagira: {err}"),
+            Err(err) => {
+                s.keep_settings_file = true;
+                s.report(Message::OwnFilesFailed, &err);
+            }
         }
         match open_files::load(&dir.join(OPEN_FILES_FILE)) {
             Ok(saved) => {
@@ -359,17 +381,24 @@ pub fn startup(
                     s.restore(file);
                 }
             }
-            Err(err) => eprintln!("nagira: {err}"),
+            Err(err) => {
+                s.keep_list_file = true;
+                s.report(Message::OwnFilesFailed, &err);
+            }
         }
     }
     use_language(&mut s);
     if let Some(path) = path {
-        let loaded = load_file(path)?;
-        let index = s.join(path.to_path_buf());
-        s.files[index].missing = false;
-        s.active = Some(index);
-        s.show_loaded(loaded);
-        s.save_open_files();
+        match load_file(path) {
+            Ok(loaded) => {
+                let index = s.join(path.to_path_buf());
+                s.files[index].missing = false;
+                s.active = Some(index);
+                s.show_loaded(loaded);
+                s.save_open_files();
+            }
+            Err(err) => s.report(Message::OpenFailed, &err),
+        }
     } else {
         let newest = s
             .files
@@ -382,7 +411,7 @@ pub fn startup(
             s.show_index(index);
         }
     }
-    Ok(s)
+    s
 }
 
 /// Starts watching the shown file. The app calls this once, at startup, with its waker. When the
@@ -396,10 +425,10 @@ pub fn setup(s: &mut State, wake: Waker) {
                 loaded,
             },
             Err(_) if !path.exists() => Change::Gone(path.to_path_buf()),
-            Err(err) => {
-                eprintln!("nagira: {err}");
-                return;
-            }
+            Err(err) => Change::Unreadable {
+                path: path.to_path_buf(),
+                detail: err.to_string(),
+            },
         };
         if let Ok(mut slot) = changes.lock() {
             *slot = Some(change);
@@ -434,6 +463,13 @@ fn apply_pending(s: &mut State) -> bool {
                 return marked;
             }
             edits::apply_disk(s, loaded) || marked
+        }
+        Change::Unreadable { path, detail } => {
+            let shown = s.shown_path() == Some(path.as_path());
+            if shown {
+                s.report(Message::OpenFailed, &detail);
+            }
+            set_missing(s, &path, false) || shown
         }
         Change::Gone(path) => set_missing(s, &path, true),
     }
@@ -474,7 +510,7 @@ fn open_file_dialog(s: &mut State, tx: &mut Tx) {
     tx.open_file(options, |s: &mut State, result, tx| match result {
         Ok(Some(path)) => edits::leave_or_run(s, tx, Next::Open(path)),
         Ok(None) => {}
-        Err(err) => eprintln!("nagira: {err}"),
+        Err(err) => s.report(Message::OpenFailed, &err),
     });
 }
 
@@ -516,7 +552,7 @@ fn open_path(s: &mut State, tx: &mut Tx, path: PathBuf) {
             tx.scroll_to_y("doc", 0.0);
             tx.set_title(window_title(s));
         }
-        Err(err) => eprintln!("nagira: {err}"),
+        Err(err) => s.report(Message::OpenFailed, &err),
     }
 }
 
@@ -587,9 +623,13 @@ fn open_settings(s: &mut State) {
     s.dialog = Some(Dialog::Settings);
 }
 
-/// Closes the dialog over the window, keeping any unsaved edits.
+/// Closes the dialog over the window, keeping any unsaved edits. A failure gives way to the dialog
+/// it covered.
 fn close_dialog(s: &mut State) {
-    s.dialog = None;
+    s.dialog = match s.dialog.take() {
+        Some(Dialog::Error(failure)) => failure.then.map(|then| *then),
+        _ => None,
+    };
 }
 
 /// Chooses a document mode, unless it is not built yet. Leaving Source Edit rebuilds the rendered
@@ -664,12 +704,15 @@ fn set_language(s: &mut State, tx: &mut Tx, language: Option<String>) {
 
 /// Saves the settings when there is a config folder. A failed save is reported; the choice still
 /// applies for this run.
-fn save_settings(s: &State) {
+fn save_settings(s: &mut State) {
     let Some(dir) = &s.config_dir else {
         return;
     };
+    if s.keep_settings_file {
+        return;
+    }
     if let Err(err) = settings::save(&dir.join(SETTINGS_FILE), &s.settings) {
-        eprintln!("nagira: {err}");
+        s.report(Message::OwnFilesFailed, &err);
     }
 }
 
@@ -734,6 +777,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Some(Dialog::Settings) => root = root.child(settings_scrim(s, &t, dark, system_accent)),
         Some(Dialog::Prompt(prompt)) => {
             root = root.child(dialog::prompt_scrim(s, prompt, &t, link));
+        }
+        Some(Dialog::Error(failure)) => {
+            root = root.child(dialog::error_scrim(s, failure, &t, link));
         }
         None => {}
     }
@@ -2855,7 +2901,7 @@ mod tests {
 
     /// State with `path` open, with no config folder, so nothing is saved or restored.
     pub(super) fn opened(path: &Path) -> State {
-        startup(Some(path), None, None).expect("opens")
+        startup(Some(path), None, None)
     }
 
     #[test]
@@ -2934,7 +2980,7 @@ mod tests {
             },
         ];
         open_files::save(&config.join(OPEN_FILES_FILE), &saved).expect("saves");
-        let s = startup(None, Some(&config), None).expect("starts");
+        let s = startup(None, Some(&config), None);
         let paths: Vec<&Path> = s.files.iter().map(|l| l.file.path.as_path()).collect();
         assert_eq!(
             paths,
@@ -3364,16 +3410,16 @@ mod tests {
             ..Settings::default()
         };
         settings::save(&config.join(SETTINGS_FILE), &saved).expect("saves");
-        let s = startup(None, Some(&config), Some("fr-FR")).expect("starts");
+        let s = startup(None, Some(&config), Some("fr-FR"));
         assert_eq!(s.localizer.tag(), "es-ES");
         let _ = fs::remove_dir_all(&config);
     }
 
     #[test]
     fn the_system_language_is_used_when_none_is_saved() {
-        let s = startup(None, None, Some("fr-CA")).expect("starts");
+        let s = startup(None, None, Some("fr-CA"));
         assert_eq!(s.localizer.tag(), "fr-FR");
-        let s = startup(None, None, None).expect("starts");
+        let s = startup(None, None, None);
         assert_eq!(s.localizer.tag(), "en-US");
     }
 }

@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use nagira_i18n::Message;
 use rune::{Chord, KeyEvent, QuitResponse, Tx};
 
 use crate::dialog::{Answer, Dialog, Next, Prompt};
@@ -23,39 +24,59 @@ pub fn save(s: &mut State) -> bool {
     let Some(path) = s.shown_path().map(Path::to_path_buf) else {
         return false;
     };
-    let Some(doc) = s.doc.as_mut() else {
+    let Some(doc) = s.doc.as_ref() else {
         return false;
     };
     if !doc.is_dirty() {
         return true;
     }
     if doc.changed_on_disk(&path) {
-        s.dialog = Some(Dialog::Prompt(Prompt::Changed));
+        s.dialog = Some(Dialog::Prompt(Prompt::Changed(None)));
         return false;
     }
-    write(doc, &path)
+    write(s, &path)
 }
 
-/// Writes the document to `path` as it is, whatever the file on disk holds. A failure is reported
+/// Writes the document to `path` as it is, whatever the file on disk holds. A failure is shown
 /// and the edits are kept.
-fn write(doc: &mut Document, path: &Path) -> bool {
+fn write(s: &mut State, path: &Path) -> bool {
+    let Some(doc) = s.doc.as_mut() else {
+        return false;
+    };
     match doc.save_to(path) {
         Ok(()) => true,
         Err(err) => {
-            eprintln!("nagira: {err}");
+            s.report(Message::SaveFailed, &err);
             false
         }
     }
 }
 
-/// Replaces the shown document with the file's current text, dropping its unsaved edits.
-fn reload(s: &mut State) {
+/// Replaces the shown document with the file's current text, dropping its unsaved edits, and
+/// reports whether it did. A failure is shown and the edits are kept.
+fn reload(s: &mut State) -> bool {
     let Some(path) = s.shown_path().map(Path::to_path_buf) else {
-        return;
+        return false;
     };
     match crate::load_file(&path) {
-        Ok(loaded) => s.reload_shown(loaded),
-        Err(err) => eprintln!("nagira: {err}"),
+        Ok(loaded) => {
+            s.reload_shown(loaded);
+            true
+        }
+        Err(err) => {
+            s.report(Message::OpenFailed, &err);
+            false
+        }
+    }
+}
+
+/// Puts `prompt` back up after the save or reload it asked for failed: behind the failure's
+/// dialog, or on its own.
+fn keep_prompt(s: &mut State, prompt: Prompt) {
+    let prompt = Dialog::Prompt(prompt);
+    match &mut s.dialog {
+        Some(Dialog::Error(failure)) => failure.then = Some(Box::new(prompt)),
+        _ => s.dialog = Some(prompt),
     }
 }
 
@@ -83,48 +104,70 @@ pub fn leave_or_run(s: &mut State, tx: &mut Tx, next: Next) {
 }
 
 /// Carries out the answer to the open prompt. The prompt closes, unless the answer leaves it open:
-/// a save that fails keeps the Unsaved prompt up, and a save that finds the file changed opens the
-/// Changed prompt.
+/// a save or reload that fails keeps the prompt up, and a save that finds the file changed opens
+/// the Changed prompt, which remembers what was to happen next.
 pub fn answer(s: &mut State, tx: &mut Tx, answer: Answer) {
     match s.dialog.take() {
         Some(Dialog::Prompt(Prompt::Unsaved(next))) => match answer {
             Answer::Save => {
                 if save(s) {
                     run_next(s, tx, next);
-                } else if s.dialog.is_none() {
-                    s.dialog = Some(Dialog::Prompt(Prompt::Unsaved(next)));
+                } else if let Some(Dialog::Prompt(Prompt::Changed(waiting))) = &mut s.dialog {
+                    *waiting = Some(next);
+                } else {
+                    keep_prompt(s, Prompt::Unsaved(next));
                 }
             }
             Answer::Discard => {
-                s.doc = None;
+                // The edits stay until what replaces them has loaded, so a failed open keeps
+                // them. Quitting loads nothing, and would ask again.
+                if next == Next::Quit {
+                    s.doc = None;
+                }
                 run_next(s, tx, next);
             }
             _ => {}
         },
-        Some(Dialog::Prompt(Prompt::Changed)) => match answer {
-            Answer::Overwrite => {
-                if let (Some(path), Some(doc)) =
-                    (s.shown_path().map(Path::to_path_buf), s.doc.as_mut())
-                {
-                    write(doc, &path);
-                }
+        Some(Dialog::Prompt(Prompt::Changed(next))) => {
+            let done = match answer {
+                Answer::Overwrite => match s.shown_path().map(Path::to_path_buf) {
+                    Some(path) => write(s, &path),
+                    None => false,
+                },
+                Answer::Reload => reload(s),
+                _ => return,
+            };
+            match next {
+                Some(next) if done => run_next(s, tx, next),
+                next if !done => keep_prompt(s, Prompt::Changed(next)),
+                _ => {}
             }
-            Answer::Reload => reload(s),
-            _ => {}
-        },
+        }
         other => s.dialog = other,
+    }
+}
+
+/// The leave that waits behind `dialog`.
+fn waiting_leave(dialog: Option<Dialog>) -> Option<Next> {
+    match dialog? {
+        Dialog::Prompt(Prompt::Unsaved(next)) => Some(next),
+        Dialog::Prompt(Prompt::Changed(next)) => next,
+        Dialog::Error(failure) => waiting_leave(failure.then.map(|then| *then)),
+        Dialog::Settings => None,
     }
 }
 
 /// Applies a file that was read again while it is shown. A file that holds what the document last
 /// saw changes nothing, which includes the write of a save. Unsaved edits are kept, and the Changed
-/// prompt asks what to do. Otherwise the document takes the file's text, with its scroll kept.
-/// Returns whether the view must be redrawn.
+/// prompt asks what to do. Otherwise the document takes the file's text, with its scroll and caret
+/// kept. Returns whether the view must be redrawn.
 pub fn apply_disk(s: &mut State, loaded: Loaded) -> bool {
-    match s.doc.as_ref() {
-        Some(doc) if doc.holds(&loaded.text, loaded.has_bom) => false,
+    match s.doc.as_mut() {
+        Some(doc) if doc.holds(&loaded.text, loaded.has_bom) => doc.clear_stale(),
         Some(doc) if doc.is_dirty() => {
-            s.dialog = Some(Dialog::Prompt(Prompt::Changed));
+            doc.mark_stale();
+            let next = waiting_leave(s.dialog.take());
+            s.dialog = Some(Dialog::Prompt(Prompt::Changed(next)));
             true
         }
         _ => {

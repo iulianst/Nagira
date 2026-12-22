@@ -26,17 +26,11 @@ fn init() -> State {
 fn main() {
     let path = file_arg();
     let config = nagira_core::config_dir();
-    let state = match nagira_ui::startup(
+    let state = nagira_ui::startup(
         path.as_deref(),
         config.as_deref(),
         nagira_i18n::system_locale().as_deref(),
-    ) {
-        Ok(state) => state,
-        Err(err) => {
-            eprintln!("nagira: {err}");
-            std::process::exit(1);
-        }
-    };
+    );
     let title = nagira_ui::window_title(&state);
     let _ = STATE.set(state);
     App::new(AppSpec {
@@ -60,7 +54,6 @@ fn file_arg() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nagira_core::CoreError;
     use nagira_render::{Item, Role};
     use std::path::Path;
 
@@ -77,7 +70,7 @@ mod tests {
 
     #[test]
     fn opening_the_fixture_renders_its_elements() {
-        let state = nagira_ui::startup(Some(&fixture()), None, None).expect("fixture loads");
+        let state = nagira_ui::startup(Some(&fixture()), None, None);
         assert_ne!(state.items.len(), 0);
         assert!(has_row(&state, |role| role == Role::Heading(1)));
         assert!(has_row(&state, |role| role == Role::Heading(6)));
@@ -94,7 +87,7 @@ mod tests {
 
     #[test]
     fn the_title_names_the_open_file() {
-        let state = nagira_ui::startup(Some(&fixture()), None, None).expect("fixture loads");
+        let state = nagira_ui::startup(Some(&fixture()), None, None);
         assert_eq!(
             nagira_ui::window_title(&state),
             format!("Nagira — {}", fixture().display())
@@ -103,8 +96,9 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_file_is_an_error_not_a_panic() {
-        let err = nagira_ui::startup(Some(Path::new("does/not/exist.md")), None, None).unwrap_err();
-        assert!(matches!(err, CoreError::Read { .. }), "{err}");
+    fn a_file_that_cannot_be_opened_leaves_an_empty_window() {
+        let state = nagira_ui::startup(Some(Path::new("does/not/exist.md")), None, None);
+        assert_eq!(state.items, []);
+        assert_eq!(state.shown_path(), None);
     }
 }

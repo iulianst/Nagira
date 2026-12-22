@@ -50,3 +50,8 @@ restore = Restore
 
 language = Language
 language-system = System default
+
+save-failed = Couldn't save the file.
+open-failed = Couldn't open the file.
+own-files-failed = Couldn't read or save Nagira's own files.
+ok = OK
