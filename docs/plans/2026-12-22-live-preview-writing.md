@@ -37,6 +37,8 @@ With throwaway prototypes, on random documents. The task that builds each part t
     beside the old ones came in 69. Those seen were beside links, where the prototype moved marks into or out of the
     link. The plan does not allow that.
   - Only plain paragraphs were tried, with LF.
+  - The formats kept after a deletion were not tried. Text put in place of other text took the format of the first
+    character replaced, as the rule now says.
 - **Splitting again after an edit.** The spec's rule (go back one whole top-level block, stop where a block started
   before) gave wrong pieces in 0.05 % of random edits. What a block is can depend on the lines just before it. With
   the rule of task 2 there was no wrong result in 3.2 million edits, three quarters of them in text that starts like
@@ -84,21 +86,32 @@ Task 1 writes them into it.
 7. **Backspace after a block without text:** a rule is deleted. After a table or code block nothing is deleted. The
    caret goes to the end of the code, or stays when it is a table. Delete before one does the same the other way. At the
    start of code or HTML, Backspace moves the caret to the end of the block above and deletes nothing. Between two
-   pieces of one long block, both keys delete the line break, as inside a piece.
+   pieces of one long block, both keys delete the line break, as inside a piece. Backspace
+   in a code block without text deletes the block, fences included. A table can be deleted in stage 4, by selecting it.
 8. **Deep lists indent at every level.** The limit of three came from Rune's block styles, which pieces do not need.
 9. **Spaces Markdown cannot hold are not written:** at the start of a block, after a shown line break, and a second
    one before a shown line break, which would make it a hard break. The space that completes a marker, as in `# `, `- `
-   and `- [ ] `, is written. A space that a deletion leaves at such a place goes too, and comes back when text is typed
-   there before the caret moves. Left in an item, it would move what is nested in the item out of it.
+   and `- [ ] `, is written. A space that a deletion leaves at such a place goes too, and comes back with the
+   text typed next. Left in an item, it would move what is nested in the item out of it.
 10. **Enter in a link or inline code** ends it before the break and starts it again after, as for bold. In a heading,
     what follows the caret becomes a paragraph. An underline and closing `#`s stay with the heading.
 11. **Shift+Enter** does nothing in a heading or inline code. At the end of a paragraph it always writes two spaces: a
     `\` there would show until something is typed after it.
-12. **What is nested in an item goes out with it** when Backspace removes its marker.
+12. **What is nested in an item goes out with it** when Backspace removes its marker, or Enter on the empty item.
 13. **An item with only its marker on its first line** and a list or quote below it gets an `Empty` piece, so that the
     caret can be there. Read mode does not change.
-14. **An item that changes level takes the kind of the list it comes to:** its bullet, or the next number.
-15. **A way to try it:** the feature `edit-mode` of `nagira-ui` and `nagira-desktop`, off by default, makes the mode
+14. **An item that changes level takes the kind of the list it comes to:** its bullet, or the next number. A task box
+    stays.
+15. **Typed text goes to the caret's place in the document,** also when that place is not shown: after a rule, an image,
+    a table, a closing fence or an underline just typed. So `***` can go on as `***bold***`, `![x](u)` as text, and a
+    line of a table can be finished. The caret is then in an empty row below the block, and Enter begins a paragraph
+    there. A table's later rows are written in Source Edit.
+16. **The language of a code block can be typed.** While the caret is on the line of an opening fence, the field shows
+    what follows the fence, such as `rust`, and never the fence. Enter goes to the code.
+17. **A row after the last block.** When the document ends in a table, rule, image, HTML or closed code, Down at its
+    end, or a click below it, puts the caret in an empty row there. Nothing is written until text is typed. After open
+    code there is no such row, since text there is code: typing the closing fence ends it.
+18. **A way to try it:** the feature `edit-mode` of `nagira-ui` and `nagira-desktop`, off by default, makes the mode
     available. It goes in stage 4.
 
 Not in stage 2, and safe meanwhile: Ctrl+Z and Ctrl+Y do nothing in Edit mode until stage 3, because Rune's own
@@ -133,8 +146,8 @@ changes, as with Tab over several lines.
   `refactor(ui): move the document's tests to their own file`.
 - [ ] Tests in `replacement.rs`: `only_the_range_is_replaced`, `a_range_outside_the_text_is_refused`,
   `a_range_that_cuts_a_character_or_a_crlf_is_refused`, `places_move_with_the_text`: for `2..4` replaced by `xyz`, 1
-  stays 1, 2 stays 2, 3 becomes 5 and 6 becomes 7. For `2..2` replaced by `x`,
-  2 becomes 3. `line_breaks_stay_apart`: `b` deleted from `a\rb\nc` gives `a\r\n\nc`.
+  stays 1, 2 stays 2, 3 becomes 5 and 6 becomes 7. For `2..2` replaced by `x`, 2 becomes 3. `line_breaks_stay_apart`:
+  `b` deleted from `a\rb\nc` gives `a\r\n\nc`.
 - [ ] Write the decisions above into the spec.
 - [ ] Commit: `feat(core): add a replacement of a byte range`
 
@@ -164,8 +177,8 @@ impl Split {
 than four columns, tabs counted. The start of the text is one too.
 
 1. Begin at the restart before the last one at or before the change.
-2. Split from there to the second restart after the change. Stop at a restart that was one before, moved by the
-   change, if it is not the last one in the window. If there is none, use a window four times as long, up to the
+2. Split from there to the second restart after the change. Stop at a restart after the change that was one before,
+   moved by it, if it is not the last one in the window. If there is none, use a window four times as long, up to the
    end of the text.
 3. Front matter is only looked for when beginning at 0. If the text starts with `---` or `+++`, before or after the
    change, split the whole text, unless there is front matter and the change is after its end.
@@ -179,6 +192,8 @@ than four columns, tabs counted. The start of the text is one too.
 - [ ] Tests in `pieces/tests.rs`:
   - `an_item_with_only_a_nested_list_has_a_piece`: `- \n  - b` gives `Empty` and `b`; so does `- a\n-\n  - b` after `a`.
     `- - b` stays one piece. It is a commit of its own: `fix(markdown): give an item without text a piece`.
+  - `open_code_ends_in_an_empty_line`: the content of "```\nx\n" is `x\n`, and with the prefix of a quote or item too.
+    The same for HTML at the end of the text. A commit of its own: `fix(markdown): keep the last line of open code`.
   - `typing_in_a_paragraph_changes_one_piece`: of 100 paragraphs, `removed` has length 1 and `added` is 1.
   - `a_fence_typed_above_changes_everything_below`, and deleting it again gives the first split.
   - `a_line_after_a_list_is_read_with_the_list`: an edit in `123. a\n\n     b\n`.
@@ -210,19 +225,24 @@ pub struct Edited { pub made: Replacement, pub caret: u32, pub kept: Kept }
 /// What an edit leaves for the text typed next, until the caret moves.
 pub struct Kept {
     pub formats: Option<Formats>,
-    /// Whether a space goes after the text typed next.
-    pub space: bool,
+    /// A space or line break that a deletion took with it, as it was. It goes back around the text typed next.
+    pub before: String,
+    pub after: String,
 }
-/// Bold, italic and struck.
-pub struct Formats { pub strong: bool, pub emphasis: bool, pub strikethrough: bool }
+/// The marks of bold, italic and struck text, such as `**` or `__`.
+pub struct Formats {
+    pub strong: Option<&'static str>,
+    pub emphasis: Option<&'static str>,
+    pub strikethrough: Option<&'static str>,
+}
 
 /// Puts `new` in place of `range`. `None` for a space that Markdown cannot hold: the field gets its old text back.
 pub fn insert(at: Spot<'_>, range: ByteRange, new: &str, kept: Kept) -> Option<Edited>;
-/// Deletes the characters shown in `range`, and whole units it touches.
-pub fn delete(at: Spot<'_>, range: ByteRange) -> Edited;
-/// Puts `new` in blank lines, where there is no piece. Adds a blank line on a side where text would join it.
-/// `None` for a space.
-pub fn insert_on_row(text: &str, ending: LineEnding, caret: u32, new: &str) -> Option<Edited>;
+/// Deletes the characters shown in `range`, and whole units it touches. `kept` is what the edit before left.
+pub fn delete(at: Spot<'_>, range: ByteRange, kept: Kept) -> Edited;
+/// Puts `new` in blank lines, where there is no piece. Adds a blank line on a side where text would join it,
+/// but not under a hard break. `None` for a space.
+pub fn insert_on_row(text: &str, ending: LineEnding, caret: u32, new: &str, kept: Kept) -> Option<Edited>;
 ```
 
 What a paragraph shows is read from `inlines`, since `nagira-render` stands on this crate and not the other way round.
@@ -252,21 +272,22 @@ the wanted format:
 
 Spaces and breaks an edit leaves without a neighbour: of two spaces before a shown line break one goes, of two breaks
 with nothing between them one goes, and a break at the start or end of the paragraph goes. A space left at the start of
-a line of the paragraph goes, and `kept.space` is set.
+a line of the paragraph goes. A space or break that goes this way is in `kept`, and the next text brings it back.
 
 Two exceptions. Typed text may turn characters that showed into marks: that is typing Markdown. An edit that changes
 what kind of block it is stands as it is. The replacement covers no more than the first to the last mark written again.
 
-`kept.formats` is the wanted format after typing, also when step 3 could not give it. After a deletion it is set only
-when formatted text went whole: then it is that format, so a bold word typed again is bold. The page keeps it until the
-caret moves.
+`kept.formats` is the wanted format after typing, also when step 3 could not give it. After a deletion it is that of the
+first character deleted, so a word typed again looks as it did. Deleting only spaces leaves it as it was. Text put in
+place of other text is a deletion and then an insertion. The page keeps `kept` until the caret moves.
 
-**Other pieces.** The steps are for paragraphs and headings. In code, HTML and source an edit is always the plain one. A
-line break deleted there takes the `line_prefix` of the next line with it.
+**Other pieces.** The steps are for paragraphs and headings. In every other piece an edit is always the plain one, and
+so is one at a place outside the content of its piece. A line break deleted there takes the `line_prefix` of the next
+line with it.
 
 **Text with line breaks,** as in a paste, is Markdown and is written as it is, with the plain edit. Each line break
-takes the document's ending, and the prefix of the containers and of the code follows it. In bold, italic, struck text
-or a link, text with a blank line closes the marks before it and opens them again after it, as Enter does.
+takes the document's ending, and the prefix of the containers and of the code follows it. In bold, italic, struck text,
+inline code or a link, text with a blank line closes the marks before it and opens them again after it, as Enter does.
 
 - [ ] Tests in `edit/tests.rs`, one per line:
   - `**ab|** c` + `x` → `**abx|** c`; `[a|](u)` + `x` → `[a](u)x|`; `` `a|` `` + `x` → `` `a`x| ``.
@@ -281,7 +302,16 @@ or a link, text with a blank line closes the marks before it and opens them agai
   - `[a|](u)` + space → `[a](u) |`. `**a|**`, delete `a`, type `x` → `**x|**`.
   - `> ```\n> a\n> |b\n> ```` with the break deleted shows `ab`, and in an item too. `x\ny` pasted there stays code.
   - `a|b` with `x\n\ny` pasted → `ax\n\ny|b`; in a quote, item and bold text the parts stay in it.
-  - `insert_on_row`: `a\n|\nb` + `x` → `a\n\nx|\n\nb`.
+  - `insert_on_row`: `a\n|\nb` + `x` → `a\n\nx|\n\nb`. `a  \n|` + `b` → `a  \nb|`, and in an item. With a
+    bold `a` deleted between two paragraphs, `x` is bold.
+  - `**one two|**`, delete `two`, type `six` → `**one six|**`; the same for `one` in `x **|one two**`. Letter by letter
+    too.
+  - `b` replaced by `x` in `a **b** c` → `a **x|** c`. `**a**,|`, delete the comma, type `.` → `**a**.|`. `_a|_`, delete
+    `a`, type `x` → `_x|_`.
+  - `foo\nbar|`, delete `bar`, type `baz` → `foo\nbaz|`. `b` in `a\nb\nc` and in `> a\n> b\n> c`, and `a` in `a\nb`,
+    too.
+  - `Foo| - bar`, delete `Foo`, type `Hi` → `Hi| - bar`. In between it is an item.
+  - At the end of `***`, `![x](u)`, `a  \n-` and a closing fence, text goes right after it.
   - `foo|\nbar` + space, then `x` → `foo x|\nbar`. A second space is `None`, and so is one in `|a` and `foo\n|bar`.
   - `*word|` + `*` → `*word*`.
   - `a\*|b`, delete back → `ab`; `a&amp;|b` → `ab`; an image goes whole.
@@ -332,6 +362,11 @@ one before it: under a new row, before a list that does not start at 1, and arou
 | Enter | `- a\n  - b\n  - \|` | `- a\n  - b\n- \|` |
 | Enter | `9. a\n10. \|\n11. b` | `9. a\n\n\|\n\n11. b` |
 | Enter | `> a\n>\n> \|` | `> a\n\n\|` |
+| Enter | `- a\n- \|\n  - b` | `- a\n\n\|\n\n- b` |
+| Enter | `- a\|\n\n  - b` | `- a\n\n- \|\n\n  - b`: `b` is in the new item once that has text |
+| Enter | after a rule, image, table or closing fence just typed | a paragraph below it |
+| Enter | `` ```rust\| `` | `` ```rust\n\| `` |
+| Enter | `` ```\nx\| `` | `` ```\nx\n\| ``, and in HTML and source the same way |
 | Enter | any other empty row | nothing |
 | Enter | a line of code in a quote | the next line starts with the quote's prefix |
 | Shift+Enter | `a\|b` | `a\\\n\|b`, or two spaces where the nearest hard break has them |
@@ -343,9 +378,14 @@ one before it: under a new row, before a list that does not start at 1, and arou
 | Backspace | `- \|a\n  - b` | `\|a\n\n- b` |
 | Backspace | the first line of the second piece of long code | the line break goes |
 | Backspace | `a\n\n```\n\|b\n```` | `a\|\n\n```\nb\n```` |
+| Backspace | `` a\n\n```rust\n\|\n``` ``, and `` ``` `` just typed | `a\n\n\|`, and an empty text |
 | Backspace | `- a\n  - \|b` | `- a\n\n  \|b` |
 | Backspace | `> \|a\n> b` | `\|a\nb` |
 | Backspace | `a\n\n\|b` | `a\|b` |
+| Backspace | `# a\n\n\|b\nc` | `# a\|b c`: a heading is one line, so each break becomes a space |
+| Backspace | `a\n===\n\n\|b\nc` | `a\|b\nc\n===` |
+| Backspace | `# a #\n\n\|b` | `# a\|b #` |
+| Backspace | `> a\n>\n> \|` | `> a\|` |
 | Backspace | `**a**\n\n**\|b**` | `**a\|b**` |
 | Backspace | `a\n\n\|` and `a\n\n\|\n\nb`, on the row | `a\|` and `a\|\n\nb` |
 | Backspace | `a\n\n---\n\n\|b` | `a\n\n\|b` |
@@ -368,8 +408,12 @@ one before it: under a new row, before a list that does not start at 1, and arou
   - Tab and Shift+Tab show exactly the same characters and formats.
   - Bytes outside the replacement are the same, and so is every line break inside it that is not deleted.
   - The caret is on a character boundary and never inside a CRLF.
-  - A paragraph and a blank line put before, and a blank line and a paragraph after, do not change what happens. Left
-    out are Backspace at the start and Delete at the end of the document, and documents that end in open code or HTML.
+- [ ] Tests of whole sequences, each from an empty text. Backspace from the end of each result leads back
+  to an empty text.
+  - `a **b** c` typed key by key, then `x` → `a **b** cx`.
+  - `- a`, Enter, Tab, `b`, Enter, Shift+Tab, `c`, Enter, Enter, `d` → `- a\n\n  - b\n- c\n\nd`.
+  - "```rust", Enter, `x`, Enter, `y`, Enter, "```", Enter, `z` → "```rust\nx\ny\n```\n\nz". In a quote and an item too.
+  - `a`, Shift+Enter, `b` → `a  \nb`. `---`, Enter, `a` → `---\n\na`.
 - [ ] A replacement can touch several lines (Tab with nested items). It is then one range from the first to the last,
   and only prefixes differ inside it.
 - [ ] Commit: `feat(markdown): add the rules for Enter, Backspace, Delete and Tab`
@@ -388,11 +432,13 @@ pub struct BlockId(u64);
 pub(crate) struct Page {
     split: Split,
     ids: Vec<BlockId>,
-    /// The piece or empty row with the caret, and its field.
+    /// Where the caret is, and its field.
     active: Option<Active>,
-
     revision: u64,
 }
+/// `After` is the end of a piece, at a place its field does not show. Its row is drawn below the piece.
+/// `End` is the row after the last block, where nothing is written yet.
+enum Where { Piece(usize), After(usize), Row, End }
 impl Page {
     pub fn new(text: &str) -> Self;
     /// After an edit of the document: splits again and puts the caret at `caret`.
@@ -409,7 +455,9 @@ impl Document {
 **Ids after an edit.** The id of the field with the caret goes to the piece or row that has the caret after the edit, so
 the field and the focus stay. The other pieces that came take the ids of those that went, in order, and the rest get new
 ones. A move of the caret changes no id. The caret kept is the place in the document: a field cannot say on which side
-of hidden text it is.
+of hidden text it is. `Active` holds its `Where`. In `Row` and `End` text goes through `insert_on_row`, and in the
+others through `insert`, at the caret kept and not at the one of the field. A caret that would be inside a CRLF goes
+after it.
 
 - [ ] **Try first,** in a test that stays: a page of read-only fields built while drawing, with only the active one in
   the state. A click has to reach the page's own handler and place the caret through `Tx::text_at_in`, and the
@@ -430,11 +478,15 @@ of hidden text it is.
     empty row makes a piece.
   - `only_blocks_near_the_view_are_built`, in the 20k-line document, and no blank space at the bottom after a scroll.
   - `an_empty_document_has_a_row_to_write_in`, also with only blank lines.
+  - `a_row_follows_the_last_block`: after a table, rule, image, HTML and closed code, by a click below. No byte changes.
+    After open code there is none.
+  - `the_language_shows_only_with_the_caret_there`: `rust` at the opening fence, never the fence itself.
   - `a_click_on_a_task_box_checks_it`: `[ ]` becomes `[x]` and back, one byte changes, the caret stays.
 - [ ] Draw a piece as Read mode draws its row, with the same fonts, gaps, indents and cards, sharing the code in
   `view/items.rs`. The marker of an item is a text of its own before the field. A cut code block is one card over its
   pieces. A table goes through `parse` and `items`. An image shows its `alt`, as in Read mode.
 - [ ] Going to Edit mode builds the page, with the caret where Source Edit had it. Going from it gives the caret back.
+- [ ] From this task on, clippy and the tests also run with `--features nagira-ui/edit-mode`.
 - [ ] Commit: `feat(ui): draw the page of Edit mode`
 
 ## Task 6: typing, input methods and save
@@ -449,10 +501,10 @@ the document's `LineEnding`, and `Page` gets a `kept: Kept`, which a move of the
 
 - [ ] Tests:
   - `edit_of`: a space typed before and after a shown line break; one of two equal letters deleted; a letter of several
-    bytes; a selection that starts inside a unit;
-    a piece that does not start at 0.
+    bytes; a selection that starts inside a unit; a piece that does not start at 0.
   - `typing_changes_only_its_bytes`, in a heading, item, quote, code and wrapped paragraph, with CRLF and a BOM.
-  - `typing_markdown_formats_it`: `**a**`, `# ` and `- ` typed key by key. The caret and the focus stay.
+  - `typing_markdown_formats_it`: `**a**`, `# ` and `- ` typed key by key. The caret and the focus stay. Also `***b***`,
+    `---`, `![x](u) y`, "```rust" and a closing fence: after each key there is a field with the focus.
   - `a_space_after_bold_then_a_letter_stays_bold`, and moving the caret between them forgets it.
   - `a_composition_is_one_change`: nothing is written or split until it is committed, also at the start of a block and
     in an empty row.
@@ -485,7 +537,8 @@ the document's `LineEnding`, and `Page` gets a `kept: Kept`, which a move of the
     character once and changes no byte. Left the same way back. Over every round-trip file.
   - `down_keeps_the_column` across paragraphs, a heading, code, and past a table, a rule and an image; Up too. A short
     line between two long ones does not lose the column.
-  - `arrows_do_nothing_at_the_ends`, and at the end of a quote or code block they add no line.
+  - `down_at_the_end_goes_to_the_row_after`, where there is one, and Up comes back.
+  - `arrows_do_nothing_at_the_ends` otherwise, and at the end of a quote or code block they add no line.
   - `the_caret_scrolls_into_view` when it goes to a block out of view, and when typing after scrolling away.
   - `down_works_after_scrolling_away`: the next block is not built then, so `text_offset_on_edge_line` has no answer.
     The page scrolls to it first and places the caret in the next frame.
@@ -493,7 +546,7 @@ the document's `LineEnding`, and `Page` gets a `kept: Kept`, which a move of the
   - Enter, Shift+Enter, Backspace, Delete, Tab and Shift+Tab each reach the rule of task 4: one test per key.
   - `an_empty_row_goes_when_the_caret_leaves`, and the text stays.
   - During a composition every key goes to the field.
-- [ ] A table, rule or image alone in its piece has no field. The arrows go past it.
+- [ ] A table, rule or image alone in its piece has no field. The arrows go past it, or to the row after the last one.
 - [ ] Commit: `feat(ui): move and edit across blocks`
 
 ## Task 8: check it as a whole
