@@ -292,3 +292,94 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// One edit the editor makes, at a selection given as fractions of the text.
+    #[derive(Clone, Debug)]
+    enum Edit {
+        LineBreak,
+        Paste(String),
+        Drag { to: f64, copy: bool },
+    }
+
+    fn edit() -> impl Strategy<Value = Edit> {
+        prop_oneof![
+            Just(Edit::LineBreak),
+            "[a-c\n]{0,6}".prop_map(Edit::Paste),
+            (0.0..=1.0, any::<bool>()).prop_map(|(to, copy)| Edit::Drag { to, copy }),
+        ]
+    }
+
+    fn text() -> impl Strategy<Value = String> {
+        let piece = prop::sample::select(vec!["a", "é", " ", "\n", "\r\n"]);
+        prop::collection::vec(piece, 0..20).prop_map(|pieces| pieces.concat())
+    }
+
+    /// The byte offset `at` of the way through `text`, on a character, never inside a CRLF.
+    fn offset(text: &str, at: f64) -> usize {
+        let mut offset = (text.len() as f64 * at) as usize;
+        while !text.is_char_boundary(offset)
+            || (text[..offset].ends_with('\r') && text[offset..].starts_with('\n'))
+        {
+            offset -= 1;
+        }
+        offset
+    }
+
+    proptest! {
+        #[test]
+        fn edits_touch_only_their_range_and_undo_to_the_original(
+            original in text(),
+            steps in prop::collection::vec((0.0..=1.0, 0.0..=1.0, edit()), 1..6),
+        ) {
+            let mut doc = Document::from_text(&original, false);
+            let mut history = vec![original.clone()];
+            for (from, to, edit) in steps {
+                let before = doc.text().to_owned();
+                let (a, b) = (offset(&before, from), offset(&before, to));
+                let (start, end) = (a.min(b), a.max(b));
+                doc.edit.break_history_group();
+                doc.edit.set_selection(start, end);
+                match edit {
+                    Edit::LineBreak => doc.insert_line_break(),
+                    Edit::Paste(pasted) => doc.insert_text(&pasted),
+                    Edit::Drag { to, copy } => {
+                        let dst = offset(&before, to);
+                        if doc.edit.drag_selection_to(dst, copy) {
+                            doc.repair_drop();
+                            // A drag moves bytes and never changes them.
+                            let mut expected = before.clone();
+                            let moved = before[start..end].to_owned();
+                            if copy {
+                                expected.insert_str(dst, &moved);
+                            } else if dst < start {
+                                expected.replace_range(start..end, "");
+                                expected.insert_str(dst, &moved);
+                            } else {
+                                expected.insert_str(dst, &moved);
+                                expected.replace_range(start..end, "");
+                            }
+                            prop_assert_eq!(doc.text(), expected);
+                            history.push(doc.text().to_owned());
+                        }
+                        continue;
+                    }
+                }
+                let after = doc.text();
+                prop_assert!(after.starts_with(&before[..start]));
+                prop_assert!(after.ends_with(&before[end..]));
+                if after != before {
+                    history.push(after.to_owned());
+                }
+            }
+            for _ in 0..history.len() * 2 {
+                doc.edit.undo();
+            }
+            prop_assert_eq!(doc.text(), original);
+        }
+    }
+}

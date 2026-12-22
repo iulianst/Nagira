@@ -8,5 +8,12 @@ license = "MIT"
 nagira-core = { workspace = true }
 nagira-markdown = { workspace = true }
 
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "layout"
+harness = false
+
 [lints]
 workspace = true

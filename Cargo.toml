@@ -7,8 +7,10 @@ members = ["apps/android", "apps/desktop", "crates/core", "crates/i18n", "crates
 # Upgrade on purpose, in its own commit, after reading the Rune changelog.
 rune = { git = "https://github.com/anomalyco/rune", rev = "8a0a7bd74a68ae85f100450e9be3883fde8e5bce" }
 rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "8a0a7bd74a68ae85f100450e9be3883fde8e5bce" }
+criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
 fluent-bundle = "0.16"
 notify = "9"
+proptest = { version = "1", default-features = false, features = ["std"] }
 sys-locale = "0.3"
 thiserror = "2"
 tracing = { version = "0.1", default-features = false, features = ["std"] }

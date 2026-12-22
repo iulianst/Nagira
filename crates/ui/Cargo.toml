@@ -14,6 +14,9 @@ notify = { workspace = true }
 rune = { workspace = true, features = ["native-file-dialog"] }
 tracing = { workspace = true }
 
+[dev-dependencies]
+proptest = { workspace = true }
+
 [features]
 # The headless timing harness (`nagira_ui::measure`) and the example that runs it.
 measure = []
