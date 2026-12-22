@@ -16,7 +16,7 @@ fence styles and table padding stay as you wrote them. See [round-trip fidelity]
 - Renders headings, paragraphs, emphasis, strikethrough, inline code, links, nested and ordered lists, block quotes
   (indented, without a bar yet), fenced code blocks, horizontal rules and GFM tables with alignment. Task-list items
   show their text; the checkboxes are not drawn yet. Images show their alt text.
-- Zooms text with Ctrl+wheel (or a trackpad pinch), keeping the text under the pointer in place. Scrolls large
+- Zooms text with Ctrl+wheel (or a trackpad pinch), keeping the text at the center of the view in place. Scrolls large
   documents smoothly: only the visible part is laid out.
 - Keeps a list of open files in a left panel and reopens them at the next start. A file that is gone stays in
   the list, struck through.

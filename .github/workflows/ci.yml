@@ -20,23 +20,27 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Install Linux packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon-dev libwayland-dev mold pkg-config build-essential libfontconfig1-dev libssl-dev libdbus-1-dev libasound2-dev libudev-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libgl1-mesa-dev
       - name: Install the pinned toolchain
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Clippy, all targets, warnings as errors
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - uses: taiki-e/install-action@v2
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Clippy with the measure harness
+        run: cargo clippy -p nagira-ui -p nagira-android --all-targets --features nagira-ui/measure,nagira-android/measure --locked -- -D warnings
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2
         with:
-          tool: cargo-deny
+          tool: cargo-deny,cargo-machete
       - name: Licenses, advisories, bans and sources
         run: cargo deny check
+      - name: Unused dependencies
+        run: cargo machete
 
   test:
     strategy:
@@ -45,7 +49,7 @@ jobs:
         os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Install Linux packages
         if: runner.os == 'Linux'
         run: |
@@ -53,9 +57,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon-dev libwayland-dev mold pkg-config build-essential libfontconfig1-dev libssl-dev libdbus-1-dev libasound2-dev libudev-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libgl1-mesa-dev
       - name: Install the pinned toolchain
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Test the workspace
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
+      - name: Test the measure harness
+        run: cargo test -p nagira-ui --features measure --locked
 
   desktop:
     strategy:
@@ -64,7 +70,7 @@ jobs:
         os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Install Linux packages
         if: runner.os == 'Linux'
         run: |
@@ -72,22 +78,23 @@ jobs:
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libxkbcommon-dev libwayland-dev mold pkg-config build-essential libfontconfig1-dev libssl-dev libdbus-1-dev libasound2-dev libudev-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libgl1-mesa-dev
       - name: Install the pinned toolchain
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Build the release desktop app
-        run: cargo build --release -p nagira-desktop
+        run: cargo build --release -p nagira-desktop --locked
 
   android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Install the pinned toolchain and Android targets
         run: |
           rustup toolchain install
           rustup target add aarch64-linux-android
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Install Kotlin compiler 2.1.20
         run: |
           curl -fsSL -o kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.1.20/kotlin-compiler-2.1.20.zip
+          echo "a118197b0de55ffab2bc8d5cd03a5e39033cfb53383d6931bc761dec0784891a  kotlin.zip" | sha256sum --check
           unzip -q kotlin.zip -d "$HOME/kotlin"
           echo "$HOME/kotlin/kotlinc/bin" >> "$GITHUB_PATH"
       - name: Install the Rune CLI at the pinned Rune commit
@@ -97,18 +104,18 @@ jobs:
       - name: Check the UI crate for Android
         run: |
           ndk_bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          echo "CC_aarch64_linux_android=$ndk_bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
-          echo "AR_aarch64_linux_android=$ndk_bin/llvm-ar" >> "$GITHUB_ENV"
-          cargo check -p nagira-ui --target aarch64-linux-android
+          export CC_aarch64_linux_android="$ndk_bin/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
+          cargo check -p nagira-ui --target aarch64-linux-android --locked
 
   ios:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Install the pinned toolchain and iOS target
         run: |
           rustup toolchain install
           rustup target add aarch64-apple-ios
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Check the UI crate for iOS
-        run: cargo check -p nagira-ui --target aarch64-apple-ios
+        run: cargo check -p nagira-ui --target aarch64-apple-ios --locked
