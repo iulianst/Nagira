@@ -153,6 +153,17 @@ Entry format:
   - Without Vulkan, the app stays up on Rune's CPU renderer. This Rune commit has no OpenGL renderer: its
     OpenGL fallback ends in "Vulkan loader unavailable".
   - With the unpatched Rune and `App::cpu_first(CpuFirst::Only)`, the app starts, draws and takes taps.
+- **Cause, as far as traced (2026-12-22):** the driver's shader compiler crashes inside
+  `vkCreateGraphicsPipelines`. The phone offers Vulkan 1.0.97.
+  - The first pipeline to fail is one variant of `uber_vulkan.spv` (86212 bytes; the fourth of the five of that
+    size). It passes `spirv-val` for Vulkan 1.1.
+  - With its fragment function emptied that pipeline builds; with its vertex function emptied it still crashes.
+    Inlining its functions or running `spirv-opt -O` does not help.
+  - With the fragment emptied, a second crash follows in the same driver on the `rune-windfoil-w` thread, so
+    more than one shader is affected.
+  - Rune ships SPIR-V 1.3, which Vulkan 1.0 does not allow. This is not the cause: relabelled as 1.0 the shader
+    passes `spirv-val` for Vulkan 1.0 and still crashes the driver.
+  - Not checked: Rune's pipeline state and other Vulkan calls under the Khronos validation layer.
 - **Reproduce:** `rune android build -p nagira-android --abi arm64-v8a --release`, install on the phone, launch,
   then `adb logcat -b crash`.
 - **For now:** the Android app draws on the CPU on the Exynos 8895 only (`nagira_platform::gpu_crashes`). The
