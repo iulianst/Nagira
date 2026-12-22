@@ -87,6 +87,16 @@ appear as empty rows.
    has no selected text. The same drag over two selectable plain texts selects both (`alpha\nbravo`). So the
    editor has to handle a selection that spans blocks itself, or keep unedited blocks as something Rune can
    select across. M3 has to choose.
+   **Handling it in Nagira is feasible** (tried 2026-12-22, headless, throwaway code on the pinned commit):
+   - `Tx::text_at_in` gives the block and source byte offset at a window point, also over concealed syntax.
+   - A click can make a block editable and put the caret there; the next key types at that place.
+   - A container's `on_pointer_move_local` still reports moves during a drag that began in an editable field, so
+     the drag can be followed into other blocks. A container `on_drag` does not get that drag, and it stops the
+     group selection.
+   - Fields with `read_only(true).selectable(true)` join a `selection_group`: a drag across them returns the
+     Markdown source, with a byte range per block, while the syntax stays hidden and the height stays the same.
+   - Not tried: painting a selection Nagira holds itself, typing, deleting, pasting and input methods over it,
+     Shift and the arrow keys, scrolling during a drag, touch, and the frame cost of read-only fields.
 6. **Structure changes do not re-split.** Typing a blank line between two paragraphs leaves them in one block
    until the document is split again. The overlay is still right, because it is parsed per block, but keys,
    the window and find highlights assume the split. Re-split the touched block on each edit.
