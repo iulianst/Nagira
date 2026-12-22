@@ -168,3 +168,35 @@ fn print(page: &Page) {
         *printed = now;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    #[test]
+    fn the_page_scrolls_in_the_window() {
+        let page = Page::new(&"more\n\n".repeat(200), Others::ReadOnly);
+        let env = Env {
+            system_dark: false,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(page, view, (900.0, 700.0), env);
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let shown = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(PAGE_KEY))
+            .expect("the page");
+        assert!(shown.rect[1] + shown.rect[3] <= 700.0, "{:?}", shown.rect);
+        let (x, y) = (400.0, 400.0);
+        rt.pointer_move(x, y);
+        for _ in 0..20 {
+            rt.wheel(x, y, -200.0);
+            rt.frame(0.1);
+        }
+        rt.settle_all();
+        rt.frame(0.1);
+        assert!(rt.state.window().start > 0, "{:?}", rt.state.window());
+    }
+}
