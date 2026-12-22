@@ -59,3 +59,22 @@ Folder view, folder watching, workspace search, recent files.
 ## M7: Hardening and release
 
 Performance budgets enforced in CI, binary size tracking, packaging and signing per platform.
+
+## M8: Version history and device sync
+
+Direct sync between a desktop and a phone on the same Wi-Fi, with one version history shared by both, and no
+account or server. See [the spec](../specs/2026-12-22-nagira-version-history-and-device-sync.md). Stages, in
+the spec's order:
+
+0. Connection trial: a throwaway app on a desktop, a real iPhone and a real Android phone. It is the biggest
+   risk and runs before any sync product code, so it need not wait for M3–M7.
+1. History on desktop: snapshot store, history list, diff, restore and cleanup. Builds on saving and
+   external-change detection (M3).
+2. One-way sync: pairing, then desktop to phone, read-only on the phone.
+3. History on the phone: the shared history list, the 30-day limit and fetching older versions.
+4. Editing on the phone: two-way sync, conflicts, deletes and renames. Needs editing on mobile (M3, M5).
+
+The spec leaves some values to confirm before stage 1, and two technical questions for stage 0. The
+libraries it names (iroh, SQLite, zstd) go into [stack-decision.md](../stack-decision.md) before they are
+added.
+
