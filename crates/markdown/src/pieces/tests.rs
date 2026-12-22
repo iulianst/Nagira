@@ -113,6 +113,9 @@ fn a_marker_alone_on_its_line_belongs_to_the_item() {
     assert!(matches!(piece.kind, PieceKind::Code(Some(_))));
     assert_eq!(slice(text, piece.content), "   x");
     assert_eq!(pieces("- [ ]\n"), [("- [ ]\n", Empty, 1)]);
+    // The box can be on the next line.
+    assert_eq!(pieces("-\n  [ ] a\n"), [("-\n  [ ] a\n", Paragraph, 1)]);
+    assert_eq!(pieces("-\n  [ ]\n"), [("-\n  [ ]\n", Empty, 1)]);
 }
 
 #[test]
@@ -204,6 +207,8 @@ fn a_fence_is_measured_from_its_container() {
 fn an_open_fence_ends_where_its_code_does() {
     assert_eq!(content("```\na\n\n\n"), "a\n\n");
     assert_eq!(content("> - ```\n>   a\n> "), ">   a");
+    // A line with more than the fence does not close it.
+    assert_eq!(content("```\na\n```>\n"), "a\n```>");
 }
 
 #[test]

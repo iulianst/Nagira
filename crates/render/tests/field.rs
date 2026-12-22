@@ -2,7 +2,7 @@
 
 use nagira_core::ByteRange;
 use nagira_markdown::{Block, InlineKind, Piece, PieceKind, Place, Split, inlines, parse, split};
-use nagira_render::{Field, Item, Span, field, items};
+use nagira_render::{Field, Item, Span, UnitKind, field, items};
 use proptest::prelude::*;
 
 #[path = "../../markdown/tests/common/mod.rs"]
@@ -11,8 +11,7 @@ mod common;
 /// Each character that shows, with the styles on it.
 type Shown = Vec<(char, Vec<String>)>;
 
-/// The characters of `text` that are not in `hidden`. Every line break is a `\n`, and spaces at the
-/// end are left out.
+/// The characters of `text` that are not in `hidden`. Every line break is a `\n`.
 fn shown(text: &str, hidden: &[ByteRange], spans: &[Span]) -> Shown {
     let within =
         |range: ByteRange, at: usize| (range.start as usize..range.end as usize).contains(&at);
@@ -33,13 +32,39 @@ fn shown(text: &str, hidden: &[ByteRange], spans: &[Span]) -> Shown {
             _ => out.push((character, styles)),
         }
     }
-    while out
-        .last()
-        .is_some_and(|(last, _)| matches!(last, ' ' | '\t'))
-    {
-        out.pop();
-    }
     out
+}
+
+/// `shown` without the spaces at its end.
+fn trim(mut shown: Shown) -> Shown {
+    while matches!(shown.last(), Some((' ' | '\t', _))) {
+        shown.pop();
+    }
+    shown
+}
+
+/// `read` without the words that stand for the images of `field`, which hides them.
+fn without_images(mut read: Shown, field: &Field) -> Shown {
+    let mut from = 0;
+    for unit in &field.units {
+        let UnitKind::Image { alt } = &unit.kind else {
+            continue;
+        };
+        let words = match alt.as_str() {
+            "" => "[image]".to_owned(),
+            alt => format!("[image: {alt}]"),
+        };
+        let words: Vec<char> = words.chars().collect();
+        let found = (from..read.len()).find(|&at| {
+            let rest = read[at..].iter().map(|(character, _)| character);
+            read.len() - at >= words.len() && rest.zip(&words).all(|(a, b)| a == b)
+        });
+        if let Some(at) = found {
+            read.drain(at..at + words.len());
+            from = at;
+        }
+    }
+    read
 }
 
 /// Checks the shape of a field: its ranges, and its text outside units.
@@ -114,24 +139,27 @@ fn differs(text: &str, piece: &Piece, split: &Split) -> bool {
                 || inlines(text, piece, &split.definitions)
                     .iter()
                     .any(|inline| match &inline.kind {
-                        InlineKind::Image { .. } => true,
                         InlineKind::Character(shown) => {
                             shown.len() > (inline.range.end - inline.range.start) as usize
                         }
                         _ => false,
                     })
         }
-        // A tab that is only partly indent.
-        _ => content.contains('\t') || content.contains('\0'),
+        _ => content.contains('\0'),
     }
 }
 
-/// `shown` with nothing in the lines that have only spaces: Read mode keeps the indent of an item.
-fn without_blank_lines(shown: &Shown) -> String {
+/// The text of code or HTML. A line of only spaces is empty: Read mode keeps the indent of an item
+/// in it. With tabs, the spaces before each line are left out: a tab can be partly indent.
+fn code(shown: &Shown, tabs: bool) -> String {
     let text: String = shown.iter().map(|(character, _)| *character).collect();
     let lines: Vec<_> = text
         .split('\n')
-        .map(|line| if line.trim().is_empty() { "" } else { line })
+        .map(|line| match line.trim_start() {
+            "" => "",
+            rest if tabs => rest,
+            _ => line,
+        })
         .collect();
     lines.join("\n")
 }
@@ -171,9 +199,12 @@ fn check(text: &str) -> Result<(), String> {
             continue;
         }
         let read = shown(&row.text, &[], &row.spans);
+        let tabs = text.contains('\t');
         let same = match piece.kind {
-            PieceKind::Paragraph | PieceKind::Heading(_) => whole == read,
-            _ => without_blank_lines(&whole) == without_blank_lines(&read),
+            PieceKind::Paragraph | PieceKind::Heading(_) => {
+                trim(whole.clone()) == trim(without_images(read, &field))
+            }
+            _ => code(&whole, tabs) == code(&read, tabs),
         };
         if !same {
             return Err(format!(

@@ -5,7 +5,7 @@ use std::path::Path;
 use proptest::prelude::*;
 
 /// Inline text. A line break in it is followed by the prefix of the containers around it.
-const TEXT: [&str; 18] = [
+const TEXT: [&str; 20] = [
     "a",
     "é b",
     "*a*",
@@ -24,9 +24,11 @@ const TEXT: [&str; 18] = [
     "a  \nb",
     "a\\\nb",
     "=== z",
+    "[ ]",
+    "[x] a",
 ];
 
-const LEAVES: [&str; 17] = [
+const LEAVES: [&str; 21] = [
     "# h *i*",
     "## a  ##",
     "#",
@@ -38,6 +40,10 @@ const LEAVES: [&str; 17] = [
     "```\ncode\n\n\tin\n```",
     "  ~~~ rs\n  a\n   b\n  ~~~",
     "```\nopen",
+    "```\na\n```>",
+    "~~~\na\n~~~ b\n~~~~",
+    "[ ]",
+    "[x] a",
     "    code\n\n      more",
     "\tcode\n\t\tmore",
     "<div>\n  *x*\n</div>",
