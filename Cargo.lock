@@ -816,6 +816,7 @@ name = "nagira-core"
 version = "0.0.1"
 dependencies = [
  "nagira-platform",
+ "proptest",
  "similar",
  "thiserror 2.0.21",
  "xattr",

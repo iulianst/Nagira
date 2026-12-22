@@ -3,9 +3,9 @@
 //! A document keeps the line endings it has. A new break takes the document's dominant style, so a
 //! CRLF file gains CRLF line breaks, and nothing else in the text changes.
 
-use std::borrow::Cow;
-
 use similar::Algorithm;
+
+use crate::ByteRange;
 
 /// The line ending a document's new line breaks take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,37 +54,37 @@ pub fn normalize(text: &str, ending: LineEnding) -> String {
         .replace('\n', ending.as_str())
 }
 
-/// `text` as it should be saved over a file holding `saved`: a line feed that an edit added takes
-/// the style of the file's breaks. Every other byte stays.
+/// The text for `inserted`, a range of `text` that took the place of `replaced`. A line that was in
+/// `replaced` too keeps the ending it had there, and every other line break takes `ending`. A line
+/// feed that would join a `\r` beside it is written as CRLF, so that no two breaks become one.
+///
+/// Only the inserted text is returned: nothing around it may change.
 #[must_use]
-pub fn restore_breaks<'a>(saved: &str, text: &'a str) -> Cow<'a, str> {
-    // A file without a CR has only line feeds, and a text without a bare one needs nothing: the
-    // lines are compared only when both can matter.
-    if !saved.contains('\r') || !has_bare_line_feed(text) {
-        return Cow::Borrowed(text);
-    }
-    let old: Vec<(&str, &str)> = lines(saved).collect();
-    let new: Vec<(&str, &str)> = lines(text).collect();
-    let before = lines_before(&old, &new);
-    let style = dominant(saved).as_str();
-    let mut restored = String::with_capacity(text.len());
-    for (&(content, ending), was) in new.iter().zip(before) {
-        restored.push_str(content);
-        restored.push_str(if ending == "\n" {
-            // A line the file did not have, or had without a break, takes the file's style.
-            was.map(|line| old[line].1)
-                .filter(|ending| !ending.is_empty())
-                .unwrap_or(style)
+pub fn restyle(text: &str, inserted: ByteRange, replaced: &str, ending: LineEnding) -> String {
+    let (start, end) = (inserted.start as usize, inserted.end as usize);
+    let old: Vec<(&str, &str)> = lines(replaced).collect();
+    let new: Vec<(&str, &str)> = lines(&text[start..end]).collect();
+    let mut out = String::with_capacity(end - start);
+    for (&(content, written), was) in new.iter().zip(lines_before(&old, &new)) {
+        out.push_str(content);
+        if written.is_empty() {
+            continue;
+        }
+        let style = was
+            .map(|line| old[line].1)
+            .filter(|kept| !kept.is_empty())
+            .unwrap_or(ending.as_str());
+        let before = if out.is_empty() { &text[..start] } else { &out };
+        out.push_str(if style == "\n" && before.ends_with('\r') {
+            LineEnding::Crlf.as_str()
         } else {
-            ending
+            style
         });
     }
-    Cow::Owned(restored)
-}
-
-fn has_bare_line_feed(text: &str) -> bool {
-    text.match_indices('\n')
-        .any(|(at, _)| !text[..at].ends_with('\r'))
+    if out.ends_with('\r') && text[end..].starts_with('\n') {
+        out.push('\n');
+    }
+    out
 }
 
 /// Each line of `text` as its content and its ending, which the last line may lack.
@@ -146,43 +146,54 @@ mod tests {
         assert_eq!(normalize("a\rb", LineEnding::Lf), "a\nb");
     }
 
+    /// `restyle` for `inserted` put in the place of `replaced`, between `before` and `after`.
+    fn put(
+        before: &str,
+        replaced: &str,
+        inserted: &str,
+        after: &str,
+        ending: LineEnding,
+    ) -> String {
+        let text = [before, inserted, after].concat();
+        let range = ByteRange::new(before.len() as u32, (before.len() + inserted.len()) as u32);
+        restyle(&text, range, replaced, ending)
+    }
+
     #[test]
-    fn breaks_an_edit_added_take_the_files_style_on_save() {
-        for (saved, text, expected) in [
-            // A line added, and one broken in two.
-            ("a\r\nb\r\n", "a\r\nb\r\nc\n", "a\r\nb\r\nc\r\n"),
-            ("one two\r\n", "one\ntwo\r\n", "one\r\ntwo\r\n"),
-            // The whole text replaced, every `\r` lost on the way.
-            ("a\r\nb\r\n", "a\nb\nc\n", "a\r\nb\r\nc\r\n"),
-            // A CR file.
-            ("a\rb\r", "a\rb\nc\r", "a\rb\rc\r"),
-            // The first break of a file that had none to take a style from stays as typed.
-            ("a", "a\nb", "a\nb"),
+    fn a_new_line_break_takes_the_given_ending() {
+        for (inserted, expected) in [
+            ("x\ny\n", "x\r\ny\r\n"),
+            ("x\r\ny\rz", "x\r\ny\r\nz"),
+            ("no breaks", "no breaks"),
+            ("", ""),
         ] {
-            assert_eq!(
-                restore_breaks(saved, text),
-                expected,
-                "{saved:?} to {text:?}"
-            );
+            assert_eq!(put("a", "", inserted, "b", LineEnding::Crlf), expected);
         }
     }
 
     #[test]
-    fn the_files_own_line_feeds_are_left_alone_on_save() {
-        let saved = "a\r\nb\r\nc\nd\r\n";
-        for (text, expected) in [
-            (saved, saved),
-            // Edits around the bare break, and to the line that holds it.
-            ("a\r\nb\r\nc!\nd\r\n", "a\r\nb\r\nc!\nd\r\n"),
-            ("new\r\na\r\nb\r\nc\nd\r\n", "new\r\na\r\nb\r\nc\nd\r\n"),
-            // A line added after it: it keeps its own break, and the new one is styled.
-            ("a\r\nb\r\nc\n2\nd\r\n", "a\r\nb\r\nc\n2\r\nd\r\n"),
+    fn a_line_that_was_there_keeps_its_ending() {
+        let replaced = "a\r\nb\r\nc\nd\r\n";
+        for (inserted, expected) in [
+            ("a\nb\nc\nd\n", replaced),
+            ("a\nb\nc!\nd\n", "a\r\nb\r\nc!\nd\r\n"),
+            ("new\na\nb\nc\nd\n", "new\r\na\r\nb\r\nc\nd\r\n"),
+            // A line added after the bare break: that one keeps its own.
+            ("a\nb\nc\n2\nd\n", "a\r\nb\r\nc\n2\r\nd\r\n"),
             // The line's text deleted: its break stays.
-            ("a\r\nb\r\n\nd\r\n", "a\r\nb\r\n\nd\r\n"),
-            // Edits far apart, with the bare break between them.
-            ("A\r\nb\r\nc\nd\ne\r\n", "A\r\nb\r\nc\nd\r\ne\r\n"),
+            ("a\nb\n\nd\n", "a\r\nb\r\n\nd\r\n"),
         ] {
-            assert_eq!(restore_breaks(saved, text), expected, "{text:?}");
+            assert_eq!(put("", replaced, inserted, "", LineEnding::Crlf), expected);
         }
+        // A last line without a break has none to give.
+        assert_eq!(put("", "a", "a\nb", "", LineEnding::Crlf), "a\r\nb");
+    }
+
+    #[test]
+    fn a_line_break_does_not_join_the_ones_beside_it() {
+        assert_eq!(put("a\r", "", "\n", "b", LineEnding::Lf), "\r\n");
+        assert_eq!(put("a", "", "\n", "\nb", LineEnding::Cr), "\r\n");
+        assert_eq!(put("", "a\r\n", "a\r\n\n", "", LineEnding::Lf), "a\r\n\n");
+        assert_eq!(put("", "a\r", "a\n\nb", "", LineEnding::Lf), "a\r\r\nb");
     }
 }

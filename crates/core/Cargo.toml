@@ -9,6 +9,7 @@ similar = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+proptest = { workspace = true }
 nagira-platform = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

@@ -1,10 +1,10 @@
 //! The shown document as the editor holds it: its text, what the file holds as last saved, and the
 //! file's BOM and line-ending style, so a save writes the bytes back exactly.
 
-use std::borrow::Cow;
-
+use nagira_core::ByteRange;
 use nagira_core::newline::{self, LineEnding};
 use rune::TextEdit;
+use rune::edit::LastEdit;
 
 /// What a save writes, and what it expects the file to hold.
 #[derive(Debug)]
@@ -129,10 +129,6 @@ impl Document {
     /// What to write now. The document is saving until [`Document::saved`] or
     /// [`Document::not_saved`].
     pub fn start_save(&mut self) -> Write {
-        // A line feed an edit slipped past the editor takes the file's style, on screen too.
-        if let Cow::Owned(text) = newline::restore_breaks(&self.saved, &self.edit.text) {
-            self.edit.amend_text(text);
-        }
         self.saving = Some(self.edit.text.clone());
         self.saves += 1;
         Write {
@@ -158,23 +154,56 @@ impl Document {
     /// Writes the line breaks of the text just inserted in the document's style, within the same
     /// undo step. Only that text changes.
     pub fn restyle_inserted(&mut self) {
-        if self.ending == LineEnding::Lf || self.edit.is_composing() {
-            return;
+        if let Some(last) = self.latest_edit() {
+            self.restyle(inserted_range(last), "");
         }
-        let Some(last) = self.edit.last_edit() else {
+    }
+
+    /// As [`Document::restyle_inserted`], for text that took the place of other text: a line that was
+    /// there before keeps its own ending. Rune drops the `\r` of every CRLF in the new text.
+    pub fn restyle_replaced(&mut self) {
+        let Some(last) = self.latest_edit() else {
             return;
         };
-        if last.new_rev != self.edit.content_revision() {
-            return;
-        }
+        let after_len = self.edit.text.len();
+        self.edit.undo();
+        let (at, removed) = (last.at as usize, last.removed as usize);
+        // A step that holds more than this edit does not tell what was replaced.
+        let one_edit = self.edit.text.len() + last.inserted as usize == after_len + removed;
+        let replaced = one_edit
+            .then(|| self.edit.text.get(at..at + removed))
+            .flatten()
+            .unwrap_or_default()
+            .to_owned();
+        self.edit.redo();
+        self.restyle(inserted_range(last), &replaced);
+    }
+
+    /// The edit that made the text what it is, if it was in one place and is not a composition.
+    fn latest_edit(&self) -> Option<LastEdit> {
+        self.edit.last_edit().filter(|last| {
+            !self.edit.is_composing() && last.new_rev == self.edit.content_revision()
+        })
+    }
+
+    /// Puts the line breaks in `inserted` right, as [`newline::restyle`] says. Returns where that text
+    /// is now.
+    fn restyle(&mut self, inserted: ByteRange, replaced: &str) -> (usize, usize) {
+        let (start, end) = (inserted.start as usize, inserted.end as usize);
         let text = &self.edit.text;
-        let (start, end) = (last.at as usize, (last.at + last.inserted) as usize);
-        let inserted = &text[start..end];
-        let restyled = newline::normalize(inserted, self.ending);
-        if restyled != inserted {
-            let whole = [&text[..start], &restyled, &text[end..]].concat();
-            self.edit.amend_text(whole);
+        let restyled = newline::restyle(text, inserted, replaced, self.ending);
+        if restyled == text[start..end] {
+            return (start, end);
         }
+        let whole = [&text[..start], &restyled, &text[end..]].concat();
+        let caret_follows = self.edit.range() == (end, end);
+        self.edit.amend_text(whole);
+        let end = start + restyled.len();
+        // Rune can leave the caret between the `\r` and the `\n`.
+        if caret_follows {
+            self.edit.set_caret(end);
+        }
+        (start, end)
     }
 
     /// Puts right the line breaks of a drop Rune has just made, which leaves the dropped text
@@ -201,30 +230,46 @@ impl Document {
         };
         if restored == dropped {
             self.edit.redo();
-            return;
+        } else {
+            self.edit.undo_group(|edit| {
+                if moved {
+                    edit.set_selection(source.0, source.1);
+                    edit.insert("");
+                }
+                edit.set_caret(start);
+                edit.insert(&restored);
+            });
         }
-        self.edit.undo_group(|edit| {
-            if moved {
-                edit.set_selection(source.0, source.1);
-                edit.insert("");
-            }
-            edit.set_caret(start);
-            edit.insert(&restored);
-            edit.set_selection(start, start + restored.len());
-        });
+        let inserted = ByteRange::new(start as u32, (start + restored.len()) as u32);
+        let (start, end) = self.restyle(inserted, &restored);
+        self.edit.set_selection(start, end);
     }
 
     /// Inserts a line break at the caret, in the document's line-ending style, replacing the
     /// selection.
     pub fn insert_line_break(&mut self) {
-        self.edit.insert(self.ending.as_str());
+        self.insert(self.ending.as_str());
     }
 
     /// Inserts pasted text at the caret, replacing the selection, with its line breaks in the
     /// document's style.
     pub fn insert_text(&mut self, text: &str) {
-        self.edit.insert(&newline::normalize(text, self.ending));
+        self.insert(&newline::normalize(text, self.ending));
     }
+
+    fn insert(&mut self, text: &str) {
+        let revision = self.edit.content_revision();
+        self.edit.insert(text);
+        // Text equal to the selection is no edit, and the last one is then an older one.
+        if self.edit.content_revision() != revision {
+            self.restyle_inserted();
+        }
+    }
+}
+
+/// Where the text an edit put in is.
+fn inserted_range(edit: LastEdit) -> ByteRange {
+    ByteRange::new(edit.at, edit.at + edit.inserted)
 }
 
 #[cfg(test)]
@@ -385,7 +430,13 @@ mod properties {
     enum Edit {
         LineBreak,
         Paste(String),
-        Drag { to: f64, copy: bool },
+        Drag {
+            to: f64,
+            copy: bool,
+        },
+        /// Text an assistive tool puts in, which reaches the field without the `\r` of a CRLF.
+        Assist(String),
+        Save,
     }
 
     fn edit() -> impl Strategy<Value = Edit> {
@@ -393,11 +444,13 @@ mod properties {
             Just(Edit::LineBreak),
             "[a-c\n]{0,6}".prop_map(Edit::Paste),
             (0.0..=1.0, any::<bool>()).prop_map(|(to, copy)| Edit::Drag { to, copy }),
+            "[a-c\n]{0,6}".prop_map(Edit::Assist),
+            Just(Edit::Save),
         ]
     }
 
     fn text() -> impl Strategy<Value = String> {
-        let piece = prop::sample::select(vec!["a", "é", " ", "\n", "\r\n"]);
+        let piece = prop::sample::select(vec!["a", "é", " ", "\n", "\r\n", "\r"]);
         prop::collection::vec(piece, 0..20).prop_map(|pieces| pieces.concat())
     }
 
@@ -410,6 +463,13 @@ mod properties {
             offset -= 1;
         }
         offset
+    }
+
+    /// How many line breaks `text` has.
+    fn breaks(text: &str) -> usize {
+        newline::normalize(text, LineEnding::Lf)
+            .matches('\n')
+            .count()
     }
 
     proptest! {
@@ -427,13 +487,30 @@ mod properties {
                 doc.edit.break_history_group();
                 doc.edit.set_selection(start, end);
                 match edit {
+                    Edit::Save => {
+                        let write = doc.start_save();
+                        prop_assert_eq!(&write.text, &before);
+                        doc.saved(write.text);
+                        prop_assert_eq!(doc.text(), before);
+                        continue;
+                    }
+                    Edit::Assist(text) => {
+                        let revision = doc.edit.content_revision();
+                        doc.edit.insert(&text);
+                        if doc.edit.content_revision() != revision {
+                            doc.restyle_replaced();
+                        }
+                    }
                     Edit::LineBreak => doc.insert_line_break(),
                     Edit::Paste(pasted) => doc.insert_text(&pasted),
                     Edit::Drag { to, copy } => {
                         let dst = offset(&before, to);
-                        if doc.edit.drag_selection_to(dst, copy) {
+                        doc.edit.drag_selection_to(dst, copy);
+                        // Rune reports no change for a drag that leaves the text as it was.
+                        if doc.text() != before {
                             doc.repair_drop();
-                            // A drag moves bytes and never changes them.
+                            // A drag moves bytes and never changes them, unless two line breaks
+                            // would become one.
                             let mut expected = before.clone();
                             let moved = before[start..end].to_owned();
                             if copy {
@@ -445,7 +522,10 @@ mod properties {
                                 expected.insert_str(dst, &moved);
                                 expected.replace_range(start..end, "");
                             }
-                            prop_assert_eq!(doc.text(), expected);
+                            let added = if copy { breaks(&moved) } else { 0 };
+                            if breaks(&expected) == breaks(&before) + added {
+                                prop_assert_eq!(doc.text(), expected);
+                            }
                             history.push(doc.text().to_owned());
                         }
                         continue;

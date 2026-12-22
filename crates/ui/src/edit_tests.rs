@@ -10,6 +10,7 @@ use nagira_core::open_files;
 use nagira_i18n::Message;
 use std::fs;
 
+use rune::a11y::{Action, ActionData};
 use rune::{Ime, Key, KeyEvent, Mods, PopupEntry, Runtime};
 
 /// A Markdown file with `bytes` in a folder unique to `name`.
@@ -564,18 +565,130 @@ fn a_saved_path_spelled_another_way_is_the_same_file() {
     assert_eq!(s.files[0].file.path, path);
 }
 
-#[test]
-fn a_bare_line_feed_from_any_edit_is_put_right_on_save() {
-    let path = scratch_file("on-save", b"one\r\ntwo\r\n");
-    let mut rt = editing(&path, Some(3));
-    // As an edit the editor does not restyle would leave it.
-    rt.update(|s, tx| {
-        s.doc.as_mut().expect("a document").edit.insert("\nand");
-        edits::save(s, tx);
+/// Edits the document's text as an assistive tool does.
+fn assist(rt: &mut Runtime<State>, action: Action, text: &str) {
+    let data = Some(ActionData::Value(text.into()));
+    assert!(rt.accessibility_action(source::EDITOR_KEY, action, data));
+    rt.frame(0.0);
+}
+
+/// Saves with Ctrl+S.
+fn save(rt: &mut Runtime<State>) {
+    press(rt, primary('s'));
+    rt.frame(0.0);
+}
+
+/// Deletes the text of `range` with the Backspace key.
+fn delete(rt: &mut Runtime<State>, range: (usize, usize)) {
+    doc_mut(rt).edit.set_selection(range.0, range.1);
+    rt.key(KeyEvent {
+        key: Key::Backspace,
+        mods: Mods::default(),
     });
-    assert_eq!(fs::read(&path).expect("reads"), b"one\r\nand\r\ntwo\r\n");
-    assert_eq!(text_of(&rt), "one\r\nand\r\ntwo\r\n");
-    assert!(!doc(&rt).is_dirty());
+    rt.frame(0.0);
+}
+
+#[test]
+fn undo_after_a_save_gives_back_the_files_own_line_ending() {
+    let original: &[u8] = b"a\r\nb\nc\r\n";
+    let path = scratch_file("undo-saved", original);
+    let mut rt = editing(&path, None);
+    delete(&mut rt, (3, 5));
+    save(&mut rt);
+    assert_eq!(fs::read(&path).expect("reads"), b"a\r\nc\r\n");
+    rt.key(primary('z'));
+    rt.frame(0.0);
+    save(&mut rt);
+    assert_eq!(fs::read(&path).expect("reads"), original);
+}
+
+#[test]
+fn text_set_by_an_assistive_tool_keeps_the_line_endings() {
+    let original = "a\r\nb\r\nc\nd\r\n";
+    let path = scratch_file("set-value", original.as_bytes());
+    let mut rt = editing(&path, None);
+    assist(&mut rt, Action::SetValue, "a\nX\nc\nd\n");
+    assert_eq!(text_of(&rt), "a\r\nX\r\nc\nd\r\n");
+    rt.key(primary('z'));
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt), original);
+}
+
+#[test]
+fn text_put_in_by_an_assistive_tool_takes_the_documents_line_breaks() {
+    let path = scratch_file("replace-selected", b"a\r\nb\r\nc\nd\r\n");
+    let mut rt = editing(&path, Some(1));
+    assist(&mut rt, Action::ReplaceSelectedText, "p\nq");
+    assert_eq!(text_of(&rt), "ap\r\nq\r\nb\r\nc\nd\r\n");
+}
+
+#[test]
+fn text_set_after_the_document_was_emptied_takes_its_style() {
+    let path = scratch_file("emptied", b"a\r\nb\r\n");
+    let mut rt = editing(&path, None);
+    assist(&mut rt, Action::SetValue, "");
+    assist(&mut rt, Action::SetValue, "x\ny\n");
+    assert_eq!(text_of(&rt), "x\r\ny\r\n");
+}
+
+#[test]
+fn a_line_break_after_a_lone_cr_stays_its_own() {
+    let path = scratch_file("enter-after-cr", b"a\rb\nc\n");
+    let mut rt = editing(&path, Some(2));
+    rt.key(enter());
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt), "a\r\r\nb\nc\n");
+}
+
+#[test]
+fn the_caret_is_never_left_inside_a_new_line_break() {
+    let path = scratch_file("caret-crlf", b"a\rb\rc\nd\r");
+    let mut rt = editing(&path, Some(5));
+    rt.key(enter());
+    rt.key(typed("x"));
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt), "a\rb\rc\r\nx\nd\r");
+}
+
+#[test]
+fn putting_in_the_same_text_leaves_the_edit_before_it_alone() {
+    let original = "word\r\nb\nc\r\n";
+    let path = scratch_file("same-text", original.as_bytes());
+    let mut rt = editing(&path, None);
+    delete(&mut rt, (6, 8));
+    rt.key(primary('z'));
+    rt.frame(0.0);
+    doc_mut(&mut rt).edit.set_selection(0, 4);
+    rt.paste("word");
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt), original);
+    doc_mut(&mut rt).edit.redo();
+    assert_eq!(text_of(&rt), "word\r\nc\r\n");
+}
+
+#[test]
+fn text_dropped_after_a_lone_cr_starts_its_own_line() {
+    let mut doc = Document::from_text("a\rb\nc\n", false);
+    doc.edit.set_caret(2);
+    doc.edit.insert("\nq");
+    // As Rune leaves a drop: the dropped text is selected.
+    doc.edit.set_selection(2, 4);
+    doc.repair_drop();
+    assert_eq!(doc.text(), "a\r\r\nqb\nc\n");
+}
+
+#[test]
+fn a_save_writes_the_text_as_it_is() {
+    let mut doc = Document::from_text("a\r\nb\r\n", false);
+    doc.edit.set_caret(1);
+    doc.edit.insert("\nx");
+    let (text, caret) = (doc.text().to_owned(), doc.edit.range());
+    let steps = doc.edit.history_len();
+    let write = doc.start_save();
+    assert_eq!(write.text, text);
+    assert_eq!(doc.text(), text);
+    assert_eq!(doc.edit.range(), caret);
+    assert_eq!(doc.edit.history_len(), steps);
 }
 
 #[test]

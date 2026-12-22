@@ -45,18 +45,21 @@ fn enter_key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
 
 /// Puts the line breaks of an edit Rune made by itself into the document's style. Rune drops the
 /// `\r` of every break in dropped text, and writes a bare line feed for one typed by an input method
-/// or by a key binding of the system's.
+/// or by a key binding of the system's. Text an assistive tool sets loses the `\r`s of the whole
+/// document.
 fn repair_breaks(s: &mut State, tx: &mut Tx) {
     let Some(doc) = s.doc.as_mut() else {
         return;
     };
     match tx.input_cause() {
         Some(InputCause::Drop) => doc.repair_drop(),
-        Some(InputCause::Typed | InputCause::LineBreak | InputCause::ImeCommit) => {
-            doc.restyle_inserted();
-        }
+        Some(
+            InputCause::Typed | InputCause::LineBreak | InputCause::ImeCommit | InputCause::Paste,
+        ) => doc.restyle_inserted(),
         // Undo, redo and deletion bring back or keep the file's own bytes.
-        _ => {}
+        Some(InputCause::Undo | InputCause::Redo | InputCause::Delete | InputCause::Cut) => {}
+        // Text set by an assistive tool, a spelling suggestion, and anything Rune adds later.
+        _ => doc.restyle_replaced(),
     }
 }
 

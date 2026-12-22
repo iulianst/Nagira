@@ -52,7 +52,7 @@ Task 2 writes them into it.
 
 ## Task 1: line endings are set by the edit
 
-Fixes [known issue 21](../known-issues.md).
+Fixes known issue 21, a line ending changed by an undo after a save.
 
 **Files:** `crates/ui/src/document.rs`, `crates/ui/src/source.rs`, `crates/ui/src/edit_tests.rs`,
 `crates/core/src/newline.rs` (names and comments), `docs/known-issues.md`, `docs/stack-decision.md`.
@@ -67,7 +67,7 @@ pub fn restyle(text: &str, inserted: ByteRange, replaced: &str, ending: LineEndi
 The rule of `restyle`, for each line break in the inserted text:
 
 1. A `\n` on a line that `replaced` also had, told by comparing the lines of the two, takes the ending it had there.
-2. Any other `\n` takes `ending`. Breaks that are not a bare `\n` stay.
+2. Any other line break takes `ending`.
 3. No two breaks become one, unless the text between them was only deleted: a `\n` that would follow a `\r`, in the
    inserted text or just before it, is written as `\r\n`. A `\r` at the end that would meet a `\n` after the range
    is written as `\r\n` too.
@@ -103,7 +103,7 @@ It returns only the inserted text, so nothing outside the range can change.
   - `restyle_inserted`, for typed and pasted text, passes nothing as `replaced`. `insert_line_break` and
     `insert_text` go through it too, but only when `content_revision` changed during the insert.
   - `restyle_replaced` (new) reads the replaced text with `undo` and `redo`, as `repair_drop` does.
-  - `repair_drop` gives its text to `restyle` as well, and does nothing when the drop left the text as it was.
+  - `repair_drop` gives its text to `restyle` as well. Rune does not report a drop that left the text as it was.
   - Without a `last_edit`, which means an edit in several places, nothing is changed. Several carets are off.
 - [ ] `repair_breaks` in `source.rs` names every cause: `Drop` calls `repair_drop`; `Typed`, `LineBreak`,
   `ImeCommit` and `Paste` call `restyle_inserted`; `Undo`, `Redo`, `Delete` and `Cut` do nothing; `Replace`, `Other`
@@ -112,7 +112,7 @@ It returns only the inserted text, so nothing outside the range can change.
   cases of `restyle`.
 - [ ] Extend the property test in `document.rs` with a save between edits, a replaced range as accessibility does it,
   and lone CR in the texts. Bytes outside the range stay, and undoing everything gives the original.
-- [ ] Remove known issue 21. In `stack-decision.md` the row for `similar` says that it tells which lines a replaced
+- [ ] Remove known issue 21 from the list. In `stack-decision.md` the row for `similar` says that it tells which lines a replaced
   text kept.
 - [ ] Commit: `fix(ui): set line endings when an edit is made, not on save`
 

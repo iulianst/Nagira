@@ -61,9 +61,8 @@ The open document's text is the only copy, as [architecture.md](../architecture.
 Source Edit edits and saving writes, so dirty state, reload and conflict handling stay as they are.
 
 An edit in a field is turned at once into one replacement of a byte range in the document, and the blocks are
-split again around it. Nothing else writes the document. Today a save does: `restore_breaks` rewrites line
-endings outside the undo history ([known issue 21](../known-issues.md)). Stage 1 removes that step. Every edit,
-in Source Edit too, gives its new line breaks their style when it is made.
+split again around it. Nothing else writes the document, a save included. Every edit, in
+Source Edit too, gives its new line breaks their style when it is made.
 
 ### Blocks
 
