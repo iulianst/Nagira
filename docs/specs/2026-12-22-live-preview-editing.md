@@ -87,6 +87,10 @@ Each block has a `BlockId` that keys its field. Splitting again keeps the id of 
 and the block with the caret keeps its id and its field. Rune keeps the field with the focus
 working when it is scrolled out of view, so typing, copying and a composition go on.
 
+An item with only its marker on its first line, and a list or quote below it, has an empty piece, so that the caret
+can be there. The content of open code, and of raw HTML at the end of the text, includes the empty line after its last
+line break.
+
 ### Blank lines
 
 Blank lines belong to the range of the block before them, or of the first block at the start of the text. They
@@ -96,6 +100,10 @@ goes to the nearest block.
 Markdown has no empty paragraph, so a caret in blank lines has no block to be in. While it is there, that line is
 drawn as an empty row with a field of its own. This happens after Enter, and in a document that is empty or has
 only blank lines. Typing there makes a block. When the caret leaves, the row goes and the text stays as it is.
+
+When the document ends in a table, a rule, an image, raw HTML or closed code, Down at its end, or a click below it,
+puts the caret in such a row after it. Nothing is written until text is typed. After open code there is no such row,
+since text there is code: typing the closing fence ends it.
 
 ### Wrapped lines
 
@@ -113,6 +121,10 @@ a field. This works ([the trial](../spikes/2026-12-22-live-preview-trial.md)), w
 - The caret before the space is at the end of one line of the source, and the caret after it is at the start of
   the next. Text typed there can begin a list, a heading or a quote, and the block then changes as it does for
   any other edit.
+- Text goes to the place in the document where the caret is, also when that place is not shown: after a rule, an image,
+  a table, a closing fence or an underline just typed. So `***` can go on as `***bold***`, `![x](u)` as text, and a
+  line of a table can be finished. The caret is then in an empty row below the block, and Enter begins a paragraph
+  there.
 
 ### Hidden syntax
 
@@ -125,17 +137,43 @@ What is hidden is still in the document, so each edit has a rule for it:
   written with the first character, so no empty marks are left in the document.
 - **Spaces at the edge** of bold, italic or strikethrough are written outside the marks, because `**word **` is
   not bold in Markdown. When a letter follows, the space moves inside with it.
+- **Spaces that Markdown cannot hold** are not written: at the start of a block, after a shown line break, and a second
+  one before a shown line break, which would make it a hard break. The space that completes a marker, as in `# ` and
+  `- `, is written.
 - **Deleting** removes the characters that can be seen, and keeps the marks in pairs. Marks with nothing left
-  between them go too.
+  between them go too, and so does a space or line break left where it could not be typed. Text typed in the same
+  place gets the format of the first character deleted, and that space or line break back.
+- **Marks are never exchanged and nothing is escaped.** An edit does not write `*` for `_`, or a `\` the person did
+  not type. So a few edits lose format: see below.
 - **Typing Markdown** works: `**word**` or `# ` formats as soon as it is complete, and its symbols are then
   hidden. Until then the characters show as typed.
 - **Links:** Ctrl+K on a link, or Edit link in its context menu, opens a small form with its text and address.
-- **Code blocks:** the fence lines are hidden. The context menu of the block sets its language.
+- **Code blocks:** the fence lines are hidden. The context menu of the block sets its language. It can be typed
+  too: with the caret on the line of an opening fence, the field shows what follows the fence, and never the fence.
 - **Task boxes** are drawn, and a click changes `[ ]` to `[x]` and back.
 - **Escapes and entities** (`\*`, `&amp;`) show the character they stand for, and are deleted whole.
 
 Text that has no formatted form shows as it is written: link definitions, raw HTML and broken syntax. Hiding it
 would let someone delete it without knowing.
+
+### Edits that lose format
+
+These have no form in Markdown that keeps the format. The characters are right in all but the last, and as little
+format as possible is lost:
+
+| Edit | Example | Result |
+|---|---|---|
+| Punctuation at the end of formatted text meets a letter or digit | `**x.** b`, the space deleted | `**x**.b`: the full stop is no longer bold |
+| The same at the start | `b *"x"*`, the space deleted | `b"*x*"`: the quotes are no longer italic |
+| Formatted inline code meets a letter | `` **`x`** b ``, the space deleted | `` `x`b ``: the code is no longer bold |
+| Two formatted texts meet and their marks run together | `**a *b*** *"x"*`, the space deleted | The format goes from one of the two, the second if that is enough |
+| Text in `_` meets a letter | `_a_ b`, the space deleted | `ab`: `_` cannot close inside a word, and is not changed to `*` |
+| A letter before formatted punctuation | `x` typed before `*"a"*` after a space | `*x"a"*`: the letter is italic too |
+| Punctuation at the end of bold that a letter follows | `.` typed in `**a\|**b` | `**a**.b`: the full stop is not bold |
+| Two pieces of inline code meet | `` `x` `y` ``, the space deleted | One piece of code: `` `xy` `` |
+| A star that showed becomes a mark | `2 * 3*4`, the space after the first star deleted | `2 *3*4`: the 3 is italic and the stars are hidden |
+
+Markdown reads `**x.**b` as plain text with four stars, so showing it as bold would not match the file.
 
 ### Editing
 
@@ -147,29 +185,39 @@ would let someone delete it without knowing.
   - In a list it starts the next item with the same marker, or the next number, and an empty box in a task list.
     Later items keep their numbers. A list with blank lines between its items gets one here too.
   - In a quote it starts a new paragraph in the quote.
-  - On an empty item or an empty row in a quote it goes out one level. On any other empty row it does nothing.
-  - In a code block it adds one line.
+  - On an empty item or an empty row in a quote it goes out one level. What is nested in the item goes out with it. On
+    any other empty row it does nothing.
+  - In a code block, raw HTML and source it adds one line. On the line of an opening fence it goes to the code.
+  - In a link or inline code it ends it before the break and starts it again after, as for bold.
+  - In a heading an underline and closing `#`s stay with the heading.
+  - At the end of an item with others nested in it, those go with the new item.
 - **Shift+Enter** writes a hard break, since a plain line break would show as a space. It uses the form the
-  document already uses nearby, two spaces or `\`, and otherwise `\`, which can be seen in the source. In a code
-  block it is the same as Enter.
+  document already uses nearby, two spaces or `\`, and otherwise `\`, which can be seen in the source. At the end of a
+  paragraph it is always two spaces, since a `\` there would show. In a heading and in inline code it does nothing. In a
+  code block it is the same as Enter.
 - **Backspace at the start** of a list item removes its bullet, number or box, and the item becomes a paragraph. A
-  second Backspace joins its text to the end of the item above, if there is one. An empty item is gone then.
-  In a nested item the paragraph belongs to the item it was nested in. On a heading it removes the marker, and
-  in a quote it goes out one level. Blank lines are added where the text would otherwise run into its
-  neighbour. At the start of any other paragraph it deletes the line breaks before it, which joins it to the
-  block above.
-- **Tab and Shift+Tab** change the indent and never move the focus. In a list, Tab nests the item under the one
-  above it, with everything nested in it, and Shift+Tab takes it out one level. The first item of a list cannot
-  be nested. In a code block they add or remove one indent at the start of the line. Elsewhere they do nothing,
-  since Markdown has no indent for a paragraph.
+  second Backspace joins its text to the end of the item above, if there is one. An empty item is gone then. What is
+  nested in the item goes out with it. In a nested item the paragraph belongs to the item it was nested in. On a
+  heading it removes the marker, and in a quote it goes out one level. Blank lines are added where the text would
+  otherwise run into its neighbour. At the start of any other paragraph it deletes the line breaks before it, which
+  joins it to the block above. In a heading, which is one line, the line breaks of the joined text become spaces.
+- **Backspace after a block without text** deletes a rule. After a table or code nothing is deleted: the caret goes to
+  the end of the code, or stays when it is a table. At the start of code or HTML it goes to the end of the block above.
+  In a code block without text it deletes the block.
+- **Tab and Shift+Tab** change the indent and never move the focus. In a list, Tab nests the item under the one above
+  it, with everything nested in it, and Shift+Tab takes it out one level. The first item of a list cannot be nested.
+  An item that changes level takes the kind of the list it comes to: its bullet, or the next number. One that starts a
+  numbered list has the number 1. An empty item gets a blank line above it, because `- a` over `  -` is a heading. In
+  a code block they add or remove one indent at the start of the line. Elsewhere they do nothing, since Markdown has
+  no indent for a paragraph.
 - **Delete at the end** of a block joins the text of the next one to it, without that block's marker.
 - Enter and paste use the document's line ending. Dropped text does too, but text moved or copied within the
   document keeps its own line endings. Both are as in Source Edit.
 - A click places the caret at the character under the pointer (`Tx::text_at_in`).
 - The arrow keys go on into the next or previous block: Right and Down at the end or on the last line of a block,
-  Left and Up at the start or on the first line. Up and Down keep the caret's place across the page. At the ends
-  of the document they do nothing. The field must not get them there: at the end of a quote or code block Rune
-  adds a line to the text. No key that only moves the caret may change the document.
+  Left and Up at the start or on the first line. Up and Down keep the caret's place across the page. At the ends of the
+  document they do nothing, but for the row after the last block. The field must not get them there: at the end of a
+  quote or code block Rune adds a line to the text. No key that only moves the caret may change the document.
 
 ### Input methods
 
@@ -259,25 +307,32 @@ block it lays out and keeps the content in place. A window of our own with estim
 the page blank ([the trial](../spikes/2026-12-22-live-preview-trial.md)). Only mounted blocks keep what is
 derived from their text; the others keep a range.
 
-After an edit, blocks are split again from one whole top-level block before the first one touched. An edit
-can join a block to the one above: without its `#`, a heading right under a paragraph becomes part of it.
-Splitting goes on until a top-level block starts where one started before, moved by the edit.
+After an edit, blocks are split again around it. A top-level block with a blank line before it, whose first line is
+indented by less than four columns, is a place where splitting can start again. It starts at the one before the last
+one at or before the edit, because an edit can join a block to the one above. It goes on, in growing windows, until such
+a place is where one was before, moved by the edit. Front matter being typed, and a change to text that shows as
+source, split the whole text: they can change everything.
 
-Most edits stop at once. Some, such as typing a code fence, change everything after them. Parsing the rest of the
-document then takes about 15 ms at 20k lines on the dev PC, too long for the UI thread. So the UI thread splits
-only as far as the end of the mounted blocks, and a worker does the rest. Until it is done, the blocks further
-down keep their old ranges, moved by the edit, and the ranges still cover the text.
+Most edits stop at once: a letter at 20k lines takes about 0.3 ms. Some, such as typing a code fence, change
+everything after them. Parsing the rest of the document then takes about 15 ms at 20k lines on the dev PC, too long
+for the UI thread. In stage 2 all of it is still done there. A letter in a list of 20,000 items, which is one block,
+takes at least 26 ms. Stage 6 adds what is needed to meet the budgets:
 
-In a block that is cut into pieces, the start can be thousands of lines above the edit, as in a 20k-line list. There
-the UI thread splits only the mounted pieces, using their context, and the worker splits the whole block and
-corrects them if they differ. A worker's result for a text that has changed since is dropped.
+- The UI thread splits only as far as the end of the mounted blocks, and a worker does the rest. Until it is done, the
+  blocks further down keep their old ranges, moved by the edit, and the ranges still cover the text.
+- In a block that is cut into pieces, the start can be thousands of lines above the edit. There the UI thread splits
+  only the mounted pieces, using their context, and the worker splits the whole block and corrects them if they
+  differ.
+- A worker's result for a text that has changed since is dropped.
+
+Cuts are not kept. A line added at the top of long code moves the later cuts, and the focus follows the caret when
+that puts it in another piece.
 
 ### What formats differently from Read mode
 
 - A reference link formats when its definition is in the document; changing a definition refreshes the blocks
   that use it.
-- Lists deeper than three levels and nested quotes take the third level's indent: Rune's block styles go no
-  further.
+- Lists and quotes are indented at every level. Read mode stops at three, because Rune's block styles do.
 
 ### Errors
 
@@ -330,8 +385,8 @@ done, so nobody meets it without undo, input methods or a selection across block
 
 ## Risks
 
-- **Edits at hidden marks.** Not tried. Markdown's rules for where `*` and `_` can open and close are intricate, so
-  some edits inside a word may not have a form that keeps the format. The plan for stage 2 has to list them.
+- **Edits at hidden marks.** Markdown's rules for where `*` and `_` can open and close are intricate. Some edits have no
+  form that keeps the format, and they are listed above.
 - **Input methods over a selection Nagira holds.** It works headless
   ([the trial](../spikes/2026-12-22-live-preview-trial.md)). It is still to be checked with a real input method, in
   stage 4. If that fails, how text is composed has to change late.

@@ -16,8 +16,11 @@ use thiserror::Error;
 
 pub mod newline;
 pub mod open_files;
+pub mod replacement;
 pub mod save;
 pub mod settings;
+
+pub use replacement::Replacement;
 
 /// The UTF-8 byte-order mark, as the three bytes `EF BB BF`.
 const UTF8_BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
