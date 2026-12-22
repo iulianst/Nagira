@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 use dialog::{Dialog, Failure, Next};
 use document::Document;
 use mode::Mode;
-use nagira_core::open_files::{self, OpenFile};
+use nagira_core::open_files::{self, OpenFile, PathBytes};
 use nagira_core::settings::{self, Accent, Settings, ThemeMode};
 use nagira_core::{CoreError, Source};
 use nagira_i18n::{Localizer, Message};
@@ -49,6 +49,11 @@ pub use edits::quit_request;
 const SETTINGS_FILE: &str = "settings.txt";
 /// The list of open files, in the config folder.
 const OPEN_FILES_FILE: &str = "open-files.txt";
+/// How the list of open files stores paths.
+const PATHS: PathBytes = PathBytes {
+    encode: nagira_platform::path_bytes,
+    decode: nagira_platform::path_from_bytes,
+};
 
 /// The view state: the list of open files, the document being shown, and the text zoom.
 #[derive(Clone, Debug)]
@@ -306,7 +311,7 @@ impl State {
             .iter()
             .map(|listed| listed.file.clone())
             .collect();
-        if let Err(err) = open_files::save(&dir.join(OPEN_FILES_FILE), &files) {
+        if let Err(err) = open_files::save(&dir.join(OPEN_FILES_FILE), &files, PATHS) {
             self.report(Message::OwnFilesFailed, &err);
         }
     }
@@ -386,7 +391,7 @@ pub fn startup(path: Option<&Path>, config_dir: Option<&Path>, system_tag: Optio
                 s.report(Message::OwnFilesFailed, &err);
             }
         }
-        match open_files::load(&dir.join(OPEN_FILES_FILE)) {
+        match open_files::load(&dir.join(OPEN_FILES_FILE), PATHS) {
             Ok(saved) => {
                 for file in saved {
                     s.restore(file);
@@ -2996,7 +3001,7 @@ mod tests {
                 opened_at: 200,
             },
         ];
-        open_files::save(&config.join(OPEN_FILES_FILE), &saved).expect("saves");
+        open_files::save(&config.join(OPEN_FILES_FILE), &saved, PATHS).expect("saves");
         let s = startup(None, Some(&config), None);
         let paths: Vec<&Path> = s.files.iter().map(|l| l.file.path.as_path()).collect();
         assert_eq!(
@@ -3047,12 +3052,12 @@ mod tests {
         rt.frame(0.0);
         rt.drop_files(vec![fixture()], Some((400.0, 300.0)));
         settle(&mut rt);
-        let saved = open_files::load(&config.join(OPEN_FILES_FILE)).expect("loads");
+        let saved = open_files::load(&config.join(OPEN_FILES_FILE), PATHS).expect("loads");
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].path, fixture());
         assert!(saved[0].opened_at > 0, "the open time is recorded");
         close_from_menu(&mut rt, "file-0");
-        let saved = open_files::load(&config.join(OPEN_FILES_FILE)).expect("loads");
+        let saved = open_files::load(&config.join(OPEN_FILES_FILE), PATHS).expect("loads");
         assert!(saved.is_empty(), "a closed file leaves the saved list");
         let _ = fs::remove_dir_all(&config);
     }

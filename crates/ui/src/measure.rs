@@ -49,7 +49,7 @@ pub fn run<E: Display>(label: &str, load: impl FnOnce() -> Result<State, E>) -> 
         &scroll(&mut rt, STEADY_STEP, STEADY_FRAMES),
     );
     report("fling", &scroll(&mut rt, FLING_STEP, FLING_FRAMES));
-    if let Some(kb) = peak_memory_kb() {
+    if let Some(kb) = nagira_platform::peak_memory_kb() {
         println!("peak memory: {:.1} MB", kb as f64 / 1024.0);
     }
     Ok(())
@@ -102,29 +102,6 @@ fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1e3
 }
 
-/// The peak resident memory of this process, in kB, where the system reports it.
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn peak_memory_kb() -> Option<u64> {
-    peak_from_status(&std::fs::read_to_string("/proc/self/status").ok()?)
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
-fn peak_memory_kb() -> Option<u64> {
-    None
-}
-
-/// The `VmHWM` value of a `/proc/<pid>/status` text, in kB.
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn peak_from_status(status: &str) -> Option<u64> {
-    status
-        .lines()
-        .find_map(|line| line.strip_prefix("VmHWM:"))?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,13 +113,5 @@ mod tests {
         assert_eq!(percentile(&sorted, 50), Duration::from_millis(5));
         assert_eq!(percentile(&sorted, 95), Duration::from_millis(9));
         assert_eq!(percentile(&sorted, 100), Duration::from_millis(10));
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    #[test]
-    fn the_peak_memory_is_read_from_the_status_text() {
-        let status = "Name:\tnagira\nVmRSS:\t  90000 kB\nVmHWM:\t  123456 kB\nThreads:\t4\n";
-        assert_eq!(peak_from_status(status), Some(123_456));
-        assert_eq!(peak_from_status("VmRSS:\t1 kB\n"), None);
     }
 }

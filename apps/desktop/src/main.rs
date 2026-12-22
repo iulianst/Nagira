@@ -35,7 +35,7 @@ fn main() {
         .with_max_level(tracing_subscriber::filter::LevelFilter::WARN)
         .init();
     let path = file_arg();
-    let config = nagira_core::config_dir();
+    let config = nagira_platform::config_dir();
     let state = nagira_ui::startup(
         path.as_deref(),
         config.as_deref(),

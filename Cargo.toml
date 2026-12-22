@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/android", "apps/desktop", "crates/core", "crates/i18n", "crates/markdown", "crates/render", "crates/ui", "spikes/live-preview", "spikes/math-render", "spikes/block-fields"]
+members = ["apps/android", "apps/desktop", "crates/core", "crates/i18n", "crates/markdown", "crates/platform", "crates/render", "crates/ui", "spikes/live-preview", "spikes/math-render", "spikes/block-fields"]
 
 [workspace.dependencies]
 # Pinned to the exact commit the stack decision names (docs/stack-decision.md).
@@ -17,6 +17,7 @@ unic-langid = "0.9"
 nagira-core = { path = "crates/core" }
 nagira-i18n = { path = "crates/i18n" }
 nagira-markdown = { path = "crates/markdown" }
+nagira-platform = { path = "crates/platform" }
 nagira-render = { path = "crates/render" }
 nagira-ui = { path = "crates/ui" }
 

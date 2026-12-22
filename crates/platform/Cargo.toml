@@ -1,0 +1,10 @@
+[package]
+name = "nagira-platform"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+
+[lints]
+workspace = true

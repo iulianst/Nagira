@@ -11,6 +11,7 @@ tooling = ["rune/tooling"]
 [dependencies]
 nagira-core = { workspace = true }
 nagira-i18n = { workspace = true }
+nagira-platform = { workspace = true }
 nagira-ui = { workspace = true }
 rune = { workspace = true }
 tracing-subscriber = { workspace = true }

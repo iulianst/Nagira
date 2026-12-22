@@ -1,5 +1,6 @@
 //! The files the app had open, kept so they reopen at the next start. One line per file: the time
-//! it was opened, in seconds since the Unix epoch, a tab, then the path. A damaged line is skipped.
+//! it was opened, in seconds since the Unix epoch, a tab, then the path. A damaged line is skipped. A path that cannot stand in a line of
+//! text is percent-escaped.
 //! Nothing here checks that a file still exists: a file that is gone stays in the list.
 
 use std::fs;
@@ -36,26 +37,72 @@ fn without_verbatim(path: PathBuf) -> PathBuf {
     }
 }
 
+/// How paths are turned into the bytes the list stores and back. The platform layer supplies it,
+/// since a path is bytes on one system and Unicode on another.
+#[derive(Clone, Copy, Debug)]
+pub struct PathBytes {
+    pub encode: fn(&Path) -> Vec<u8>,
+    pub decode: fn(Vec<u8>) -> PathBuf,
+}
+
+/// Ends the time of a line whose path is percent-escaped, because it cannot stand in a line of
+/// text as it is.
+const ESCAPED: char = 'e';
+
 /// The text form: one line per file, in list order.
 #[must_use]
-pub fn to_text(files: &[OpenFile]) -> String {
+pub fn to_text(files: &[OpenFile], paths: PathBytes) -> String {
     use std::fmt::Write;
     files.iter().fold(String::new(), |mut text, file| {
-        writeln!(text, "{}\t{}", file.opened_at, file.path.to_string_lossy())
-            .expect("a String accepts every write");
+        let bytes = (paths.encode)(&file.path);
+        let _ = match std::str::from_utf8(&bytes) {
+            Ok(plain) if !plain.contains(['\n', '\r']) => {
+                writeln!(text, "{}\t{plain}", file.opened_at)
+            }
+            _ => writeln!(text, "{}{ESCAPED}\t{}", file.opened_at, escape(&bytes)),
+        };
         text
     })
 }
 
+/// `bytes` with `%` and everything but printable ASCII written as `%XX`.
+fn escape(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|&byte| match byte {
+            b'%' => "%25".to_owned(),
+            b' '..=b'~' => char::from(byte).to_string(),
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
+/// The bytes [`escape`] wrote as `text`. `None` when an escape is cut short or not hexadecimal.
+fn unescape(text: &str) -> Option<Vec<u8>> {
+    let mut parts = text.split('%');
+    let mut bytes = parts.next()?.as_bytes().to_vec();
+    for part in parts {
+        let hex = part.get(..2)?;
+        bytes.push(u8::from_str_radix(hex, 16).ok()?);
+        bytes.extend_from_slice(&part.as_bytes()[2..]);
+    }
+    Some(bytes)
+}
+
 /// Reads the text form. A line without a time and a path is skipped.
 #[must_use]
-pub fn from_text(text: &str) -> Vec<OpenFile> {
+pub fn from_text(text: &str, paths: PathBytes) -> Vec<OpenFile> {
     text.lines()
         .filter_map(|line| {
             let (opened, path) = line.split_once('\t')?;
-            let opened_at = opened.trim().parse().ok()?;
-            (!path.is_empty()).then(|| OpenFile {
-                path: PathBuf::from(path),
+            let opened = opened.trim();
+            let (opened, bytes) = match opened.strip_suffix(ESCAPED) {
+                Some(opened) => (opened, unescape(path)?),
+                None => (opened, path.as_bytes().to_vec()),
+            };
+            let opened_at = opened.parse().ok()?;
+            (!bytes.is_empty()).then(|| OpenFile {
+                path: (paths.decode)(bytes),
                 opened_at,
             })
         })
@@ -67,9 +114,9 @@ pub fn from_text(text: &str) -> Vec<OpenFile> {
 /// # Errors
 ///
 /// Fails when the file exists but cannot be read.
-pub fn load(path: &Path) -> Result<Vec<OpenFile>, CoreError> {
+pub fn load(path: &Path, paths: PathBytes) -> Result<Vec<OpenFile>, CoreError> {
     match fs::read_to_string(path) {
-        Ok(text) => Ok(from_text(&text)),
+        Ok(text) => Ok(from_text(&text, paths)),
         Err(source) if source.kind() == ErrorKind::NotFound => Ok(Vec::new()),
         Err(source) => Err(CoreError::Read {
             path: path.to_path_buf(),
@@ -83,19 +130,37 @@ pub fn load(path: &Path) -> Result<Vec<OpenFile>, CoreError> {
 /// # Errors
 ///
 /// Fails when the folder or the file cannot be written.
-pub fn save(path: &Path, files: &[OpenFile]) -> Result<(), CoreError> {
+pub fn save(path: &Path, files: &[OpenFile], paths: PathBytes) -> Result<(), CoreError> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder).map_err(|source| CoreError::Write {
             path: path.to_path_buf(),
             source,
         })?;
     }
-    save::replace(path, &[to_text(files).as_bytes()])
+    save::replace(path, &[to_text(files, paths).as_bytes()])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const UTF8_PATHS: PathBytes = PathBytes {
+        encode: |path| path.to_string_lossy().into_owned().into_bytes(),
+        decode: |bytes| PathBuf::from(String::from_utf8_lossy(&bytes).into_owned()),
+    };
+
+    #[test]
+    fn a_name_with_a_line_break_reads_back() {
+        let files = [file("/notes/50%\nhalf.md", 3), file("/notes/100%25.md", 4)];
+        let text = to_text(&files, UTF8_PATHS);
+        assert_eq!(text.lines().count(), 2);
+        assert_eq!(from_text(&text, UTF8_PATHS), files);
+    }
+
+    #[test]
+    fn a_broken_escape_is_skipped() {
+        assert_eq!(from_text("1e\t/a%\n2e\t/b%zz\n", UTF8_PATHS), []);
+    }
 
     fn file(path: &str, opened_at: u64) -> OpenFile {
         OpenFile {
@@ -107,19 +172,22 @@ mod tests {
     #[test]
     fn the_text_form_reads_back_what_it_writes_in_order() {
         let files = [file("/notes/a.md", 100), file("/notes/b c.md", 200)];
-        assert_eq!(from_text(&to_text(&files)), files);
+        assert_eq!(from_text(&to_text(&files, UTF8_PATHS), UTF8_PATHS), files);
     }
 
     #[test]
     fn a_path_keeps_its_spaces_and_tabs() {
         let files = [file(" spaced\tname.md", 7)];
-        assert_eq!(from_text(&to_text(&files)), files);
+        assert_eq!(from_text(&to_text(&files, UTF8_PATHS), UTF8_PATHS), files);
     }
 
     #[test]
     fn damaged_lines_are_skipped() {
         let text = "100\t/a.md\nnot a time\t/b.md\n300\n\n400\t/d.md\n";
-        assert_eq!(from_text(text), [file("/a.md", 100), file("/d.md", 400)]);
+        assert_eq!(
+            from_text(text, UTF8_PATHS),
+            [file("/a.md", 100), file("/d.md", 400)]
+        );
     }
 
     #[test]
@@ -128,7 +196,7 @@ mod tests {
             .join(format!("nagira-open-files-{}-missing", std::process::id()))
             .join("open-files.txt");
         let _ = fs::remove_dir_all(path.parent().expect("parent"));
-        assert_eq!(load(&path).expect("loads"), Vec::new());
+        assert_eq!(load(&path, UTF8_PATHS).expect("loads"), Vec::new());
     }
 
     #[test]
@@ -149,8 +217,8 @@ mod tests {
             std::env::temp_dir().join(format!("nagira-open-files-{}-saved", std::process::id()));
         let path = dir.join("open-files.txt");
         let files = [file("/a.md", 1)];
-        save(&path, &files).expect("saves");
-        assert_eq!(load(&path).expect("loads"), files);
+        save(&path, &files, UTF8_PATHS).expect("saves");
+        assert_eq!(load(&path, UTF8_PATHS).expect("loads"), files);
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -616,6 +616,7 @@ version = "0.0.1"
 dependencies = [
  "nagira-core",
  "nagira-i18n",
+ "nagira-platform",
  "nagira-render",
  "nagira-ui",
  "rune",
@@ -640,6 +641,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nagira-platform"
+version = "0.0.1"
+
+[[package]]
 name = "nagira-render"
 version = "0.0.1"
 dependencies = [
@@ -654,6 +659,7 @@ dependencies = [
  "nagira-core",
  "nagira-i18n",
  "nagira-markdown",
+ "nagira-platform",
  "nagira-render",
  "notify",
  "rune",

@@ -43,7 +43,7 @@ apps/*             thin shells: desktop binary, Android and iOS projects
 | `nagira-render` | `crates/render` | Framework-free render model: per-block styled spans, hidden or dimmed markers, widgets (image, table, code block), all keyed by byte range. Bounded caches for highlighting and decoded images. |
 | `nagira-i18n` | `crates/i18n` | Every text the user reads, as a `Message` enum. Fluent catalogs compiled in, the English one as the source. The system language picks the catalog. |
 | `nagira-ui` | `crates/ui` | Nagira's thin view layer over Rune: virtualized block list, painting of the render model, input to commands, light and dark theme from the system setting. Takes its text from `nagira-i18n`. |
-| `nagira-platform` | `crates/platform` | One small trait for OS services: file and document pickers, paths, app lifecycle, memory-pressure signals. Per-OS implementations live inside it. The only place for `cfg(target_os)` and for `unsafe`. |
+| `nagira-platform` | `crates/platform` | OS services: today the config folder, the bytes of a path and peak memory; later document pickers, app lifecycle and memory-pressure signals. Per-OS implementations live inside it. The only place for `cfg(target_os)` in product code and for `unsafe`. |
 | app shells | `apps/desktop`, `apps/android`, `apps/ios` | Startup, allocator (`mimalloc`), logging setup, packaging. No logic. |
 
 All library crates except `nagira-platform` use `#![forbid(unsafe_code)]`. Library crates use `thiserror`;
