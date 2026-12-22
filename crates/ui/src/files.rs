@@ -244,7 +244,7 @@ pub(crate) struct Pending {
 }
 
 /// Makes what was asked for before out of date, and returns the number of what is asked for now.
-fn supersede(s: &mut State) -> u64 {
+pub(crate) fn supersede(s: &mut State) -> u64 {
     s.load_number += 1;
     s.loading = s.loading.take().filter(|pending| pending.reload);
     s.load_number

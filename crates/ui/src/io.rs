@@ -15,13 +15,13 @@ use nagira_core::open_files::{self, OpenFile};
 use nagira_core::settings::{self, Settings};
 use nagira_core::{CoreError, Source, save};
 use nagira_i18n::Message;
-use rune::{Tx, Waker};
+use rune::{FileHandle, Tx, Waker};
 
 use crate::dialog::Next;
 use crate::document::Write;
 use crate::edits::SaveEnd;
 use crate::files::{self, LoadRequest, Loaded, load_file};
-use crate::{FILES, PATHS, State, edits};
+use crate::{FILES, PATHS, State, edits, picker};
 
 /// How long quitting waits for the writes still to be done, so a folder that does not answer
 /// cannot keep the app open.
@@ -38,6 +38,8 @@ pub(crate) enum Job {
     Resolve { path: PathBuf, number: u64 },
     /// Read a document.
     Load(LoadRequest),
+    /// Read a document the system's picker handed over.
+    Pick { handle: FileHandle, number: u64 },
     /// Write a document's edits.
     Save {
         path: PathBuf,
@@ -69,6 +71,11 @@ impl Job {
             Self::Resolve { path, number } => Done::Resolved {
                 path: path.clone(),
                 number: *number,
+            },
+            Self::Pick { handle, number } => Done::Picked {
+                number: *number,
+                name: handle.name().to_owned(),
+                result: Err(unread(Path::new(handle.name()))),
             },
             Self::Load(request) => Done::Loaded {
                 request: request.clone(),
@@ -123,6 +130,11 @@ pub(crate) enum Done {
     Loaded {
         request: LoadRequest,
         result: Result<Loaded, LoadFailure>,
+    },
+    Picked {
+        number: u64,
+        name: String,
+        result: Result<Loaded, CoreError>,
     },
     Saved {
         path: PathBuf,
@@ -263,6 +275,11 @@ fn run(job: Job) -> Option<Done> {
             path: open_files::resolve(&path),
             number,
         },
+        Job::Pick { handle, number } => Done::Picked {
+            number,
+            name: handle.name().to_owned(),
+            result: picker::read(&handle),
+        },
         Job::Load(request) => {
             let result = load_file(&request.path).map_err(|error| LoadFailure {
                 error,
@@ -330,6 +347,11 @@ pub(crate) fn apply(s: &mut State, tx: &mut Tx, done: Done) {
             }
         }
         Done::Loaded { request, result } => files::loaded(s, tx, request, result),
+        Done::Picked {
+            number,
+            name,
+            result,
+        } => picker::picked(s, tx, number, name, result),
         Done::Saved {
             path,
             text,

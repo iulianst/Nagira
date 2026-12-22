@@ -21,6 +21,7 @@ mod language;
 #[cfg(feature = "measure")]
 pub mod measure;
 mod mode;
+mod picker;
 mod preferences;
 mod source;
 mod style;
@@ -70,6 +71,13 @@ const PATHS: PathBytes = PathBytes {
     encode: nagira_platform::path_bytes,
     decode: nagira_platform::path_from_bytes,
 };
+
+/// What a phone app has that a desktop does not.
+#[derive(Clone, Debug, Default)]
+struct Phone {
+    /// The name of the picked document being shown, or `None` before one is picked.
+    picked: Option<String>,
+}
 
 /// The view state: the list of open files, the document being shown, and the text zoom.
 #[derive(Clone, Debug)]
@@ -137,6 +145,8 @@ pub struct State {
     load_number: u64,
     /// What happens when the save under way ends.
     after_save: AfterSave,
+    /// Set on a phone: files are opened with the system's picker, and there is no file panel.
+    phone: Option<Phone>,
 }
 
 impl Default for State {
@@ -171,6 +181,7 @@ impl Default for State {
             loading: None,
             load_number: 0,
             after_save: AfterSave::default(),
+            phone: None,
         }
     }
 }
@@ -251,12 +262,14 @@ pub fn startup(path: Option<&Path>, config_dir: Option<&Path>, system_tag: Optio
 }
 
 impl State {
-    /// A read-only view of `markdown` that is not a file, with the file panel closed, for an app
-    /// that cannot open files yet. The app's text is in `system_tag`'s language. Nothing is saved.
+    /// The start of a phone app: a read-only view of `markdown`, which is not a file, with the
+    /// system's document picker to open others. The app's text is in `system_tag`'s language.
+    /// Nothing is saved.
     #[must_use]
     pub fn preview(markdown: &str, system_tag: Option<&str>) -> Self {
         let mut s = Self {
             panel_open: false,
+            phone: Some(Phone::default()),
             system_tag: system_tag.map(str::to_owned),
             ..Self::new(nagira_render::items(&parse(markdown)))
         };

@@ -117,6 +117,16 @@ impl Source {
             path: path.to_path_buf(),
             source,
         })?;
+        Self::from_bytes(path, bytes)
+    }
+
+    /// The document made of `bytes`, byte-exact, for one that does not come from a path the app
+    /// can read. `path` only names it in the error.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CoreError::NotUtf8`] when the bytes are not UTF-8.
+    pub fn from_bytes(path: &Path, bytes: Vec<u8>) -> Result<Self, CoreError> {
         std::str::from_utf8(&bytes).map_err(|_| CoreError::NotUtf8 {
             path: path.to_path_buf(),
         })?;
@@ -193,6 +203,16 @@ mod tests {
     fn missing_files_report_the_path() {
         let err = Source::load(Path::new("does/not/exist.md")).unwrap_err();
         assert!(matches!(err, CoreError::Read { .. }), "{err}");
+    }
+
+    #[test]
+    fn bytes_from_elsewhere_are_checked_like_a_file() {
+        let bytes = [UTF8_BOM, b"a\r\n"].concat();
+        let source = Source::from_bytes(Path::new("a.md"), bytes.clone()).unwrap();
+        assert_eq!(source.as_bytes(), &bytes);
+        assert!(source.has_bom());
+        let err = Source::from_bytes(Path::new("a.md"), vec![0xFF]).unwrap_err();
+        assert!(matches!(err, CoreError::NotUtf8 { .. }), "{err}");
     }
 
     #[test]

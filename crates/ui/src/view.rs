@@ -14,10 +14,10 @@ use crate::preferences::{accent_color, is_dark};
 use crate::style::{PANEL_PAD_X, PANEL_PAD_Y, icon_button, theme};
 use crate::view::items::item_el;
 use crate::view::options::settings_scrim;
-use crate::view::panel::{panel_col, panel_fill, toggle_col};
+use crate::view::panel::{ICON_OPEN, panel_col, panel_fill, toggle_col};
 use crate::zoom::{magnify_zoom, scroll_track, track_scroll, wheel_zoom};
 use crate::{State, open_settings};
-use crate::{dialog, mode, source};
+use crate::{dialog, mode, picker, source};
 use nagira_i18n::Message;
 use rune::tok::{self, type_};
 use rune::{
@@ -36,13 +36,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = s.font_scale();
     // A phone's status bar, navigation bar and cutout; all zero on a desktop.
     let [top, right, bottom, left] = cx.safe_area();
-    let mut body = row()
-        .key("body")
-        .w_full()
-        .grow(1.0)
-        .child(toggle_col(s, &t));
-    if s.panel_open {
-        body = body.child(panel_col(s, &t, panel_fill(dark)));
+    let mut body = row().key("body").w_full().grow(1.0);
+    // A phone has no list of files, and the panel would leave its text a sliver.
+    if s.phone.is_none() {
+        body = body.child(toggle_col(s, &t));
+        if s.panel_open {
+            body = body.child(panel_col(s, &t, panel_fill(dark)));
+        }
     }
     let mut root = col()
         .key("app")
@@ -73,6 +73,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 /// The app toolbar across the top of the window. Its icons sit at the right, settings first.
 pub(crate) fn toolbar(s: &State, t: &tok::Theme) -> El {
+    let pick = if s.phone.is_some() {
+        icon_button(
+            "pick-button",
+            &ICON_OPEN,
+            s.localizer.text(Message::OpenFile),
+            t,
+        )
+        .on_press(picker::open)
+    } else {
+        el()
+    };
     row()
         .key("toolbar")
         .w_full()
@@ -81,6 +92,7 @@ pub(crate) fn toolbar(s: &State, t: &tok::Theme) -> El {
         .py(PANEL_PAD_Y)
         .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
         .child(spacer())
+        .child(pick)
         .child(
             icon_button(
                 "settings-button",
@@ -135,6 +147,14 @@ pub(crate) fn doc_toolbar(s: &State, t: &tok::Theme) -> El {
         .py(PANEL_PAD_Y)
         .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
         .child(mode::button(s.mode, t, &s.localizer))
+        .child(
+            match s.phone.as_ref().and_then(|phone| phone.picked.as_ref()) {
+                Some(name) => text(name.clone())
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+                None => el(),
+            },
+        )
         .child(spacer())
         .child(unsaved)
 }

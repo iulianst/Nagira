@@ -1,14 +1,14 @@
 //! Nagira on Android: the viewer in Rune's `RuneActivity`, started by `rune::android_main!`.
 //! `rune android build` packages the library into an APK.
 //!
-//! There is no document picker yet, so the app shows the stress document bundled into it.
+//! Until a document is picked, the app shows the stress document bundled into it.
 
 #![forbid(unsafe_code)]
 
 use nagira_ui::State;
 use rune::{App, AppSpec, CpuFirst};
 
-/// The document shown until a file can be picked: large, so scrolling is tried on the hard case.
+/// The document shown until one is picked: large, so scrolling is tried on the hard case.
 const DOCUMENT: &str = include_str!("../../../tests/fixtures/stress/stress-20k.md");
 
 /// The app's state factory.
@@ -31,12 +31,12 @@ pub fn start() {
     } else {
         CpuFirst::Auto
     };
-    App::new(AppSpec::new(
-        "Nagira",
-        (360.0, 800.0),
-        init,
-        nagira_ui::view,
-    ))
+    // `setup` and `poll` read a picked document off the UI thread.
+    App::new(AppSpec {
+        setup: Some(nagira_ui::setup),
+        poll: Some(nagira_ui::poll),
+        ..AppSpec::new("Nagira", (360.0, 800.0), init, nagira_ui::view)
+    })
     .cpu_first(rendering)
     .run();
 }

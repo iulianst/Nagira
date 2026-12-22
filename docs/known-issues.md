@@ -170,17 +170,6 @@ Entry format:
 - **Reproduce:** see [performance.md](performance.md), "Android phone".
 - **Suggested fix:** profile the slow idle frames on the phone before changing anything.
 
-## 16. The file panel leaves the document a sliver on a phone
-
-- **Where:** `crates/ui/src/view.rs`, the file panel beside the document
-- **Severity:** medium
-- **Found:** 2026-12-22
-- **Problem:** the panel has its desktop width, so on a 360-point-wide screen opening it pushes most of the
-  document off the right edge.
-- **Reproduce:** on the Android app, tap the arrow left of the document.
-- **Suggested fix:** on a narrow window, draw the panel over the document and close it after a pick. It matters
-  once the picker fills the list.
-
 ## 17. The mode menu does not open on Android
 
 - **Where:** the pinned Rune commit, `crates/rune/src/platform/android/page.rs` (popup menus)
