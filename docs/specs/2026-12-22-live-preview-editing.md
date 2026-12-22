@@ -1,0 +1,280 @@
+# Spec: live-preview editing (M3)
+
+Date: 2026-12-22. Status: **proposed**.
+
+## Intent
+
+Edit a Markdown file on the formatted page, without giving up the rule that the file is only changed where the
+person changed it ([round-trip-fidelity.md](../round-trip-fidelity.md)). It is the mode listed as Edit (WYSIWYG)
+in the mode menu, greyed out today.
+
+## What it looks like
+
+- The page reads like Read mode. Headings, emphasis, lists, quotes, code and links are formatted, and their
+  Markdown symbols are hidden.
+- Clicking puts the caret there. The symbols of the construct at the caret show, dimmed, and hide again when the
+  caret leaves it.
+- Typing, Enter, Backspace, paste, undo and Ctrl+S work as in an editor. Arrow keys move through the whole
+  document, from one block into the next.
+- A selection can start and end anywhere. Copying it gives the Markdown source.
+- A toolbar and the right-click menu format the text, and undo and redo with a history of steps.
+- Read stays as it is. Source Edit looks the same and shares the undo history.
+
+## Goals
+
+- Every editing command changes only the bytes it has to, and undo restores them.
+- The budgets of [the large-documents spec](2026-12-21-large-documents.md) hold at 20k lines, the 250 MB working
+  set included.
+
+## Non-goals (M3)
+
+- Editing tables, images, math and diagrams as widgets (M4). Here they show as their source, and are edited as
+  text.
+- Editing on Android and iOS. Phones stay read-only until M5 brings touch selection.
+- A faster Source Edit. It keeps its single field, so it still takes about 3 s to show 20k lines
+  ([known issue 1](../known-issues.md)). The fields built here can replace it after M3.
+- Find and replace, spellcheck, accessibility work beyond labels (M5).
+- Inserting tables, images, math and diagrams from the toolbar or menu (M4).
+- An undo history that outlives the session: kept versions belong to
+  [version history](2026-12-22-nagira-version-history-and-device-sync.md).
+
+## Anti-goals
+
+- A save that rewrites, re-wraps or re-numbers text the person did not touch.
+- An editor that loses typed text, including text being composed by an input method.
+
+## Approaches
+
+| Approach | For | Against |
+|---|---|---|
+| One field for the whole document | Selection and undo come with Rune | 3 s to first frame at 20k lines ([spike](../spikes/2026-12-21-live-preview-fit.md)) |
+| A field per block, and only the edited block writable; selection stays Rune's | Less to build | A selection cannot start in the edited block and leave it |
+| **A field per block, with a selection Nagira holds itself** (chosen) | Behaves like an editor; selection can outlive the block's field | Nagira builds the highlight, the keys and the editing of a selection |
+| Nagira's own editor view | Full control | By far the most work: caret, shaping, input methods |
+
+Chosen on 2026-12-22 after [the trials](../spikes/2026-12-21-block-fields.md).
+
+## Design
+
+### One copy of the text
+
+The open document's text is the only copy, as [architecture.md](../architecture.md) requires. It is the text
+Source Edit edits and saving writes, so dirty state, reload and conflict handling stay as they are.
+
+An edit in a field is turned at once into one replacement of a byte range in the document, and the blocks are
+split again around it. Nothing else writes the document. Today a save does: `restore_breaks` rewrites line
+endings outside the undo history ([known issue 21](../known-issues.md)). Stage 1 removes that step. Every edit,
+in Source Edit too, gives its new line breaks their style when it is made.
+
+### Blocks
+
+A block is a byte range of the text: the ranges are in order and cover the text exactly. They are the top-level
+blocks. Text the parser reports no block for, such as a link definition, is a block of its own and shows as
+source.
+
+A long block is cut into pieces, so that its fields stay small:
+
+- A list is cut at its items, at any depth. A code block, a table and raw HTML are cut at line breaks.
+- A paragraph is not cut, because it flows as one. One over a fixed size shows as source and is cut at line
+  breaks. A single line is never cut, so a very long line is the one case where a field can be large.
+- A piece cannot be formatted from its own text: an indented item read alone is a code block. So each piece
+  keeps its context: the kind of block it is in, the list levels and quotes around it, and its place in them
+  (first, middle or last). Formatting takes the context together with the text.
+
+Each block has a `BlockId` that keys its field. Splitting again keeps the id of every block it does not change,
+and the block with the caret keeps its id and its field. The block with the caret stays mounted when it is
+scrolled out of view, so typing, copying and a composition go on working.
+
+### Blank lines
+
+Blank lines belong to the range of the block before them, or of the first block at the start of the text. They
+are drawn as space, and the field's copy leaves them out. The arrow keys go past them, and a click on the space
+goes to the nearest block.
+
+Markdown has no empty paragraph, so a caret in blank lines has no block to be in. While it is there, that line is
+drawn as an empty row with a field of its own. This happens after Enter, and in a document that is empty or has
+only blank lines. Typing there makes a block. When the caret leaves, the row goes and the text stays as it is.
+
+### Wrapped lines
+
+A paragraph written over several lines flows as one, as in Read mode. The field's copy has a space where the
+document has a line break inside a paragraph, so offsets match byte for byte and the document keeps its breaks.
+Everywhere else, and at a hard break, the copy has a `\n`. The `\r` of a CRLF is hidden, and a lone `\r` is a line
+break like any other. The text is always parsed from the document, and copy takes its text from there, never from
+a field. Not tried yet: the trial in stage 0 checks it.
+
+### Editing
+
+- Only the block with the caret is writable. The others are read-only.
+- **Enter** by place:
+  - In a paragraph or heading it writes two line breaks. What follows the caret becomes a paragraph.
+  - Inside bold, italic or strikethrough it closes the marks before the break and opens them again after it.
+  - In a list it starts the next item with the same marker, or the next number, and an empty box in a task list.
+    Later items keep their numbers. A list with blank lines between its items gets one here too.
+  - In a quote it starts a new paragraph in the quote.
+  - On an empty item or an empty row in a quote it goes out one level. On any other empty row it does nothing.
+  - In a code block it adds one line.
+- **Shift+Enter** writes a hard break, since a plain line break would show as a space. It uses the form the
+  document already uses nearby, two spaces or `\`, and otherwise `\`, which can be seen in the source. In a code
+  block it is the same as Enter.
+- **Backspace at the start** of a heading, list item or quote removes its marker, going out one level. Blank
+  lines are added where the text would otherwise run into its neighbour. At the start of a paragraph it deletes
+  the line breaks before it, which joins it to the block above.
+- **Delete at the end** of a block joins the text of the next one to it, without that block's marker.
+- Enter and paste use the document's line ending. Dropped text does too, but text moved or copied within the
+  document keeps its own line endings. Both are as in Source Edit.
+- A click places the caret at the character under the pointer (`Tx::text_at_in`).
+
+### Input methods
+
+Text being composed stays in the block's field. The document takes it as one edit when it is committed. Until
+then the blocks are not split again, and the field is not rebuilt or restyled. Anything that needs the document,
+such as a save, a mode change or a click elsewhere, commits the text first.
+
+With a selection across blocks, a composition first deletes the selection and then starts at the caret that is
+left. Deleting and committing are one undo step.
+
+### Selection
+
+- A selection is two byte offsets in the document. Inside one block it is the field's own; when it leaves the
+  block, Nagira holds it and paints it in each block it covers.
+- It grows by dragging, Shift with a click or with the movement keys, and Select All.
+- Copy and cut take the source of the range. Typing, paste and delete replace the range. Each is one edit.
+- Dragging past the top or bottom of the page scrolls it.
+
+### Commands
+
+| Group | Commands |
+|---|---|
+| History | Undo (Ctrl+Z), Redo (Ctrl+Y, Ctrl+Shift+Z) |
+| Text | Bold (Ctrl+B), italic (Ctrl+I), strikethrough, inline code, link (Ctrl+K) |
+| Block | Paragraph, heading 1 to 6, bulleted list, numbered list, task list, quote, code block |
+| Clipboard | Cut, copy, paste, Select All (context menu only) |
+
+Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a screenshot
+([known issue 6](../known-issues.md)), so the mode is chosen from the menu.
+
+- **Toolbar:** in the document's toolbar, after the mode button. In Edit mode it has the history, text and block
+  groups; the block commands other than the lists and quote sit in one drop-down that names the current type.
+  Source Edit has the history group only.
+- **Context menu:** right-click on the page in Edit mode gives the clipboard items, then the history, text and
+  block commands. A click inside a selection keeps it.
+- **Linux** has no native menus, so there the mode menu, the drop-downs and the context menu are drawn in the
+  window with `App::on_popup_menu` ([known issue 20](../known-issues.md)).
+- A button or menu item is marked when the caret is in what it makes, and greyed when it cannot apply.
+- A text command wraps the selection, or the word at the caret, and removes the marks when they are already
+  there. Across blocks it marks the text of each block.
+- A block command changes only the markers of the blocks it applies to. Mostly these are at the starts of lines.
+  The others are:
+  - A heading underlined with `===` or `---` keeps that form for levels 1 and 2. For any other type the underline
+    goes. The closing `#`s of a heading change with its level.
+  - A paragraph of several lines becomes a level 1 or 2 heading by adding an underline. Levels 3 to 6 have no such
+    form, so its line breaks become spaces.
+  - A code block gets two fence lines, longer than any fence in its text. Turning an indented code block into
+    text removes its indent.
+- New marks follow the style already used nearby; otherwise they are `-`, `**`, `*` and three backticks.
+- Each command is one edit and one undo step.
+
+### Undo and redo
+
+One history for the document, shared with Source Edit: one undo takes back the last edit wherever it was, and
+moves the caret there. The history is in `nagira-core`, as replacements of byte ranges. In Source Edit each
+replacement is read from the field after the edit. The undo and redo keys and menu items go to this history in
+both modes, never to the one Rune keeps in a field.
+
+A drop-down beside Undo and Redo lists the recent steps by name ("Typing", "Paste", "Bold"), newest first;
+picking one undoes or redoes everything up to it. A run of typing is one step. A new edit drops the redo steps.
+The history is kept in memory and cleared when the document is closed or reloaded from disk. A save keeps it. It
+holds at most 1,000 steps and 16 MB of text, and drops the oldest first. The last step is always kept.
+
+### Parts
+
+| Crate | Gets |
+|---|---|
+| `nagira-markdown` | Byte ranges for inline constructs; the block ranges of a document; the text and block commands as replacements |
+| `nagira-render` | What a block hides, marks and styles, given its text, its context, the caret and the document's link definitions, without Rune |
+| `nagira-core` | Replacements of byte ranges, moving offsets across them, the undo history |
+| `nagira-ui` | The fields in the windowed viewport, input, the selection, its painting, toolbar and menu |
+| `nagira-i18n` | The names of the commands and undo steps, in all four catalogs |
+
+Overlay and windowing start from the spike code; the spikes themselves stay as they are.
+
+### Large documents
+
+Only blocks near the viewport are mounted, as in [the trial](../spikes/2026-12-21-block-fields.md). Block
+heights are estimated until a block has been laid out, then remembered, so that content does not jump while
+scrolling. Only mounted blocks keep what is derived from their text; the others keep a range and a height.
+
+After an edit, blocks are split again from one whole top-level block before the first one touched. An edit
+can join a block to the one above: without its `#`, a heading right under a paragraph becomes part of it.
+Splitting goes on until a top-level block starts where one started before, moved by the edit.
+
+Most edits stop at once. Some, such as typing a code fence, change everything after them. Parsing the rest of the
+document then takes about 15 ms at 20k lines on the dev PC, too long for the UI thread. So the UI thread splits
+only as far as the end of the mounted blocks, and a worker does the rest. Until it is done, the blocks further
+down keep their old ranges, moved by the edit, and the ranges still cover the text.
+
+In a block that is cut into pieces, the start can be thousands of lines above the edit, as in a 20k-line list. There
+the UI thread splits only the mounted pieces, using their context, and the worker splits the whole block and
+corrects them if they differ. A worker's result for a text that has changed since is dropped.
+
+### What formats differently from Read mode
+
+- A reference link formats when its definition is in the document; changing a definition refreshes the blocks
+  that use it.
+- Lists deeper than three levels and nested quotes take the third level's indent: Rune's block styles go no
+  further.
+
+### Errors
+
+Editing has no new way to fail: text is always valid UTF-8, and offsets always fall between characters and
+never between the `\r` and `\n` of a line break. Unknown or broken syntax shows as source.
+
+## Stages
+
+Each has its own plan. Stages 1 to 6 end with a working, tested app. Edit mode stays greyed out until stage 4 is
+done, so nobody meets it without undo, input methods or a selection across blocks.
+
+0. **Trial**, throwaway code, for what the earlier trials did not cover:
+   - a wrapped paragraph shown with spaces for its line breaks
+   - whether a read-only field draws like a writable one, and what it costs in a frame
+   - a composition in a field while the page around it changes, and committing it from code
+
+   If any of these fails, the design comes back for a decision before stage 1.
+1. **Groundwork**, no change on screen: inline byte ranges, block ranges with their context, the overlay in
+   `nagira-render`, and line endings set by each edit instead of on save.
+2. **Writing:** the formatted page, click to place the caret, typing, input methods inside a block, Enter,
+   Backspace, arrows, save.
+3. **Undo and redo** across the document, shared with Source Edit, with their buttons and step list.
+4. **Selection across blocks** and everything that acts on it, input methods included. Menus on Linux. Then Edit
+   mode can be chosen.
+5. **Commands:** formatting from the toolbar, the context menu and the shortcuts.
+6. **Finishing:** the budgets at 20k lines, the gaps found on the way.
+
+## Acceptance
+
+- The round-trip corpus, opened in Edit mode and written untouched, is byte-identical. The test makes the write
+  happen, since a save skips a document without edits.
+- For every editing command, a test that only the intended bytes change, also with CRLF, lone CR, mixed endings
+  and a BOM.
+- Undo after a save gives back the earlier bytes, in a file with mixed endings too.
+- Property tests: random edits never touch bytes outside their ranges, and undoing them all gives the original.
+  After each edit, once the worker is done, the blocks are the same as those of the whole text split afresh.
+- Each piece of a cut block formats as it does in the whole block.
+- Headless tests for click placement, moving between blocks, a selection across blocks, the toolbar, and undo
+  to a step picked from the list.
+- By hand on Windows: type with an input method (for example Japanese) without losing or doubling text, at the
+  start of a block, in an empty row and over a selection across blocks.
+- 20k lines, and a 20k-line single list: first frame under 500 ms, steady scroll under 8 ms at p95, idle frame
+  under 1 ms, working set under 250 MB, a typed character on screen within 16 ms at p95. The character that
+  completes a code fence at the top of the document meets the 16 ms too.
+
+## Risks
+
+- **Input methods over a selection Nagira holds.** Not tried. The selection has to be deleted and a field given
+  the focus before the composition starts; the plan for stage 4 has to show that Rune allows it.
+- **The context menu.** Rune lets an app add to the menu of a text field and of selectable text; the trials
+  did not cover a menu over a selection Nagira holds. The menus drawn in the window on Linux have not been tried
+  either.
+- **Rune surface.** The trials use fields Rune documents for its own tests, on a pinned commit. An upgrade can
+  break them; the headless tests would show it.

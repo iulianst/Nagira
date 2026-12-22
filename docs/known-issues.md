@@ -32,8 +32,9 @@ Entry format:
 - **Reproduce:** open a 20,026-line Markdown file (the sample fixture repeated) in Source Edit. Measured
   headless with `cargo run -p block-fields-spike --release -- --measure <file>`, single-field line.
 - **Suggested fix:** replace the single field with one field per block in a windowed scroll viewport, as
-  measured in [docs/spikes/2026-12-21-block-fields.md](spikes/2026-12-21-block-fields.md). That is the M3
-  editing model.
+  measured in [docs/spikes/2026-12-21-block-fields.md](spikes/2026-12-21-block-fields.md). M3 builds these
+  fields for Edit mode only; Source Edit can take them over after it
+  ([spec](specs/2026-12-22-live-preview-editing.md)).
 
 ## 2. Rune does not cull off-screen `text_input`s when scrolling
 
