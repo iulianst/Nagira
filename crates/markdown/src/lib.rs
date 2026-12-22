@@ -14,7 +14,7 @@ use std::borrow::Cow;
 use nagira_core::ByteRange;
 use rune_markdown::{Event, Options, Parser};
 
-use build::{Frame, end, push_block, push_inline, push_text, start};
+use build::{Frame, end, mark_task, push_block, push_inline, push_text, start};
 
 pub use rune_markdown::Alignment;
 
@@ -85,6 +85,8 @@ pub enum Block<'a> {
 pub struct ListItem<'a> {
     /// Range of the item in the parsed text.
     pub range: ByteRange,
+    /// Whether the item is a task, and if so whether it is checked.
+    pub task: Option<bool>,
     /// The item's blocks.
     pub blocks: Vec<Block<'a>>,
 }
@@ -156,10 +158,8 @@ pub fn parse(text: &str) -> Vec<Block<'_>> {
             Event::Html(html) => push_text(html, range, &mut stack),
             Event::InlineHtml(html) => push_inline(Inline::Text(html), range, &mut stack),
             // Math is not parsed yet: the options leave it as text.
-            Event::InlineMath(_)
-            | Event::DisplayMath(_)
-            | Event::FootnoteReference(_)
-            | Event::TaskListMarker(_) => {}
+            Event::InlineMath(_) | Event::DisplayMath(_) | Event::FootnoteReference(_) => {}
+            Event::TaskListMarker(checked) => mark_task(checked, &mut stack),
         }
     }
     root

@@ -41,6 +41,8 @@ pub(crate) enum Frame<'a> {
         loose_range: Option<ByteRange>,
         /// Range of the container's opening event.
         range: ByteRange,
+        /// Whether a list item is a checked or unchecked task.
+        task: Option<bool>,
     },
     /// A GFM table collecting rows.
     Table(TableState<'a>),
@@ -120,6 +122,7 @@ pub(crate) fn start<'a>(tag: Tag<'a>, range: ByteRange, stack: &mut Vec<Frame<'a
             loose: Vec::new(),
             loose_range: None,
             range,
+            task: None,
         }),
         Tag::List(ordered) => stack.push(Frame::Container {
             kind: ContainerKind::List(ordered),
@@ -128,6 +131,7 @@ pub(crate) fn start<'a>(tag: Tag<'a>, range: ByteRange, stack: &mut Vec<Frame<'a
             loose: Vec::new(),
             loose_range: None,
             range,
+            task: None,
         }),
         Tag::Item => stack.push(Frame::Container {
             kind: ContainerKind::Item,
@@ -136,6 +140,7 @@ pub(crate) fn start<'a>(tag: Tag<'a>, range: ByteRange, stack: &mut Vec<Frame<'a
             loose: Vec::new(),
             loose_range: None,
             range,
+            task: None,
         }),
         Tag::Table(alignments) => stack.push(Frame::Table(TableState {
             range,
@@ -340,13 +345,22 @@ fn end_item<'a>(stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
         loose,
         loose_range,
         range,
+        task,
         ..
     }) = stack.pop()
     else {
         return;
     };
     flush_loose(&mut blocks, loose, loose_range);
-    push_item(ListItem { range, blocks }, stack, root);
+    push_item(
+        ListItem {
+            range,
+            task,
+            blocks,
+        },
+        stack,
+        root,
+    );
 }
 
 /// Closes a table, with its head and rows.
@@ -364,6 +378,22 @@ fn end_table<'a>(stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
         stack,
         root,
     );
+}
+
+/// Records that the item being built is a task, checked or not.
+pub(crate) fn mark_task(checked: bool, stack: &mut [Frame<'_>]) {
+    // A loose item's marker comes inside its first paragraph.
+    let item = stack.iter_mut().rev().find_map(|frame| match frame {
+        Frame::Container {
+            kind: ContainerKind::Item,
+            task,
+            ..
+        } => Some(task),
+        _ => None,
+    });
+    if let Some(task) = item {
+        *task = Some(checked);
+    }
 }
 
 /// Moves a finished block into the open container, or the root when nothing is open.

@@ -149,7 +149,8 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 for (index, item) in items.iter().enumerate() {
                     let before = out.len();
                     push_blocks(&item.blocks, depth + 1, out);
-                    mark_item(out, before, depth + 1, item.range, &marker(*ordered, index));
+                    let marker = marker(*ordered, index, item.task);
+                    mark_item(out, before, depth + 1, item.range, &marker);
                 }
             }
             Block::ThematicBreak { range } => out.push(Item::Row(Row {
@@ -234,11 +235,14 @@ fn without_final_break(text: &str) -> &str {
     text.strip_suffix('\r').unwrap_or(text)
 }
 
-/// The marker of a list's item number `index`: `•`, or its number.
-fn marker(ordered: Option<u64>, index: usize) -> String {
-    match ordered {
-        Some(start) => format!("{}.", start + index as u64),
-        None => "•".to_string(),
+/// The marker of a list's item number `index`: `•`, or its number. A task has a box in place of
+/// the bullet, or after the number, ticked when it is done.
+fn marker(ordered: Option<u64>, index: usize, task: Option<bool>) -> String {
+    let task = task.map(|checked| if checked { "\u{2611}" } else { "\u{2610}" });
+    match (ordered, task) {
+        (Some(start), Some(task)) => format!("{}. {task}", start + index as u64),
+        (Some(start), None) => format!("{}.", start + index as u64),
+        (None, task) => task.unwrap_or("•").to_string(),
     }
 }
 

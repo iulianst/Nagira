@@ -199,3 +199,22 @@ fn spans_key_offsets_into_the_row_text_after_marker_prefixing() {
         "bold"
     );
 }
+
+#[test]
+fn a_task_draws_a_box_that_shows_whether_it_is_checked() {
+    let text = "- [ ] a\n- [x] **b**\n\n1. [x] c\n";
+    let items = items(&parse(text));
+    let rows: Vec<&str> = items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Row(row) => Some(row.text.as_str()),
+            Item::Table(_) => None,
+        })
+        .collect();
+    assert_eq!(rows, ["\u{2610} a", "\u{2611} b", "1. \u{2611} c"]);
+    let Item::Row(checked) = &items[1] else {
+        panic!("a row");
+    };
+    let bold = checked.spans[0].range;
+    assert_eq!(&checked.text[bold.start as usize..bold.end as usize], "b");
+}

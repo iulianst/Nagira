@@ -293,3 +293,15 @@ fn text_after_a_block_in_a_list_item_keeps_its_own_range() {
     };
     assert_eq!(slice_of(text, *range), "b");
 }
+
+#[test]
+fn a_task_item_says_whether_it_is_checked() {
+    for text in ["- [ ] a\n- [x] b\n- c\n", "- [ ] a\n\n- [x] b\n\n- c\n"] {
+        let blocks = parse(text);
+        let Block::List { items, .. } = &blocks[0] else {
+            panic!("a list");
+        };
+        let tasks: Vec<_> = items.iter().map(|item| item.task).collect();
+        assert_eq!(tasks, [Some(false), Some(true), None], "{text:?}");
+    }
+}
