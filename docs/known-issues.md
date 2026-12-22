@@ -103,7 +103,10 @@ Entry format:
 - **Problem:** opening, reloading and saving a file, and parsing it when leaving Source Edit, all run on
   the UI thread. On a 20,000-line file in a release build, opening takes about 25 ms, switching to Source
   Edit about 30 ms, a save about 2 ms, and the first Read frame about 250 ms. The first frame is the
-  cost that virtualized scrolling (M2) is meant to remove; the others grow with file size.
+  cost that virtualized scrolling (M2) is meant to remove; the others grow with file size. Since 2026-12-22 every write is synced to disk, the open-file
+  list and the settings included. On a local Windows disk a save measured about 1 ms for 200 bytes and
+  for 1 MB (release build, median of 50); network and roaming folders are not measured and can stall the
+  window for longer.
 - **Reproduce:** open a file of 20,000 lines or more, and switch between modes or save.
 - **Suggested fix:** move file I/O and parsing to a worker thread and apply the result on the UI thread,
   with the M2 virtualization for the first-frame cost.

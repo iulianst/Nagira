@@ -15,7 +15,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         PathBuf::from,
     );
     measure::run(&path.display().to_string(), || {
-        Ok::<_, std::convert::Infallible>(nagira_ui::startup(Some(&path), None, None))
+        let state = nagira_ui::startup(Some(&path), None, None);
+        // Timing an empty window would pass for a result.
+        if state.shown_path().is_none() {
+            return Err(format!("cannot open {}", path.display()));
+        }
+        Ok(state)
     })?;
     Ok(())
 }

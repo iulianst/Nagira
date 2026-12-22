@@ -77,8 +77,9 @@ pub fn editor_key(s: &mut State, ev: &KeyEvent, tx: &Tx) -> bool {
             doc.edit.set_caret(start);
             true
         }
-        // Ctrl+Y puts back killed text, which Rune strips of its `\r`, so a CRLF file goes without.
-        Some('y') => doc.uses_crlf(),
+        // Ctrl+Y puts back killed text, which Rune strips of its `\r`, so a file with CRLF goes
+        // without.
+        Some('y') => doc.has_crlf(),
         _ => false,
     }
 }

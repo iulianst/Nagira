@@ -29,11 +29,17 @@ pub fn resolve(path: &Path) -> PathBuf {
 }
 
 /// Windows canonical paths start with `\\?\`, which is noise to read. It goes when the rest is a
-/// plain drive path.
+/// drive path, or a network share, which `\\?\UNC\` spells the long way.
 fn without_verbatim(path: PathBuf) -> PathBuf {
-    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
-        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
-        _ => path,
+    let Some(rest) = path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) else {
+        return path;
+    };
+    if let Some(share) = rest.strip_prefix(r"UNC\") {
+        PathBuf::from(format!(r"\\{share}"))
+    } else if rest.as_bytes().get(1) == Some(&b':') {
+        PathBuf::from(rest)
+    } else {
+        path
     }
 }
 
@@ -209,6 +215,20 @@ mod tests {
         assert_eq!(resolve(&dir.join("sub").join("..").join("a.md")), direct);
         assert!(!direct.to_string_lossy().starts_with(r"\\?\"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_verbatim_prefix_goes_from_drive_and_share_paths() {
+        let plain = |path: &str| without_verbatim(PathBuf::from(path));
+        assert_eq!(plain(r"\\?\C:\a.md"), PathBuf::from(r"C:\a.md"));
+        assert_eq!(
+            plain(r"\\?\UNC\host\share\a.md"),
+            PathBuf::from(r"\\host\share\a.md")
+        );
+        assert_eq!(
+            plain(r"\\?\Volume{1}\a.md"),
+            PathBuf::from(r"\\?\Volume{1}\a.md")
+        );
     }
 
     #[test]

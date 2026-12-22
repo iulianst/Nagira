@@ -70,14 +70,10 @@ fn reload(s: &mut State) -> bool {
     }
 }
 
-/// Puts `prompt` back up after the save or reload it asked for failed: behind the failure's
-/// dialog, or on its own.
+/// Puts `prompt` back up after the save or reload it asked for failed: behind the failures'
+/// dialogs, or on its own.
 fn keep_prompt(s: &mut State, prompt: Prompt) {
-    let prompt = Dialog::Prompt(prompt);
-    match &mut s.dialog {
-        Some(Dialog::Error(failure)) => failure.then = Some(Box::new(prompt)),
-        _ => s.dialog = Some(prompt),
-    }
+    place_under(&mut s.dialog, Dialog::Prompt(prompt));
 }
 
 /// Whether doing `next` would leave the shown document's unsaved edits behind. Showing the file
@@ -144,6 +140,18 @@ pub fn answer(s: &mut State, tx: &mut Tx, answer: Answer) {
             }
         }
         other => s.dialog = other,
+    }
+}
+
+/// Puts `dialog` below every failure stacked in `slot`, or in `slot` itself when there is none.
+fn place_under(slot: &mut Option<Dialog>, dialog: Dialog) {
+    match slot {
+        Some(Dialog::Error(failure)) => {
+            let mut then = failure.then.take().map(|then| *then);
+            place_under(&mut then, dialog);
+            failure.then = then.map(Box::new);
+        }
+        _ => *slot = Some(dialog),
     }
 }
 

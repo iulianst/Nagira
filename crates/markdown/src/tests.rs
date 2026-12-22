@@ -255,9 +255,27 @@ fn front_matter_is_one_source_block_and_later_ranges_stay_true() {
 
 #[test]
 fn a_rule_at_the_start_is_not_front_matter() {
-    for text in ["---\n", "---\n\ntext\n\n---\n"] {
+    for text in [
+        "---\n",
+        "---\n\ntext\n\n---\n",
+        "---\n# Slide 1\n\ntext\n\n---\nmore\n",
+        "---\nplain words\n---\n",
+    ] {
         assert!(
             matches!(parse(text)[0], Block::ThematicBreak { .. }),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn front_matter_is_found_in_toml_and_with_cr_line_breaks() {
+    for text in [
+        "---\rtitle: x\r---\rbody\r",
+        "+++\ntitle = 'x'\n+++\nbody\n",
+    ] {
+        assert!(
+            matches!(parse(text)[0], Block::CodeBlock { .. }),
             "{text:?}"
         );
     }

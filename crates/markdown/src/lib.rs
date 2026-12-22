@@ -167,9 +167,9 @@ pub fn parse(text: &str) -> Vec<Block<'_>> {
 
 /// The YAML (`---`) or TOML (`+++`) block that opens a document, shown as source, and where the
 /// Markdown after it starts. The parser knows no front matter and would read it as a rule and a
-/// heading.
+/// heading. Its first line must set a key, so a document that opens with a rule stays Markdown.
 fn front_matter(text: &str) -> Option<(Block<'_>, usize)> {
-    let mut lines = text.split_inclusive('\n');
+    let mut lines = lines(text);
     let opening = lines.next()?;
     let fence = opening.trim_end();
     let info = match fence {
@@ -179,6 +179,7 @@ fn front_matter(text: &str) -> Option<(Block<'_>, usize)> {
     };
     let start = opening.len();
     let mut end = start;
+    let mut keyed = false;
     for line in lines {
         if line.trim_end() == fence {
             let body = end + line.len();
@@ -188,15 +189,50 @@ fn front_matter(text: &str) -> Option<(Block<'_>, usize)> {
                 info: Some(Cow::Borrowed(info)),
                 text: Cow::Borrowed(&text[start..end]),
             };
-            return Some((block, body));
+            return keyed.then_some((block, body));
         }
         // A blank first line makes the opening fence a thematic break.
         if end == start && line.trim().is_empty() {
             return None;
         }
+        if !keyed && !line.trim().is_empty() && !line.starts_with('#') {
+            if !sets_a_key(line, info) {
+                return None;
+            }
+            keyed = true;
+        }
         end += line.len();
     }
     None
+}
+
+/// Whether `line` opens a YAML mapping (`key:`) or a TOML one (`key =` or `[table]`).
+fn sets_a_key(line: &str, language: &str) -> bool {
+    let line = line.trim_end();
+    if language == "toml" {
+        return line.starts_with('[') || line.contains('=');
+    }
+    line.split_once(':').is_some_and(|(key, value)| {
+        !key.is_empty() && !key.contains(' ') && (value.is_empty() || value.starts_with(' '))
+    })
+}
+
+/// The lines of `text` with their endings, whether CRLF, LF or a lone CR.
+fn lines(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let end = match rest.find(['\r', '\n']) {
+            Some(at) if rest[at..].starts_with("\r\n") => at + 2,
+            Some(at) => at + 1,
+            None => rest.len(),
+        };
+        let (line, tail) = rest.split_at(end);
+        rest = tail;
+        Some(line)
+    })
 }
 
 /// Parse options: the GFM pieces the viewer renders.

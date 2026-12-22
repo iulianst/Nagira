@@ -44,15 +44,18 @@ impl Document {
     pub fn keep_caret(&mut self, earlier: &Document) {
         let (_, mut caret) = earlier.edit.range();
         caret = caret.min(self.edit.text.len());
-        while !self.edit.text.is_char_boundary(caret) {
+        let text = &self.edit.text;
+        while !text.is_char_boundary(caret)
+            || (text[..caret].ends_with('\r') && text[caret..].starts_with('\n'))
+        {
             caret -= 1;
         }
         self.edit.set_caret(caret);
     }
 
-    /// Whether the document's new line breaks are CRLF.
-    pub fn uses_crlf(&self) -> bool {
-        self.ending == LineEnding::Crlf
+    /// Whether any of the document's line breaks is CRLF.
+    pub fn has_crlf(&self) -> bool {
+        self.edit.text.contains("\r\n")
     }
 
     /// The editor's text, without the BOM.
@@ -217,6 +220,14 @@ mod tests {
             dragged("a\r\nb\r\n", (0, 3), 6, true).text(),
             "a\r\nb\r\na\r\n"
         );
+    }
+
+    #[test]
+    fn a_kept_caret_does_not_land_inside_a_crlf() {
+        let earlier = with_caret("abc\r\ndef", 3);
+        let mut reloaded = Document::from_text("ab\r\ndef", false);
+        reloaded.keep_caret(&earlier);
+        assert_eq!(reloaded.edit.range(), (2, 2));
     }
 
     #[test]

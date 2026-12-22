@@ -7,6 +7,7 @@ use crate::changes::*;
 use crate::dialog::Next;
 use crate::dialog::{Answer, Prompt};
 use nagira_core::open_files;
+use nagira_i18n::Message;
 use std::fs;
 
 use rune::{Key, KeyEvent, Mods, PopupEntry, Runtime};
@@ -528,4 +529,37 @@ fn the_file_shown_last_is_the_one_a_restart_shows() {
     s.mark_opened(index);
     let restarted = startup(None, Some(&config), None);
     assert_eq!(restarted.shown_path(), Some(first.as_path()));
+}
+
+#[test]
+fn two_failures_are_both_shown() {
+    let mut s = State::default();
+    s.report(Message::OwnFilesFailed, &"first");
+    s.report(Message::OpenFailed, &"second");
+    s.report(Message::OpenFailed, &"second");
+    let shown = |s: &State| match &s.dialog {
+        Some(Dialog::Error(failure)) => failure.detail.clone(),
+        other => panic!("expected a failure, got {other:?}"),
+    };
+    assert_eq!(shown(&s), "second");
+    close_dialog(&mut s);
+    assert_eq!(shown(&s), "first");
+    close_dialog(&mut s);
+    assert_eq!(s.dialog, None);
+}
+
+#[test]
+fn a_saved_path_spelled_another_way_is_the_same_file() {
+    let path = scratch_file("respelled", b"x");
+    let folder = path.parent().expect("folder");
+    let respelled = folder.join(".").join("doc.md");
+    let mut s = State::default();
+    for spelling in [respelled, path.clone()] {
+        s.restore(open_files::OpenFile {
+            path: spelling,
+            opened_at: 1,
+        });
+    }
+    assert_eq!(s.files.len(), 1);
+    assert_eq!(s.files[0].file.path, path);
 }

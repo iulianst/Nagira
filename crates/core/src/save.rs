@@ -13,6 +13,8 @@ use crate::CoreError;
 const UTF8_BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
 /// How many taken temporary names are passed over before a save gives up.
 const TEMP_ATTEMPTS: u32 = 16;
+/// How much of a file's name its temporary file repeats.
+const TEMP_NAME_BYTES: usize = 64;
 
 /// Writes `text` to `path`, with the UTF-8 byte-order mark first when `has_bom`. See [`replace`]
 /// for how the file is replaced.
@@ -54,7 +56,7 @@ fn replace_file(path: &Path, parts: &[&[u8]]) -> io::Result<()> {
         Err(err) if err.kind() == io::ErrorKind::NotFound => None,
         Err(err) => return Err(err),
     };
-    let (temp, file) = create_temp(&target)?;
+    let (temp, file) = create_temp(&target, permissions.is_some())?;
     let result = fill(file, permissions, parts).and_then(|()| fs::rename(&temp, &target));
     if result.is_err() {
         let _ = fs::remove_file(&temp);
@@ -74,10 +76,22 @@ fn link_target(path: &Path) -> io::Result<PathBuf> {
 
 /// Creates a new hidden file beside `target`. A name that is taken, by a file or by a link
 /// planted there, is passed over, so nothing that exists is ever written through.
-fn create_temp(target: &Path) -> io::Result<(PathBuf, File)> {
+///
+/// With `private`, only the owner can open the new file until it is given its permissions.
+fn create_temp(target: &Path, private: bool) -> io::Result<(PathBuf, File)> {
     static SERIAL: AtomicU32 = AtomicU32::new(0);
     let name = target.file_name().unwrap_or(OsStr::new("document"));
     let name = name.to_string_lossy();
+    let name = shortened(&name);
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    // Windows has no mode to create with: the file takes its folder's access rules.
+    #[cfg(unix)]
+    if private {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
     let mut attempts = 0;
     loop {
         let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
@@ -88,7 +102,7 @@ fn create_temp(target: &Path) -> io::Result<(PathBuf, File)> {
             ".{name}.{}-{nanos:08x}-{serial}.nagira-save",
             std::process::id()
         ));
-        match OpenOptions::new().write(true).create_new(true).open(&temp) {
+        match options.open(&temp) {
             Ok(file) => return Ok((temp, file)),
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists && attempts < TEMP_ATTEMPTS => {
                 attempts += 1;
@@ -96,6 +110,16 @@ fn create_temp(target: &Path) -> io::Result<(PathBuf, File)> {
             Err(err) => return Err(err),
         }
     }
+}
+
+/// The start of `name`, short enough that the temporary name built on it is one the file system
+/// takes even when `name` itself is as long as it allows.
+fn shortened(name: &str) -> &str {
+    let mut end = name.len().min(TEMP_NAME_BYTES);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    &name[..end]
 }
 
 /// Gives the empty `file` its permissions, so private text is never readable by others, then
@@ -190,6 +214,14 @@ mod tests {
         write(&path, false, "mine").expect("saves");
         assert_eq!(fs::read(&planted).expect("reads"), b"theirs");
         assert_eq!(fs::read(&path).expect("reads"), b"mine");
+    }
+
+    #[test]
+    fn a_file_with_a_very_long_name_can_be_saved() {
+        let path = scratch("long").with_file_name(format!("{}.md", "é".repeat(120)));
+        fs::write(&path, "old").expect("write");
+        write(&path, false, "new").expect("saves");
+        assert_eq!(fs::read(&path).expect("reads"), b"new");
     }
 
     #[test]

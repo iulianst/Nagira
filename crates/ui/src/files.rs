@@ -25,7 +25,12 @@ pub(crate) struct Listed {
 impl State {
     /// Lists a file saved last time. It is marked missing when it is no longer there. A file
     /// listed already is left as it is.
-    pub(crate) fn restore(&mut self, file: OpenFile) {
+    pub(crate) fn restore(&mut self, mut file: OpenFile) {
+        // Lists saved by earlier versions hold paths as they were typed. A file that is gone
+        // keeps its path: nothing tells which folder a relative one meant.
+        if file.path.exists() {
+            file.path = open_files::resolve(&file.path);
+        }
         if self
             .files
             .iter()
@@ -42,7 +47,7 @@ impl State {
     pub(crate) fn mark_opened(&mut self, index: usize) {
         let newest = self.files.iter().map(|listed| listed.file.opened_at).max();
         if let Some(listed) = self.files.get_mut(index) {
-            listed.file.opened_at = now_secs().max(newest.map_or(0, |at| at + 1));
+            listed.file.opened_at = now_secs().max(newest.map_or(0, |at| at.saturating_add(1)));
         }
         self.save_open_files();
     }
@@ -81,18 +86,19 @@ impl State {
         self.items_revision += 1;
     }
 
-    /// Shows that `what` could not be done. A dialog that is open comes back afterwards.
+    /// Shows that `what` could not be done. A dialog that is open, an earlier failure included,
+    /// comes back afterwards. A failure already on screen is not stacked again.
     pub(crate) fn report(&mut self, what: Message, detail: &dyn std::fmt::Display) {
         tracing::warn!("{}: {detail}", what.id());
-        let then = match self.dialog.take() {
-            Some(Dialog::Error(earlier)) => earlier.then,
-            other => other.map(Box::new),
-        };
-        self.dialog = Some(Dialog::Error(Failure {
-            what,
-            detail: detail.to_string(),
-            then,
-        }));
+        let detail = detail.to_string();
+        if let Some(Dialog::Error(shown)) = &self.dialog
+            && shown.what == what
+            && shown.detail == detail
+        {
+            return;
+        }
+        let then = self.dialog.take().map(Box::new);
+        self.dialog = Some(Dialog::Error(Failure { what, detail, then }));
     }
 
     /// Replaces the shown document with a newer reading of the same file, keeping the caret.

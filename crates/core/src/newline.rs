@@ -42,10 +42,12 @@ pub fn dominant(text: &str) -> LineEnding {
     }
 }
 
-/// `text` with every line break, CRLF or bare LF, written as `ending`. Nothing else changes.
+/// `text` with every line break, CRLF, LF or lone CR, written as `ending`. Nothing else changes.
 #[must_use]
 pub fn normalize(text: &str, ending: LineEnding) -> String {
-    text.replace("\r\n", "\n").replace('\n', ending.as_str())
+    text.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\n', ending.as_str())
 }
 
 #[cfg(test)]
@@ -68,6 +70,7 @@ mod tests {
         assert_eq!(normalize("a\nb\r\nc", LineEnding::Lf), "a\nb\nc");
         assert_eq!(normalize("a\nb\r\nc", LineEnding::Cr), "a\rb\rc");
         assert_eq!(normalize("no breaks", LineEnding::Crlf), "no breaks");
-        assert_eq!(normalize("a\r\r\nb", LineEnding::Crlf), "a\r\r\nb");
+        assert_eq!(normalize("a\r\r\nb", LineEnding::Crlf), "a\r\n\r\nb");
+        assert_eq!(normalize("a\rb", LineEnding::Lf), "a\nb");
     }
 }
