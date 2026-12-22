@@ -140,7 +140,7 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
             Block::CodeBlock { range, text, .. } => out.push(Item::Row(Row {
                 role: Role::CodeBlock,
                 depth,
-                text: text.to_string(),
+                text: without_final_break(text).to_string(),
                 spans: Vec::new(),
                 source: *range,
             })),
@@ -149,9 +149,7 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 for (index, item) in items.iter().enumerate() {
                     let before = out.len();
                     push_blocks(&item.blocks, depth + 1, out);
-                    if let Some(Item::Row(row)) = out.get_mut(before) {
-                        prefix_marker(row, *ordered, index);
-                    }
+                    mark_item(out, before, depth + 1, item.range, &marker(*ordered, index));
                 }
             }
             Block::ThematicBreak { range } => out.push(Item::Row(Row {
@@ -229,14 +227,45 @@ fn cells_of(cells: &[Vec<Inline<'_>>], columns: usize) -> Vec<Cell> {
     out
 }
 
-/// Prepends a list marker (`• ` or `3. `) to a row's text, shifting its spans.
-fn prefix_marker(row: &mut Row, ordered: Option<u64>, index: usize) {
-    let marker = match ordered {
+/// A code block's text without the line break that ends its last line, which would draw as an
+/// empty line.
+fn without_final_break(text: &str) -> &str {
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    text.strip_suffix('\r').unwrap_or(text)
+}
+
+/// The marker of a list's item number `index`: `•`, or its number.
+fn marker(ordered: Option<u64>, index: usize) -> String {
+    match ordered {
         Some(start) => format!("{}.", start + index as u64),
         None => "•".to_string(),
-    };
+    }
+}
+
+/// Draws a list item's marker. It starts the item's first row when that row is running text;
+/// before code, a table or a rule, it gets a row of its own, so it never becomes part of them.
+fn mark_item(out: &mut Vec<Item>, first: usize, depth: u32, source: ByteRange, marker: &str) {
+    match out.get_mut(first) {
+        Some(Item::Row(row)) if matches!(row.role, Role::Heading(_) | Role::Paragraph) => {
+            prefix_marker(row, marker);
+        }
+        _ => out.insert(
+            first,
+            Item::Row(Row {
+                role: Role::Paragraph,
+                depth,
+                text: marker.to_string(),
+                spans: Vec::new(),
+                source,
+            }),
+        ),
+    }
+}
+
+/// Prepends a list marker and a space to a row's text, shifting its spans.
+fn prefix_marker(row: &mut Row, marker: &str) {
     let shift = (marker.len() + 1) as u32; // the marker plus its space
-    row.text.insert_str(0, &marker);
+    row.text.insert_str(0, marker);
     row.text.insert(marker.len(), ' ');
     for span in &mut row.spans {
         span.range.start += shift;
@@ -377,7 +406,28 @@ mod tests {
         let rows = row_items("```rs\nfn main() {}\n```\n");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].role, Role::CodeBlock);
-        assert_eq!(rows[0].text, "fn main() {}\n");
+        assert_eq!(rows[0].text, "fn main() {}");
+    }
+
+    #[test]
+    fn a_marker_before_code_a_table_or_a_rule_has_its_own_row() {
+        for markdown in [
+            "- ```\n  cargo build\n  ```\n",
+            "- | a |\n  | --- |\n  | 1 |\n",
+            "- ***\n",
+        ] {
+            let items = items(&parse(markdown));
+            assert_eq!(items.len(), 2, "{markdown:?}");
+            assert!(
+                matches!(&items[0], Item::Row(row) if row.text == "•"),
+                "{markdown:?}: {:?}",
+                items[0]
+            );
+            assert!(
+                !matches!(&items[1], Item::Row(row) if row.text.contains('•')),
+                "{markdown:?}"
+            );
+        }
     }
 
     #[test]

@@ -126,12 +126,19 @@ pub enum Inline<'a> {
 /// Parses `text` into the block tree. GFM tables, strikethrough and task lists are on.
 #[must_use]
 pub fn parse(text: &str) -> Vec<Block<'_>> {
-    let parser = Parser::new_ext(text, options());
     let mut stack: Vec<Frame<'_>> = Vec::new();
     let mut root: Vec<Block<'_>> = Vec::new();
+    let body = match front_matter(text) {
+        Some((block, body)) => {
+            root.push(block);
+            body
+        }
+        None => 0,
+    };
 
+    let parser = Parser::new_ext(&text[body..], options());
     for (event, range) in parser.into_offset_iter() {
-        let range = ByteRange::from_range(range).unwrap_or_default();
+        let range = ByteRange::from_range(range.start + body..range.end + body).unwrap_or_default();
         match event {
             Event::Start(tag) => start(tag, range, &mut stack),
             Event::End(end_tag) => end(end_tag, range, &mut stack, &mut root),
@@ -141,16 +148,51 @@ pub fn parse(text: &str) -> Vec<Block<'_>> {
             Event::SoftBreak => push_text(" ".into(), range, &mut stack),
             Event::HardBreak => push_text("\n".into(), range, &mut stack),
             Event::Rule => push_block(Block::ThematicBreak { range }, &mut stack, &mut root),
-            // Raw HTML and math are not rendered by the viewer; the source stays untouched.
-            Event::Html(_)
-            | Event::InlineHtml(_)
-            | Event::InlineMath(_)
+            // The viewer renders no HTML, so it is shown as source.
+            Event::Html(html) => push_text(html, range, &mut stack),
+            Event::InlineHtml(html) => push_inline(Inline::Text(html), range, &mut stack),
+            // Math is not parsed yet: the options leave it as text.
+            Event::InlineMath(_)
             | Event::DisplayMath(_)
             | Event::FootnoteReference(_)
             | Event::TaskListMarker(_) => {}
         }
     }
     root
+}
+
+/// The YAML (`---`) or TOML (`+++`) block that opens a document, shown as source, and where the
+/// Markdown after it starts. The parser knows no front matter and would read it as a rule and a
+/// heading.
+fn front_matter(text: &str) -> Option<(Block<'_>, usize)> {
+    let mut lines = text.split_inclusive('\n');
+    let opening = lines.next()?;
+    let fence = opening.trim_end();
+    let info = match fence {
+        "---" => "yaml",
+        "+++" => "toml",
+        _ => return None,
+    };
+    let start = opening.len();
+    let mut end = start;
+    for line in lines {
+        if line.trim_end() == fence {
+            let body = end + line.len();
+            let range = ByteRange::from_range(0..body).ok()?;
+            let block = Block::CodeBlock {
+                range,
+                info: Some(Cow::Borrowed(info)),
+                text: Cow::Borrowed(&text[start..end]),
+            };
+            return Some((block, body));
+        }
+        // A blank first line makes the opening fence a thematic break.
+        if end == start && line.trim().is_empty() {
+            return None;
+        }
+        end += line.len();
+    }
+    None
 }
 
 /// Parse options: the GFM pieces the viewer renders.
@@ -296,7 +338,12 @@ fn start<'a>(tag: Tag<'a>, range: ByteRange, stack: &mut Vec<Frame<'a>>) {
             row: Vec::new(),
         })),
         // Header cells sit directly under TableHead; rows are flushed by their End events.
-        Tag::TableHead | Tag::TableRow | Tag::HtmlBlock | Tag::FootnoteDefinition(_) => {}
+        Tag::TableHead | Tag::TableRow | Tag::FootnoteDefinition(_) => {}
+        Tag::HtmlBlock => stack.push(Frame::Leaf {
+            kind: LeafKind::Code(Some(Cow::Borrowed("html"))),
+            inlines: Vec::new(),
+            range,
+        }),
         Tag::TableCell => stack.push(Frame::Leaf {
             kind: LeafKind::Cell,
             inlines: Vec::new(),
@@ -339,7 +386,11 @@ fn info_of(kind: CodeBlockKind<'_>) -> Option<Cow<'_, str>> {
 
 fn end<'a>(end: TagEnd, range: ByteRange, stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
     match end {
-        TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::CodeBlock | TagEnd::TableCell => {
+        TagEnd::Paragraph
+        | TagEnd::Heading(_)
+        | TagEnd::CodeBlock
+        | TagEnd::HtmlBlock
+        | TagEnd::TableCell => {
             end_leaf(stack, root);
         }
         TagEnd::Emphasis
@@ -361,7 +412,7 @@ fn end<'a>(end: TagEnd, range: ByteRange, stack: &mut Vec<Frame<'a>>, root: &mut
                 state.rows.push(std::mem::take(&mut state.row));
             }
         }
-        TagEnd::HtmlBlock | TagEnd::FootnoteDefinition => {}
+        TagEnd::FootnoteDefinition => {}
     }
 }
 
@@ -513,8 +564,7 @@ fn push_block<'a>(block: Block<'a>, stack: &mut Vec<Frame<'a>>, root: &mut Vec<B
             ..
         }) => {
             let loose = std::mem::take(loose);
-            let loose_range = *loose_range;
-            flush_loose(blocks, loose, loose_range);
+            flush_loose(blocks, loose, loose_range.take());
             blocks.push(block);
         }
         _ => root.push(block),
@@ -853,9 +903,50 @@ mod tests {
     }
 
     #[test]
-    fn html_blocks_are_ignored_without_corrupting_the_rest() {
-        let text = "<div>raw</div>\n\nkept\n";
+    fn html_is_kept_as_source() {
+        let blocks = parse("<div>raw</div>\n\nReturns Vec<String> here\n");
+        let Block::CodeBlock { text, .. } = &blocks[0] else {
+            panic!("expected the HTML block as source, got {:?}", blocks[0]);
+        };
+        assert_eq!(text, "<div>raw</div>\n");
+        let Block::Paragraph { inlines, .. } = &blocks[1] else {
+            panic!("expected a paragraph");
+        };
+        assert_eq!(flatten_text(inlines), "Returns Vec<String> here");
+    }
+
+    #[test]
+    fn front_matter_is_one_source_block_and_later_ranges_stay_true() {
+        let text = "---\r\ntitle: x\r\n---\r\n\r\n# Body\r\n";
         let blocks = parse(text);
-        assert!(blocks.iter().any(|b| matches!(b, Block::Paragraph { .. })));
+        assert_eq!(blocks.len(), 2);
+        assert!(matches!(&blocks[0], Block::CodeBlock { text, .. } if text == "title: x\r\n"));
+        let Block::Heading { range, .. } = &blocks[1] else {
+            panic!("expected a heading, got {:?}", blocks[1]);
+        };
+        assert_eq!(slice_of(text, *range).trim(), "# Body");
+    }
+
+    #[test]
+    fn a_rule_at_the_start_is_not_front_matter() {
+        for text in ["---\n", "---\n\ntext\n\n---\n"] {
+            assert!(
+                matches!(parse(text)[0], Block::ThematicBreak { .. }),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn text_after_a_block_in_a_list_item_keeps_its_own_range() {
+        let text = "- a\n  ```\n  x\n  ```\n  b\n";
+        let blocks = parse(text);
+        let Block::List { items, .. } = &blocks[0] else {
+            panic!("expected a list");
+        };
+        let Some(Block::Paragraph { range, .. }) = items[0].blocks.last() else {
+            panic!("expected the trailing text");
+        };
+        assert_eq!(slice_of(text, *range), "b");
     }
 }

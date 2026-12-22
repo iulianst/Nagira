@@ -70,18 +70,6 @@ Entry format:
 - **Suggested fix:** capture scripts should take the handle from .NET `Process.MainWindowHandle` (or
   `EnumWindows`) instead of `FindWindowW`. The viewer itself is unaffected.
 
-## List marker is missing when a list item starts with a table
-
-- **Where:** `crates/render/src/lib.rs`, list handling in `push_blocks`
-- **Severity:** low
-- **Found:** 2026-12-20
-- **Problem:** List markers are prefixed onto the first display row of each list item. When that first
-  block is a table, there is no row to prefix, so the bullet or number is not drawn (the table itself is
-  indented correctly).
-- **Reproduce:** render `- | a | b |\n  | --- | --- |\n  | 1 | 2 |\n`; the table shows without a bullet.
-- **Suggested fix:** carry list markers as their own display metadata or item and draw them beside the
-  first block of the item, instead of prepending text to a row.
-
 ## Android spike counter read 2 before any tap
 
 - **Where:** `apps/android/src/lib.rs` (spike view), Rune's Android host (`dev.rune.RuneView`)
@@ -143,3 +131,13 @@ Entry format:
   attributes. Writing in place would keep them but could leave a damaged file after a crash.
 - **Reproduce:** `ln a.md b.md`, edit and save `a.md`, then read `b.md`.
 - **Suggested fix:** copy ownership and attributes through the platform crate; leave hard links as they are.
+
+## Task list checkboxes are not drawn
+
+- **Where:** `crates/markdown/src/lib.rs`, `parse` (`Event::TaskListMarker` is discarded)
+- **Severity:** medium
+- **Found:** 2026-12-22
+- **Problem:** `- [x] done` shows as `• done`, so checked and unchecked tasks look the same in Read.
+- **Reproduce:** open a file holding `- [ ] a` and `- [x] b`.
+- **Suggested fix:** carry the state on the list item and draw it beside the marker.
+

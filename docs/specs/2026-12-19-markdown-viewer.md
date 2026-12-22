@@ -112,7 +112,8 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
   line numbers or re-derived strings.
 - **The UI thread only applies results**: parsing a document happens before the window opens for now;
   moving large documents off the UI thread is M2 work.
-- Unsupported input (raw HTML blocks) is ignored for rendering, never corrupted on disk.
+- HTML, block or inline, and front matter are not rendered: they show as source. Unsupported input
+  is never corrupted on disk.
 
 ## Acceptance
 
