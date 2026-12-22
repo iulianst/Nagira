@@ -8,19 +8,19 @@ license = "MIT"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# Prints the viewer's timings of the stress document to logcat, before the window starts.
+# Prints the viewer's timings of the bundled document to logcat, before the window starts.
 measure = [
     "dep:nagira-markdown",
     "dep:nagira-render",
-    "dep:nagira-ui",
     "nagira-ui/measure",
 ]
 
 [dependencies]
 rune = { workspace = true }
+nagira-i18n = { workspace = true }
+nagira-ui = { workspace = true }
 nagira-markdown = { workspace = true, optional = true }
 nagira-render = { workspace = true, optional = true }
-nagira-ui = { workspace = true, optional = true }
 
 [lints]
 workspace = true

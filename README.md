@@ -35,8 +35,8 @@ device-to-device sync. See the [roadmap](docs/plans/2026-12-19-development-roadm
 | --- | --- |
 | Windows 11 | The desktop app is built, tested and timed here. |
 | Linux (Ubuntu 24.04 under WSL2) | The desktop app builds. Not yet used by hand. |
-| macOS | Not yet run. |
-| Android | Only an early prototype (a window and a tap counter). |
+| macOS | Builds and passes the tests in CI. Not yet used by hand. |
+| Android | The viewer runs on a phone with a bundled test document. It cannot open files yet. |
 | iOS | Not started. The shared UI code is checked for the target. |
 
 ## Getting started
@@ -79,7 +79,7 @@ in `tests/fixtures/stress` is the performance fixture; timings and budgets are i
 cargo run --release -p nagira-ui --example measure --features measure
 ```
 
-The Android prototype also needs the Android SDK and NDK (27.2.12479018), a JDK, `kotlinc` on the path, and the Rune
+The Android app also needs the Android SDK and NDK (27.2.12479018), a JDK, `kotlinc` on the path, and the Rune
 CLI:
 
 ```sh
@@ -97,7 +97,7 @@ rune android build -p nagira-android --abi arm64-v8a
 | `crates/ui` | The viewer and editor, the file dialog and file watching. |
 | `crates/i18n` | Interface translations. |
 | `crates/platform` | What differs between operating systems. |
-| `apps/` | The desktop app, the Android prototype and a placeholder for iOS. |
+| `apps/` | The desktop app, the Android app and a placeholder for iOS. |
 | `spikes/` | Throwaway experiments, not shipped. |
 | `tests/fixtures` | Test documents. |
 | `docs/` | Design, rules, specs, plans and known issues. |

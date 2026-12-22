@@ -94,3 +94,16 @@ are the CPU's share of a frame only; on this phone the app then crashes while se
 
 Each run is a cold start, 30 seconds after a force-stop. Every budget is met except the drawn idle frame at p95
 ([known issue 15](known-issues.md)).
+
+### Scrolling on the phone (2026-12-22)
+
+The viewer app itself, drawing on the CPU, with the bundled 20k-line document. Frame times are when each frame
+reached the screen (`adb shell dumpsys SurfaceFlinger --latency`), during `adb shell input swipe`. The screen
+refreshes at 60 Hz. The phone was charging and short of free memory.
+
+| Gesture | Interval p50 | Interval p95 | Frames a second |
+| --- | --- | --- | --- |
+| Fling (3 runs) | 16.7 to 33.3 ms | 18.1 to 50.3 ms | 30 to 60 |
+| Slow drag (2 runs) | 17.3 to 28.0 ms | 35.2 to 35.9 ms | 40 to 44 |
+
+The app used no CPU time over 10 seconds left alone.

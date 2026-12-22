@@ -155,8 +155,9 @@ Entry format:
   - With the unpatched Rune and `App::cpu_first(CpuFirst::Only)`, the app starts, draws and takes taps.
 - **Reproduce:** `rune android build -p nagira-android --abi arm64-v8a --release`, install on the phone, launch,
   then `adb logcat -b crash`.
-- **Suggested fix:** draw on the CPU on affected phones (after checking that nothing the viewer draws forces the
-  GPU on, and how fast CPU scrolling is), and report the crash to Rune with the phone's details.
+- **For now:** the Android app draws on the CPU on every device (`apps/android`). The viewer, the settings dialog,
+  text selection and the file panel stayed up that way on the phone.
+- **Suggested fix:** report the crash to Rune with the phone's details, and go back to the GPU once it is fixed.
 
 ## 15. A drawn idle frame misses its budget on a phone
 
@@ -167,3 +168,33 @@ Entry format:
   budget is 1 ms. The median is 0.32 to 0.35 ms.
 - **Reproduce:** see [performance.md](performance.md), "Android phone".
 - **Suggested fix:** profile the slow idle frames on the phone before changing anything.
+
+## 16. The file panel leaves the document a sliver on a phone
+
+- **Where:** `crates/ui/src/view.rs`, the file panel beside the document
+- **Severity:** medium
+- **Found:** 2026-12-22
+- **Problem:** the panel has its desktop width, so on a 360-point-wide screen opening it pushes most of the
+  document off the right edge.
+- **Reproduce:** on the Android app, tap the arrow left of the document.
+- **Suggested fix:** on a narrow window, draw the panel over the document and close it after a pick. It matters
+  once the picker fills the list.
+
+## 17. The mode menu does not open on Android
+
+- **Where:** the pinned Rune commit, `crates/rune/src/platform/android/page.rs` (popup menus)
+- **Severity:** low
+- **Found:** 2026-12-22
+- **Problem:** Rune on Android shows only the text toolbar (Copy and the like). Any other popup menu is not
+  shown, so tapping the mode button does nothing.
+- **Reproduce:** on the Android app, tap the book icon.
+- **Suggested fix:** show the modes in a dialog the viewer draws itself on phones, before editing comes to them.
+
+## 18. Scrolling on a Galaxy S8 is below the screen's rate
+
+- **Where:** `apps/android`, CPU rendering
+- **Severity:** medium
+- **Found:** 2026-12-22
+- **Problem:** with the 20k-line document, frames reach the 60 Hz screen at 30 to 60 per second while scrolling.
+- **Reproduce:** see [performance.md](performance.md), "Scrolling on the phone".
+- **Suggested fix:** try by hand first; then profile the CPU painter, or use the GPU once known issue 14 allows.

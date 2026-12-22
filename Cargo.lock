@@ -794,6 +794,7 @@ dependencies = [
 name = "nagira-android"
 version = "0.0.1"
 dependencies = [
+ "nagira-i18n",
  "nagira-markdown",
  "nagira-render",
  "nagira-ui",
