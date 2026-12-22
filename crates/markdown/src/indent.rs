@@ -66,17 +66,17 @@ impl<'a> Walk<'a> {
     }
 
     /// Takes the markers and indents of `levels`, up to the first one the line does not have. The
-    /// markers of items are taken too when `opening` is set, for a line that items start on.
-    pub(crate) fn levels(&mut self, levels: impl IntoIterator<Item = Level>, opening: bool) {
-        for level in levels {
-            let whole = match level {
-                Level::Quote => self.quote(),
-                Level::Item(item) => (0..item.width).all(|_| self.step(opening)),
-            };
-            if !whole {
-                return;
-            }
-        }
+    /// markers of items are taken too when `opening` is set, for a line that items start on. Returns
+    /// whether the line has all of them.
+    pub(crate) fn levels(
+        &mut self,
+        levels: impl IntoIterator<Item = Level>,
+        opening: bool,
+    ) -> bool {
+        levels.into_iter().all(|level| match level {
+            Level::Quote => self.quote(),
+            Level::Item(item) => (0..item.width).all(|_| self.step(opening)),
+        })
     }
 
     /// Takes a `>`, with the indent before it and one space after it.

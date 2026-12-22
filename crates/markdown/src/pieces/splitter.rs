@@ -296,7 +296,12 @@ impl<'a> Splitter<'a> {
                 let content = self.after_levels(line)..trim_break(self.text, end);
                 self.push(leaf.kind, line..end, content, Place::Only);
             }
-            _ => self.push_lines(leaf.kind, line..end, self.after_levels(line)..end),
+            (kind, _) => {
+                self.push_lines(kind, line..end, self.after_levels(line)..end);
+                if kind == PieceKind::Html {
+                    self.extend_open();
+                }
+            }
         }
     }
 
@@ -337,6 +342,34 @@ impl<'a> Splitter<'a> {
             first..code_end.map_or(first, |at| self.end_of_lines(at))
         };
         self.push_lines(kind, line..end, lines);
+        if !closed {
+            self.extend_open();
+        }
+    }
+
+    /// Adds the last line of the text to the content of the last piece, a block that is still open,
+    /// if that line is empty and text typed on it would be in the block.
+    fn extend_open(&mut self) {
+        let Some(piece) = self.pieces.last() else {
+            return;
+        };
+        let mut last = piece.content.end as usize;
+        if self.text[last..].starts_with(['\r', '\n']) {
+            last = line_end(self.text, last);
+        }
+        if line_end(self.text, last) != self.text.len() {
+            return;
+        }
+        let line = &self.text[last..];
+        let mut walk = Walk::new(line);
+        let inside = walk.levels(self.open.iter().map(|open| open.level), false);
+        let has_break = self.text[..last].ends_with(['\r', '\n']);
+        if inside && has_break && line[walk.bytes()..].trim_matches([' ', '\t']).is_empty() {
+            let end = self.text.len() as u32;
+            if let Some(piece) = self.pieces.last_mut() {
+                piece.content.end = end;
+            }
+        }
     }
 
     /// Pushes a block that is cut at line breaks. `lines` are the ones that count and show; the first

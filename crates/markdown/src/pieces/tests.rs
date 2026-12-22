@@ -224,10 +224,34 @@ fn a_fence_is_measured_from_its_container() {
 
 #[test]
 fn an_open_fence_ends_where_its_code_does() {
-    assert_eq!(content("```\na\n\n\n"), "a\n\n");
+    assert_eq!(content("```\na\n\n\n"), "a\n\n\n");
     assert_eq!(content("> - ```\n>   a\n> "), ">   a");
     // A line with more than the fence does not close it.
-    assert_eq!(content("```\na\n```>\n"), "a\n```>");
+    assert_eq!(content("```\na\n```>\n"), "a\n```>\n");
+}
+
+#[test]
+fn open_code_ends_in_an_empty_line() {
+    for (text, expected) in [
+        ("```\nx\n", "x\n"),
+        ("```\r\nx\r\n", "x\r\n"),
+        ("```\n", ""),
+        ("```\n\n", "\n"),
+        ("> ```\n> x\n> ", "> x\n> "),
+        ("> ```\n> ", "> "),
+        ("- ```\n  x\n  ", "  x\n  "),
+        ("<div>\n", "<div>\n"),
+        ("> <div>\n> ", "<div>\n> "),
+        // Text on these last lines would not be in the block.
+        ("> ```\n> x\n", "> x"),
+        ("- ```\n  x\n", "  x"),
+        ("```\nx\n```\n", "x"),
+        ("<div>\n\n", "<div>"),
+    ] {
+        assert_eq!(content(text), expected, "{text:?}");
+    }
+    let long = format!("```\n{}", "x\n".repeat(64));
+    assert_eq!(slice(&long, only(&long).content), &long[4..]);
 }
 
 #[test]

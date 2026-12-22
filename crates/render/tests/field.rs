@@ -204,7 +204,12 @@ fn check(text: &str) -> Result<(), String> {
             PieceKind::Paragraph | PieceKind::Heading(_) => {
                 trim(whole.clone()) == trim(without_images(read, &field))
             }
-            _ => code(&whole, tabs) == code(&read, tabs),
+            _ => {
+                let (whole, read) = (code(&whole, tabs), code(&read, tabs));
+                // An editor also shows the line that text can go on after.
+                let open = piece.content.end as usize == text.len();
+                whole == read || (open && whole.strip_suffix('\n') == Some(&read))
+            }
         };
         if !same {
             return Err(format!(

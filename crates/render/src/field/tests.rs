@@ -115,7 +115,7 @@ fn code_shows_its_lines_without_the_fences() {
         ("- ```\n  a\n   b\n  ```\n", "a\n b"),
         ("> ```\n> a\n> b\n> ```\n", "a\nb"),
         ("  ```\n   a\n b\n  ```\n", " a\nb"),
-        ("```\na\nb\n", "a\nb"),
+        ("```\na\nb\n", "a\nb\n"),
         ("    a\n\n      b\n", "a\n\n  b"),
         ("-      a\n       b\n", " a\n b"),
     ] {
