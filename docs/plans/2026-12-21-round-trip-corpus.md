@@ -33,7 +33,7 @@ Spec: [docs/specs/2026-12-21-round-trip-corpus.md](../specs/2026-12-21-round-tri
 
 ## 5. Review and roadmap
 
-- Review the diff: the corpus is complete for the spec's categories, no file is an AGENTS.md or CLAUDE.md copy,
-  line endings are as the cases name them, no AI attribution.
+- Review the diff: the corpus is complete for the spec's categories,
+  and line endings are as the cases name them.
 - Update the roadmap: M2 item 7 is done except the parts that need editing (M3).
 - Commit each step with Conventional Commits messages. Never push.
