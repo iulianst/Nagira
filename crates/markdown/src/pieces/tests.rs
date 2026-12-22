@@ -201,6 +201,12 @@ fn a_fence_is_measured_from_its_container() {
 }
 
 #[test]
+fn an_open_fence_ends_where_its_code_does() {
+    assert_eq!(content("```\na\n\n\n"), "a\n\n");
+    assert_eq!(content("> - ```\n>   a\n> "), ">   a");
+}
+
+#[test]
 fn long_code_is_cut_at_lines() {
     let code = "x\n".repeat(200);
     let text = format!("```\n{code}```\n");

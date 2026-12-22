@@ -409,8 +409,8 @@ impl<'a> Splitter<'a> {
             return;
         };
         let line = line_start(self.text, leaf.start);
-        let end = if end > leaf.start && self.text[..end].ends_with(['\r', '\n']) {
-            end
+        let end = if end > leaf.start {
+            self.end_of_lines(end)
         } else {
             line_end(self.text, end)
         };
@@ -432,7 +432,9 @@ impl<'a> Splitter<'a> {
                     self.push(leaf.kind, line..end, content, Place::Only);
                 }
             }
-            (PieceKind::Code(Some(_)), _) => self.push_fenced(line, end),
+            (PieceKind::Code(Some(_)), code) => {
+                self.push_fenced(line, end, code.map(|(_, last)| last));
+            }
             (PieceKind::Table | PieceKind::Rule, _) => {
                 let content = self.after_levels(line)..trim_break(self.text, end);
                 self.push(leaf.kind, line..end, content, Place::Only);
@@ -453,7 +455,8 @@ impl<'a> Splitter<'a> {
         start..last + spaces - usize::from(closing && spaces > 0)
     }
 
-    fn push_fenced(&mut self, line: usize, end: usize) {
+    /// Pushes a fenced block. `code_end` is where the parser found its code to end.
+    fn push_fenced(&mut self, line: usize, end: usize, code_end: Option<usize>) {
         let mut walk = self.walk(line);
         let indent = walk.indent(CODE_INDENT - 1) as u8;
         let fence = fence_marks(&self.text[line + walk.bytes()..]);
@@ -467,7 +470,12 @@ impl<'a> Splitter<'a> {
             marks.starts_with(fence) && is_blank(&rest[marks.len()..])
         };
         let kind = PieceKind::Code(Some(Fence { indent, closed }));
-        let lines = first..if closed { last } else { end.max(first) };
+        // Without a closing fence, the lines after the code can have only the markers of containers.
+        let lines = if closed {
+            first..last
+        } else {
+            first..code_end.map_or(first, |at| self.end_of_lines(at))
+        };
         self.push_lines(kind, line..end, lines);
     }
 
@@ -489,6 +497,15 @@ impl<'a> Splitter<'a> {
             let content_end = trim_break(self.text, cut).max(from);
             self.push(kind, start..end, from..content_end, place);
             from = cut;
+        }
+    }
+
+    /// Where whole lines that end at or after `at` end.
+    fn end_of_lines(&self, at: usize) -> usize {
+        if self.text[..at].ends_with(['\r', '\n']) {
+            at
+        } else {
+            line_end(self.text, at)
         }
     }
 

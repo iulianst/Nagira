@@ -1,4 +1,4 @@
-//! Building the display items of the 20k-line stress document: `cargo bench -p nagira-render`.
+//! Building the display items and the fields of the 20k-line stress document: `cargo bench -p nagira-render`.
 
 use std::hint::black_box;
 
@@ -13,5 +13,16 @@ fn items(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, items);
+fn fields(c: &mut Criterion) {
+    let split = nagira_markdown::split(STRESS);
+    c.bench_function("100 fields stress-20k", |b| {
+        b.iter(|| {
+            for piece in &split.pieces[..100] {
+                black_box(nagira_render::field(STRESS, piece, &split.definitions));
+            }
+        });
+    });
+}
+
+criterion_group!(benches, items, fields);
 criterion_main!(benches);

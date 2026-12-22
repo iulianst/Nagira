@@ -1,0 +1,168 @@
+use nagira_markdown::split;
+
+use super::*;
+
+/// The field of each piece of `text`.
+fn fields(text: &str) -> Vec<Field> {
+    let split = split(text);
+    split
+        .pieces
+        .iter()
+        .map(|piece| field(text, piece, &split.definitions))
+        .collect()
+}
+
+/// The field of the first piece of `text`.
+fn first(text: &str) -> Field {
+    fields(text).remove(0)
+}
+
+/// The text of `field` without what is hidden.
+fn shown(field: &Field) -> String {
+    let mut out = field.text.clone();
+    for hidden in field.hidden.iter().rev() {
+        out.replace_range(hidden.start as usize..hidden.end as usize, "");
+    }
+    out
+}
+
+/// The shown text of the first piece of `text`.
+fn shows(text: &str) -> String {
+    shown(&first(text))
+}
+
+/// The styled text of `field`.
+fn styled(field: &Field) -> Vec<(&str, Style)> {
+    field
+        .spans
+        .iter()
+        .map(|span| {
+            let range = span.range.start as usize..span.range.end as usize;
+            (&field.text[range], span.style)
+        })
+        .collect()
+}
+
+#[test]
+fn the_syntax_is_hidden() {
+    for (text, expected) in [
+        ("## a **b** ##\n", "a b"),
+        ("Title\n===\n", "Title"),
+        ("- [x] a\n", "a"),
+        ("[a](b)", "a"),
+        ("`a`", "a"),
+        ("> `a\n> b`\n", "a b"),
+    ] {
+        assert_eq!(shows(text), expected, "{text:?}");
+    }
+    assert_eq!(styled(&first("## a **b** ##\n")), [("b", Style::Strong)]);
+    assert_eq!(styled(&first("[a](b)")), [("a", Style::Link)]);
+    assert_eq!(styled(&first("`a`")), [("a", Style::Code)]);
+}
+
+#[test]
+fn spaces_at_the_end_show() {
+    assert_eq!(shows("a \n"), "a ");
+    assert_eq!(shows("## **a**  ##\n"), "a ");
+}
+
+#[test]
+fn a_wrapped_paragraph_shows_spaces() {
+    let field = first("> a\r\n> b\r\n");
+    assert_eq!(shown(&field), "a b");
+    let unit = Unit {
+        range: ByteRange::new(1, 5),
+        kind: UnitKind::Break,
+    };
+    assert_eq!(field.units, [unit]);
+}
+
+#[test]
+fn a_hard_break_shows_a_line_break() {
+    for text in ["a  \r\nb", "a\\\r\nb"] {
+        let field = first(text);
+        assert_eq!(shown(&field), "a\nb");
+        assert_eq!(field.units.len(), 1);
+        assert_eq!(field.units[0].kind, UnitKind::Break);
+    }
+}
+
+#[test]
+fn escapes_and_entities_show_their_character() {
+    for (text, expected) in [("\\*", "*"), ("&eacute;", "é")] {
+        let field = first(text);
+        assert_eq!(shown(&field), expected);
+        let unit = Unit {
+            range: ByteRange::new(0, text.len() as u32),
+            kind: UnitKind::Character,
+        };
+        assert_eq!(field.units, [unit]);
+    }
+}
+
+#[test]
+fn an_entity_longer_than_its_source_shows_as_written() {
+    let field = first("&nGt;");
+    assert_eq!(shown(&field), "&nGt;");
+    assert_eq!(field.units, []);
+}
+
+#[test]
+fn code_shows_its_lines_without_the_fences() {
+    for (text, expected) in [
+        ("```\na\n\nb\n```\n", "a\n\nb"),
+        ("```\na\n\n```\n", "a\n"),
+        ("- ```\n  a\n   b\n  ```\n", "a\n b"),
+        ("> ```\n> a\n> b\n> ```\n", "a\nb"),
+        ("  ```\n   a\n b\n  ```\n", " a\nb"),
+        ("```\na\nb\n", "a\nb"),
+        ("    a\n\n      b\n", "a\n\n  b"),
+        ("-      a\n       b\n", " a\n b"),
+    ] {
+        for ending in ["\n", "\r\n", "\r"] {
+            assert_eq!(shows(&text.replace('\n', ending)), expected, "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn the_pieces_of_a_long_block_show_all_of_it() {
+    let code = "a\n\n".repeat(100);
+    let fields = fields(&format!("```\n{code}```\n"));
+    assert!(fields.len() > 1);
+    let shown: Vec<_> = fields.iter().map(shown).collect();
+    assert_eq!(shown.join("\n") + "\n", code);
+}
+
+#[test]
+fn raw_html_and_source_show_as_written() {
+    assert_eq!(shows("> <div>\n>  *x*\n"), "<div>\n *x*");
+    assert_eq!(shows("> [a]: x\n> [b]: y\n"), "[a]: x\n[b]: y");
+    assert_eq!(shows("a <b>c</b>"), "a <b>c</b>");
+    assert_eq!(shows("> <b\n> c>"), "<b\nc>");
+}
+
+#[test]
+fn an_image_is_one_unit() {
+    let field = first("a ![b *c*](d)");
+    assert_eq!(shown(&field), "a ");
+    let image = UnitKind::Image { alt: "b c".into() };
+    assert_eq!(field.units.len(), 1);
+    assert_eq!(field.units[0].kind, image);
+}
+
+#[test]
+fn a_piece_without_text_shows_nothing() {
+    for text in [
+        "```\n```\n",
+        "```",
+        "#\n",
+        "# \n",
+        "- \n",
+        ">\n",
+        "***\n",
+        "|a|\n|-|\n",
+    ] {
+        assert_eq!(shows(text), "", "{text:?}");
+    }
+}

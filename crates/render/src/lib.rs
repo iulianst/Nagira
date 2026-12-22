@@ -9,8 +9,12 @@
 
 #![forbid(unsafe_code)]
 
+mod field;
+
 use nagira_core::ByteRange;
 use nagira_markdown::{Alignment, Block, Inline};
+
+pub use field::{Field, Unit, UnitKind, field};
 
 /// What a row is; the view layer maps this to fonts, colours and layout.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
