@@ -3,6 +3,7 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
+use nagira_core::{ByteRange, Replacement};
 
 const STRESS: &str = include_str!("../../../tests/fixtures/stress/stress-20k.md");
 
@@ -18,5 +19,28 @@ fn split(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, parse, split);
+/// A letter typed in the middle, and taken away again.
+fn type_a_letter(c: &mut Criterion) {
+    let half = STRESS.len() / 2;
+    let at = half + STRESS[half..].find("\n\n").expect("a paragraph ends") - 1;
+    let typed = [&STRESS[..at], "x", &STRESS[at..]].concat();
+    let at = at as u32;
+    let put_in = Replacement {
+        range: ByteRange::new(at, at),
+        text: "x".to_owned(),
+    };
+    let taken_out = Replacement {
+        range: ByteRange::new(at, at + 1),
+        text: String::new(),
+    };
+    let mut split = nagira_markdown::split(STRESS);
+    c.bench_function("type and delete a letter in stress-20k", |b| {
+        b.iter(|| {
+            split.update(black_box(&typed), &put_in);
+            split.update(black_box(STRESS), &taken_out);
+        });
+    });
+}
+
+criterion_group!(benches, parse, split, type_a_letter);
 criterion_main!(benches);

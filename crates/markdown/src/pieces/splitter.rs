@@ -40,6 +40,10 @@ pub(super) struct Splitter<'a> {
     opened_at: Option<usize>,
     /// The end of the last marker or task box.
     marker_end: usize,
+    /// The parser's open blocks, inline constructs included.
+    depth: usize,
+    /// The lines on which top-level blocks start.
+    tops: Vec<usize>,
 }
 
 impl<'a> Splitter<'a> {
@@ -53,6 +57,8 @@ impl<'a> Splitter<'a> {
             done: 0,
             opened_at: None,
             marker_end: 0,
+            depth: 0,
+            tops: Vec::new(),
         }
     }
 
@@ -67,6 +73,14 @@ impl<'a> Splitter<'a> {
     }
 
     pub(super) fn event(&mut self, event: &Event<'_>, start: usize, end: usize) {
+        if self.depth == 0 && matches!(event, Event::Start(_) | Event::Rule) {
+            self.tops.push(line_start(self.text, start));
+        }
+        match event {
+            Event::Start(_) => self.depth += 1,
+            Event::End(_) => self.depth -= 1,
+            _ => {}
+        }
         match event {
             Event::Start(tag) => self.start(tag, start, end),
             Event::End(tag) => self.end(*tag, start, end),
@@ -138,7 +152,8 @@ impl<'a> Splitter<'a> {
         }
     }
 
-    pub(super) fn finish(mut self) -> Vec<Piece> {
+    /// The pieces, and where splitting can start again.
+    pub(super) fn finish(mut self) -> (Vec<Piece>, Vec<u32>) {
         self.close_implicit();
         self.pass_lines(self.text.len());
         // Blank lines belong to the piece before them, or to the first one.
@@ -150,7 +165,30 @@ impl<'a> Splitter<'a> {
         if let Some(first) = self.pieces.first_mut() {
             first.range.start = 0;
         }
-        self.pieces
+        let restarts = self.restarts();
+        (self.pieces, restarts)
+    }
+
+    /// The start of the text, and of each top-level block after a blank line whose first line cannot be
+    /// read as more of the block above. What comes before such a place does not change what is after it.
+    fn restarts(&mut self) -> Vec<u32> {
+        let mut tops = std::mem::take(&mut self.tops);
+        tops.sort_unstable();
+        tops.dedup();
+        tops.retain(|&at| {
+            let line = &self.text[at..line_end(self.text, at)];
+            let above = &self.text[..trim_break(self.text, at)];
+            let above = &above[line_start(above, above.len())..];
+            let is_piece = self
+                .pieces
+                .binary_search_by_key(&(at as u32), |piece| piece.range.start)
+                .is_ok();
+            let blank = above.trim_matches([' ', '\t']).is_empty();
+            at > 0 && is_piece && blank && Walk::new(line).indent(CODE_INDENT) < CODE_INDENT
+        });
+        std::iter::once(0)
+            .chain(tops.into_iter().map(|at| at as u32))
+            .collect()
     }
 
     /// The item whose marker is at `start`.
@@ -445,6 +483,9 @@ impl<'a> Splitter<'a> {
 
     fn push_source(&mut self, lines: Option<Range<usize>>) {
         if let Some(lines) = lines {
+            if self.open.is_empty() {
+                self.tops.push(lines.start);
+            }
             let content = self.after_levels(lines.start)..lines.end;
             self.push_lines(PieceKind::Source, lines, content);
         }

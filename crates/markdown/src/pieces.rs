@@ -2,7 +2,10 @@
 //! block, or a part of a long one, and knows the quotes and list items around it, so that it can be
 //! formatted without the rest of the document.
 
+mod again;
 mod splitter;
+
+use std::ops::Range;
 
 use nagira_core::ByteRange;
 use rune_markdown::{LinkDef, Parser, ReferenceDefinitions};
@@ -19,17 +22,52 @@ pub const PIECE_LINES: usize = 64;
 pub const PIECE_BYTES: usize = 16 * 1024;
 
 /// A document cut into pieces.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Split {
     /// The pieces in document order. Their ranges cover the text, unless it has only blank lines:
     /// then there are none.
     pub pieces: Vec<Piece>,
     /// The document's link definitions.
     pub definitions: Definitions,
+    /// Where splitting can start again after an edit, in order.
+    restarts: Vec<u32>,
+    front: Front,
+}
+
+/// What an edit changed in a [`Split`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Resplit {
+    /// The pieces before the edit that are gone. The ones around them only moved.
+    pub removed: Range<usize>,
+    /// How many pieces came in their place.
+    pub added: usize,
+    /// Whether the link definitions are others than before, so that any link can be.
+    pub definitions_changed: bool,
+}
+
+/// The front matter of a text.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Front {
+    /// The text does not start like front matter.
+    None,
+    /// It starts like front matter, but is not or not yet.
+    Open,
+    /// It has front matter up to this byte.
+    Closed(u32),
+}
+
+impl Front {
+    fn of(text: &str) -> Self {
+        match front_matter(text) {
+            Some((_, end)) => Self::Closed(end as u32),
+            None if text.starts_with("---") || text.starts_with("+++") => Self::Open,
+            None => Self::None,
+        }
+    }
 }
 
 /// The link definitions of a document. They do not borrow its text, so they outlive an edit of it.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Definitions(pub(crate) ReferenceDefinitions<'static>);
 
 /// A part of the document that is edited in one field.
@@ -140,20 +178,28 @@ pub enum Place {
 /// Cuts `text` into pieces.
 #[must_use]
 pub fn split(text: &str) -> Split {
+    split_from(text, Front::of(text))
+}
+
+/// Cuts `text`, which starts with `front`.
+fn split_from(text: &str, front: Front) -> Split {
     let mut splitter = Splitter::new(text);
     let mut body = 0;
-    if let Some((_, end)) = front_matter(text) {
-        body = end;
-        splitter.front_matter(end);
+    if let Front::Closed(end) = front {
+        body = end as usize;
+        splitter.front_matter(body);
     }
     let parser = Parser::new_ext(&text[body..], options());
     let definitions = Definitions::of(parser.reference_definitions());
     for (event, range) in parser.into_offset_iter() {
         splitter.event(&event, range.start + body, range.end + body);
     }
+    let (pieces, restarts) = splitter.finish();
     Split {
-        pieces: splitter.finish(),
+        pieces,
         definitions,
+        restarts,
+        front,
     }
 }
 
@@ -166,7 +212,8 @@ impl Definitions {
                 LinkDef {
                     dest: link.dest.clone().into_owned().into(),
                     title: link.title.clone().map(|title| title.into_owned().into()),
-                    span: link.span.clone(),
+                    // Where it is would be wrong after an edit above it.
+                    span: 0..0,
                 },
             );
         }

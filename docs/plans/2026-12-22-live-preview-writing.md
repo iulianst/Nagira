@@ -178,8 +178,7 @@ than four columns, tabs counted. The start of the text is one too.
 
 1. Begin at the restart before the last one at or before the change.
 2. Split from there to the second restart after the change. Stop at a restart after the change that was one before,
-   moved by it, if it is not the last one in the window. If there is none, use a window four times as long, up to the
-   end of the text.
+   moved by it. If there is none, use a window four times as long, up to the end of the text.
 3. Front matter is only looked for when beginning at 0. If the text starts with `---` or `+++`, before or after the
    change, split the whole text, unless there is front matter and the change is after its end.
 4. If a piece that the change touches, or that went or came, is `Source`, link definitions may have changed: split the
