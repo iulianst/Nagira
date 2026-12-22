@@ -207,6 +207,10 @@ fn marks(text: &str, inlines: &[InlineRange]) -> Vec<Marks> {
     let mut out = Vec::new();
     for (index, inline) in inlines.iter().enumerate() {
         let whole = usize_range(inline.range);
+        let within = inlines[index + 1..]
+            .iter()
+            .map(|inline| usize_range(inline.range))
+            .take_while(|range| range.end <= whole.end);
         let run = |mark: char| {
             let rest = &text[whole.clone()];
             rest.len() - rest.trim_start_matches(mark).len()
@@ -219,12 +223,14 @@ fn marks(text: &str, inlines: &[InlineRange]) -> Vec<Marks> {
                 let inside = whole.start + length..whole.end - length;
                 (MarkKind::Strikethrough, inside)
             }
-            InlineKind::Code { content } => (MarkKind::Code, usize_range(*content)),
+            InlineKind::Code { content } => {
+                // A line break at the end takes the start of the next line with it.
+                let content = usize_range(*content);
+                let last = within.map(|range| range.end).max();
+                let end = last.map_or(content.end, |last| last.max(content.end));
+                (MarkKind::Code, content.start..end)
+            }
             InlineKind::Link { .. } => {
-                let within = inlines[index + 1..]
-                    .iter()
-                    .map(|inline| usize_range(inline.range))
-                    .take_while(|range| range.end <= whole.end);
                 let label = within.fold(None, |label: Option<Range<usize>>, range| {
                     Some(label.map_or(range.clone(), |label| label.start..label.end.max(range.end)))
                 });

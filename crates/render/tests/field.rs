@@ -289,6 +289,13 @@ fn edits_see_what_the_field_shows_in_every_file() {
     }
 }
 
+#[test]
+fn edits_see_a_line_break_at_the_end_of_code() {
+    for text in ["- `a\n  ` b", "> `a\r\n> ` b", "- b` \n     `c"] {
+        assert_eq!(check_edited(text), Ok(()));
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2_000))]
 
