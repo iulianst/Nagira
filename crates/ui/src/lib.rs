@@ -250,6 +250,21 @@ pub fn startup(path: Option<&Path>, config_dir: Option<&Path>, system_tag: Optio
     s
 }
 
+impl State {
+    /// A read-only view of `markdown` that is not a file, with the file panel closed, for an app
+    /// that cannot open files yet. The app's text is in `system_tag`'s language. Nothing is saved.
+    #[must_use]
+    pub fn preview(markdown: &str, system_tag: Option<&str>) -> Self {
+        let mut s = Self {
+            panel_open: false,
+            system_tag: system_tag.map(str::to_owned),
+            ..Self::new(nagira_render::items(&parse(markdown)))
+        };
+        use_language(&mut s);
+        s
+    }
+}
+
 /// Shows or hides the left panel.
 fn toggle_panel(s: &mut State) {
     s.panel_open = !s.panel_open;

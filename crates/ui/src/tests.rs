@@ -3,6 +3,7 @@
 mod files;
 pub(crate) mod helpers;
 mod panel;
+mod phone;
 mod preferences;
 mod reload;
 mod render;

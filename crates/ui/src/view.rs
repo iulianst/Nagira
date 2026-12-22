@@ -34,6 +34,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme(dark);
     let link = accent_color(s.settings.accent, dark, system_accent);
     let scale = s.font_scale();
+    // A phone's status bar, navigation bar and cutout; all zero on a desktop.
+    let [top, right, bottom, left] = cx.safe_area();
     let mut body = row()
         .key("body")
         .w_full()
@@ -47,6 +49,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(t.bg)
+        .pt(top)
+        .pr(right)
+        .pb(bottom)
+        .pl(left)
         .on_magnify(magnify_zoom)
         .on_wheel(wheel_zoom)
         .on_drop_files(drop_open)
