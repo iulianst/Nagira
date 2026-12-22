@@ -3,10 +3,15 @@
 Bugs and problems found outside the scope of the work in progress, to be fixed later. Remove an entry when
 it's fixed (reference it in the fix commit).
 
+Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
+entries are not used again.
+
+Next number: 12
+
 Entry format:
 
 ```markdown
-## <short title>
+## <number>. <short title>
 
 - **Where:** file and line, or area
 - **Severity:** critical / high / medium / low
@@ -16,7 +21,7 @@ Entry format:
 - **Suggested fix:** if known
 ```
 
-## Source Edit takes about 3 s to show a 20k-line document
+## 1. Source Edit takes about 3 s to show a 20k-line document
 
 - **Where:** `crates/ui/src/source.rs`, `source::editor` (one `text_input` over the whole document)
 - **Severity:** high
@@ -30,7 +35,7 @@ Entry format:
   measured in [docs/spikes/2026-12-21-block-fields.md](spikes/2026-12-21-block-fields.md). That is the M3
   editing model.
 
-## Rune does not cull off-screen `text_input`s when scrolling
+## 2. Rune does not cull off-screen `text_input`s when scrolling
 
 - **Where:** upstream Rune at `8a0a7bd` (`rune-el` text input under a scroll viewport)
 - **Severity:** medium
@@ -44,7 +49,7 @@ Entry format:
 - **Suggested fix:** report upstream with the repro. Until fixed, Nagira mounts only the fields near the
   viewport (the window in `spikes/block-fields`).
 
-## RaTeX draws `\tag` inline instead of as an equation number
+## 3. RaTeX draws `\tag` inline instead of as an equation number
 
 - **Where:** upstream `ratex-layout` 0.1.16 (math engine chosen in spike 3); Nagira's math renderer when it
   exists (M4)
@@ -57,7 +62,7 @@ Entry format:
 - **Suggested fix:** report upstream first. Until fixed, Nagira's pre-processing can move `\tag{n}` into the
   `gather`/`aligned` equation-number form before layout (an inline `\tag` in display math only).
 
-## FindWindowW misses a window whose title matches exactly
+## 4. FindWindowW misses a window whose title matches exactly
 
 - **Where:** window-capture tooling (throwaway PowerShell scripts), Win32 `user32`
 - **Severity:** low
@@ -70,7 +75,7 @@ Entry format:
 - **Suggested fix:** capture scripts should take the handle from .NET `Process.MainWindowHandle` (or
   `EnumWindows`) instead of `FindWindowW`. The viewer itself is unaffected.
 
-## Android spike counter read 2 before any tap
+## 5. Android spike counter read 2 before any tap
 
 - **Where:** `apps/android/src/lib.rs` (spike view), Rune's Android host (`dev.rune.RuneView`)
 - **Severity:** low
@@ -82,7 +87,7 @@ Entry format:
   the counter before tapping.
 - **Suggested fix:** capture `logcat -s Rune` and the touch events from the first launch to find the source.
 
-## Cmd+Shift+3 is the macOS screenshot shortcut
+## 6. Cmd+Shift+3 is the macOS screenshot shortcut
 
 - **Where:** `crates/ui/src/mode.rs`, the Edit (WYSIWYG) mode shortcut
 - **Severity:** low
@@ -94,7 +99,7 @@ Entry format:
 - **Suggested fix:** pick another chord for Edit (WYSIWYG) when that mode is built, or leave it on the
   menu only on macOS.
 
-## File reads, writes and parsing run on the UI thread
+## 7. File reads, writes and parsing run on the UI thread
 
 - **Where:** `crates/ui/src/files.rs` (`load_file`, also the reload on change) and `crates/ui/src/edits.rs`
   (`save`, `reload`); parsing in `crates/render`
@@ -111,7 +116,7 @@ Entry format:
 - **Suggested fix:** move file I/O and parsing to a worker thread and apply the result on the UI thread,
   with the M2 virtualization for the first-frame cost.
 
-## Settings and open files are not saved on Android and iOS
+## 8. Settings and open files are not saved on Android and iOS
 
 - **Where:** `crates/platform/src/lib.rs`, `config_dir`
 - **Severity:** medium
@@ -124,7 +129,7 @@ Entry format:
   Application Support folder) and pass it in from the platform glue, instead of reading environment
   variables.
 
-## Saving does not keep hard links, ownership or extended attributes
+## 9. Saving does not keep hard links, ownership or extended attributes
 
 - **Where:** `crates/core/src/save.rs`, `replace`
 - **Severity:** low
@@ -135,7 +140,7 @@ Entry format:
 - **Reproduce:** `ln a.md b.md`, edit and save `a.md`, then read `b.md`.
 - **Suggested fix:** copy ownership and attributes through the platform crate; leave hard links as they are.
 
-## Task list checkboxes are not drawn
+## 10. Task list checkboxes are not drawn
 
 - **Where:** `crates/markdown/src/lib.rs`, `parse` (`Event::TaskListMarker` is discarded)
 - **Severity:** medium
@@ -144,7 +149,7 @@ Entry format:
 - **Reproduce:** open a file holding `- [ ] a` and `- [x] b`.
 - **Suggested fix:** carry the state on the list item and draw it beside the marker.
 
-## Line breaks typed by a mobile keyboard may not take the document's style
+## 11. Line breaks typed by a mobile keyboard may not take the document's style
 
 - **Where:** `crates/ui/src/source.rs`
 - **Severity:** medium
