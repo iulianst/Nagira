@@ -339,7 +339,10 @@ fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
     match mode {
         Mode::Read => {}
         Mode::Source => tx.focus(source::EDITOR_KEY, false),
-        Mode::Edit => s.open_page(),
+        Mode::Edit => {
+            s.open_page();
+            s.reveal_page_caret(tx);
+        }
     }
 }
 
@@ -365,6 +368,11 @@ pub fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         None => false,
     }
 }
+
+/// The documents that the tests of the Markdown crate use too.
+#[cfg(test)]
+#[path = "../../markdown/tests/common/mod.rs"]
+mod documents;
 
 #[cfg(test)]
 mod tests;

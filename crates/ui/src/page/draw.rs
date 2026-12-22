@@ -46,7 +46,7 @@ pub(crate) fn page_el(s: &State, page: &Page, t: &tok::Theme, link: rune::Color,
         .virtual_rows(
             count,
             ESTIMATED_ITEM_HEIGHT * scale,
-            move |s: &State, i| Cow::Owned(row_key(s, i, scale)),
+            move |s: &State, i| Cow::Owned(key_of_row(s, i, scale)),
             move |s: &State, i| page_row(s, i, &look),
         );
     let end = el()
@@ -59,7 +59,6 @@ pub(crate) fn page_el(s: &State, page: &Page, t: &tok::Theme, link: rune::Color,
         .key(PAGE_KEY)
         .w_full()
         .grow(1.0)
-        .on_background_press(press_between)
         .child(rows)
         .child(end)
 }
@@ -73,13 +72,17 @@ fn text_of(s: &State) -> &str {
     s.doc.as_ref().map_or("", |doc| doc.text())
 }
 
-/// The key of a row. A zoom measures the rows again.
-fn row_key(s: &State, index: usize, scale: f32) -> String {
+/// The key of the row with this id. A zoom measures the rows again.
+pub(crate) fn row_key(scale: f32, id: BlockId) -> String {
+    format!("{}-{id}", scale.to_bits())
+}
+
+fn key_of_row(s: &State, index: usize, scale: f32) -> String {
     let id = s.page.as_ref().map(|page| {
         let slot = page.slot(text_of(s), index);
         page.id_of(slot)
     });
-    format!("{}-{}", scale.to_bits(), id.unwrap_or_default())
+    row_key(scale, id.unwrap_or_default())
 }
 
 fn page_row(s: &State, index: usize, look: &Look) -> El {
@@ -313,11 +316,8 @@ fn field_el(edit: &TextEdit, field: &Field, style: TextStyle, look: &Look) -> El
 
 /// Puts the caret at byte `offset` of the field that was clicked.
 fn press_field(s: &mut State, tx: &mut Tx, id: BlockId, offset: usize) {
-    let Some(page) = &mut s.page else {
-        return;
-    };
     // Text that is written first moves the place.
-    page.aim = page.field_start(id).map(|start| start + offset as u32);
+    s.on_page(|page, doc| page.aim = page.caret_at(doc.text(), id, offset));
     s.when_written(tx, |s, _| {
         s.on_page(|page, doc| {
             if let Some(aim) = page.aim.take() {
@@ -328,8 +328,8 @@ fn press_field(s: &mut State, tx: &mut Tx, id: BlockId, offset: usize) {
     });
 }
 
-/// A click between two blocks goes to the nearest text.
-fn press_between(_: &mut State, tx: &mut Tx) {
+/// A click between two blocks, or beside them, goes to the nearest text.
+pub(crate) fn press_between(_: &mut State, tx: &mut Tx) {
     let Some(press) = tx.press_point() else {
         return;
     };

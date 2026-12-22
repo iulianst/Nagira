@@ -10,7 +10,7 @@ use crate::tests::helpers::{centre, env, settle};
 use crate::{State, view};
 
 /// One of each kind of block.
-const SAMPLE: &str = "# A **bold** title\n\nText with *em*, `code`, ~~gone~~, a [link](u) and\n\
+pub(crate) const SAMPLE: &str = "# A **bold** title\n\nText with *em*, `code`, ~~gone~~, a [link](u) and\n\
     ![a b](u) over \\* two lines.\n\n> A quote\n> goes on.\n\n- item\n  - nested\n    text\n- [ ] task\n\n\
     3. third\n\n   more\n\n- ```\n  in item\n  ```\n\n```rust\nfn main() {}\n\nend\n```\n\n    indented\n\n---\n\n\
     <div>\nraw\n</div>\n\n| a | [b] |\n|---|---|\n| c | d |\n\n[b]: u\n\n![alone](u)\n\nLast.\n";
@@ -229,6 +229,18 @@ fn a_click_between_two_blocks_goes_to_the_nearest() {
     click_at(&mut rt, rect[0] + 300.0, rect[1] - 1.0);
     assert_eq!(shown(&rt), "one\n\ntwo\n\nthree|\n");
     assert_focused(&rt, "after the click");
+}
+
+#[test]
+fn a_click_on_the_margins_goes_to_the_nearest_text() {
+    let mut rt = open("abc\n\nd|");
+    let [x, y, _, height] = field_rect(&rt, 0);
+    for (x, y, caret) in [(x + 2.0, y - 10.0, 0), (x - 10.0, y + height / 2.0, 0)] {
+        put_caret(&mut rt, 6);
+        click_at(&mut rt, x, y);
+        assert_eq!(page(&rt).caret(), caret);
+        assert_focused(&rt, "after a click on a margin");
+    }
 }
 
 #[test]

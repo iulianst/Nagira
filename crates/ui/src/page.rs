@@ -3,6 +3,7 @@
 
 pub(crate) mod draw;
 mod input;
+mod keys;
 mod reading;
 
 use nagira_core::newline::LineEnding;
@@ -28,6 +29,8 @@ pub(crate) struct Page {
     kept: Kept,
     /// Where the last click aimed at, until the caret goes there.
     aim: Option<u32>,
+    /// Where across the page Up and Down go, in points, while one follows the other.
+    column: Option<f32>,
     /// Counts the changes of what the rows are, so that Rune asks for their keys again.
     revision: u64,
 }
@@ -94,6 +97,7 @@ impl Page {
             },
             kept: Kept::default(),
             aim: None,
+            column: None,
             revision: 0,
         };
         page.last_id = last_id;
@@ -150,26 +154,40 @@ impl Page {
             }
             place => (place, at as u32),
         };
-        self.kept = Kept::default();
         self.go_to(text, place, caret);
+    }
+
+    /// The nearest place to `caret` in this piece. A fence with no line after it ends where the next piece
+    /// starts, so there the caret can only be on its line.
+    fn caret_in(&self, text: &str, piece: usize, caret: u32) -> u32 {
+        let is_inside = self.place_of(text, caret).field_piece() == Some(piece);
+        let language = self.split.pieces[piece].language(text);
+        match language {
+            Some(language) if !is_inside => language.end,
+            _ => caret,
+        }
     }
 
     /// Puts the caret in the row after the last block, or at the end of the text if it can go on there.
     pub(crate) fn set_caret_at_end(&mut self, text: &str) {
-        let Some(last) = self.split.pieces.len().checked_sub(1) else {
-            self.set_caret(text, self.active.caret);
+        if self.has_row_after(text) {
+            self.go_to(text, Where::End, text.len() as u32);
             return;
+        }
+        let last = self.split.pieces.last();
+        let end = last.map_or(self.active.caret, |piece| piece.content.end);
+        self.set_caret(text, end);
+    }
+
+    /// Whether text can start below the last block: it cannot go on in that one.
+    fn has_row_after(&self, text: &str) -> bool {
+        let Some(last) = self.split.pieces.len().checked_sub(1) else {
+            return false;
         };
-        let piece = &self.split.pieces[last];
-        let is_closed = match piece.kind {
+        match self.split.pieces[last].kind {
             PieceKind::Code(Some(fence)) => fence.closed,
             PieceKind::Html | PieceKind::Table | PieceKind::Rule => true,
             _ => !self.has_field(text, last),
-        };
-        if is_closed {
-            self.go_to(text, Where::End, text.len() as u32);
-        } else {
-            self.set_caret(text, piece.content.end);
         }
     }
 
@@ -195,14 +213,15 @@ impl Page {
         self.active.edit.focused = true;
     }
 
-    /// Where in the document the text of a piece's field starts.
-    fn field_start(&self, id: BlockId) -> Option<u32> {
+    /// The place in the document of byte `offset` of the field with this id.
+    fn caret_at(&self, text: &str, id: BlockId, offset: usize) -> Option<u32> {
         let piece = self.ids.iter().position(|other| *other == id)?;
         let is_active = self.active.place.field_piece() == Some(piece);
         Some(if is_active {
-            self.active.start
+            self.active.start + offset as u32
         } else {
-            self.split.pieces[piece].content.start
+            let start = self.split.pieces[piece].content.start;
+            self.caret_in(text, piece, start + offset as u32)
         })
     }
 
@@ -213,6 +232,8 @@ impl Page {
 
     /// A move of the caret, which changes no id.
     fn go_to(&mut self, text: &str, place: Where, caret: u32) {
+        self.column = None;
+        self.kept = Kept::default();
         let id = match place.field_piece() {
             Some(piece) => self.ids[piece],
             None if self.active.place.field_piece().is_none() => self.active.id,
@@ -431,3 +452,6 @@ fn edit_of(field: &Field) -> TextEdit {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod whole_tests;

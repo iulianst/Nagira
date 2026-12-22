@@ -170,7 +170,7 @@ pub(crate) fn doc_viewport(s: &State, t: &tok::Theme, link: rune::Color, scale: 
         },
         _ => rendered_items(s, t, link, scale),
     };
-    col()
+    let page = col()
         .key("doc")
         .w_full()
         .max_w(PAGE_WIDTH)
@@ -184,7 +184,12 @@ pub(crate) fn doc_viewport(s: &State, t: &tok::Theme, link: rune::Color, scale: 
         .selection_menu(doc_menu, doc_menu_pick)
         .px(PAGE_PAD_X)
         .py(PAGE_PAD_Y)
-        .child(content)
+        .child(content);
+    // In Edit mode a click on the margins goes to the nearest text too.
+    match s.page {
+        Some(_) => page.on_background_press(page::draw::press_between),
+        None => page,
+    }
 }
 
 /// The rendered page's items, built only near the viewport: the rest is spacing that Rune sizes

@@ -7,6 +7,7 @@ use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::edit::{Edited, Kept, Spot, delete, enter, insert, insert_on_row, source};
 use rune::{ClipboardContent, El, Key, KeyEvent, Mods, Tx};
 
+use super::keys::page_key;
 use super::reading::{edit_of, whole_units};
 use super::{Active, Page, Where};
 use crate::State;
@@ -60,6 +61,8 @@ impl State {
 pub(super) fn with_input(field: El) -> El {
     field
         .return_inserts_newline(true)
+        .reveal_caret_on_focus(true)
+        .on_input_key(page_key)
         .drag_selection(false)
         .accepts_text_drop(false)
         .on_input_change(|s: &mut State, _: &mut Tx| {
@@ -194,21 +197,27 @@ impl Page {
         }
     }
 
-    /// Makes an edit in the document. Without one, the field shows again what it showed. Returns
-    /// whether there was one.
-    pub(super) fn make(&mut self, doc: &mut Document, edited: Option<Edited>) -> bool {
+    /// Makes an edit in the document. Without one, the field shows again what it showed. One that
+    /// changes nothing only moves the caret.
+    pub(super) fn make(&mut self, doc: &mut Document, edited: Option<Edited>) {
         let made = edited.and_then(|edited| {
             let made = doc.replace(edited.made)?;
             Some((made, edited.caret, edited.kept))
         });
+        if let Some((made, caret, _)) = &made
+            && made.range.is_empty()
+            && made.text.is_empty()
+        {
+            self.set_caret(doc.text(), *caret);
+            return;
+        }
         let Some((made, caret, kept)) = made else {
             let (id, place, caret) = (self.active.id, self.active.place, self.active.caret);
             self.activate(doc.text(), id, place, caret);
-            return false;
+            return;
         };
         self.update(doc.text(), &made, caret);
         self.kept = kept;
-        true
     }
 
     /// Follows the caret that Rune moved in the field.

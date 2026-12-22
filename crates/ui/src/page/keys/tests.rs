@@ -1,0 +1,541 @@
+use rune::{Key, KeyEvent, Mods, Runtime};
+
+use super::shows;
+use crate::State;
+use crate::page::Where;
+use crate::page::tests::{
+    SAMPLE, assert_focused, click_at, field_rect, open, open_at, page, shown, text,
+};
+use crate::tests::helpers::settle;
+
+fn press_with(rt: &mut Runtime<State>, key: Key, mods: Mods) {
+    rt.key(KeyEvent { key, mods });
+    settle(rt);
+}
+
+fn press(rt: &mut Runtime<State>, key: Key) {
+    press_with(rt, key, Mods::default());
+}
+
+fn shift() -> Mods {
+    Mods {
+        shift: true,
+        ..Mods::default()
+    }
+}
+
+/// Presses keys, and checks the document, the caret and the focus after each.
+fn goes(before: &str, steps: &[(Key, &str)]) {
+    let mut rt = open(before);
+    for (key, after) in steps {
+        press(&mut rt, key.clone());
+        assert_eq!(shown(&rt), *after, "{key:?} from {before:?}");
+        assert_focused(&rt, after);
+    }
+}
+
+/// Where the caret is drawn.
+fn caret_rect(rt: &Runtime<State>) -> [f32; 4] {
+    let key = super::field_key(page(rt).active.id);
+    rt.input_caret(&key).expect("a caret")
+}
+
+/// Presses a key until the caret stays, and returns the places it was at.
+fn walk(rt: &mut Runtime<State>, key: &Key) -> Vec<(Where, u32)> {
+    let place = |rt: &Runtime<State>| (page(rt).active.place, page(rt).caret());
+    let mut places = vec![place(rt)];
+    loop {
+        rt.key(KeyEvent {
+            key: key.clone(),
+            mods: Mods::default(),
+        });
+        rt.frame(0.0);
+        if places.last() == Some(&place(rt)) {
+            return places;
+        }
+        places.push(place(rt));
+        assert!(places.len() < 100_000, "the caret goes round");
+    }
+}
+
+/// Goes through a document with Right, and checks that each step passes something that shows.
+fn check_walk(source: &str) {
+    let mut rt = open_at(source, 0);
+    press_with(
+        &mut rt,
+        Key::Home,
+        Mods {
+            cmd: true,
+            ctrl: true,
+            ..Mods::default()
+        },
+    );
+    let places = walk(&mut rt, &Key::Right);
+    assert_eq!(text(&rt), source, "moving changes nothing");
+    let page = page(&rt);
+    let fielded = |piece: &usize| page.has_field(source, *piece);
+    for piece in (0..page.split.pieces.len()).filter(fielded) {
+        let start = page.split.pieces[piece].content.start;
+        let (_, field) = page.field_at(source, Where::Piece(piece));
+        let inside = places
+            .iter()
+            .filter(|(place, _)| *place == Where::Piece(piece))
+            .map(|(_, caret)| caret - start);
+        let mut stops: Vec<u32> = inside.collect();
+        // A fence with no line of code after it has a place on its own line only.
+        let on_fence = places
+            .iter()
+            .any(|(place, _)| *place == Where::Language(piece));
+        if stops.is_empty() && page.split.pieces[piece].content.is_empty() && on_fence {
+            continue;
+        }
+        assert!(!stops.is_empty(), "piece {piece} is passed over");
+        let range = |from, to| nagira_core::ByteRange::new(from, to);
+        // In text of both directions the caret follows what is seen.
+        let is_mixed = field.text.chars().any(|c| {
+            super::is_right_to_left(&c.to_string())
+                || matches!(c, '\u{200f}' | '\u{202a}'..='\u{202e}')
+        });
+        for pair in stops.windows(2).filter(|_| !is_mixed) {
+            assert!(pair[0] < pair[1], "piece {piece} goes back: {pair:?}");
+            assert!(shows(&field, range(pair[0], pair[1])), "{piece}: {pair:?}");
+        }
+        let end = field.text.len() as u32;
+        assert!(!shows(&field, range(0, stops[0])));
+        assert!(!shows(&field, range(stops.pop().unwrap_or(end), end)));
+    }
+    let back = walk(&mut rt, &Key::Left);
+    // The row below a table or an image that a document starts with is not on the way back.
+    let in_fields = |places: &[(Where, u32)]| {
+        let is_field = |place: &&(Where, u32)| place.0.field_piece().is_some();
+        places.iter().filter(is_field).count()
+    };
+    assert_eq!(in_fields(&back), in_fields(&places), "as many steps back");
+    assert_eq!(text(&rt), source);
+}
+
+#[test]
+fn right_goes_through_the_whole_document() {
+    check_walk(&SAMPLE.replace('\n', "\r\n"));
+    check_walk(SAMPLE);
+    for source in [
+        "a 👍🏽 é **b👨‍👩‍👧** c",
+        "**a**\n\n*b* `c`\n\n[d](e)\n",
+        "> ```\n> a\n>\n> b\n> ```\n\n- \n- c\n",
+        "a\n\n\n\n\nb\n\n\n",
+        "",
+    ] {
+        check_walk(source);
+    }
+}
+
+#[test]
+fn right_goes_through_every_file() {
+    for (name, source) in crate::documents::files() {
+        // Each step draws a frame. The longest files are of the same blocks.
+        if source.len() < 3_000 {
+            println!("{name}");
+            check_walk(&source);
+        }
+    }
+}
+
+#[test]
+fn a_fence_without_a_line_of_code_can_be_reached() {
+    for key in [Key::Left, Key::Up] {
+        goes("- ```\n|open", &[(key, "- ```|\nopen")]);
+    }
+    goes("> > ```|\n> code", &[(Key::Right, "> > ```\n> |code")]);
+    let mut rt = open("> > ```|\n> code");
+    press(&mut rt, Key::Down);
+    assert_eq!(page(&rt).active.place, Where::Piece(1));
+    let mut rt = open("- ```\nopen|");
+    let [x, y, _, height] = field_rect(&rt, 0);
+    click_at(&mut rt, x + 5.0, y + height / 2.0);
+    assert_eq!(shown(&rt), "- ```|\nopen");
+}
+
+#[test]
+fn arrows_at_the_edge_of_right_to_left_text_follow_it() {
+    goes("א|\n\nb", &[(Key::Left, "א\n\n|b"), (Key::Left, "א|\n\nb")]);
+}
+
+#[test]
+fn down_keeps_the_column() {
+    let source = "A paragraph with some words\n\n# A heading of many words\n\nx\n\n| t |\n|---|\n\n---\n\n![i](u)\n\n\
+        ```\nshort\na longer line of code here\n```\n\nThe last paragraph has words\n";
+    let mut rt = open_at(source, 0);
+    let rect = field_rect(&rt, 0);
+    click_at(&mut rt, rect[0] + 150.0, rect[1] + 9.0);
+    let first = caret_rect(&rt)[0];
+    let mut seen = Vec::new();
+    for _ in 0..5 {
+        press(&mut rt, Key::Down);
+        assert_focused(&rt, "after Down");
+        seen.push((page(&rt).active.place, caret_rect(&rt)[0]));
+    }
+    let places: Vec<_> = seen.iter().map(|(place, _)| *place).collect();
+    let expected = [1, 2, 6, 6, 7].map(Where::Piece);
+    assert_eq!(places, expected);
+    for (place, x) in [seen[0], seen[3], seen[4]] {
+        assert!((x - first).abs() < 10.0, "{place:?} at {x}, not {first}");
+    }
+    for expected in [6, 6, 2, 1, 0].map(Where::Piece) {
+        press(&mut rt, Key::Up);
+        assert_eq!(page(&rt).active.place, expected);
+    }
+    assert!((caret_rect(&rt)[0] - first).abs() < 5.0);
+    assert_eq!(text(&rt), source);
+}
+
+#[test]
+fn down_goes_through_each_line_of_a_wrapped_paragraph() {
+    let long = "word **bold** and more ".repeat(20);
+    let mut rt = open(&format!("|x\n\n{long}\n\ny"));
+    let rect = field_rect(&rt, 0);
+    let mut last = rect[1];
+    click_at(&mut rt, rect[0] + 590.0, rect[1] + 9.0);
+    let lines = (field_rect(&rt, 1)[3] / caret_rect(&rt)[3]).round() as usize;
+    for line in 0..=lines {
+        press(&mut rt, Key::Down);
+        let y = caret_rect(&rt)[1];
+        assert!(y > last, "line {line} at {y} after {last}");
+        last = y;
+    }
+    assert_eq!(
+        page(&rt).active.place,
+        Where::Piece(2),
+        "after {lines} lines"
+    );
+}
+
+#[test]
+fn down_at_the_end_goes_to_the_row_after() {
+    for block in [
+        "| b |\n|---|",
+        "---",
+        "![b](u)",
+        "```\nb\n```",
+        "<div>\nb\n",
+    ] {
+        let source = format!("a\n\n{block}");
+        for key in [Key::Down, Key::Right] {
+            let mut rt = open_at(&source, 0);
+            for _ in 0..12 {
+                press(&mut rt, key.clone());
+            }
+            assert_eq!(page(&rt).active.place, Where::End, "{key:?} {block:?}");
+            assert_focused(&rt, block);
+            assert_eq!(text(&rt), source);
+            press(&mut rt, Key::Up);
+            assert!(
+                matches!(page(&rt).active.place, Where::Piece(_)),
+                "{block:?}"
+            );
+            assert_focused(&rt, block);
+        }
+    }
+}
+
+#[test]
+fn arrows_do_nothing_at_the_ends() {
+    for source in ["a\n\nb\n\n", "> a", "```\na", "> - a\n>\n"] {
+        let mut rt = open_at(source, 0);
+        for key in [
+            Key::Up,
+            Key::Left,
+            Key::Down,
+            Key::Right,
+            Key::Right,
+            Key::Down,
+        ] {
+            for _ in 0..3 {
+                press(&mut rt, key.clone());
+                assert_eq!(text(&rt), source, "{key:?}");
+                assert_focused(&rt, source);
+            }
+        }
+        let last = page(&rt).split.pieces.last().expect("a piece").content.end;
+        assert_eq!(page(&rt).caret(), last);
+    }
+}
+
+#[test]
+fn the_caret_scrolls_into_view() {
+    let source = "A paragraph of words.\n\n".repeat(200);
+    let mut rt = open_at(&source, 0);
+    let is_seen = |rt: &Runtime<State>| {
+        let [_, y, _, height] = caret_rect(rt);
+        (0.0..=1400.0 - height).contains(&y)
+    };
+    for step in 0..80 {
+        press(&mut rt, Key::Down);
+        assert!(is_seen(&rt), "after {step} lines");
+    }
+    let caret = page(&rt).caret();
+    rt.update(|_, tx| tx.scroll_to_y("doc", 0.0));
+    settle(&mut rt);
+    press(&mut rt, Key::Text("x".to_owned()));
+    assert_eq!(page(&rt).caret(), caret + 1);
+    assert!(is_seen(&rt), "after typing");
+}
+
+#[test]
+fn down_works_after_scrolling_away() {
+    let source = "A paragraph of words.\n\n".repeat(400);
+    for (key, piece) in [(Key::Down, 201), (Key::Up, 199), (Key::Right, 201)] {
+        let start = 200 * 23 + 21;
+        let mut rt = open_at(&source, start);
+        rt.update(|s, tx| {
+            let id = s.page.as_ref().expect("the page").active.id;
+            tx.scroll_into_view(super::row_key(s.font_scale(), id));
+        });
+        settle(&mut rt);
+        assert!(rt.state.scroll_y > 1000.0);
+        rt.update(|_, tx| tx.scroll_to_y("doc", 0.0));
+        settle(&mut rt);
+        press(&mut rt, key.clone());
+        assert_eq!(page(&rt).active.place, Where::Piece(piece), "{key:?}");
+        assert_focused(&rt, "after the key");
+        let y = caret_rect(&rt)[1];
+        assert!((0.0..1400.0).contains(&y), "{key:?}: {y}");
+    }
+}
+
+#[test]
+fn a_zoom_does_not_scroll_to_the_caret() {
+    let source = "A paragraph of words.\n\n".repeat(200);
+    let mut rt = open_at(&source, 0);
+    rt.update(|_, tx| tx.scroll_to_y("doc", 2000.0));
+    settle(&mut rt);
+    rt.update(|s, tx| crate::zoom::zoom(s, tx, 1.0));
+    settle(&mut rt);
+    assert!(rt.state.scroll_y > 1500.0, "at {}", rt.state.scroll_y);
+}
+
+#[test]
+fn tab_never_moves_the_focus() {
+    for source in [
+        "|a",
+        "# a|",
+        "> a|",
+        "```\na|\n```",
+        "- a|",
+        "a\n\n|\n\nb",
+        "```a|\nb\n```",
+    ] {
+        for mods in [Mods::default(), shift()] {
+            let mut rt = open(source);
+            press_with(&mut rt, Key::Tab, mods);
+            assert_focused(&rt, source);
+            assert!(!text(&rt).contains('\t'));
+        }
+    }
+}
+
+#[test]
+fn control_with_tab_or_enter_does_nothing() {
+    for key in [Key::Tab, Key::Enter] {
+        let mut rt = open("- a\n- b|");
+        let mods = Mods {
+            cmd: true,
+            ctrl: true,
+            ..Mods::default()
+        };
+        press_with(&mut rt, key, mods);
+        assert_eq!(shown(&rt), "- a\n- b|");
+        assert_focused(&rt, "after the key");
+    }
+}
+
+#[test]
+fn enter_reaches_its_rule() {
+    goes("- a|b", &[(Key::Enter, "- a\n- |b")]);
+    goes("a\n\n|\n\nb", &[(Key::Enter, "a\n\n|\n\nb")]);
+    goes(
+        "> a|",
+        &[(Key::Enter, "> a\n>\n> |"), (Key::Enter, "> a\n\n|")],
+    );
+    goes("```rust|\na\n```", &[(Key::Enter, "```rust\n|a\n```")]);
+    goes("---|\n", &[(Key::Enter, "---\n\n|\n")]);
+}
+
+#[test]
+fn enter_over_a_selection_deletes_it_first() {
+    let mut rt = open("|abcd");
+    rt.update(|s, _| {
+        let page = s.page.as_mut().expect("the page");
+        page.active.edit.set_selection(1, 3);
+    });
+    press(&mut rt, Key::Enter);
+    assert_eq!(shown(&rt), "a\n\n|d");
+}
+
+#[test]
+fn shift_enter_reaches_its_rule() {
+    let mut rt = open("a|b");
+    press_with(&mut rt, Key::Enter, shift());
+    assert_eq!(shown(&rt), "a\\\n|b");
+    assert_focused(&rt, "after Shift+Enter");
+}
+
+#[test]
+fn backspace_reaches_its_rule() {
+    goes(
+        "- a\n- |b",
+        &[(Key::Backspace, "- a\n\n|b"), (Key::Backspace, "- a|b")],
+    );
+    goes("a\n\n**|b**", &[(Key::Backspace, "a|**b**")]);
+    goes("a\n\n|\n\nb", &[(Key::Backspace, "a|\n\nb")]);
+    goes(
+        "```\na\n```\n\n|b",
+        &[(Key::Backspace, "```\na|\n```\n\nb")],
+    );
+    goes("---|", &[(Key::Backspace, "|"), (Key::Backspace, "|")]);
+}
+
+#[test]
+fn backspace_takes_back_what_was_just_typed() {
+    let mut rt = open("|");
+    for _ in 0..3 {
+        press(&mut rt, Key::Text("-".to_owned()));
+    }
+    assert_eq!(page(&rt).active.place, Where::After(0));
+    press(&mut rt, Key::Backspace);
+    assert_eq!(shown(&rt), "--|");
+    let mut rt = open("```|");
+    press(&mut rt, Key::Backspace);
+    assert_eq!(shown(&rt), "``|");
+    assert_focused(&rt, "after the fence");
+}
+
+#[test]
+fn backspace_below_a_block_deletes_a_rule_only() {
+    for (source, after) in [
+        ("a\n\n---", "a\n\n|"),
+        ("a\n\n![b](u)", "a\n\n|"),
+        ("a\n\n```\nb\n```\n", "a\n\n```\nb|\n```\n"),
+        ("a\n\n| b |\n|---|\n", "a\n\n| b |\n|---|\n|"),
+    ] {
+        let mut rt = open_at(source, 0);
+        click_at(&mut rt, 500.0, 1200.0);
+        press(&mut rt, Key::Backspace);
+        assert_eq!(shown(&rt), after, "in {source:?}");
+        assert_focused(&rt, source);
+    }
+}
+
+#[test]
+fn delete_reaches_its_rule() {
+    goes("a|\n\n- b", &[(Key::Delete, "a|b")]);
+    goes("**a|**\n\nb", &[(Key::Delete, "**a|**b")]);
+    goes("a\n\n|\n\nb", &[(Key::Delete, "a\n\n|b")]);
+}
+
+#[test]
+fn tab_reaches_its_rule() {
+    let mut rt = open("- a\n- b|");
+    press(&mut rt, Key::Tab);
+    assert_eq!(shown(&rt), "- a\n  - b|");
+    press_with(&mut rt, Key::Tab, shift());
+    assert_eq!(shown(&rt), "- a\n- b|");
+    assert_focused(&rt, "after Shift+Tab");
+}
+
+#[test]
+fn an_empty_row_goes_when_the_caret_leaves() {
+    let mut rt = open("a|\n\nb");
+    press(&mut rt, Key::Enter);
+    let after = text(&rt).to_owned();
+    assert_eq!(page(&rt).row_index(&after), Some(1));
+    press(&mut rt, Key::Down);
+    assert_eq!(page(&rt).active.place, Where::Piece(1));
+    assert_eq!(page(&rt).row_index(&after), None);
+    assert_eq!(text(&rt), after);
+}
+
+#[test]
+fn an_input_method_keeps_the_keys() {
+    for key in [Key::Enter, Key::Tab, Key::Down, Key::Right] {
+        let mut rt = open("- a|\n\nb");
+        rt.ime(rune::Ime::Preedit("に".into(), Some((3, 3)), Vec::new()));
+        settle(&mut rt);
+        press(&mut rt, key.clone());
+        // Rune itself ends the composition at some keys, and the text is then written.
+        assert_eq!(text(&rt).replace('に', ""), "- a\n\nb", "{key:?}");
+        assert_eq!(page(&rt).active.place, Where::Piece(0));
+    }
+}
+
+#[test]
+fn control_with_home_and_end_goes_to_the_ends() {
+    let mut rt = open("# a\n\nb|c\n\nd\n");
+    let mods = Mods {
+        cmd: true,
+        ctrl: true,
+        ..Mods::default()
+    };
+    press_with(&mut rt, Key::End, mods);
+    assert_eq!(shown(&rt), "# a\n\nbc\n\nd|\n");
+    press_with(&mut rt, Key::Home, mods);
+    assert_eq!(shown(&rt), "# |a\n\nbc\n\nd\n");
+}
+
+#[test]
+fn control_with_end_and_home_goes_to_blocks_out_of_view() {
+    for end in ["b", "---"] {
+        let source = "A paragraph of words.\n\n".repeat(400) + end;
+        let mut rt = open_at(&source, 0);
+        let mods = Mods {
+            cmd: true,
+            ctrl: true,
+            ..Mods::default()
+        };
+        for (key, caret) in [(Key::End, source.len() as u32), (Key::Home, 0)] {
+            press_with(&mut rt, key.clone(), mods);
+            assert_eq!(page(&rt).caret(), caret, "{key:?}");
+            assert_focused(&rt, end);
+            let y = caret_rect(&rt)[1];
+            assert!((0.0..1400.0).contains(&y), "{key:?}: {y}");
+        }
+    }
+}
+
+#[test]
+fn enter_works_after_scrolling_away() {
+    let source = "- item\n".repeat(400);
+    let mut rt = open_at(&source, 6);
+    rt.update(|_, tx| tx.scroll_to_y("doc", 5000.0));
+    settle(&mut rt);
+    press(&mut rt, Key::Enter);
+    assert!(text(&rt).starts_with("- item\n- \n- item\n"));
+    assert_focused(&rt, "after Enter");
+    let y = caret_rect(&rt)[1];
+    assert!((0.0..1400.0).contains(&y), "at {y}");
+}
+
+// Without the feature the mode cannot be chosen.
+#[cfg(feature = "edit-mode")]
+#[test]
+fn edit_mode_opens_at_the_caret() {
+    let source = "A paragraph of words.\n\n".repeat(400);
+    let mut rt = open_at(&source, 0);
+    rt.update(|s, tx| {
+        crate::set_mode(s, tx, crate::mode::Mode::Source);
+        let doc = s.doc.as_mut().expect("the document");
+        doc.edit.set_caret(300 * 23);
+        crate::set_mode(s, tx, crate::mode::Mode::Edit);
+    });
+    settle(&mut rt);
+    assert_eq!(page(&rt).caret(), 300 * 23);
+    assert_focused(&rt, "after the change of mode");
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(48))]
+
+    #[test]
+    fn right_goes_through_a_nested_document(source in crate::documents::nested()) {
+        check_walk(&source);
+    }
+}
