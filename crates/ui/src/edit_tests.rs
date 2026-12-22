@@ -4,6 +4,7 @@
 use super::tests::{click, env, opened, primary, settle};
 use super::*;
 use crate::dialog::{Answer, Prompt};
+use nagira_core::open_files;
 use std::fs;
 
 use rune::{Key, KeyEvent, Mods, PopupEntry, Runtime};
@@ -15,7 +16,7 @@ fn scratch_file(name: &str, bytes: &[u8]) -> PathBuf {
     fs::create_dir_all(&dir).expect("scratch folder");
     let path = dir.join("doc.md");
     fs::write(&path, bytes).expect("write");
-    path
+    open_files::resolve(&path)
 }
 
 /// The primary-modifier chord `key` with Shift held, such as Ctrl+Shift+2.
@@ -494,4 +495,20 @@ fn a_failed_save_is_shown_and_keeps_the_prompt_behind_it() {
         rt.state.dialog,
         Some(Dialog::Prompt(Prompt::Unsaved(Next::Quit)))
     );
+}
+
+#[test]
+fn the_file_shown_last_is_the_one_a_restart_shows() {
+    let first = scratch_file("recent", b"first");
+    let second = first.with_file_name("second.md");
+    fs::write(&second, "second").expect("write");
+    let second = open_files::resolve(&second);
+    let config = first.with_file_name("config");
+    let _ = startup(Some(&first), Some(&config), None);
+    let mut s = startup(Some(&second), Some(&config), None);
+    let index = s.index_of(&first).expect("listed");
+    assert!(s.show_index(index));
+    s.mark_opened(index);
+    let restarted = startup(None, Some(&config), None);
+    assert_eq!(restarted.shown_path(), Some(first.as_path()));
 }

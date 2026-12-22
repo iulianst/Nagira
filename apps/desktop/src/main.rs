@@ -58,7 +58,9 @@ mod tests {
     use std::path::Path;
 
     fn fixture() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/markdown/sample.md")
+        nagira_core::open_files::resolve(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/markdown/sample.md"),
+        )
     }
 
     fn has_row(state: &State, pred: impl Fn(Role) -> bool) -> bool {

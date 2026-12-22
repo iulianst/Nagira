@@ -76,7 +76,8 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
   (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or `~/.config`
   elsewhere).
 - The open files are saved to `Nagira/open-files.txt`, one line per file: the time it was opened in seconds
-  since the Unix epoch, a tab, then the path. They reopen at the next start, and the most recently opened
+  since the Unix epoch, a tab, then the path. A path is made absolute, with links followed, before it
+  is listed. Showing a file updates its time. They reopen at the next start, and the most recently opened
   file that still exists is shown. A file that was deleted, renamed or moved stays in the list, struck
   through, until it is found again or closed. Its state is checked at startup, when it is opened, and when
   the shown file changes on disk; a file that is not shown is not rechecked while the app runs.

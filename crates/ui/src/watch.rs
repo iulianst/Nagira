@@ -16,6 +16,9 @@ const QUIET: Duration = Duration::from_millis(150);
 /// Input to the watcher thread: the file to watch from now on, or an event from the OS.
 enum Message {
     Target(Option<PathBuf>),
+    /// Answered once every earlier message is handled, so a test knows the watch is in place.
+    #[cfg(test)]
+    Sync(Sender<()>),
     Os(notify::Result<Event>),
 }
 
@@ -44,6 +47,14 @@ impl Watch {
         let _ = self
             .inbox
             .send(Message::Target(path.map(Path::to_path_buf)));
+    }
+
+    /// Returns once the thread has handled every earlier call.
+    #[cfg(test)]
+    fn synced(&self) {
+        let (done, wait) = mpsc::channel();
+        let _ = self.inbox.send(Message::Sync(done));
+        let _ = wait.recv();
     }
 }
 
@@ -77,6 +88,10 @@ fn run(
                 retarget(&mut backend, watched.as_deref(), path.as_deref());
                 watched = path;
                 changed_at = None;
+            }
+            #[cfg(test)]
+            Message::Sync(done) => {
+                let _ = done.send(());
             }
             Message::Os(Ok(event)) => {
                 if let Some(file) = &watched
@@ -119,12 +134,15 @@ fn is_change(event: &Event) -> bool {
 }
 
 /// Whether the event concerns `file`. Only the file's folder is watched, so a matching name is
-/// enough.
+/// enough. Letter case is ignored: a path can spell a name otherwise than the disk does, and on a
+/// file system that tells the two apart the cost is one needless reading.
 fn names(event: &Event, file: &Path) -> bool {
-    event
-        .paths
-        .iter()
-        .any(|path| path.file_name() == file.file_name())
+    let folded = |path: &Path| {
+        path.file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+    };
+    let wanted = folded(file);
+    event.paths.iter().any(|path| folded(path) == wanted)
 }
 
 #[cfg(test)]
@@ -151,19 +169,17 @@ mod tests {
         (watch, received)
     }
 
-    /// Writes `file` until the watcher reports it. The watch starts asynchronously, so the first
-    /// write can land before it does; writes are spaced past the quiet period.
-    fn write_until_reported(file: &Path, reports: &Receiver<PathBuf>) -> PathBuf {
-        let deadline = Instant::now() + WAIT;
-        let mut n = 0;
-        loop {
-            n += 1;
-            fs::write(file, format!("version {n}")).expect("write");
-            if let Ok(path) = reports.recv_timeout(Duration::from_secs(1)) {
-                return path;
-            }
-            assert!(Instant::now() < deadline, "no change was reported");
-        }
+    /// Writes `file` and returns the path the watcher reports for it.
+    fn write_and_report(file: &Path, reports: &Receiver<PathBuf>) -> PathBuf {
+        fs::write(file, "changed").expect("write");
+        reports.recv_timeout(WAIT).expect("no change was reported")
+    }
+
+    #[test]
+    fn a_name_spelled_in_another_case_is_the_same_file() {
+        let event = Event::new(EventKind::Any).add_path(PathBuf::from("dir/README.md"));
+        assert!(names(&event, Path::new("dir/readme.md")));
+        assert!(!names(&event, Path::new("dir/notes.md")));
     }
 
     #[test]
@@ -173,7 +189,8 @@ mod tests {
         fs::write(&file, "one").expect("write");
         let (watch, reports) = reporting_watch();
         watch.target(Some(&file));
-        assert_eq!(write_until_reported(&file, &reports), file);
+        watch.synced();
+        assert_eq!(write_and_report(&file, &reports), file);
     }
 
     #[test]
@@ -185,13 +202,13 @@ mod tests {
         fs::write(&other, "one").expect("write");
         let (watch, reports) = reporting_watch();
         watch.target(Some(&file));
-        std::thread::sleep(Duration::from_millis(300));
+        watch.synced();
         fs::write(&other, "two").expect("write");
         assert!(
             reports.recv_timeout(Duration::from_millis(500)).is_err(),
             "a change to another file was reported"
         );
-        assert_eq!(write_until_reported(&file, &reports), file);
+        assert_eq!(write_and_report(&file, &reports), file);
     }
 
     #[test]
@@ -203,14 +220,15 @@ mod tests {
         fs::write(&new, "one").expect("write");
         let (watch, reports) = reporting_watch();
         watch.target(Some(&old));
-        assert_eq!(write_until_reported(&old, &reports), old);
+        watch.synced();
+        assert_eq!(write_and_report(&old, &reports), old);
         watch.target(Some(&new));
-        std::thread::sleep(Duration::from_millis(300));
+        watch.synced();
         fs::write(&old, "two").expect("write");
         assert!(
             reports.recv_timeout(Duration::from_millis(500)).is_err(),
             "the previous file was reported"
         );
-        assert_eq!(write_until_reported(&new, &reports), new);
+        assert_eq!(write_and_report(&new, &reports), new);
     }
 }

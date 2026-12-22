@@ -202,6 +202,16 @@ impl State {
         self.files.push(Listed { file, missing });
     }
 
+    /// Records that `files[index]` was opened just now, after every other file in the list, and
+    /// saves the list. The next start shows the latest.
+    fn mark_opened(&mut self, index: usize) {
+        let newest = self.files.iter().map(|listed| listed.file.opened_at).max();
+        if let Some(listed) = self.files.get_mut(index) {
+            listed.file.opened_at = now_secs().max(newest.map_or(0, |at| at + 1));
+        }
+        self.save_open_files();
+    }
+
     /// Lists `path` opened now, unless it is listed already. Returns its index in the list.
     fn join(&mut self, path: PathBuf) -> usize {
         if let Some(index) = self
@@ -389,13 +399,14 @@ pub fn startup(path: Option<&Path>, config_dir: Option<&Path>, system_tag: Optio
     }
     use_language(&mut s);
     if let Some(path) = path {
-        match load_file(path) {
+        let path = open_files::resolve(path);
+        match load_file(&path) {
             Ok(loaded) => {
-                let index = s.join(path.to_path_buf());
+                let index = s.join(path);
                 s.files[index].missing = false;
                 s.active = Some(index);
                 s.show_loaded(loaded);
-                s.save_open_files();
+                s.mark_opened(index);
             }
             Err(err) => s.report(Message::OpenFailed, &err),
         }
@@ -497,7 +508,7 @@ fn watch_shown(s: &State) {
 /// keeps the current document and title. The dropped file is only ever read.
 fn drop_open(s: &mut State, files: &[PathBuf], tx: &mut rune::Tx) {
     if let Some(path) = files.first() {
-        edits::leave_or_run(s, tx, Next::Open(path.clone()));
+        edits::leave_or_run(s, tx, Next::Open(open_files::resolve(path)));
     }
 }
 
@@ -508,7 +519,7 @@ fn open_file_dialog(s: &mut State, tx: &mut Tx) {
         ..Default::default()
     };
     tx.open_file(options, |s: &mut State, result, tx| match result {
-        Ok(Some(path)) => edits::leave_or_run(s, tx, Next::Open(path)),
+        Ok(Some(path)) => edits::leave_or_run(s, tx, Next::Open(open_files::resolve(&path))),
         Ok(None) => {}
         Err(err) => s.report(Message::OpenFailed, &err),
     });
@@ -545,7 +556,7 @@ fn open_path(s: &mut State, tx: &mut Tx, path: PathBuf) {
             let index = s.join(path);
             s.show_loaded(loaded);
             s.active = Some(index);
-            s.save_open_files();
+            s.mark_opened(index);
             watch_shown(s);
             // Rune keeps the scroll offset when the items change; a newly shown document starts
             // at its top, as one opened from the command line does.
@@ -572,6 +583,7 @@ fn show_file(s: &mut State, tx: &mut Tx, index: usize) {
         return;
     }
     if s.show_index(index) {
+        s.mark_opened(index);
         watch_shown(s);
         tx.scroll_to_y("doc", 0.0);
         tx.set_title(window_title(s));
@@ -2490,7 +2502,9 @@ mod tests {
     }
 
     pub(super) fn fixture() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/markdown/sample.md")
+        open_files::resolve(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/markdown/sample.md"),
+        )
     }
 
     fn has_text(rt: &Runtime<State>, text: &str) -> bool {
@@ -2686,7 +2700,9 @@ mod tests {
     }
 
     fn second() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/markdown/notes.md")
+        open_files::resolve(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/markdown/notes.md"),
+        )
     }
 
     pub(super) fn click(rt: &mut Runtime<State>, key: &str) {
@@ -2879,7 +2895,7 @@ mod tests {
         fs::create_dir_all(&dir).expect("scratch folder");
         let file = dir.join("sample.md");
         fs::copy(fixture(), &file).expect("copy the sample");
-        file
+        open_files::resolve(&file)
     }
 
     /// Saves `file` with new content until the watcher's reload of it is shown. The watch starts
