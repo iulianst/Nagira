@@ -3,6 +3,7 @@
 //! Until [`crate::setup`] starts the worker, a job runs where it is asked for.
 
 use std::collections::VecDeque;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -53,6 +54,48 @@ pub(crate) enum Job {
 }
 
 impl Job {
+    /// What the job answers when it cannot be done at all. A flush has no answer.
+    fn failed(&self) -> Option<Done> {
+        let cause = || std::io::Error::other("the file worker failed unexpectedly");
+        let unread = |path: &Path| CoreError::Read {
+            path: path.to_path_buf(),
+            source: cause(),
+        };
+        let unwritten = |path: &Path| CoreError::Write {
+            path: path.to_path_buf(),
+            source: cause(),
+        };
+        Some(match self {
+            Self::Resolve { path, number } => Done::Resolved {
+                path: path.clone(),
+                number: *number,
+            },
+            Self::Load(request) => Done::Loaded {
+                request: request.clone(),
+                result: Err(LoadFailure {
+                    error: unread(&request.path),
+                    gone: false,
+                }),
+            },
+            Self::Save {
+                path,
+                write,
+                overwrite,
+            } => Done::Saved {
+                path: path.clone(),
+                // Only a save that was written is asked for its text.
+                text: String::new(),
+                number: write.number,
+                overwrite: *overwrite,
+                outcome: Saved::Failed(unwritten(path)),
+            },
+            Self::Settings { path, .. } | Self::List { path, .. } => {
+                Done::Stored(Err(unwritten(path)))
+            }
+            Self::Flush(_) => return None,
+        })
+    }
+
     fn is_write(&self) -> bool {
         matches!(
             self,
@@ -127,7 +170,7 @@ impl Io {
             .spawn(move || {
                 for job in queue {
                     let is_write = job.is_write();
-                    let done = run(job);
+                    let done = guarded(job, run);
                     if is_write {
                         unwritten.fetch_sub(1, Ordering::SeqCst);
                     }
@@ -201,6 +244,16 @@ impl State {
             self.report(Message::OwnFilesFailed, &err);
         }
     }
+}
+
+/// Does `job` with `run`. A panic in it ends that job alone, which answers with a failure, so the
+/// worker goes on and nothing waits for an answer that never comes.
+fn guarded(job: Job, run: impl FnOnce(Job) -> Option<Done>) -> Option<Done> {
+    let failed = job.failed();
+    panic::catch_unwind(AssertUnwindSafe(|| run(job))).unwrap_or_else(|_| {
+        tracing::error!("a file job panicked");
+        failed
+    })
 }
 
 /// Does `job`. A flush has no result.
@@ -383,6 +436,36 @@ mod tests {
         };
         io.flush();
         assert!(queue.try_recv().is_err(), "nothing was asked of the worker");
+    }
+
+    #[test]
+    fn a_job_that_panics_still_answers_with_its_failure() {
+        let path = PathBuf::from("doc.md");
+        let save = Job::Save {
+            path: path.clone(),
+            write: Write {
+                text: "a".to_owned(),
+                has_bom: false,
+                expected: String::new(),
+                number: 3,
+            },
+            overwrite: false,
+        };
+        let done = guarded(save, |_| panic!("a bug in the job"));
+        assert!(matches!(
+            done,
+            Some(Done::Saved {
+                number: 3,
+                outcome: Saved::Failed(_),
+                ..
+            })
+        ));
+        let list = Job::List {
+            path,
+            files: Vec::new(),
+        };
+        let done = guarded(list, |_| panic!("a bug in the job"));
+        assert!(matches!(done, Some(Done::Stored(Err(_)))));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The list of open files and the document shown from it.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::changes::watch_shown;
 use crate::dialog::{Dialog, Failure, Next, Prompt};
@@ -250,7 +251,7 @@ fn supersede(s: &mut State) -> u64 {
 }
 
 /// Why a document is read.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Purpose {
     /// To list it, if it is not listed, and show it.
     Show,
@@ -259,13 +260,13 @@ pub(crate) enum Purpose {
 }
 
 /// A document asked for and not yet read.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct LoadRequest {
     pub(crate) path: PathBuf,
     /// Which request this is. Only the latest is applied.
     number: u64,
     /// The text on screen when it was asked for, edits included: those the user chose to drop.
-    replaced: Option<String>,
+    replaced: Option<Arc<str>>,
     purpose: Purpose,
 }
 
@@ -280,7 +281,7 @@ pub(crate) fn request_load(s: &mut State, tx: &mut Tx, path: PathBuf, purpose: P
     let request = LoadRequest {
         path,
         number,
-        replaced: s.doc.as_ref().map(|doc| doc.text().to_owned()),
+        replaced: s.doc.as_ref().map(|doc| doc.text().into()),
         purpose,
     };
     s.submit(tx, Job::Load(request));
