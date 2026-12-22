@@ -169,6 +169,12 @@ mod tests {
         (watch, received)
     }
 
+    /// Lets reports of the files' creation arrive and drops them: macOS can deliver one for a
+    /// write made just before the watch started.
+    fn drain(reports: &Receiver<PathBuf>) {
+        while reports.recv_timeout(Duration::from_millis(500)).is_ok() {}
+    }
+
     /// Writes `file` and returns the path the watcher reports for it.
     fn write_and_report(file: &Path, reports: &Receiver<PathBuf>) -> PathBuf {
         fs::write(file, "changed").expect("write");
@@ -203,6 +209,7 @@ mod tests {
         let (watch, reports) = reporting_watch();
         watch.target(Some(&file));
         watch.synced();
+        drain(&reports);
         fs::write(&other, "two").expect("write");
         assert!(
             reports.recv_timeout(Duration::from_millis(500)).is_err(),
@@ -224,6 +231,7 @@ mod tests {
         assert_eq!(write_and_report(&old, &reports), old);
         watch.target(Some(&new));
         watch.synced();
+        drain(&reports);
         fs::write(&old, "two").expect("write");
         assert!(
             reports.recv_timeout(Duration::from_millis(500)).is_err(),

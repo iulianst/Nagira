@@ -99,7 +99,9 @@ fn copy_from_the_menu_copies_the_selection() {
     let (mut rt, board) = copying_runtime(TWO_PARAGRAPHS);
     rt.key(primary('a'));
     rt.frame(0.1);
-    let (x, y) = centre(text_rect(&rt, "Second paragraph."));
+    // On the text itself: beside it, macOS selects the nearest word before opening the menu.
+    let line = text_rect(&rt, "Second paragraph.");
+    let (x, y) = (line[0] + 5.0, centre(line).1);
     rt.pointer_move(x, y);
     rt.secondary_down(x, y);
     rt.frame(0.0);

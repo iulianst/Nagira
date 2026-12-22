@@ -70,7 +70,7 @@ jobs:
           # Pull requests read the caches of main and don't crowd them out.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test the workspace
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
       - name: Test the measure harness
         run: cargo test -p nagira-ui --features measure --locked
 
