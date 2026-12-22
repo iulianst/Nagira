@@ -101,11 +101,21 @@ A paragraph written over several lines flows as one, as in Read mode. The field'
 document has a line break inside a paragraph, so offsets match byte for byte and the document keeps its breaks.
 Everywhere else, and at a hard break, the copy has a `\n`. The `\r` of a CRLF is hidden, and a lone `\r` is a line
 break like any other. The text is always parsed from the document, and copy takes its text from there, never from
-a field. Not tried yet: the trial in stage 0 checks it.
+a field. This works ([the trial](../spikes/2026-12-22-live-preview-trial.md)), with these rules:
+
+- A line break shown as a space is one unit with its `\r` and with the quote markers or indent after it.
+  Deleting any of it deletes all of it. Text typed beside it goes before or after all of it, on the side of the
+  caret.
+- The place of an edit is read from the caret after it, not only by comparing the texts: next to a shown line
+  break, a comparison cannot tell a typed space from the one already there.
+- The caret before the space is at the end of one line of the source, and the caret after it is at the start of
+  the next. Text typed there can begin a list, a heading or a quote, and the block then changes as it does for
+  any other edit.
 
 ### Editing
 
-- Only the block with the caret is writable. The others are read-only.
+- Only the block with the caret is writable. The others are read-only, and draw the same. They are not
+  `selectable`: Rune would draw them as plain text, without tables and images.
 - **Enter** by place:
   - In a paragraph or heading it writes two line breaks. What follows the caret becomes a paragraph.
   - Inside bold, italic or strikethrough it closes the marks before the break and opens them again after it.
@@ -131,8 +141,15 @@ Text being composed stays in the block's field. The document takes it as one edi
 then the blocks are not split again, and the field is not rebuilt or restyled. Anything that needs the document,
 such as a save, a mode change or a click elsewhere, commits the text first.
 
+A commit from code takes the focus off the field. Rune then writes the text into the field and resets the
+platform's input method. When the field reports that it lost the focus, the save or mode change goes on, and a
+field that stays gets the focus back. `TextEdit::finish_composition` is not used: it writes the text, but the
+input method is not told and can write it a second time.
+
 With a selection across blocks, a composition first deletes the selection and then starts at the caret that is
-left. Deleting and committing are one undo step.
+left. The block where the selection was last extended stays the writable one and has the focus, so the
+composition reaches it. The selection is deleted when that field starts to compose, and what is left of the
+two end blocks becomes that block. Deleting and committing are one undo step.
 
 ### Selection
 
@@ -241,6 +258,7 @@ done, so nobody meets it without undo, input methods or a selection across block
    - a composition in a field while the page around it changes, and committing it from code
 
    If any of these fails, the design comes back for a decision before stage 1.
+   [Done](../spikes/2026-12-22-live-preview-trial.md) but for the check with a real input method on Windows.
 1. **Groundwork**, no change on screen: inline byte ranges, block ranges with their context, the overlay in
    `nagira-render`, and line endings set by each edit instead of on save.
 2. **Writing:** the formatted page, click to place the caret, typing, input methods inside a block, Enter,
@@ -271,8 +289,8 @@ done, so nobody meets it without undo, input methods or a selection across block
 
 ## Risks
 
-- **Input methods over a selection Nagira holds.** Not tried. The selection has to be deleted and a field given
-  the focus before the composition starts; the plan for stage 4 has to show that Rune allows it.
+- **Input methods over a selection Nagira holds.** It works headless
+  ([the trial](../spikes/2026-12-22-live-preview-trial.md)). It is still to be checked with a real input method.
 - **The context menu.** Rune lets an app add to the menu of a text field and of selectable text; the trials
   did not cover a menu over a selection Nagira holds. The menus drawn in the window on Linux have not been tried
   either.

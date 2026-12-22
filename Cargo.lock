@@ -316,6 +316,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "edit-trial-spike"
+version = "0.0.1"
+dependencies = [
+ "live-preview-spike",
+ "rune",
+ "rune-markdown",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

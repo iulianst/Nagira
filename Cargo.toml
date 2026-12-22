@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/android", "apps/desktop", "crates/core", "crates/i18n", "crates/markdown", "crates/platform", "crates/render", "crates/ui", "spikes/live-preview", "spikes/math-render", "spikes/block-fields"]
+members = ["apps/android", "apps/desktop", "crates/core", "crates/i18n", "crates/markdown", "crates/platform", "crates/render", "crates/ui", "spikes/live-preview", "spikes/math-render", "spikes/block-fields", "spikes/edit-trial"]
 
 [workspace.dependencies]
 # Pinned to the exact commit the stack decision names (docs/stack-decision.md).
