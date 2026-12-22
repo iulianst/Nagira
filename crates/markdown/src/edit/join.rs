@@ -105,8 +105,12 @@ fn leave_code(at: Spot<'_>) -> Option<Edited> {
 fn join_lines(at: Spot<'_>) -> Edited {
     let line = at.piece().content.start as usize;
     let start = trim_break(at.text, line_start(at.text, line));
-    let end = line + at.piece().line_prefix(at.text, line);
-    at.changed(start..end, "", 0)
+    let prefix = at.piece().line_prefix(at.text, line);
+    if prefix > 0 && !at.missing_prefix(start).is_empty() {
+        // The line above is blank and has no prefix, so this one keeps its own.
+        return at.changed(line_start(at.text, start)..line, "", prefix);
+    }
+    at.changed(start..line + prefix, "", 0)
 }
 
 /// Where the text of the first line of the piece starts, after its levels.

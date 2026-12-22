@@ -162,7 +162,7 @@ impl Piece {
         }
         let source = &text[line..line_end(text, line)];
         let mut walk = Walk::new(source);
-        for level in &self.levels[..count] {
+        for (at, level) in self.levels[..count].iter().enumerate() {
             let from = walk.taken(source).len();
             let is_there = walk.levels([*level], self.has_marker());
             match level {
@@ -173,7 +173,11 @@ impl Piece {
                     let marker = taken[from..].trim_end_matches(['\r', '\n']);
                     let alone = source[walk.bytes()..].trim().is_empty();
                     prefix.push_str(marker.strip_suffix('\t').unwrap_or(marker));
-                    if marker.ends_with('\t') || (alone && !marker.ends_with(' ')) {
+                    // A space after a bare `>` belongs to it, so an indent needs one more.
+                    let has_indent =
+                        matches!(self.levels[..count].get(at + 1), Some(Level::Item(_)));
+                    let is_bare = !marker.ends_with([' ', '\t']);
+                    if marker.ends_with('\t') || (is_bare && (alone || has_indent)) {
                         prefix.push(' ');
                     }
                 }

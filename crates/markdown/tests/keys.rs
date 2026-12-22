@@ -124,7 +124,15 @@ impl Press<'_> {
 fn places(text: &str, piece: &Piece, split: &Split) -> Vec<u32> {
     let content = piece.content;
     if !matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_)) {
-        return vec![content.start, content.end];
+        // The start and the end of each line, blank ones too.
+        let code = &text[content.start as usize..content.end as usize];
+        let breaks = code.match_indices(['\r', '\n']);
+        let sides = breaks.flat_map(|(at, _)| [at, at + 1]);
+        let sides = sides.map(|at| content.start as usize + at);
+        let sides = sides.filter(|at| !is_inside_crlf(text, *at));
+        let mut places: Vec<_> = sides.map(|at| at as u32).collect();
+        places.extend([content.start, content.end]);
+        return places;
     }
     let shown = read(text, piece, &split.definitions).shown;
     let ends = shown.iter().map(|shown| shown.range.end as u32);

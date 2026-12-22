@@ -402,3 +402,64 @@ fn a_line_of_code_that_looks_blank_is_in_the_code() {
         }
     }
 }
+
+#[test]
+fn a_bare_blank_line_in_code_gets_its_indent_with_the_text() {
+    for (before, after) in [
+        ("- ```\n  a\n|\n  b\n  ```", "- ```\n  a\n  x|\n  b\n  ```"),
+        ("    a\n|\n    b", "    a\n    x|\n    b"),
+        ("    a\n  |\n    b", "    a\n    x|\n    b"),
+        (
+            "1. p\n\n       a\n|\n       b",
+            "1. p\n\n       a\n       x|\n       b",
+        ),
+        (
+            "- <div>\n  a\n|</div>"
+                .replace("|</div>", "  |</div>")
+                .as_str(),
+            "- <div>\n  a\n  x|</div>",
+        ),
+        ("> ```\n> a\n>|\n> b\n> ```", "> ```\n> a\n>x|\n> b\n> ```"),
+    ] {
+        check(before, |page| assert!(page.put("x")), after);
+    }
+}
+
+#[test]
+fn deleting_a_bare_blank_line_in_code_keeps_the_indent_below() {
+    presses(
+        Backspace,
+        "- ```\n  a\n\n  |b\n  ```",
+        "- ```\n  a\n  |b\n  ```",
+    );
+    presses(Backspace, "    a\r\n\r\n    |b", "    a\r\n    |b");
+    presses(
+        Backspace,
+        "- ```\n  a\n|\n  b\n  ```",
+        "- ```\n  a|\n  b\n  ```",
+    );
+}
+
+#[test]
+fn the_caret_in_an_indent_that_goes_stays_on_its_line() {
+    presses(
+        Untab,
+        "- a\r\n  1. <!-- b\r\n\r\n|     c -->",
+        "- a\r\n- <!-- b\r\n\r\n|  c -->",
+    );
+}
+
+#[test]
+fn a_line_in_an_item_right_after_a_quote_marker_has_the_whole_indent() {
+    presses(Enter, ">-     a|", ">-     a\n>       |");
+    presses(
+        Enter,
+        ">- ```\n>   a|\n>   ```",
+        ">- ```\n>   a\n>   |\n>   ```",
+    );
+    check(
+        ">-     a\n>|\n>       b",
+        |page| assert!(page.put("x")),
+        ">-     a\n>       x|\n>       b",
+    );
+}

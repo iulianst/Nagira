@@ -165,6 +165,37 @@ impl<'a> Spot<'a> {
         caret.max(line + self.piece().line_prefix(self.text, line))
     }
 
+    /// What the line of code or HTML that byte `at` is on lacks of the prefix of the piece, if there is
+    /// nothing but indent before `at`. A blank line can be without it, but not one with text.
+    pub(super) fn missing_prefix(self, at: usize) -> String {
+        let piece = self.piece();
+        let own = &self.text[line_start(self.text, at)..at];
+        let is_plain = matches!(
+            piece.kind,
+            PieceKind::Code(_) | PieceKind::Html | PieceKind::Source
+        );
+        if !is_plain || !is_blank(own) {
+            return String::new();
+        }
+        let mut walk = Walk::new(own);
+        let has_levels = walk.levels(piece.levels.iter().copied(), false);
+        // Fenced code can do without the indent of its fence.
+        let indent = match piece.kind {
+            PieceKind::Code(None) => piece.code_indent(),
+            _ => 0,
+        };
+        if has_levels && walk.indent(indent) == indent {
+            return String::new();
+        }
+        let prefix = piece.prefix(self.text);
+        if let Some(missing) = prefix.strip_prefix(own) {
+            return missing.to_owned();
+        }
+        let mut walk = Walk::new(own);
+        walk.go_to(own.len());
+        " ".repeat(prefix.len().saturating_sub(walk.column()))
+    }
+
     /// The innermost item, if nothing is between it and the text.
     pub(super) fn item(self) -> Option<(usize, Item)> {
         match self.piece().levels.last()? {
@@ -262,13 +293,15 @@ impl<'a> Spot<'a> {
             while line < end {
                 let next = line_end(self.text, line);
                 let source = &self.text[line..next];
+                let written = out.len();
                 if line == line_start(self.text, line) {
                     out.push_str(&relevel_line(source, spot.piece(), &change, line == start));
                 } else {
                     out.push_str(source);
                 }
                 if (line..next).contains(&caret) || caret == next {
-                    place = out.len().saturating_sub(next - caret);
+                    // In an indent that got shorter, the caret stays on the line.
+                    place = out.len().saturating_sub(next - caret).max(written);
                 }
                 line = next;
             }

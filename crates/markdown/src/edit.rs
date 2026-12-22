@@ -159,13 +159,32 @@ pub fn delete(at: Spot<'_>, range: ByteRange, kept: &Kept) -> Edited {
             ..at.changed(start..made.range.end as usize, &new, caret)
         };
     }
-    let end = range.end as usize;
-    let mut range = range;
-    // The next line comes up to where the deleted break was, without its prefix.
-    if at.text[..end].ends_with(['\r', '\n']) && range.end < piece.content.end {
-        range.end += piece.line_prefix(at.text, end) as u32;
+    let (start, end) = (range.start as usize, range.end as usize);
+    let whole = with_next_prefix(at, range);
+    if whole.end > range.end && !at.missing_prefix(start).is_empty() {
+        // The line that goes is a blank one without a prefix, so the next one keeps its own.
+        let line = line_start(at.text, start) as u32;
+        let caret = line + whole.end - range.end;
+        let made = edited(
+            ByteRange::new(line, end as u32),
+            String::new(),
+            Kept::default(),
+        );
+        return Edited { caret, ..made };
     }
-    edited(range, String::new(), Kept::default())
+    edited(whole, String::new(), Kept::default())
+}
+
+/// `range` with the prefix of the next line if it ends with a line break: that line comes up to where the
+/// break was, without its prefix.
+fn with_next_prefix(at: Spot<'_>, range: ByteRange) -> ByteRange {
+    let end = range.end as usize;
+    let has_break = at.text[..end].ends_with(['\r', '\n']);
+    if range.is_empty() || !has_break || range.end >= at.piece().content.end {
+        return range;
+    }
+    let prefix = at.piece().line_prefix(at.text, end) as u32;
+    ByteRange::new(range.start, range.end + prefix)
 }
 
 /// Puts `new` where the caret is in blank lines or after the last block, so in no piece. Adds a blank
@@ -229,6 +248,7 @@ fn is_in_words(piece: &Piece, range: ByteRange) -> bool {
 }
 
 /// Puts text in the document as it is. A line break takes the prefix of the containers with it.
+/// A blank line that has no prefix gets it.
 fn insert_plain(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Edited {
     let content = at.piece().content;
     let has_no_line = range == content && at.has_no_line();
@@ -238,14 +258,19 @@ fn insert_plain(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Edite
         let place = at.after_prefix(range.start as usize) as u32;
         ByteRange::new(place, place)
     } else {
-        delete(at, range, kept).made.range
+        with_next_prefix(at, range)
+    };
+    let missing = if has_no_line || new.starts_with(['\r', '\n']) {
+        String::new()
+    } else {
+        at.missing_prefix(removed.start as usize)
     };
     let new = if new.contains(['\r', '\n']) {
         with_prefix(new, at.ending, &at.piece().prefix(at.text))
     } else {
         new.to_owned()
     };
-    let mut start = [&kept.before, new.as_str()].concat();
+    let mut start = [&missing, &kept.before, new.as_str()].concat();
     let mut after = kept.after.clone();
     if has_no_line {
         start.insert_str(0, &at.piece().prefix(at.text));
