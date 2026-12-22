@@ -1,0 +1,252 @@
+use super::*;
+
+/// The source and kind of each piece, and how many levels it has.
+fn pieces(text: &str) -> Vec<(&str, PieceKind, usize)> {
+    split(text)
+        .pieces
+        .iter()
+        .map(|piece| (slice(text, piece.range), piece.kind, piece.levels.len()))
+        .collect()
+}
+
+fn slice(text: &str, range: ByteRange) -> &str {
+    &text[range.start as usize..range.end as usize]
+}
+
+/// The only piece of `text`.
+fn only(text: &str) -> Piece {
+    let mut pieces = split(text).pieces;
+    assert_eq!(pieces.len(), 1, "{text:?} gives {pieces:?}");
+    pieces.remove(0)
+}
+
+fn content(text: &str) -> &str {
+    slice(text, only(text).content)
+}
+
+/// The innermost item around `piece`.
+fn item(piece: &Piece) -> Item {
+    match piece.levels.last() {
+        Some(Level::Item(item)) => *item,
+        other => panic!("expected an item, got {other:?}"),
+    }
+}
+
+/// The width of the outermost item around the only piece of `text`.
+fn width(text: &str) -> usize {
+    match only(text).levels.first() {
+        Some(Level::Item(item)) => item.width,
+        other => panic!("expected an item, got {other:?}"),
+    }
+}
+
+use PieceKind::{Empty, Paragraph, Source};
+
+#[test]
+fn a_list_is_cut_at_its_items_at_any_depth() {
+    let text = "- a\n  - b\n    1. c\n- d\n";
+    assert_eq!(
+        pieces(text),
+        [
+            ("- a\n", Paragraph, 1),
+            ("  - b\n", Paragraph, 2),
+            ("    1. c\n", Paragraph, 3),
+            ("- d\n", Paragraph, 1),
+        ]
+    );
+    assert!(split(text).pieces.iter().all(|piece| item(piece).starts));
+}
+
+#[test]
+fn each_block_in_an_item_or_a_quote_is_a_piece() {
+    let text = "- a\n\n  b\n";
+    assert_eq!(
+        pieces(text),
+        [("- a\n\n", Paragraph, 1), ("  b\n", Paragraph, 1)]
+    );
+    assert!(!item(&split(text).pieces[1]).starts);
+    assert_eq!(
+        pieces("> a\n>\n> b\n"),
+        [("> a\n>\n", Paragraph, 1), ("> b\n", Paragraph, 1)]
+    );
+}
+
+#[test]
+fn blank_lines_belong_to_the_piece_before_or_to_the_first() {
+    assert_eq!(
+        pieces("\n\na\n\n\nb\n"),
+        [("\n\na\n\n\n", Paragraph, 0), ("b\n", Paragraph, 0)]
+    );
+}
+
+#[test]
+fn empty_items_and_quotes_are_pieces() {
+    assert_eq!(
+        pieces("- a\n-\n- b\n"),
+        [
+            ("- a\n", Paragraph, 1),
+            ("-\n", Empty, 1),
+            ("- b\n", Paragraph, 1)
+        ]
+    );
+    assert_eq!(pieces(">\n"), [(">\n", Empty, 1)]);
+}
+
+#[test]
+fn text_without_a_block_is_source() {
+    assert_eq!(
+        pieces("[a]: x\n[b]: y\n\ntext\n"),
+        [("[a]: x\n[b]: y\n\n", Source, 0), ("text\n", Paragraph, 0)]
+    );
+    assert_eq!(
+        pieces("> [a]: x\n>\n> b\n"),
+        [("> [a]: x\n>\n", Source, 1), ("> b\n", Paragraph, 1)]
+    );
+    assert_eq!(pieces("- [a]: x\n"), [("- [a]: x\n", Source, 1)]);
+}
+
+#[test]
+fn a_marker_alone_on_its_line_belongs_to_the_item() {
+    assert_eq!(pieces("-\n  a\n"), [("-\n  a\n", Paragraph, 1)]);
+    let text = "1.\n   ```\n   x\n   ```\n";
+    let piece = only(text);
+    assert!(matches!(piece.kind, PieceKind::Code(Some(_))));
+    assert_eq!(slice(text, piece.content), "   x");
+    assert_eq!(pieces("- [ ]\n"), [("- [ ]\n", Empty, 1)]);
+}
+
+#[test]
+fn content_keeps_the_spaces_at_the_end() {
+    assert_eq!(content("hello \n"), "hello ");
+    assert_eq!(content("## a  ##\n"), "a ");
+    assert_eq!(content("a \nb \n"), "a \nb ");
+}
+
+#[test]
+fn content_starts_at_the_backslash_of_an_escape() {
+    assert_eq!(content("- \\*a*\n"), "\\*a*");
+}
+
+#[test]
+fn content_without_text_is_where_typing_starts() {
+    for (text, at) in [
+        ("# \n", 2),
+        ("# #\n", 2),
+        ("- \n", 2),
+        ("-   \n", 2),
+        ("#\n", 1),
+        ("-\n", 1),
+        ("- [ ] \n", 6),
+    ] {
+        assert_eq!(only(text).content, ByteRange::new(at, at), "{text:?}");
+    }
+}
+
+#[test]
+fn content_starts_after_a_marker_on_its_line() {
+    assert_eq!(content("- <div>\n"), "<div>");
+    assert_eq!(content("- [a]: x\n"), "[a]: x");
+    assert_eq!(content("-      code\n"), "     code");
+}
+
+#[test]
+fn an_item_knows_its_width() {
+    for (text, expected) in [
+        ("   - > a\n      > b\n", 5),
+        ("123. > a\n     > b\n", 5),
+        ("-\ta\n", 4),
+        ("-\n  a\n", 2),
+        ("-      code\n", 2),
+    ] {
+        assert_eq!(width(text), expected, "{text:?}");
+    }
+}
+
+#[test]
+fn numbers_and_boxes_are_as_shown() {
+    let split = split("7. a\n7. b\n");
+    let numbers: Vec<_> = split
+        .pieces
+        .iter()
+        .map(|piece| item(piece).number)
+        .collect();
+    assert_eq!(numbers, [Some(7), Some(8)]);
+    assert_eq!(item(&only("- [x] a\n")).task, Some(true));
+    assert_eq!(content("- [x] a\n"), "a");
+}
+
+#[test]
+fn front_matter_is_code() {
+    let text = "---\na: b\nc: d\n---\n\nx\n";
+    let pieces = split(text).pieces;
+    let closed = Fence {
+        indent: 0,
+        closed: true,
+    };
+    assert_eq!(pieces.len(), 2);
+    assert_eq!(pieces[0].kind, PieceKind::Code(Some(closed)));
+    assert_eq!(slice(text, pieces[0].content), "a: b\nc: d");
+    assert_eq!(slice(text, pieces[1].content), "x");
+}
+
+#[test]
+fn a_fence_is_measured_from_its_container() {
+    let fence = |text| match only(text).kind {
+        PieceKind::Code(Some(fence)) => (fence.indent, fence.closed),
+        other => panic!("expected fenced code, got {other:?}"),
+    };
+    assert_eq!(fence(">   ```\n>   a\n> ```\n"), (2, true));
+    assert_eq!(fence("- ~~~\n  a\n  ```\n"), (0, false));
+    assert_eq!(fence("```"), (0, false));
+}
+
+#[test]
+fn long_code_is_cut_at_lines() {
+    let code = "x\n".repeat(200);
+    let text = format!("```\n{code}```\n");
+    let pieces = split(&text).pieces;
+    let places: Vec<_> = pieces.iter().map(|piece| piece.place).collect();
+    assert_eq!(
+        places,
+        [Place::First, Place::Middle, Place::Middle, Place::Last]
+    );
+    let contents: Vec<_> = pieces
+        .iter()
+        .map(|piece| slice(&text, piece.content))
+        .collect();
+    assert_eq!(contents.join("\n") + "\n", code);
+    assert!(slice(&text, pieces[0].range).starts_with("```\nx"));
+    assert!(slice(&text, pieces[3].range).ends_with("x\n```\n"));
+
+    let long = format!("```\n{}\n```\n", "x".repeat(1024 * 1024));
+    assert_eq!(split(&long).pieces.len(), 1);
+}
+
+#[test]
+fn code_is_cut_by_size_too() {
+    let line = "x".repeat(PIECE_BYTES / 2) + "\n";
+    let text = format!("```\n{}```\n", line.repeat(3));
+    assert_eq!(split(&text).pieces.len(), 3);
+}
+
+#[test]
+fn a_paragraph_over_the_limit_is_source() {
+    let line = "x".repeat(127) + "\n";
+    let limit = line.repeat(PIECE_BYTES / 128);
+    let fits = limit.trim_end().to_owned() + "y";
+    assert_eq!(fits.len(), PIECE_BYTES);
+    assert_eq!(only(&fits).kind, Paragraph);
+
+    let text = format!("- [ ] {fits}z\n");
+    let pieces = split(&text).pieces;
+    assert!(pieces.len() > 1);
+    assert!(pieces.iter().all(|piece| piece.kind == Source));
+    assert!(slice(&text, pieces[0].content).starts_with('x'));
+}
+
+#[test]
+fn a_text_of_blank_lines_has_no_pieces() {
+    for text in ["", "\n", " \r\n\t\r\n"] {
+        assert_eq!(split(text).pieces, [], "{text:?}");
+    }
+}

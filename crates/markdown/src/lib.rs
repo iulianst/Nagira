@@ -8,6 +8,8 @@
 #![forbid(unsafe_code)]
 
 mod build;
+mod indent;
+mod pieces;
 
 use std::borrow::Cow;
 
@@ -16,6 +18,10 @@ use rune_markdown::{Event, Options, Parser};
 
 use build::{Frame, end, mark_task, push_block, push_inline, push_text, start};
 
+pub use pieces::{
+    Definitions, Fence, Item, Level, PIECE_BYTES, PIECE_LINES, Piece, PieceKind, Place, Split,
+    split,
+};
 pub use rune_markdown::Alignment;
 
 /// A block of the document tree.

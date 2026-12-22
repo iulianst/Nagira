@@ -1,0 +1,94 @@
+//! Walks the quote markers and indents at the start of a line, in columns, with tab stops of four.
+
+use crate::pieces::Level;
+
+/// The columns between two tab stops.
+const TAB: usize = 4;
+
+/// The columns of indent that make a line code, so one more than a marker can have before it.
+pub(crate) const CODE_INDENT: usize = 4;
+
+/// A place in a line, by byte and by column. A tab can be taken in part.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Walk<'a> {
+    line: &'a [u8],
+    at: usize,
+    column: usize,
+    /// The columns of the tab before `at` that are not taken yet.
+    left: usize,
+}
+
+impl<'a> Walk<'a> {
+    /// The start of `line`.
+    pub(crate) fn new(line: &'a str) -> Self {
+        Self {
+            line: line.as_bytes(),
+            at: 0,
+            column: 0,
+            left: 0,
+        }
+    }
+
+    /// How many bytes were taken. A tab taken in part is not counted.
+    pub(crate) fn bytes(self) -> usize {
+        self.at - usize::from(self.left > 0)
+    }
+
+    pub(crate) fn column(self) -> usize {
+        self.column
+    }
+
+    /// Takes one column, if it is a space or part of a tab, or any character when `any` is set.
+    fn step(&mut self, any: bool) -> bool {
+        if self.left == 0 {
+            match self.line.get(self.at) {
+                Some(b'\t') => self.left = TAB - self.column % TAB,
+                Some(b' ') => self.left = 1,
+                Some(b'\r' | b'\n') | None => return false,
+                Some(_) if any => self.left = 1,
+                Some(_) => return false,
+            }
+            self.at += 1;
+        }
+        self.left -= 1;
+        self.column += 1;
+        true
+    }
+
+    /// Takes up to `columns` of indent. Returns how many there were.
+    pub(crate) fn indent(&mut self, columns: usize) -> usize {
+        (0..columns).take_while(|_| self.step(false)).count()
+    }
+
+    /// Takes everything before byte `end`.
+    pub(crate) fn go_to(&mut self, end: usize) {
+        while (self.at < end || self.left > 0) && self.step(true) {}
+    }
+
+    /// Takes the markers and indents of `levels`, up to the first one the line does not have. The
+    /// markers of items are taken too when `opening` is set, for a line that items start on.
+    pub(crate) fn levels(&mut self, levels: impl IntoIterator<Item = Level>, opening: bool) {
+        for level in levels {
+            let whole = match level {
+                Level::Quote => self.quote(),
+                Level::Item(item) => (0..item.width).all(|_| self.step(opening)),
+            };
+            if !whole {
+                return;
+            }
+        }
+    }
+
+    /// Takes a `>`, with the indent before it and one space after it.
+    fn quote(&mut self) -> bool {
+        let mut walk = *self;
+        walk.indent(CODE_INDENT - 1);
+        if walk.left > 0 || walk.line.get(walk.at) != Some(&b'>') {
+            return false;
+        }
+        walk.step(true);
+        walk.indent(1);
+        *self = walk;
+        true
+    }
+}

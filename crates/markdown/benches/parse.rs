@@ -1,4 +1,4 @@
-//! Parsing the 20k-line stress document: `cargo bench -p nagira-markdown`.
+//! Parsing and cutting the 20k-line stress document: `cargo bench -p nagira-markdown`.
 
 use std::hint::black_box;
 
@@ -12,5 +12,11 @@ fn parse(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, parse);
+fn split(c: &mut Criterion) {
+    c.bench_function("split stress-20k", |b| {
+        b.iter(|| nagira_markdown::split(black_box(STRESS)));
+    });
+}
+
+criterion_group!(benches, parse, split);
 criterion_main!(benches);

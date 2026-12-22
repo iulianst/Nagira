@@ -143,7 +143,7 @@ pub enum Level { Quote, Item(Item) }
 pub struct Item {
     pub number: Option<u64>,  // the number shown, for a numbered list
     pub task: Option<bool>,
-    pub width: u16,           // columns from the text of the level around it to the item's own text
+    pub width: usize,         // columns from the text of the level around it to the item's own text
     pub starts: bool,         // whether the item's marker is in this piece
 }
 pub enum Place { Only, First, Middle, Last }  // in a block that was cut

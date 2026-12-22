@@ -70,10 +70,14 @@ A block is a byte range of the text: the ranges are in order and cover the text 
 blocks. Text the parser reports no block for, such as a link definition, is a block of its own and shows as
 source.
 
-A long block is cut into pieces, so that its fields stay small:
+A block is cut into pieces, so that its fields stay small:
 
-- A list is cut at its items, at any depth. A code block, a table and raw HTML are cut at line breaks.
-- A paragraph is not cut, because it flows as one. One over a fixed size shows as source and is cut at line
+- A piece holds one leaf block: a paragraph, a heading, a code block and so on. So a list is cut at its items, at
+  any depth, and two paragraphs in one item or quote are two pieces.
+- Code, raw HTML and source are cut at line breaks too, after 64 lines or 16 KiB, whichever comes first. The fence
+  lines do not count.
+- A table is not cut. In M3 it shows as in Read mode and has no field, so there is nothing to keep small.
+- A paragraph is not cut, because it flows as one. One over 16 KiB shows as source and is cut at line
   breaks. A single line is never cut, so a very long line is the one case where a field can be large.
 - A piece cannot be formatted from its own text: an indented item read alone is a code block. So each piece
   keeps its context: the kind of block it is in, the list levels and quotes around it, and its place in them
