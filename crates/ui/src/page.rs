@@ -6,6 +6,7 @@ mod input;
 mod keys;
 mod reading;
 
+use draw::Target;
 use nagira_core::newline::LineEnding;
 use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{BlockId, ByteRange, Replacement};
@@ -213,10 +214,18 @@ impl Page {
         self.active.edit.focused = true;
     }
 
-    /// The place in the document of byte `offset` of the field with this id.
-    fn caret_at(&self, text: &str, id: BlockId, offset: usize) -> Option<u32> {
-        let piece = self.ids.iter().position(|other| *other == id)?;
-        let is_active = self.active.place.field_piece() == Some(piece);
+    /// The field that shows the text of a piece.
+    fn target(&self, piece: usize) -> Target {
+        Target {
+            id: self.ids[piece],
+            is_below_fence: self.active.place == Where::Language(piece),
+        }
+    }
+
+    /// The place in the document of byte `offset` of a field.
+    fn caret_at(&self, text: &str, target: Target, offset: usize) -> Option<u32> {
+        let piece = self.ids.iter().position(|other| *other == target.id)?;
+        let is_active = self.active.place.field_piece() == Some(piece) && !target.is_below_fence;
         Some(if is_active {
             self.active.start + offset as u32
         } else {

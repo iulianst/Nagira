@@ -244,6 +244,17 @@ fn a_click_on_the_margins_goes_to_the_nearest_text() {
 }
 
 #[test]
+fn a_click_on_code_leaves_the_line_of_its_fence() {
+    let mut rt = open("```rust|\nabcdef\n```");
+    let [x, y, _, height] = field_rect(&rt, 0);
+    // The line of the fence is above the code.
+    click_at(&mut rt, x + 16.0, y + height * 1.5);
+    assert_eq!(page(&rt).active.place, Where::Piece(0));
+    assert_eq!(shown(&rt), "```rust\nab|cdef\n```");
+    assert_focused(&rt, "after the click");
+}
+
+#[test]
 fn an_id_stays_with_its_piece() {
     let mut rt = open("|one\n\ntwo\n\nthree\n");
     let ids = page(&rt).ids.clone();

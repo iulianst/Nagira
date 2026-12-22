@@ -11,7 +11,7 @@ use nagira_render::{Field, UnitKind};
 use rune::text::Affinity;
 use rune::{Key, KeyEvent, KeyPlatform, Mods, TextLine, Tx};
 
-use super::draw::{field_key, row_key};
+use super::draw::{Target, field_key, row_key};
 use super::{Page, Where};
 use crate::State;
 use crate::document::Document;
@@ -129,7 +129,16 @@ fn go_vertically(s: &mut State, tx: &mut Tx, down: bool) -> bool {
     let column = *page.column.get_or_insert(x);
     if is_edge {
         match page.beside(doc.text(), down) {
-            Some(piece) => find_line(tx, page.ids[piece], column, down, TRIES),
+            Some(piece) => {
+                // Such code has no field of its own while the caret is on the line of its fence.
+                let is_hidden = page.active.place == Where::Language(piece)
+                    && page.split.pieces[piece].content.is_empty();
+                if is_hidden {
+                    page.go_into(doc.text(), piece, true);
+                } else {
+                    find_line(tx, page.target(piece), column, down, TRIES);
+                }
+            }
             None if down => page.go_after_last(doc.text(), Some(column)),
             None => {}
         }
@@ -144,7 +153,13 @@ fn go_vertically(s: &mut State, tx: &mut Tx, down: bool) -> bool {
     tx.text_at_in(key, column, y, true, move |s: &mut State, hit, _| {
         if let Some(hit) = hit {
             let [left, _, width, _] = hit.rect();
-            go_to_column(s, id, hit.offset(), column, column > left + width / 2.0);
+            go_to_column(
+                s,
+                Target::active(id),
+                hit.offset(),
+                column,
+                column > left + width / 2.0,
+            );
         }
     });
     true
@@ -165,23 +180,23 @@ fn find_caret(tx: &mut Tx, id: BlockId, arrow: KeyEvent, tries: u32) {
 
 /// Puts the caret on the first or last line of a block. One out of view is not built, so the page
 /// scrolls to it first.
-fn find_line(tx: &mut Tx, id: BlockId, column: f32, down: bool, tries: u32) {
+fn find_line(tx: &mut Tx, target: Target, column: f32, down: bool, tries: u32) {
     let found = move |s: &mut State, offset: Option<usize>, tx: &mut Tx| match offset {
-        Some(offset) => go_to_column(s, id, offset, column, down),
+        Some(offset) => go_to_column(s, target, offset, column, down),
         None if tries > 0 => {
-            tx.scroll_into_view(row_key(s.font_scale(), id));
-            find_line(tx, id, column, down, tries - 1);
+            tx.scroll_into_view(row_key(s.font_scale(), target.id));
+            find_line(tx, target, column, down, tries - 1);
         }
         None => {}
     };
-    tx.text_offset_on_edge_line(field_key(id), down, column, found);
+    tx.text_offset_on_edge_line(target.key(), down, column, found);
 }
 
 /// Puts the caret at byte `offset` of a field. Where a line wraps, it is at the end of the line above
 /// the break or at the start of the one below.
-fn go_to_column(s: &mut State, id: BlockId, offset: usize, column: f32, is_line_end: bool) {
+fn go_to_column(s: &mut State, target: Target, offset: usize, column: f32, is_line_end: bool) {
     s.on_page(|page, doc| {
-        let Some(caret) = page.caret_at(doc.text(), id, offset) else {
+        let Some(caret) = page.caret_at(doc.text(), target, offset) else {
             return;
         };
         page.set_caret(doc.text(), caret);

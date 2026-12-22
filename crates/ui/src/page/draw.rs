@@ -115,6 +115,32 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
     }
 }
 
+/// A field of the page.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Target {
+    pub(crate) id: BlockId,
+    /// Whether it shows code below the line of its fence, which has the caret and so a field of its own.
+    pub(crate) is_below_fence: bool,
+}
+
+impl Target {
+    /// The field with the caret.
+    pub(crate) fn active(id: BlockId) -> Self {
+        Self {
+            id,
+            is_below_fence: false,
+        }
+    }
+
+    pub(crate) fn key(self) -> String {
+        if self.is_below_fence {
+            format!("code-{}", self.id)
+        } else {
+            field_key(self.id)
+        }
+    }
+}
+
 /// A piece being drawn.
 struct Drawn<'a> {
     page: &'a Page,
@@ -214,14 +240,14 @@ impl Drawn<'_> {
             return active_el(self.page, style, self.look);
         }
         let field = field(self.text, self.piece, &self.page.split.definitions);
-        let id = self.id;
+        let target = self.page.target(self.index);
         field_el(&edit_of(&field), &field, style, self.look)
-            .key(field_key(id))
+            .key(target.key())
             .read_only(true)
             // Without this, Rune passes over a field that is bound to no state.
             .focusable(true)
             .on_input_press(move |s: &mut State, press: &InputPress, tx: &mut Tx| {
-                press_field(s, tx, id, press.offset().unwrap_or_default());
+                press_field(s, tx, target, press.offset().unwrap_or_default());
                 true
             })
     }
@@ -229,23 +255,24 @@ impl Drawn<'_> {
     /// Code in its card. A block that was cut has one card over its pieces.
     fn code(&self) -> El {
         let style = self.font();
-        let mut card = card(self.piece.place, &self.look.t);
-        if self.page.active.place == Where::Language(self.index) {
-            card = card.child(active_el(self.page, style, self.look));
-            if self.piece.content.is_empty() {
-                return card;
-            }
+        let card = card(self.piece.place, &self.look.t);
+        if self.page.active.place != Where::Language(self.index) {
+            return card.child(self.field(style));
         }
-        card.child(self.field(style))
+        let line = active_el(self.page, style, self.look);
+        if self.piece.content.is_empty() {
+            return card.child(line);
+        }
+        card.child(col().w_full().child(line).child(self.field(style)))
     }
 
     /// A table, which has no field. The caret goes below it.
     fn table(&self, table: El) -> El {
-        let id = self.id;
+        let target = self.page.target(self.index);
         el().w_full()
-            .key(field_key(id))
+            .key(target.key())
             .on_background_press(move |s: &mut State, tx: &mut Tx| {
-                press_field(s, tx, id, 0);
+                press_field(s, tx, target, 0);
             })
             .child(table.inert())
     }
@@ -315,9 +342,9 @@ fn field_el(edit: &TextEdit, field: &Field, style: TextStyle, look: &Look) -> El
 }
 
 /// Puts the caret at byte `offset` of the field that was clicked.
-fn press_field(s: &mut State, tx: &mut Tx, id: BlockId, offset: usize) {
+fn press_field(s: &mut State, tx: &mut Tx, target: Target, offset: usize) {
     // Text that is written first moves the place.
-    s.on_page(|page, doc| page.aim = page.caret_at(doc.text(), id, offset));
+    s.on_page(|page, doc| page.aim = page.caret_at(doc.text(), target, offset));
     s.when_written(tx, |s, _| {
         s.on_page(|page, doc| {
             if let Some(aim) = page.aim.take() {
@@ -350,10 +377,14 @@ pub(crate) fn press_between(_: &mut State, tx: &mut Tx) {
 
 /// Puts the caret at byte `offset` of the field with this key.
 fn press_text(s: &mut State, tx: &mut Tx, key: Option<&str>, offset: usize) {
-    let is_hit = |id: &BlockId| key == Some(field_key(*id).as_str());
-    let ids = s.page.as_ref().map(|page| page.ids.iter().copied());
-    if let Some(id) = ids.and_then(|mut ids| ids.find(is_hit)) {
-        press_field(s, tx, id, offset);
+    let target = s.page.as_ref().and_then(|page| {
+        let fields = (0..page.ids.len()).map(|piece| page.target(piece));
+        let active = std::iter::once(Target::active(page.active.id));
+        let mut fields = active.chain(fields);
+        fields.find(|target| key == Some(target.key().as_str()))
+    });
+    if let Some(target) = target {
+        press_field(s, tx, target, offset);
     } else if let Some(page) = &mut s.page {
         page.take_focus();
     }

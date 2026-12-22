@@ -156,6 +156,16 @@ fn a_fence_without_a_line_of_code_can_be_reached() {
 }
 
 #[test]
+fn down_goes_from_the_line_of_a_fence_to_its_code() {
+    for source in ["```rust|\nabc\n```", "```rust|\n\n```"] {
+        let mut rt = open(source);
+        press(&mut rt, Key::Down);
+        assert_eq!(page(&rt).active.place, Where::Piece(0), "{source:?}");
+        assert_focused(&rt, source);
+    }
+}
+
+#[test]
 fn arrows_at_the_edge_of_right_to_left_text_follow_it() {
     goes("א|\n\nb", &[(Key::Left, "א\n\n|b"), (Key::Left, "א|\n\nb")]);
 }
