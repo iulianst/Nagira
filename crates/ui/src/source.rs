@@ -27,7 +27,7 @@ pub fn editor(doc: &Document, t: &tok::Theme, scale: f32) -> El {
         }))
         .on_input_key(enter_key)
         .on_input_paste(paste)
-        .on_input_change(repair_drop)
+        .on_input_change(repair_breaks)
 }
 
 /// Enter inserts a line break in the document's style. Ctrl+Enter is left to the field, and an
@@ -43,12 +43,20 @@ fn enter_key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
     true
 }
 
-/// Rune drops the `\r` of every line break in dropped text, so a drop is put right after it.
-fn repair_drop(s: &mut State, tx: &mut Tx) {
-    if tx.input_cause() == Some(InputCause::Drop)
-        && let Some(doc) = s.doc.as_mut()
-    {
-        doc.repair_drop();
+/// Puts the line breaks of an edit Rune made by itself into the document's style. Rune drops the
+/// `\r` of every break in dropped text, and writes a bare line feed for one typed by an input method
+/// or by a key binding of the system's.
+fn repair_breaks(s: &mut State, tx: &mut Tx) {
+    let Some(doc) = s.doc.as_mut() else {
+        return;
+    };
+    match tx.input_cause() {
+        Some(InputCause::Drop) => doc.repair_drop(),
+        Some(InputCause::Typed | InputCause::LineBreak | InputCause::ImeCommit) => {
+            doc.restyle_inserted();
+        }
+        // Undo, redo and deletion bring back or keep the file's own bytes.
+        _ => {}
     }
 }
 

@@ -10,7 +10,7 @@ use nagira_core::open_files;
 use nagira_i18n::Message;
 use std::fs;
 
-use rune::{Key, KeyEvent, Mods, PopupEntry, Runtime};
+use rune::{Ime, Key, KeyEvent, Mods, PopupEntry, Runtime};
 
 /// A Markdown file with `bytes` in a folder unique to `name`.
 fn scratch_file(name: &str, bytes: &[u8]) -> PathBuf {
@@ -562,4 +562,39 @@ fn a_saved_path_spelled_another_way_is_the_same_file() {
     }
     assert_eq!(s.files.len(), 1);
     assert_eq!(s.files[0].file.path, path);
+}
+
+#[test]
+fn line_breaks_from_an_input_method_take_the_documents_style() {
+    let path = scratch_file("ime", b"one\r\ntwo\r\n");
+    let mut rt = editing(&path, Some(3));
+    rt.ime(Ime::Commit("x\ny".into()));
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt), "onex\r\ny\r\ntwo\r\n");
+    rt.key(primary('z'));
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt), "one\r\ntwo\r\n", "one undo takes it all back");
+}
+
+#[test]
+fn a_typed_line_break_in_a_mixed_file_leaves_the_old_breaks_alone() {
+    let path = scratch_file("ime-mixed", b"a\r\nb\r\nc\nd");
+    let mut rt = editing(&path, Some(1));
+    rt.ime(Ime::Commit("\n".into()));
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt), "a\r\n\r\nb\r\nc\nd");
+}
+
+#[test]
+fn a_line_break_typed_after_a_lone_cr_is_a_new_line() {
+    for (name, bytes, expected) in [
+        ("ime-cr", &b"a\rb"[..], "a\r\rb"),
+        ("ime-lone-cr", b"a\rb\r\nc\r\n", "a\r\r\nb\r\nc\r\n"),
+    ] {
+        let path = scratch_file(name, bytes);
+        let mut rt = editing(&path, Some(2));
+        rt.ime(Ime::Commit("\n".into()));
+        rt.frame(0.0);
+        assert_eq!(text_of(&rt), expected);
+    }
 }

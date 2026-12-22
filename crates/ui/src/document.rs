@@ -149,6 +149,28 @@ impl Document {
         self.saving = None;
     }
 
+    /// Writes the line breaks of the text just inserted in the document's style, within the same
+    /// undo step. Only that text changes.
+    pub fn restyle_inserted(&mut self) {
+        if self.ending == LineEnding::Lf || self.edit.is_composing() {
+            return;
+        }
+        let Some(last) = self.edit.last_edit() else {
+            return;
+        };
+        if last.new_rev != self.edit.content_revision() {
+            return;
+        }
+        let text = &self.edit.text;
+        let (start, end) = (last.at as usize, (last.at + last.inserted) as usize);
+        let inserted = &text[start..end];
+        let restyled = newline::normalize(inserted, self.ending);
+        if restyled != inserted {
+            let whole = [&text[..start], &restyled, &text[end..]].concat();
+            self.edit.amend_text(whole);
+        }
+    }
+
     /// Puts right the line breaks of a drop Rune has just made, which leaves the dropped text
     /// selected and without its `\r`s. Text moved or copied within the document gets its own
     /// bytes back, even in a file of mixed endings; text from elsewhere takes the document's
