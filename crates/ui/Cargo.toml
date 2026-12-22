@@ -11,6 +11,7 @@ nagira-markdown = { workspace = true }
 nagira-render = { workspace = true }
 notify = { workspace = true }
 rune = { workspace = true, features = ["native-file-dialog"] }
+tracing = { workspace = true }
 
 [features]
 # The headless timing harness (`nagira_ui::measure`) and the example that runs it.

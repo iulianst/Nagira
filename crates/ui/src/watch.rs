@@ -101,7 +101,7 @@ fn run(
                     changed_at = Some(Instant::now());
                 }
             }
-            Message::Os(Err(err)) => eprintln!("nagira: watching for changes failed: {err}"),
+            Message::Os(Err(err)) => tracing::warn!("watching for changes failed: {err}"),
         }
     }
 }
@@ -116,7 +116,7 @@ fn retarget(backend: &mut RecommendedWatcher, old: Option<&Path>, new: Option<&P
     if let Some(dir) = new.map(folder)
         && let Err(err) = backend.watch(dir, RecursiveMode::NonRecursive)
     {
-        eprintln!("nagira: cannot watch {}: {err}", dir.display());
+        tracing::warn!("cannot watch {}: {err}", dir.display());
     }
 }
 

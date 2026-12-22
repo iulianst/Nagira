@@ -248,6 +248,7 @@ impl State {
 
     /// Shows that `what` could not be done. A dialog that is open comes back afterwards.
     fn report(&mut self, what: Message, detail: &dyn std::fmt::Display) {
+        tracing::warn!("{}: {detail}", what.id());
         let then = match self.dialog.take() {
             Some(Dialog::Error(earlier)) => earlier.then,
             other => other.map(Box::new),
@@ -451,7 +452,7 @@ pub fn setup(s: &mut State, wake: Waker) {
             watch.target(s.shown_path());
             s.watch = Some(watch);
         }
-        Err(err) => eprintln!("nagira: cannot watch files for changes: {err}"),
+        Err(err) => tracing::warn!("cannot watch files for changes: {err}"),
     }
 }
 

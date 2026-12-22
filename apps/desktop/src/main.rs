@@ -6,24 +6,34 @@
 //! file dropped onto the window opens it, replacing the current document. The shown
 //! file reloads when it changes on disk. The files open last time reopen at start, and a file that
 //! is gone stays in the list, struck through. The file is written only when an edit is saved.
-
+// A release build on Windows opens its window alone, without a console beside it.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::Mutex;
 
 use nagira_ui::State;
 use rune::{App, AppSpec};
 
 /// The state `main` loads before `rune::run`; `init` hands it to the first frame.
-static STATE: OnceLock<State> = OnceLock::new();
+static STATE: Mutex<Option<State>> = Mutex::new(None);
 
-/// The app's state factory: reads what `main` loaded, or an empty document.
+/// The app's state factory: takes what `main` loaded, so the document is held once. An empty state
+/// when there is nothing to take.
 fn init() -> State {
-    STATE.get().cloned().unwrap_or_default()
+    STATE
+        .lock()
+        .ok()
+        .and_then(|mut state| state.take())
+        .unwrap_or_default()
 }
 
 fn main() {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_max_level(tracing_subscriber::filter::LevelFilter::WARN)
+        .init();
     let path = file_arg();
     let config = nagira_core::config_dir();
     let state = nagira_ui::startup(
@@ -32,7 +42,9 @@ fn main() {
         nagira_i18n::system_locale().as_deref(),
     );
     let title = nagira_ui::window_title(&state);
-    let _ = STATE.set(state);
+    if let Ok(mut slot) = STATE.lock() {
+        *slot = Some(state);
+    }
     App::new(AppSpec {
         setup: Some(nagira_ui::setup),
         poll: Some(nagira_ui::poll),
