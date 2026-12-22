@@ -98,6 +98,43 @@ impl Document {
         Ok(())
     }
 
+    /// Puts right the line breaks of a drop Rune has just made, which leaves the dropped text
+    /// selected and without its `\r`s. Text moved or copied within the document gets its own
+    /// bytes back, even in a file of mixed endings; text from elsewhere takes the document's
+    /// style. The drop stays one undo step.
+    pub fn repair_drop(&mut self) {
+        let (start, end) = self.edit.range();
+        if start == end {
+            return;
+        }
+        let dropped = self.edit.text[start..end].to_owned();
+        let after_len = self.edit.text.len();
+        // Undoing shows the text before the drop, with the dragged text selected.
+        self.edit.undo();
+        let source = self.edit.range();
+        let original = self.edit.text[source.0..source.1].to_owned();
+        let within = original.replace("\r\n", "\n") == dropped;
+        let moved = within && self.edit.text.len() == after_len + original.len() - dropped.len();
+        let restored = if within {
+            original
+        } else {
+            newline::normalize(&dropped, self.ending)
+        };
+        if restored == dropped {
+            self.edit.redo();
+            return;
+        }
+        self.edit.undo_group(|edit| {
+            if moved {
+                edit.set_selection(source.0, source.1);
+                edit.insert("");
+            }
+            edit.set_caret(start);
+            edit.insert(&restored);
+            edit.set_selection(start, start + restored.len());
+        });
+    }
+
     /// Inserts a line break at the caret, in the document's line-ending style, replacing the
     /// selection.
     pub fn insert_line_break(&mut self) {
@@ -151,6 +188,35 @@ mod tests {
         let mut doc = with_caret("a\r\nb", 1);
         doc.insert_text("x\ny\r\nz");
         assert_eq!(doc.text(), "ax\r\ny\r\nz\r\nb");
+    }
+
+    /// Moves or copies `from..to` to `dst` as Rune's drag does, then repairs it.
+    fn dragged(text: &str, (from, to): (usize, usize), dst: usize, copy: bool) -> Document {
+        let mut doc = Document::from_text(text, false);
+        doc.edit.set_selection(from, to);
+        assert!(doc.edit.drag_selection_to(dst, copy));
+        doc.repair_drop();
+        doc
+    }
+
+    #[test]
+    fn moved_lines_keep_their_own_endings_and_undo_in_one_step() {
+        let text = "a\r\nb\nc\r\n";
+        let mut doc = dragged(text, (0, 5), text.len(), false);
+        assert_eq!(doc.text(), "c\r\na\r\nb\n");
+        doc.edit.undo();
+        assert_eq!(doc.text(), text);
+        doc.edit.redo();
+        assert_eq!(doc.text(), "c\r\na\r\nb\n");
+    }
+
+    #[test]
+    fn lines_moved_up_and_copied_lines_keep_their_endings() {
+        assert_eq!(dragged("a\r\nb\r\n", (3, 6), 0, false).text(), "b\r\na\r\n");
+        assert_eq!(
+            dragged("a\r\nb\r\n", (0, 3), 6, true).text(),
+            "a\r\nb\r\na\r\n"
+        );
     }
 
     #[test]

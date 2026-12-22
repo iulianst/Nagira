@@ -90,8 +90,8 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
     Ctrl+E recent files). Edit (WYSIWYG) is listed but not built yet. The mode applies to every file.
   - Source Edit shows the file's Markdown text in a monospace editor. Typing, paste, selection and undo
     (Ctrl+Z) work as in a text field. Enter and paste use the document's own line ending (CRLF or LF), so
-    a file never gets mixed endings. Tab types a tab, and Shift+Tab moves the focus. Selected text can't be
-    dragged to move it, because the editor's drag drops the `\r` of a line break. The editor opens at
+    a file never gets mixed endings. Tab types a tab, and Shift+Tab moves the focus. Dragged and
+    dropped text keeps its line endings, and text dropped from another app takes the document's. The editor opens at
     the top, and a reload keeps the caret. Leaving Source Edit rebuilds the rendered view from the edited text.
   - Ctrl+S (Cmd+S on macOS) saves the shown file. The write keeps the BOM and line endings, goes through
     a new temporary file that is flushed to disk and renamed over the original, and keeps the file's permissions. A symbolic link stays a link and its target is

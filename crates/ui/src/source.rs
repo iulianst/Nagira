@@ -3,7 +3,9 @@
 //! as bare line feeds are turned off.
 
 use rune::tok;
-use rune::{ClipboardContent, El, Key, KeyEvent, KeyPlatform, Tx, edit_access_opt, text_input};
+use rune::{
+    ClipboardContent, El, InputCause, Key, KeyEvent, KeyPlatform, Tx, edit_access_opt, text_input,
+};
 
 use crate::document::Document;
 use crate::{State, code_font, selection_fill};
@@ -20,14 +22,12 @@ pub fn editor(doc: &Document, t: &tok::Theme, scale: f32) -> El {
         .return_inserts_newline(true)
         .reveal_caret_on_focus(true)
         .selection_color(selection_fill(t))
-        // Rune drops the `\r` of every line break in dragged text.
-        .drag_selection(false)
-        .accepts_text_drop(false)
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.doc.as_mut().map(|doc| &mut doc.edit)
         }))
         .on_input_key(enter_key)
         .on_input_paste(paste)
+        .on_input_change(repair_drop)
 }
 
 /// Enter inserts a line break in the document's style. Ctrl+Enter is left to the field, and an
@@ -41,6 +41,15 @@ fn enter_key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
     }
     doc.insert_line_break();
     true
+}
+
+/// Rune drops the `\r` of every line break in dropped text, so a drop is put right after it.
+fn repair_drop(s: &mut State, tx: &mut Tx) {
+    if tx.input_cause() == Some(InputCause::Drop)
+        && let Some(doc) = s.doc.as_mut()
+    {
+        doc.repair_drop();
+    }
 }
 
 /// Handles the keys Rune's field would not handle as this editor must, before the field sees

@@ -352,7 +352,7 @@ fn editor_rect(rt: &Runtime<State>) -> [f32; 4] {
 }
 
 #[test]
-fn dragging_a_selection_leaves_crlf_line_breaks_alone() {
+fn dragging_a_selection_moves_it_with_its_crlf_line_breaks() {
     let text = "first\r\nsecond\r\nthird\r\n";
     let path = scratch_file("drag", text.as_bytes());
     let mut rt = editing(&path, None);
@@ -373,6 +373,21 @@ fn dragging_a_selection_leaves_crlf_line_breaks_alone() {
     }
     rt.pointer_up(x + 12.0, y + h * 0.925);
     settle(&mut rt);
+    assert_eq!(text_of(&rt), "third\r\nfirst\r\nsecond\r\n");
+    rt.update(|s, _| s.doc.as_mut().expect("a document").edit.undo());
+    assert_eq!(text_of(&rt), text);
+}
+
+#[test]
+fn text_dropped_from_elsewhere_takes_the_documents_line_breaks() {
+    let text = "first\r\nsecond\r\n";
+    let path = scratch_file("drop", text.as_bytes());
+    let mut rt = editing(&path, None);
+    let [x, y, _, h] = editor_rect(&rt);
+    rt.drop_text("new\nline\r\n", Some((x + 1.0, y + h / 8.0)));
+    settle(&mut rt);
+    assert_eq!(text_of(&rt), format!("new\r\nline\r\n{text}"));
+    rt.update(|s, _| s.doc.as_mut().expect("a document").edit.undo());
     assert_eq!(text_of(&rt), text);
 }
 
