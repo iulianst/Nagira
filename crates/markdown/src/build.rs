@@ -21,7 +21,7 @@ pub(crate) enum Frame<'a> {
     /// An open inline container: emphasis, strong, strikethrough, link, image.
     InlineOpen {
         /// What the inline becomes once closed.
-        kind: InlineKind,
+        kind: OpenInline,
         /// Destination URL carried by the opening tag (link and image).
         payload: Option<Cow<'a, str>>,
         /// Inlines collected so far.
@@ -61,7 +61,7 @@ pub(crate) enum LeafKind<'a> {
 }
 
 /// What an open inline becomes.
-pub(crate) enum InlineKind {
+pub(crate) enum OpenInline {
     /// Emphasis.
     Emphasis,
     /// Strong.
@@ -162,27 +162,27 @@ pub(crate) fn start<'a>(tag: Tag<'a>, range: ByteRange, stack: &mut Vec<Frame<'a
             range,
         }),
         Tag::Emphasis => stack.push(Frame::InlineOpen {
-            kind: InlineKind::Emphasis,
+            kind: OpenInline::Emphasis,
             payload: None,
             inlines: Vec::new(),
         }),
         Tag::Strong => stack.push(Frame::InlineOpen {
-            kind: InlineKind::Strong,
+            kind: OpenInline::Strong,
             payload: None,
             inlines: Vec::new(),
         }),
         Tag::Strikethrough => stack.push(Frame::InlineOpen {
-            kind: InlineKind::Strikethrough,
+            kind: OpenInline::Strikethrough,
             payload: None,
             inlines: Vec::new(),
         }),
         Tag::Link { dest_url, .. } => stack.push(Frame::InlineOpen {
-            kind: InlineKind::Link,
+            kind: OpenInline::Link,
             payload: Some(dest_url),
             inlines: Vec::new(),
         }),
         Tag::Image { dest_url, .. } => stack.push(Frame::InlineOpen {
-            kind: InlineKind::Image,
+            kind: OpenInline::Image,
             payload: Some(dest_url),
             inlines: Vec::new(),
         }),
@@ -283,14 +283,14 @@ fn end_inline(range: ByteRange, stack: &mut Vec<Frame<'_>>) {
         return;
     };
     let inline = match kind {
-        InlineKind::Emphasis => Inline::Emphasis { inlines },
-        InlineKind::Strong => Inline::Strong { inlines },
-        InlineKind::Strikethrough => Inline::Strikethrough { inlines },
-        InlineKind::Link => Inline::Link {
+        OpenInline::Emphasis => Inline::Emphasis { inlines },
+        OpenInline::Strong => Inline::Strong { inlines },
+        OpenInline::Strikethrough => Inline::Strikethrough { inlines },
+        OpenInline::Link => Inline::Link {
             dest: payload.unwrap_or_default(),
             inlines,
         },
-        InlineKind::Image => Inline::Image {
+        OpenInline::Image => Inline::Image {
             dest: payload.unwrap_or_default(),
             alt: flatten_text(&inlines),
         },

@@ -29,7 +29,6 @@ pub struct Split {
 
 /// The link definitions of a document. They do not borrow its text, so they outlive an edit of it.
 #[derive(Clone, Debug, Default)]
-#[expect(dead_code, reason = "the inline ranges of a piece will read them")]
 pub struct Definitions(pub(crate) ReferenceDefinitions<'static>);
 
 /// A part of the document that is edited in one field.
@@ -47,6 +46,29 @@ pub struct Piece {
     pub levels: Vec<Level>,
     /// Where it is in the block it was cut from.
     pub place: Place,
+}
+
+impl Piece {
+    /// How many bytes of the line of `content` that starts at `at` belong to the quotes and items
+    /// around the piece, or are the indent that code loses. A tab that is only partly indent does
+    /// not count.
+    #[must_use]
+    pub fn line_prefix(&self, text: &str, at: usize) -> usize {
+        let line = line_start(text, at);
+        // On the line of a marker, the content starts after it.
+        let after_marker = line < at;
+        let mut walk = Walk::new(&text[line..line_end(text, at)]);
+        walk.levels(self.levels.iter().copied(), after_marker);
+        if after_marker && line + walk.bytes() != at {
+            return 0;
+        }
+        walk.indent(match self.kind {
+            PieceKind::Code(None) => CODE_INDENT,
+            PieceKind::Code(Some(fence)) => fence.indent.into(),
+            _ => 0,
+        });
+        line + walk.bytes() - at
+    }
 }
 
 /// What a piece is.

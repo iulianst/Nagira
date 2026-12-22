@@ -250,3 +250,25 @@ fn a_text_of_blank_lines_has_no_pieces() {
         assert_eq!(split(text).pieces, [], "{text:?}");
     }
 }
+
+/// The lines of the only piece of `text`, without their prefixes.
+fn unprefixed(text: &str) -> Vec<&str> {
+    let piece = only(text);
+    let mut at = piece.content.start as usize;
+    let mut lines = Vec::new();
+    while at < piece.content.end as usize {
+        let end = line_end(text, at);
+        lines.push(text[at + piece.line_prefix(text, at)..end].trim_end());
+        at = end;
+    }
+    lines
+}
+
+#[test]
+fn a_line_loses_its_markers_and_the_indent_of_code() {
+    assert_eq!(unprefixed("> - <div>\n>     x\n"), ["<div>", "  x"]);
+    assert_eq!(unprefixed("-      a\n       b\n"), [" a", " b"]);
+    assert_eq!(unprefixed(">   ```\n>    a\n> b\n"), [" a", "b"]);
+    // The quote takes one column of the tab and the code takes the others.
+    assert_eq!(unprefixed(">\t\ta\n"), ["\ta"]);
+}

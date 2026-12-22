@@ -224,9 +224,8 @@ a fence. The pieces of a cut block, with a line break between them, are the cont
 
 ```rust
 pub fn inlines(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<InlineRange>;
-pub fn line_prefix(line: &str, levels: &[Level]) -> Prefix;
+impl Piece { pub fn line_prefix(&self, text: &str, at: usize) -> usize; }  // bytes of the content line at `at`
 
-pub struct Prefix { pub len: usize, pub left: u8 }  // bytes, and the columns of its last tab that are text
 pub struct InlineRange { pub range: ByteRange, pub kind: InlineKind }  // the whole construct, outer before inner
 pub enum InlineKind {
     Text,
@@ -264,9 +263,10 @@ The builder in `build.rs` has a private `InlineKind`; it becomes `OpenInline`.
   inside code and HTML are left out. At least 2,000 cases of the nested generator run in CI.
 - [ ] `inlines` joins the lines of `content` without the prefix of each line after the first, parses them with
   `Parser::new_inline_with_refs`, and moves the ranges back. Other kinds give an empty list.
-- [ ] `line_prefix`, for a line after the first, takes up to three spaces, a `>` and one space for a quote, and
-  `width` columns for an item, with tab stops of four. It stops at the first level the line does not have. A
-  paragraph also loses the spaces after it.
+- [ ] `line_prefix` takes up to three spaces, a `>` and one space for a quote, and `width` columns for an item, with
+  tab stops of four. It stops at the first level the line does not have. Code also loses the indent of its fence,
+  or four columns. A first line that starts after its marker loses only that indent. A paragraph also loses the
+  spaces after the prefix.
 - [ ] Commit: `feat(markdown): give the byte ranges of a piece's inline content`
 
 ## Task 4: what a field shows

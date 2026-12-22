@@ -1,8 +1,9 @@
 //! Properties of parsing that hold for any text.
 
 use nagira_core::ByteRange;
-use nagira_markdown::{Block, PIECE_BYTES, PieceKind, parse, split};
+use nagira_markdown::{Block, InlineKind, PIECE_BYTES, Piece, PieceKind, inlines, parse, split};
 use proptest::prelude::*;
+use rune_markdown::{Event, Options, Parser, Tag, TagEnd};
 
 mod common;
 
@@ -81,6 +82,165 @@ fn check_pieces(text: &str) -> Result<(), String> {
     }
 }
 
+/// An inline construct as both ways of reading give it: what it is, with the text it shows, and its
+/// range. Text next to text is one, and only breaks say where they start without where they end.
+#[derive(Debug, PartialEq)]
+enum Seen {
+    Text(String),
+    Break(&'static str, u32),
+    Construct(String, ByteRange),
+}
+
+fn see_text(seen: &mut Vec<Seen>, text: &str) {
+    let text = text.replace('\0', "\u{fffd}");
+    if let Some(Seen::Text(last)) = seen.last_mut() {
+        last.push_str(&text);
+    } else {
+        seen.push(Seen::Text(text));
+    }
+}
+
+/// The inline constructs of a piece read alone.
+fn seen_alone(text: &str, piece: &Piece, definitions: &nagira_markdown::Definitions) -> Vec<Seen> {
+    let mut seen = Vec::new();
+    let mut inside = 0;
+    for inline in inlines(text, piece, definitions) {
+        let range = inline.range;
+        let name = match inline.kind {
+            InlineKind::Text => {
+                see_text(&mut seen, &text[range.start as usize..range.end as usize]);
+                continue;
+            }
+            InlineKind::Character(shown) => {
+                see_text(&mut seen, &shown);
+                continue;
+            }
+            // The breaks in code and HTML have no event of their own.
+            InlineKind::SoftBreak | InlineKind::HardBreak if range.start < inside => continue,
+            InlineKind::SoftBreak => {
+                seen.push(Seen::Break("soft", range.start));
+                continue;
+            }
+            InlineKind::HardBreak => {
+                seen.push(Seen::Break("hard", range.start));
+                continue;
+            }
+            InlineKind::Html | InlineKind::Code { .. } => {
+                inside = range.end;
+                "leaf".into()
+            }
+            InlineKind::Emphasis => "emphasis".into(),
+            InlineKind::Strong => "strong".into(),
+            InlineKind::Strikethrough => "strike".into(),
+            InlineKind::Link { dest } => format!("link {dest}"),
+            InlineKind::Image { alt } => format!("image {alt}"),
+        };
+        seen.push(Seen::Construct(name, range));
+    }
+    seen
+}
+
+/// The inline constructs of each piece as the whole document gives them.
+fn seen_whole(text: &str, pieces: &[Piece]) -> Vec<Vec<Seen>> {
+    // The parser knows no front matter.
+    let body = match pieces.first() {
+        Some(first) if matches!(first.kind, PieceKind::Code(Some(_))) => {
+            let front = text.starts_with("---") || text.starts_with("+++");
+            if front { first.range.end as usize } else { 0 }
+        }
+        _ => 0,
+    };
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let mut seen: Vec<Vec<Seen>> = pieces.iter().map(|_| Vec::new()).collect();
+    let (mut blocks, mut images) = (0, 0);
+    let mut image = (String::new(), ByteRange::default());
+    for (event, range) in Parser::new_ext(&text[body..], options).into_offset_iter() {
+        let range = ByteRange::new((range.start + body) as u32, (range.end + body) as u32);
+        let at = pieces.partition_point(|piece| piece.range.end <= range.start);
+        match &event {
+            Event::Start(Tag::CodeBlock(_) | Tag::HtmlBlock | Tag::Table(_)) => blocks += 1,
+            Event::End(TagEnd::CodeBlock | TagEnd::HtmlBlock | TagEnd::Table) => blocks -= 1,
+            _ => {}
+        }
+        if blocks > 0 {
+            continue;
+        }
+        if images > 0 {
+            match event {
+                Event::Start(Tag::Image { .. }) => images += 1,
+                Event::End(TagEnd::Image) => {
+                    images -= 1;
+                    if images == 0 {
+                        let name = format!("image {}", image.0);
+                        seen[at.min(pieces.len() - 1)].push(Seen::Construct(name, image.1));
+                    }
+                }
+                Event::Text(shown) | Event::Code(shown) | Event::InlineHtml(shown) => {
+                    image.0.push_str(&shown);
+                }
+                Event::SoftBreak => image.0.push(' '),
+                Event::HardBreak => image.0.push('\n'),
+                _ => {}
+            }
+            continue;
+        }
+        let name = match event {
+            Event::Text(shown) => {
+                see_text(&mut seen[at], &shown);
+                continue;
+            }
+            Event::SoftBreak => {
+                seen[at].push(Seen::Break("soft", range.start));
+                continue;
+            }
+            Event::HardBreak => {
+                seen[at].push(Seen::Break("hard", range.start));
+                continue;
+            }
+            Event::Start(Tag::Image { .. }) => {
+                images = 1;
+                image = (String::new(), range);
+                continue;
+            }
+            Event::Code(_) | Event::InlineHtml(_) => "leaf".into(),
+            Event::Start(Tag::Emphasis) => "emphasis".into(),
+            Event::Start(Tag::Strong) => "strong".into(),
+            Event::Start(Tag::Strikethrough) => "strike".into(),
+            Event::Start(Tag::Link { dest_url, .. }) => format!("link {dest_url}"),
+            _ => continue,
+        };
+        seen[at].push(Seen::Construct(name, range));
+    }
+    seen
+}
+
+/// Checks that each piece of `text` reads alone as it does in the document.
+fn check_inlines(text: &str) -> Result<(), String> {
+    let split = split(text);
+    let whole = seen_whole(text, &split.pieces);
+    for (piece, whole) in split.pieces.iter().zip(whole) {
+        // A paragraph over the limit has inline content, but does not show it.
+        if piece.kind == PieceKind::Source && text.len() > PIECE_BYTES {
+            continue;
+        }
+        let alone = seen_alone(text, piece, &split.definitions);
+        if alone != whole {
+            return Err(format!(
+                "{piece:?}\nalone {alone:?}\nwhole {whole:?}\nof {text:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_piece_of_every_file_reads_alone_as_in_the_document() {
+    for (name, text) in common::files() {
+        check_inlines(&text).unwrap_or_else(|problem| panic!("{name}: {problem:.2000}"));
+    }
+}
+
 #[test]
 fn the_pieces_of_every_file_cover_it() {
     for (name, text) in common::files() {
@@ -94,6 +254,16 @@ proptest! {
     #[test]
     fn the_pieces_of_a_nested_document_cover_it(text in common::nested()) {
         prop_assert_eq!(check_pieces(&text), Ok(()));
+    }
+
+    #[test]
+    fn a_piece_of_a_nested_document_reads_alone_as_in_it(text in common::nested()) {
+        prop_assert_eq!(check_inlines(&text), Ok(()));
+    }
+
+    #[test]
+    fn a_piece_of_any_text_reads_alone_as_in_it(text in markdown()) {
+        prop_assert_eq!(check_inlines(&text), Ok(()));
     }
 
     #[test]
