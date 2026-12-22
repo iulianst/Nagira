@@ -6,8 +6,9 @@
 use std::fmt::Display;
 use std::time::{Duration, Instant};
 
-use rune::{Env, Runtime};
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
+use crate::mode::Mode;
 use crate::{State, view};
 
 /// The size the document is laid out in, in points.
@@ -19,6 +20,7 @@ const STEADY_STEP: f32 = 60.0;
 const STEADY_FRAMES: usize = 60;
 const FLING_STEP: f32 = 5000.0;
 const FLING_FRAMES: usize = 30;
+const TYPED_LETTERS: usize = 60;
 const DOC_KEY: &str = "doc";
 
 /// Loads a document with `load`, then times the viewer on it. Prints the measures under `label`.
@@ -31,11 +33,7 @@ pub fn run<E: Display>(label: &str, load: impl FnOnce() -> Result<State, E>) -> 
     let state = load()?;
     let items = state.items.len();
     let load_time = started.elapsed();
-    let env = Env {
-        system_dark: false,
-        scale: 2.0,
-    };
-    let mut rt = Runtime::new(state, view, SIZE, env);
+    let mut rt = Runtime::new(state, view, SIZE, env());
     rt.frame(0.0);
     println!("document: {label} ({items} display items)");
     println!(
@@ -53,6 +51,78 @@ pub fn run<E: Display>(label: &str, load: impl FnOnce() -> Result<State, E>) -> 
         println!("peak memory: {:.1} MB", kb as f64 / 1024.0);
     }
     Ok(())
+}
+
+/// Loads a document with `load`, then times Edit mode on it. Prints the measures under `label`.
+///
+/// # Errors
+///
+/// Returns the error of `load`; nothing is printed then.
+pub fn run_edit<E: Display>(label: &str, load: impl FnOnce() -> Result<State, E>) -> Result<(), E> {
+    let mut state = load()?;
+    let started = Instant::now();
+    state.mode = Mode::Edit;
+    state.open_page();
+    let mut rt = Runtime::new(state, view, SIZE, env());
+    rt.frame(0.0);
+    println!("document in Edit mode: {label}");
+    println!(
+        "first frame incl. the split {:.1} ms",
+        ms(started.elapsed())
+    );
+    report("idle frames", &idle(&mut rt));
+    let steady = scroll(&mut rt, STEADY_STEP, STEADY_FRAMES);
+    report("steady scroll", &steady);
+    report("fling", &scroll(&mut rt, FLING_STEP, FLING_FRAMES));
+    let end = rt.state.doc.as_ref().map_or(0, |doc| doc.text().len());
+    put_caret(&mut rt, end / 2);
+    let letters: Vec<_> = (0..TYPED_LETTERS).map(|_| typed(&mut rt, "a")).collect();
+    report("a letter in the middle", &letters);
+    put_caret(&mut rt, 0);
+    for key in [Key::End, Key::Enter] {
+        press(&mut rt, key);
+    }
+    let ticks: Vec<_> = (0..3).map(|_| typed(&mut rt, "`")).collect();
+    if let Some(fence) = ticks.last() {
+        println!("a fence at the top: {:.2} ms", ms(*fence));
+    }
+    Ok(())
+}
+
+fn env() -> Env {
+    Env {
+        system_dark: false,
+        scale: 2.0,
+    }
+}
+
+/// Puts the caret in the block nearest to `caret`, with the block in view.
+fn put_caret(rt: &mut Runtime<State>, caret: usize) {
+    rt.update(move |s, tx| {
+        s.on_page(|page, doc| {
+            page.set_caret(doc.text(), caret as u32);
+            page.take_focus();
+        });
+        s.reveal_page_caret(tx);
+    });
+    for _ in 0..3 {
+        rt.frame(FRAME_SECONDS);
+    }
+}
+
+fn typed(rt: &mut Runtime<State>, text: &str) -> Duration {
+    press(rt, Key::Text(text.to_owned()))
+}
+
+/// The time from a key to the frame that shows what it did.
+fn press(rt: &mut Runtime<State>, key: Key) -> Duration {
+    let started = Instant::now();
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+    rt.frame(FRAME_SECONDS);
+    started.elapsed()
 }
 
 fn idle(rt: &mut Runtime<State>) -> Vec<Duration> {

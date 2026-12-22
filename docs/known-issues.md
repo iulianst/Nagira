@@ -223,3 +223,14 @@ Entry format:
   tried on a Linux machine.
 - **Reproduce:** run on Linux and press the mode button.
 - **Suggested fix:** draw the menus in the window with `App::on_popup_menu`.
+
+## 21. The text fields of the document have no name for a screen reader
+
+- **Where:** `crates/ui/src/source.rs` and `crates/ui/src/page/draw.rs` (Source Edit and Edit mode)
+- **Severity:** medium
+- **Found:** 2026-12-23
+- **Problem:** a screen reader reads the field without saying what it is. Debug builds of Rune print a warning
+  about it.
+- **Reproduce:** run a debug build, choose Source Edit and read what it prints.
+- **Suggested fix:** give the fields a label with a translated name. In Edit mode each block is a field, so the
+  label should not be read again for each one.

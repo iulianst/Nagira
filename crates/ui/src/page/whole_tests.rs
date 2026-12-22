@@ -5,8 +5,10 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::tests::{assert_focused, click_at, open_at, page, text};
 use crate::State;
-use crate::documents::nested;
-use crate::tests::helpers::settle;
+use crate::documents::{files, nested};
+use crate::mode::Mode;
+use crate::tests::helpers::{env, opened, settle};
+use crate::view;
 
 /// Something a person does.
 #[derive(Clone, Debug)]
@@ -48,7 +50,6 @@ fn act() -> impl Strategy<Value = Act> {
             .prop_map(|(key, shift)| Act::Press(key, shift)),
         3 => (prop::sample::select(moves.to_vec()), prop::bool::weighted(0.2))
             .prop_map(|(key, shift)| Act::Press(key, shift)),
-        // A task box is at the left of the text, and a click on it is an edit.
         1 => (290.0_f32..860.0, 90.0_f32..900.0).prop_map(|(x, y)| Act::Click(x, y)),
     ]
 }
@@ -91,8 +92,67 @@ proptest! {
             })?;
             assert_focused(&rt, &format!("{act:?} in {before:?}"));
             if act.moves() {
-                prop_assert_eq!(text(&rt), &before, "{:?}", act);
+                // A click can be on a task box, which it checks or clears.
+                let is_click = matches!(act, Act::Click(..));
+                let boxes = |text: &str| {
+                    if is_click {
+                        text.replace("[x]", "[ ]").replace("[X]", "[ ]")
+                    } else {
+                        text.to_owned()
+                    }
+                };
+                prop_assert_eq!(boxes(text(&rt)), boxes(&before), "{:?}", act);
             }
         }
     }
+}
+
+#[test]
+fn every_file_opened_and_written_is_the_same() {
+    let folder = std::env::temp_dir().join(format!("nagira-edit-mode-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    for (index, (name, _)) in files().iter().enumerate() {
+        let bytes = std::fs::read(name).expect("the file reads");
+        let path = folder.join(format!("{index}.md"));
+        std::fs::write(&path, &bytes).expect("the copy is written");
+        let mut state = opened(&path);
+        state.mode = Mode::Edit;
+        state.open_page();
+        let mut rt = Runtime::new(state, view, (900.0, 1400.0), env());
+        settle(&mut rt);
+        let end = Mods {
+            cmd: true,
+            ctrl: true,
+            ..Mods::default()
+        };
+        let mut keys = vec![(Key::Down, Mods::default()); 40];
+        keys.extend([
+            (Key::End, end),
+            (Key::Up, Mods::default()),
+            (Key::Home, end),
+        ]);
+        for (key, mods) in keys {
+            rt.key(KeyEvent { key, mods });
+            rt.frame(0.0);
+        }
+        // Without an edit nothing is written, and the test would pass whatever the page did.
+        let doc = rt.state.doc.as_mut().expect("the document");
+        assert!(!doc.is_dirty(), "{name} was edited");
+        doc.mark_stale();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(std::time::UNIX_EPOCH))
+            .expect("the time is set");
+        rt.update(crate::edits::save);
+        settle(&mut rt);
+        assert_eq!(std::fs::read(&path).expect("it reads"), bytes, "{name}");
+        let modified = std::fs::metadata(&path).and_then(|data| data.modified());
+        assert_ne!(
+            modified.expect("a time"),
+            std::time::UNIX_EPOCH,
+            "{name} was not written"
+        );
+    }
+    std::fs::remove_dir_all(&folder).expect("the folder goes");
 }

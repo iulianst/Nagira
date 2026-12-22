@@ -107,3 +107,24 @@ refreshes at 60 Hz. The phone was charging and short of free memory.
 | Slow drag (2 runs) | 17.3 to 28.0 ms | 35.2 to 35.9 ms | 40 to 44 |
 
 The app used no CPU time over 10 seconds left alone.
+
+## Edit mode (2026-12-23)
+
+Method: the same harness with `--edit` after the file. It opens the page, scrolls it as above, then types 60 letters in
+the middle of the document and a code fence at its top. A key is timed from the press to the end of the frame that
+shows it. Release build, the dev PC, `stress-20k.md`, three runs. The list is one block of 20,000 items, two runs.
+
+| Measure | `stress-20k.md` | List of 20,000 items | Budget |
+| --- | --- | --- | --- |
+| First frame, including the split | 24.6 to 25.4 ms | 22.5 to 23.0 ms | 500 ms |
+| Drawn idle frame, p50 / p95 | 0.16 / 0.37 ms | 0.23 / 0.47 to 0.51 ms | 1 ms |
+| Steady scroll, p50 / p95 | 0.78 / 0.99 to 1.01 ms | 0.93 / 0.99 to 1.00 ms | p95 8 ms |
+| Fling, p50 / p95 | 2.02 to 2.03 ms / 2.13 to 2.14 ms | 3.06 to 3.09 ms / 3.21 to 3.23 ms | not budgeted |
+| A letter in the middle, p50 / p95 | 1.36 to 1.38 ms / 1.81 to 1.82 ms | 15.8 to 16.0 ms / 17.6 to 17.8 ms | 16 ms |
+| A fence at the top | 2.80 to 2.84 ms | 17.1 to 18.1 ms | 16 ms |
+
+Only the long list is over the budget, because all of a block is split again for each edit. That is left for stage 6 of
+[the live-preview spec](specs/2026-12-22-live-preview-editing.md). Memory was not measured.
+
+Read mode did not change: load 15.7 to 15.8 ms, first frame 29.2 to 29.4 ms, steady scroll 0.41 to 0.42 ms at p50
+and 0.59 to 0.62 ms at p95.

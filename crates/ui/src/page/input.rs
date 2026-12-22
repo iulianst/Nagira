@@ -49,7 +49,7 @@ impl State {
     }
 
     /// Changes the page and the document together, if both are there.
-    pub(super) fn on_page<T>(
+    pub(crate) fn on_page<T>(
         &mut self,
         change: impl FnOnce(&mut Page, &mut Document) -> T,
     ) -> Option<T> {
