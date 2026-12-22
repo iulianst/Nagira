@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 21
+Next number: 22
 
 Entry format:
 
@@ -222,3 +222,16 @@ Entry format:
   tried on a Linux machine.
 - **Reproduce:** run on Linux and press the mode button.
 - **Suggested fix:** draw the menus in the window with `App::on_popup_menu`.
+
+## 21. Undo after a save can change a line ending in a file with mixed endings
+
+- **Where:** `crates/core/src/newline.rs`, `restore_breaks`, called from `Document::start_save` in
+  `crates/ui/src/document.rs`
+- **Severity:** medium
+- **Found:** 2026-12-22
+- **Problem:** a save compares the text with what was last saved, and gives a bare line feed that is not in
+  the saved text the file's main style. A line brought back by undo after a save looks like a new one, so its
+  own LF is written as CRLF. This breaks rule 6 of [round-trip-fidelity.md](round-trip-fidelity.md).
+- **Reproduce:** with `a\r\nb\nc\r\n`, delete the line `b`, save, undo, save. The file then holds
+  `a\r\nb\r\nc\r\n`. Checked by calling `restore_breaks` with these texts, not in the app.
+- **Suggested fix:** give every inserted break its style when the edit is made, and drop the repair on save.
