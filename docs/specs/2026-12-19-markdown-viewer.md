@@ -97,7 +97,8 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
     a new temporary file that is flushed to disk and renamed over the original, and keeps the file's
     permissions, owner and attributes. A file a new one cannot stand in for (other hard links, or an owner or
     attribute that cannot be passed on) is rewritten in place, with the temporary file kept until that
-    succeeds. A swap that fails is reported as a failed save, and nothing is overwritten. A symbolic link stays
+    succeeds. A line feed an edit added in place of the file's line ending takes that ending on save; the file's own
+    breaks stay. A swap that fails is reported as a failed save, and nothing is overwritten. A symbolic link stays
     a link and its target is written. A read-only file is not replaced. Saving is only
     ever done by Ctrl+S; the viewer never saves on its own.
   - The toolbar shows "Unsaved changes" while the text differs from the last saved text.

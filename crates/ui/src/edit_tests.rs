@@ -565,6 +565,20 @@ fn a_saved_path_spelled_another_way_is_the_same_file() {
 }
 
 #[test]
+fn a_bare_line_feed_from_any_edit_is_put_right_on_save() {
+    let path = scratch_file("on-save", b"one\r\ntwo\r\n");
+    let mut rt = editing(&path, Some(3));
+    // As an edit the editor does not restyle would leave it.
+    rt.update(|s, tx| {
+        s.doc.as_mut().expect("a document").edit.insert("\nand");
+        edits::save(s, tx);
+    });
+    assert_eq!(fs::read(&path).expect("reads"), b"one\r\nand\r\ntwo\r\n");
+    assert_eq!(text_of(&rt), "one\r\nand\r\ntwo\r\n");
+    assert!(!doc(&rt).is_dirty());
+}
+
+#[test]
 fn line_breaks_from_an_input_method_take_the_documents_style() {
     let path = scratch_file("ime", b"one\r\ntwo\r\n");
     let mut rt = editing(&path, Some(3));

@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
+similar = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

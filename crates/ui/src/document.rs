@@ -1,6 +1,8 @@
 //! The shown document as the editor holds it: its text, what the file holds as last saved, and the
 //! file's BOM and line-ending style, so a save writes the bytes back exactly.
 
+use std::borrow::Cow;
+
 use nagira_core::newline::{self, LineEnding};
 use rune::TextEdit;
 
@@ -127,6 +129,10 @@ impl Document {
     /// What to write now. The document is saving until [`Document::saved`] or
     /// [`Document::not_saved`].
     pub fn start_save(&mut self) -> Write {
+        // A line feed an edit slipped past the editor takes the file's style, on screen too.
+        if let Cow::Owned(text) = newline::restore_breaks(&self.saved, &self.edit.text) {
+            self.edit.amend_text(text);
+        }
         self.saving = Some(self.edit.text.clone());
         self.saves += 1;
         Write {

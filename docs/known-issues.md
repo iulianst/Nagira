@@ -127,20 +127,6 @@ Entry format:
   Application Support folder) and pass it in from the platform glue, instead of reading environment
   variables.
 
-## 11. Some system-made edits can still add a bare LF to a CRLF file
-
-- **Where:** `crates/ui/src/source.rs`, `repair_breaks`
-- **Severity:** low
-- **Found:** 2026-12-22
-- **Problem:** breaks typed, committed by an input method or made by a line-break command take the
-  document's style. Three kinds of edit do not: a replacement by accessibility or dictation services, a
-  macOS key binding that deletes and then breaks the line, and several insertions in one key binding,
-  where only the last is restyled. None has been tried.
-- **Reproduce:** in a CRLF file in Source Edit, have an accessibility service replace the selection with
-  two lines, and save.
-- **Suggested fix:** compare the text before and after such an edit, restyling only what it added; a
-  replacement of the whole field must not touch the breaks it kept.
-
 ## 13. A save can still lose an access list on macOS, or the owner on Windows
 
 - **Where:** `crates/platform/src/file.rs`, `carry_over` and `rename_over`
