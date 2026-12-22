@@ -30,6 +30,7 @@ pub struct State {
 }
 
 impl State {
+    #[must_use]
     pub fn new(source: &str) -> Self {
         let mut state = Self {
             edit: TextEdit::new(source).rich(),
@@ -82,6 +83,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
 }
 
 /// Adds the overlay's widgets to a field as line widgets: tables, images and rules sit in the text flow.
+#[must_use]
 pub fn add_widgets(mut field: El, overlay: &Overlay, t: &tok::Theme) -> El {
     for widget in &overlay.widgets {
         field = match widget {
@@ -139,6 +141,25 @@ mod tests {
         let state = State::new(source);
         assert_eq!(state.edit.text, source);
         assert_eq!(shown(&state), "A bold and em and code and link.\n");
+    }
+
+    #[test]
+    fn single_tildes_and_unclosed_fences_keep_their_content() {
+        for source in ["~ab~\n", "~é~\n"] {
+            let overlay = State::new(source).overlay;
+            let end = source.len() - 2;
+            assert!(
+                overlay.marks.iter().any(|m| m.start == 1 && m.end == end),
+                "{source:?}: {:?}",
+                overlay.marks
+            );
+        }
+        let open = State::new("```\nlet x = 1;");
+        assert!(
+            open.overlay.concealed.iter().all(|h| h.end <= 4),
+            "{:?}",
+            open.overlay.concealed
+        );
     }
 
     #[test]

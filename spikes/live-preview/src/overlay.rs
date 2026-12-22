@@ -39,6 +39,7 @@ const MARKER_GREY: (u8, u8, u8) = (138, 138, 138);
 
 /// Derives the overlay for `source`. Syntax that touches `reveal` (the caret or selection) stays
 /// visible, dimmed, so it can be edited.
+#[must_use]
 pub fn decorate(source: &str, reveal: Range<usize>) -> Overlay {
     let starts = line_starts(source);
     let blocks = vec![Block::Paragraph; starts.len()];
@@ -107,7 +108,12 @@ impl Decorator<'_> {
             Tag::Item => self.item(range),
             Tag::Emphasis => self.wrap(range, 1, Mark::Italic),
             Tag::Strong => self.wrap(range, 2, Mark::Bold),
-            Tag::Strikethrough => self.wrap(range, 2, Mark::Strike),
+            Tag::Strikethrough => {
+                // GFM strikes with one tilde or two.
+                let text = &self.source[range.clone()];
+                let tildes = text.len() - text.trim_start_matches('~').len();
+                self.wrap(range, tildes, Mark::Strike);
+            }
             Tag::Link { dest_url, .. } => self.link(range, &dest_url),
             Tag::Image { .. } => {
                 self.hide(&range, range.clone());
@@ -212,12 +218,14 @@ impl Decorator<'_> {
         let (first, last) = (*lines.start(), *lines.end());
         for line in lines {
             self.set_block(self.starts[line], Block::Code);
-            if fenced && (line == first || line == last) {
-                let end = self
-                    .starts
-                    .get(line + 1)
-                    .copied()
-                    .unwrap_or(self.source.len());
+            let end = self
+                .starts
+                .get(line + 1)
+                .copied()
+                .unwrap_or(self.source.len());
+            // An unclosed block ends in code, which stays in view.
+            let closing = line == last && is_fence(&self.source[self.starts[line]..end]);
+            if fenced && (line == first || closing) {
                 self.hide(&range, self.starts[line]..end);
             }
         }
@@ -344,4 +352,10 @@ fn marker_len(source: &str, at: usize) -> usize {
         end += 1;
     }
     end
+}
+
+/// Whether `line` is a code fence, inside any quote or list indentation.
+fn is_fence(line: &str) -> bool {
+    let line = line.trim_start_matches([' ', '\t', '>']);
+    line.starts_with("```") || line.starts_with("~~~")
 }

@@ -165,7 +165,7 @@ pub fn run() {
                 row.source
             ),
             Status::Failed(reason) => {
-                println!("failed  {reason}  [{}] {}", row.group, row.source)
+                println!("failed  {reason}  [{}] {}", row.group, row.source);
             }
             Status::Panicked => println!("PANIC   [{}] {}", row.group, row.source),
         }

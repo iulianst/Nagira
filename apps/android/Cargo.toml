@@ -21,3 +21,6 @@ rune = { workspace = true }
 nagira-markdown = { workspace = true, optional = true }
 nagira-render = { workspace = true, optional = true }
 nagira-ui = { workspace = true, optional = true }
+
+[lints]
+workspace = true

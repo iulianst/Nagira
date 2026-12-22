@@ -37,6 +37,7 @@ pub struct Doc {
 impl Doc {
     /// Splits `source` at the start of each top-level block. The blocks cover the whole source, so
     /// their texts joined are the source again.
+    #[must_use]
     pub fn new(source: &str) -> Self {
         let mut bounds = vec![0];
         bounds.extend(
@@ -57,6 +58,7 @@ impl Doc {
     }
 
     /// The document's text: every block's text, in order.
+    #[must_use]
     pub fn text(&self) -> String {
         self.blocks
             .iter()
@@ -72,11 +74,13 @@ impl Doc {
     }
 
     /// The top of the block at `index`, in points, from the top of the document.
+    #[must_use]
     pub fn top_of(&self, index: usize) -> f32 {
         self.heights().take(index).sum()
     }
 
     /// The index of the block that contains the document's point `y`, in points.
+    #[must_use]
     pub fn block_at(&self, y: f32) -> usize {
         let mut top = 0.0;
         for (index, height) in self.heights().enumerate() {
@@ -111,6 +115,7 @@ impl Doc {
 }
 
 /// A block's height before layout has measured it: its line count times [`LINE_HEIGHT`].
+#[must_use]
 pub fn estimated_height(text: &str) -> f32 {
     let lines = text.matches('\n').count().max(1);
     lines as f32 * LINE_HEIGHT
@@ -142,6 +147,7 @@ fn options() -> Options {
 
 /// Byte ranges of `needle` in the whole document. The search runs on the joined text, so a match
 /// can span two blocks.
+#[must_use]
 pub fn find(doc: &Doc, needle: &str) -> Vec<Range<usize>> {
     if needle.is_empty() {
         return Vec::new();
@@ -264,7 +270,7 @@ mod tests {
     fn find_reports_every_match_in_document_order() {
         let doc = Doc::new("ab\n\nab\n");
         assert_eq!(find(&doc, "ab"), vec![0..2, 4..6]);
-        assert!(find(&doc, "").is_empty());
+        assert_eq!(find(&doc, ""), [] as [std::ops::Range<usize>; 0]);
     }
 
     #[test]

@@ -11,3 +11,6 @@ tooling = ["rune/tooling"]
 [dependencies]
 rune = { workspace = true }
 rune-markdown = { workspace = true }
+
+[lints]
+workspace = true

@@ -12,3 +12,6 @@ tooling = ["rune/tooling"]
 live-preview-spike = { path = "../live-preview" }
 rune = { workspace = true }
 rune-markdown = { workspace = true }
+
+[lints]
+workspace = true
