@@ -1,13 +1,15 @@
 //! Unsaved edits to the shown document: saving them, the prompts asked before they are left behind,
 //! and a file that changes on disk under them.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use nagira_i18n::Message;
 use rune::{Chord, KeyEvent, QuitResponse, Tx};
 
 use crate::dialog::{Answer, Dialog, Next, Prompt};
 use crate::document::Document;
+use crate::files::{Purpose, request_load};
+use crate::io::{Job, Saved};
 use crate::{Loaded, State, run_next};
 
 /// The key that saves the shown document.
@@ -18,61 +20,126 @@ pub fn is_save_key(ev: &KeyEvent, tx: &Tx) -> bool {
     Chord::parse(SAVE_CHORD).is_ok_and(|chord| chord.matches_tx(ev, tx))
 }
 
-/// Saves the shown document's edits to its file, and reports whether they are saved. The file is
-/// not written over when it changed on disk: the Changed prompt asks first.
-pub fn save(s: &mut State) -> bool {
+/// Saves the shown document's edits to its file. The file is not written over when it changed on
+/// disk: the Changed prompt asks first. With a save under way, another follows it.
+pub fn save(s: &mut State, tx: &mut Tx) {
     let Some(path) = s.shown_path().map(Path::to_path_buf) else {
-        return false;
+        return;
     };
     let Some(doc) = s.doc.as_ref() else {
-        return false;
+        return;
     };
-    if !doc.is_dirty() {
-        return true;
+    if doc.is_saving() {
+        s.after_save.again = Some(doc.text().to_owned());
+    } else if doc.is_dirty() {
+        write(s, tx, path, false);
+    } else {
+        leave_after_save(s, tx);
     }
-    if doc.changed_on_disk(&path) {
-        s.dialog = Some(Dialog::Prompt(Prompt::Changed(None)));
-        return false;
-    }
-    write(s, &path)
 }
 
-/// Writes the document to `path` as it is, whatever the file on disk holds. A failure is shown
-/// and the edits are kept.
-fn write(s: &mut State, path: &Path) -> bool {
+/// Asks for the document to be written to `path`.
+fn write(s: &mut State, tx: &mut Tx, path: PathBuf, overwrite: bool) {
     let Some(doc) = s.doc.as_mut() else {
-        return false;
+        return;
     };
-    match doc.save_to(path) {
-        Ok(()) => true,
-        Err(err) => {
+    let write = doc.start_save();
+    s.submit(
+        tx,
+        Job::Save {
+            path,
+            write,
+            overwrite,
+        },
+    );
+}
+
+/// What was asked for while a save was under way, and happens when it ends.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct AfterSave {
+    /// The leave that waits for the edits to be written.
+    leave: Option<Next>,
+    /// The text when another save was asked for, which follows the one under way.
+    again: Option<String>,
+}
+
+/// The end of a save, as the worker reports it.
+#[derive(Debug)]
+pub(crate) struct SaveEnd {
+    pub(crate) path: PathBuf,
+    /// The text it was to write.
+    pub(crate) text: String,
+    pub(crate) number: u64,
+    pub(crate) overwrite: bool,
+    pub(crate) outcome: Saved,
+}
+
+/// Takes the end of a save. A failure is shown and the edits are kept. The leave waiting for the
+/// save goes ahead once everything is written.
+pub(crate) fn saved(s: &mut State, tx: &mut Tx, end: SaveEnd) {
+    let SaveEnd {
+        path,
+        text,
+        number,
+        overwrite,
+        outcome,
+    } = end;
+    let shown = s.shown_path() == Some(path.as_path());
+    let Some(doc) = s
+        .doc
+        .as_mut()
+        .filter(|doc| shown && doc.is_latest_save(number))
+    else {
+        // The document was left while it was written, or a later save supersedes this one.
+        if let Saved::Failed(err) = outcome {
             s.report(Message::SaveFailed, &err);
-            false
         }
-    }
-}
-
-/// Replaces the shown document with the file's current text, dropping its unsaved edits, and
-/// reports whether it did. A failure is shown and the edits are kept.
-fn reload(s: &mut State) -> bool {
-    let Some(path) = s.shown_path().map(Path::to_path_buf) else {
-        return false;
+        return;
     };
-    match crate::load_file(&path) {
-        Ok(loaded) => {
-            s.reload_shown(loaded);
-            true
+    match outcome {
+        Saved::Written => {
+            doc.saved(text);
+            if s.after_save.again.take().is_some() {
+                save(s, tx);
+            } else {
+                leave_after_save(s, tx);
+            }
         }
-        Err(err) => {
-            s.report(Message::OpenFailed, &err);
-            false
+        Saved::Changed => {
+            doc.not_saved();
+            let next = std::mem::take(&mut s.after_save)
+                .leave
+                .or_else(|| waiting_leave(s.dialog.clone()));
+            raise(s, Prompt::Changed(next));
+        }
+        Saved::Failed(err) => {
+            doc.not_saved();
+            let next = std::mem::take(&mut s.after_save).leave;
+            s.report(Message::SaveFailed, &err);
+            if overwrite {
+                raise(s, Prompt::Changed(next));
+            } else if let Some(next) = next {
+                raise(s, Prompt::Unsaved(next));
+            }
         }
     }
 }
 
-/// Puts `prompt` back up after the save or reload it asked for failed: behind the failures'
-/// dialogs, or on its own.
-fn keep_prompt(s: &mut State, prompt: Prompt) {
+/// Does the leave that waited for a save, asking again if there are new edits.
+fn leave_after_save(s: &mut State, tx: &mut Tx) {
+    if let Some(next) = s.after_save.leave.take() {
+        leave_or_run(s, tx, next);
+    }
+}
+
+/// Whether the saves asked for write every edit, so a leave only has to wait for them.
+fn is_saving_all(s: &State) -> bool {
+    let queued = s.after_save.again.as_deref();
+    s.doc.as_ref().is_some_and(|doc| doc.will_write_all(queued))
+}
+
+/// Puts `prompt` up, below any failure being shown and in place of anything else.
+pub(crate) fn raise(s: &mut State, prompt: Prompt) {
     place_under(&mut s.dialog, Dialog::Prompt(prompt));
 }
 
@@ -90,31 +157,39 @@ pub fn leaves_edits(s: &State, next: &Next) -> bool {
     }
 }
 
-/// Does `next` now, unless it would leave unsaved edits behind; then the Unsaved prompt asks first.
+/// Does `next` now, unless it would leave unsaved edits behind. Edits being saved are waited for;
+/// for others the Unsaved prompt asks first.
 pub fn leave_or_run(s: &mut State, tx: &mut Tx, next: Next) {
-    if leaves_edits(s, &next) {
-        s.dialog = Some(Dialog::Prompt(Prompt::Unsaved(next)));
-    } else {
+    // A quit that is waiting stands: nothing that arrives or is clicked meanwhile replaces it.
+    let quitting = s.after_save.leave == Some(Next::Quit)
+        || waiting_leave(s.dialog.clone()) == Some(Next::Quit);
+    if quitting && next != Next::Quit {
+        return;
+    }
+    // The newest leave is the one meant.
+    s.after_save.leave = None;
+    if !leaves_edits(s, &next) {
         run_next(s, tx, next);
+    } else if is_saving_all(s) {
+        s.after_save.leave = Some(next);
+    } else {
+        raise(s, Prompt::Unsaved(next));
     }
 }
 
-/// Carries out the answer to the open prompt. The prompt closes, unless the answer leaves it open:
-/// a save or reload that fails keeps the prompt up, and a save that finds the file changed opens
-/// the Changed prompt, which remembers what was to happen next.
+/// Carries out the answer to the open prompt. The prompt closes. A save or reload that fails puts
+/// it back up, and a save that finds the file changed opens the Changed prompt, which remembers
+/// what was to happen next.
 pub fn answer(s: &mut State, tx: &mut Tx, answer: Answer) {
     match s.dialog.take() {
+        // The answer decides what happens next, in place of anything that was waiting.
         Some(Dialog::Prompt(Prompt::Unsaved(next))) => match answer {
             Answer::Save => {
-                if save(s) {
-                    run_next(s, tx, next);
-                } else if let Some(Dialog::Prompt(Prompt::Changed(waiting))) = &mut s.dialog {
-                    *waiting = Some(next);
-                } else {
-                    keep_prompt(s, Prompt::Unsaved(next));
-                }
+                s.after_save.leave = Some(next);
+                save(s, tx);
             }
             Answer::Discard => {
+                s.after_save = AfterSave::default();
                 // The edits stay until what replaces them has loaded, so a failed open keeps
                 // them. Quitting loads nothing, and would ask again.
                 if next == Next::Quit {
@@ -122,24 +197,43 @@ pub fn answer(s: &mut State, tx: &mut Tx, answer: Answer) {
                 }
                 run_next(s, tx, next);
             }
-            _ => {}
+            _ => s.after_save = AfterSave::default(),
         },
         Some(Dialog::Prompt(Prompt::Changed(next))) => {
-            let done = match answer {
-                Answer::Overwrite => match s.shown_path().map(Path::to_path_buf) {
-                    Some(path) => write(s, &path),
-                    None => false,
-                },
-                Answer::Reload => reload(s),
-                _ => return,
+            s.after_save = AfterSave::default();
+            let Some(path) = s.shown_path().map(Path::to_path_buf) else {
+                return;
             };
-            match next {
-                Some(next) if done => run_next(s, tx, next),
-                next if !done => keep_prompt(s, Prompt::Changed(next)),
+            match answer {
+                Answer::Overwrite => {
+                    s.after_save.leave = next;
+                    write(s, tx, path, true);
+                }
+                Answer::Reload => request_load(s, tx, path, Purpose::Reload(next)),
                 _ => {}
             }
         }
         other => s.dialog = other,
+    }
+}
+
+/// Takes the prompts about the shown document out of the dialogs, once another replaces it.
+/// Returns the leave that was waiting in them.
+pub(crate) fn drop_prompts(s: &mut State) -> Option<Next> {
+    let next = waiting_leave(s.dialog.clone());
+    s.dialog = s.dialog.take().and_then(without_prompts);
+    next
+}
+
+fn without_prompts(dialog: Dialog) -> Option<Dialog> {
+    match dialog {
+        Dialog::Prompt(_) => None,
+        Dialog::Error(mut failure) => {
+            let then = failure.then.take().and_then(|then| without_prompts(*then));
+            failure.then = then.map(Box::new);
+            Some(Dialog::Error(failure))
+        }
+        Dialog::Settings => Some(Dialog::Settings),
     }
 }
 
@@ -174,8 +268,8 @@ pub fn apply_disk(s: &mut State, loaded: Loaded) -> bool {
         Some(doc) if doc.holds(&loaded.text, loaded.has_bom) => doc.clear_stale(),
         Some(doc) if doc.is_dirty() => {
             doc.mark_stale();
-            let next = waiting_leave(s.dialog.take());
-            s.dialog = Some(Dialog::Prompt(Prompt::Changed(next)));
+            let next = waiting_leave(s.dialog.clone());
+            raise(s, Prompt::Changed(next));
             true
         }
         _ => {
@@ -186,11 +280,17 @@ pub fn apply_disk(s: &mut State, loaded: Loaded) -> bool {
 }
 
 /// Asks before the app quits while the shown document has unsaved edits. Quitting waits for the
-/// answer, which quits the app or keeps it open.
+/// answer, which quits the app or keeps it open, or for the save that is writing them. Asked again
+/// during that save, it offers the answer.
 pub fn quit_request(s: &mut State, _tx: &mut Tx) -> QuitResponse {
     let response = quit_response(s);
-    if response == QuitResponse::Defer {
-        s.dialog = Some(Dialog::Prompt(Prompt::Unsaved(Next::Quit)));
+    if response != QuitResponse::Defer {
+        s.io.flush();
+    } else if is_saving_all(s) && s.after_save.leave != Some(Next::Quit) {
+        s.after_save.leave = Some(Next::Quit);
+    } else {
+        // Asked a second time, a save that does not end is not a reason to stay.
+        raise(s, Prompt::Unsaved(Next::Quit));
     }
     response
 }

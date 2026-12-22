@@ -3,10 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use crate::changes::watch_shown;
-use crate::dialog::{Dialog, Failure, Next};
+use crate::dialog::{Dialog, Failure, Next, Prompt};
 use crate::document::Document;
-use crate::edits;
-use crate::{OPEN_FILES_FILE, PATHS, State, window_title};
+use crate::edits::{self, AfterSave};
+use crate::io::{Job, LoadFailure};
+use crate::{OPEN_FILES_FILE, State, window_title};
 use nagira_core::open_files::{self, OpenFile};
 use nagira_core::{CoreError, Source};
 use nagira_i18n::Message;
@@ -81,6 +82,8 @@ impl State {
 
     /// Makes `loaded` the shown document, with its display items.
     pub(crate) fn show_loaded(&mut self, loaded: Loaded) {
+        // What waited for the replaced document's save no longer applies.
+        self.after_save = AfterSave::default();
         self.doc = Some(Document::from_text(&loaded.text, loaded.has_bom));
         self.items = loaded.items;
         self.items_revision += 1;
@@ -110,8 +113,9 @@ impl State {
         }
     }
 
-    /// Makes `files[index]` the shown document if it can be read, and reports whether it was. A
-    /// file that is gone is marked missing; the shown document stays as it was.
+    /// Makes `files[index]` the shown document if it can be read, and reports whether it was, for
+    /// startup, before there is a window to keep responsive. A file that is gone is marked
+    /// missing; the shown document stays as it was.
     pub(crate) fn show_index(&mut self, index: usize) -> bool {
         let Some(path) = self.files.get(index).map(|listed| listed.file.path.clone()) else {
             return false;
@@ -147,9 +151,8 @@ impl State {
             .iter()
             .map(|listed| listed.file.clone())
             .collect();
-        if let Err(err) = open_files::save(&dir.join(OPEN_FILES_FILE), &files, PATHS) {
-            self.report(Message::OwnFilesFailed, &err);
-        }
+        let path = dir.join(OPEN_FILES_FILE);
+        self.store(Job::List { path, files });
     }
 }
 
@@ -181,11 +184,17 @@ pub(crate) fn load_file(path: &Path) -> Result<Loaded, CoreError> {
     })
 }
 
+/// Opens the file the user picked at `path`, under the one name it is listed by.
+fn resolve_then_open(s: &mut State, tx: &mut Tx, path: PathBuf) {
+    let number = supersede(s);
+    s.submit(tx, Job::Resolve { path, number });
+}
+
 /// Opens the first file dropped on the window: it joins the list and is shown. A failed load
 /// keeps the current document and title. The dropped file is only ever read.
 pub(crate) fn drop_open(s: &mut State, files: &[PathBuf], tx: &mut rune::Tx) {
     if let Some(path) = files.first() {
-        edits::leave_or_run(s, tx, Next::Open(open_files::resolve(path)));
+        resolve_then_open(s, tx, path.clone());
     }
 }
 
@@ -196,7 +205,7 @@ pub(crate) fn open_file_dialog(s: &mut State, tx: &mut Tx) {
         ..Default::default()
     };
     tx.open_file(options, |s: &mut State, result, tx| match result {
-        Ok(Some(path)) => edits::leave_or_run(s, tx, Next::Open(open_files::resolve(&path))),
+        Ok(Some(path)) => resolve_then_open(s, tx, path),
         Ok(None) => {}
         Err(err) => s.report(Message::OpenFailed, &err),
     });
@@ -216,31 +225,153 @@ pub(crate) fn run_next(s: &mut State, tx: &mut Tx, next: Next) {
             }
         }
         Next::Open(path) => open_path(s, tx, path),
-        Next::Quit => tx.quit(),
+        Next::Quit => {
+            // Quitting from here does not pass through the quit request, which flushes too.
+            s.io.flush();
+            tx.quit();
+        }
     }
 }
 
-/// Adds `path` to the list, or activates it when it is already listed, and shows it. A failed load
-/// leaves the list and the shown document untouched.
-pub(crate) fn open_path(s: &mut State, tx: &mut Tx, path: PathBuf) {
-    if s.files.iter().any(|listed| listed.file.path == path) {
-        let index = s.join(path);
-        show_file(s, tx, index);
+/// The document being read.
+#[derive(Clone, Debug)]
+pub(crate) struct Pending {
+    number: u64,
+    path: PathBuf,
+    /// Whether it reads the shown file again, which choosing that file does not cancel.
+    reload: bool,
+}
+
+/// Makes what was asked for before out of date, and returns the number of what is asked for now.
+fn supersede(s: &mut State) -> u64 {
+    s.load_number += 1;
+    s.loading = s.loading.take().filter(|pending| pending.reload);
+    s.load_number
+}
+
+/// Why a document is read.
+#[derive(Debug)]
+pub(crate) enum Purpose {
+    /// To list it, if it is not listed, and show it.
+    Show,
+    /// To read the shown file again, then do the leave that waits for that, if any.
+    Reload(Option<Next>),
+}
+
+/// A document asked for and not yet read.
+#[derive(Debug)]
+pub(crate) struct LoadRequest {
+    pub(crate) path: PathBuf,
+    /// Which request this is. Only the latest is applied.
+    number: u64,
+    /// The text on screen when it was asked for, edits included: those the user chose to drop.
+    replaced: Option<String>,
+    purpose: Purpose,
+}
+
+/// Asks for the document at `path`. It supersedes any load still under way.
+pub(crate) fn request_load(s: &mut State, tx: &mut Tx, path: PathBuf, purpose: Purpose) {
+    let number = supersede(s);
+    s.loading = Some(Pending {
+        number,
+        path: path.clone(),
+        reload: matches!(purpose, Purpose::Reload(_)),
+    });
+    let request = LoadRequest {
+        path,
+        number,
+        replaced: s.doc.as_ref().map(|doc| doc.text().to_owned()),
+        purpose,
+    };
+    s.submit(tx, Job::Load(request));
+}
+
+/// Takes a document that was read, unless a later request or a close has superseded it. Edits made
+/// while it was read are not dropped: the user is asked again.
+pub(crate) fn loaded(
+    s: &mut State,
+    tx: &mut Tx,
+    request: LoadRequest,
+    result: Result<Loaded, LoadFailure>,
+) {
+    if s.loading.as_ref().map(|pending| pending.number) != Some(request.number) {
         return;
     }
-    match load_file(&path) {
+    s.loading = None;
+    let edited = s
+        .doc
+        .as_ref()
+        .is_some_and(|doc| doc.is_dirty() && request.replaced.as_deref() != Some(doc.text()));
+    let LoadRequest { path, purpose, .. } = request;
+    match purpose {
+        Purpose::Reload(next) => reloaded(s, tx, &path, next, edited, result),
+        Purpose::Show => match result {
+            // Asks about the edits, or waits for the save that is writing them.
+            Ok(_) if edited && s.shown_path() != Some(path.as_path()) => {
+                edits::leave_or_run(s, tx, Next::Open(path));
+            }
+            Ok(loaded) => show_opened(s, tx, path, loaded),
+            Err(failure) => match s.index_of(&path) {
+                Some(index) if failure.gone => s.files[index].missing = true,
+                _ => s.report(Message::OpenFailed, &failure.error),
+            },
+        },
+    }
+}
+
+/// Puts the file read again in place of the shown one, and does the leave that waited for it. A
+/// failure is shown and the edits are kept.
+fn reloaded(
+    s: &mut State,
+    tx: &mut Tx,
+    path: &Path,
+    next: Option<Next>,
+    edited: bool,
+    result: Result<Loaded, LoadFailure>,
+) {
+    if s.shown_path() != Some(path) {
+        return;
+    }
+    match result {
+        Ok(_) if edited => edits::raise(s, Prompt::Changed(next)),
         Ok(loaded) => {
-            let index = s.join(path);
-            s.show_loaded(loaded);
-            s.active = Some(index);
-            s.mark_opened(index);
-            watch_shown(s);
-            // Rune keeps the scroll offset when the items change; a newly shown document starts
-            // at its top, as one opened from the command line does.
-            tx.scroll_to_y("doc", 0.0);
-            tx.set_title(window_title(s));
+            s.reload_shown(loaded);
+            if let Some(next) = next {
+                edits::leave_or_run(s, tx, next);
+            }
         }
-        Err(err) => s.report(Message::OpenFailed, &err),
+        Err(failure) => {
+            s.report(Message::OpenFailed, &failure.error);
+            edits::raise(s, Prompt::Changed(next));
+        }
+    }
+}
+
+/// Lists `path`, if it is not listed, and shows it as the document, scrolled to its top.
+fn show_opened(s: &mut State, tx: &mut Tx, path: PathBuf, loaded: Loaded) {
+    let index = s.join(path);
+    s.files[index].missing = false;
+    // A prompt about the replaced document would now name this one.
+    let waiting = edits::drop_prompts(s);
+    s.show_loaded(loaded);
+    s.active = Some(index);
+    s.mark_opened(index);
+    watch_shown(s);
+    // Rune keeps the scroll offset when the items change; a newly shown document starts at its
+    // top, as one opened from the command line does.
+    tx.scroll_to_y("doc", 0.0);
+    tx.set_title(window_title(s));
+    if waiting == Some(Next::Quit) {
+        edits::leave_or_run(s, tx, Next::Quit);
+    }
+}
+
+/// Shows the file at `path`, listing it when it is not listed. A failed load leaves the list and
+/// the shown document untouched.
+pub(crate) fn open_path(s: &mut State, tx: &mut Tx, path: PathBuf) {
+    match s.index_of(&path) {
+        Some(index) => show_file(s, tx, index),
+        None => request_load(s, tx, path, Purpose::Show),
     }
 }
 
@@ -252,18 +383,17 @@ pub(crate) fn leave_listed(s: &mut State, tx: &mut Tx, index: usize, next: fn(Pa
     }
 }
 
-/// Shows `files[index]` as the document, scrolled to its top, and names the window. The file that
-/// is shown already keeps its unsaved edits, so it is not read again.
+/// Shows `files[index]` as the document. The file that is shown already keeps its unsaved edits,
+/// so it is not read again.
 pub(crate) fn show_file(s: &mut State, tx: &mut Tx, index: usize) {
     if s.active == Some(index) && s.doc.is_some() {
+        supersede(s);
         tx.scroll_to_y("doc", 0.0);
         return;
     }
-    if s.show_index(index) {
-        s.mark_opened(index);
-        watch_shown(s);
-        tx.scroll_to_y("doc", 0.0);
-        tx.set_title(window_title(s));
+    if let Some(listed) = s.files.get(index) {
+        let path = listed.file.path.clone();
+        request_load(s, tx, path, Purpose::Show);
     }
 }
 
@@ -274,26 +404,20 @@ pub(crate) fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
         return;
     }
     let was_active = s.active == Some(index);
-    s.files.remove(index);
+    let closed = s.files.remove(index).file.path;
+    // A file being loaded to be shown is what the user chose last: no neighbour stands in for it.
+    s.loading = s.loading.take().filter(|pending| pending.path != closed);
+    let chosen = s.loading.as_ref().is_some_and(|pending| !pending.reload);
     s.save_open_files();
-    if s.files.is_empty() {
-        s.active = None;
-        watch_shown(s);
-        s.doc = None;
-        s.items.clear();
-        tx.set_title(window_title(s));
-        tx.scroll_to_y("doc", 0.0);
-        return;
-    }
     if was_active {
         s.active = None;
-        let next = index.min(s.files.len() - 1);
-        show_file(s, tx, next);
-        if s.active.is_none() {
-            s.doc = None;
-            s.items.clear();
-            watch_shown(s);
-            tx.set_title(window_title(s));
+        s.doc = None;
+        s.items.clear();
+        watch_shown(s);
+        tx.set_title(window_title(s));
+        tx.scroll_to_y("doc", 0.0);
+        if !chosen && !s.files.is_empty() {
+            show_file(s, tx, index.min(s.files.len() - 1));
         }
     } else if let Some(a) = s.active {
         // Closing a file before the shown one shifts its index left; later ones are unchanged.

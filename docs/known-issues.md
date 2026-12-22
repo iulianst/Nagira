@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 12
+Next number: 13
 
 Entry format:
 
@@ -99,22 +99,20 @@ Entry format:
 - **Suggested fix:** pick another chord for Edit (WYSIWYG) when that mode is built, or leave it on the
   menu only on macOS.
 
-## 7. File reads, writes and parsing run on the UI thread
+## 7. Some parsing, startup reads and file checks run on the UI thread
 
-- **Where:** `crates/ui/src/files.rs` (`load_file`, also the reload on change) and `crates/ui/src/edits.rs`
-  (`save`, `reload`); parsing in `crates/render`
+- **Where:** `crates/ui/src/lib.rs` (`startup`, `set_mode`), `crates/ui/src/files.rs` (`State::restore`)
 - **Severity:** medium
 - **Found:** 2026-12-21
-- **Problem:** opening, reloading and saving a file, and parsing it when leaving Source Edit, all run on
-  the UI thread. On a 20,000-line file in a release build, opening takes about 25 ms, switching to Source
-  Edit about 30 ms, a save about 2 ms, and the first Read frame about 250 ms. The first frame is the
-  cost that virtualized scrolling (M2) is meant to remove; the others grow with file size. Since 2026-12-22 every write is synced to disk, the open-file
-  list and the settings included. On a local Windows disk a save measured about 1 ms for 200 bytes and
-  for 1 MB (release build, median of 50); network and roaming folders are not measured and can stall the
-  window for longer.
-- **Reproduce:** open a file of 20,000 lines or more, and switch between modes or save.
-- **Suggested fix:** move file I/O and parsing to a worker thread and apply the result on the UI thread,
-  with the M2 virtualization for the first-frame cost.
+- **Problem:** documents are read, parsed and written on a worker thread, but these are not: the reads at
+  startup, which happen before the window opens and so delay it; parsing the text when leaving Source
+  Edit, about 30 ms for 20,000 lines in a release build; and the first Read frame, about 250 ms at that
+  size, which virtualized scrolling (M2) is meant to remove. One worker does the jobs in order, so a
+  network folder that stops answering holds back the saves and loads behind it.
+- **Reproduce:** open a file of 20,000 lines or more and leave Source Edit, or start with the file list on
+  a slow network folder.
+- **Suggested fix:** parse on the worker when leaving Source Edit, and open the window before reading the
+  files at startup.
 
 ## 8. Settings and open files are not saved on Android and iOS
 
@@ -161,3 +159,13 @@ Entry format:
 - **Suggested fix:** repair inserted bare LFs after input of those causes, as `Document::repair_drop` does
   after a drop.
 
+## 12. A panic on the file worker would stop all file work
+
+- **Where:** `crates/ui/src/io.rs`, `Io::spawn`
+- **Severity:** low
+- **Found:** 2026-12-22
+- **Problem:** nothing catches a panic in a job. The worker would end, the job and those queued behind it
+  would give no result, and a document being saved would stay "saving", so Ctrl+S would write nothing
+  until another file is opened. No input that panics is known.
+- **Reproduce:** none known; it needs a panic in loading, parsing or saving.
+- **Suggested fix:** catch the panic for each job and report it as that job's failure.

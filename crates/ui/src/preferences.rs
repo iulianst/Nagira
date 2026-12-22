@@ -2,10 +2,11 @@
 
 use std::sync::Arc;
 
+use crate::io::Job;
 use crate::language;
 use crate::{SETTINGS_FILE, State, window_title};
-use nagira_core::settings::{self, Accent, ThemeMode};
-use nagira_i18n::{Localizer, Message};
+use nagira_core::settings::{Accent, ThemeMode};
+use nagira_i18n::Localizer;
 use rune::Tx;
 use rune::tok::{self};
 
@@ -47,9 +48,11 @@ pub(crate) fn save_settings(s: &mut State) {
     if s.keep_settings_file {
         return;
     }
-    if let Err(err) = settings::save(&dir.join(SETTINGS_FILE), &s.settings) {
-        s.report(Message::OwnFilesFailed, &err);
-    }
+    let job = Job::Settings {
+        path: dir.join(SETTINGS_FILE),
+        settings: s.settings.clone(),
+    };
+    s.store(job);
 }
 
 /// Whether the window draws its dark theme: the chosen mode, or the system's setting for auto.

@@ -1,11 +1,21 @@
 //! The shown document as the editor holds it: its text, what the file holds as last saved, and the
 //! file's BOM and line-ending style, so a save writes the bytes back exactly.
 
-use std::path::Path;
-
 use nagira_core::newline::{self, LineEnding};
-use nagira_core::{CoreError, Source, save};
 use rune::TextEdit;
+
+/// What a save writes, and what it expects the file to hold.
+#[derive(Debug)]
+pub struct Write {
+    /// The text to write, without the BOM.
+    pub text: String,
+    /// Whether to write a BOM before it.
+    pub has_bom: bool,
+    /// The text the file held when it was last loaded or saved.
+    pub expected: String,
+    /// Which of the document's saves this is. Only the latest one's end counts.
+    pub number: u64,
+}
 
 /// An open document. The editor's text is `edit.text`; `saved` is the text the file holds as last
 /// loaded or saved. The two differ while there are unsaved edits.
@@ -21,6 +31,10 @@ pub struct Document {
     /// Whether the file was seen to differ from `saved` while there were edits. Until a save or a
     /// reload, the document counts as unsaved even with every edit undone.
     stale: bool,
+    /// The text of the save asked for last, until it ends.
+    saving: Option<String>,
+    /// How many saves have been asked for.
+    saves: u64,
     /// The style of the file's line breaks: a new break takes it.
     ending: LineEnding,
 }
@@ -35,6 +49,8 @@ impl Document {
             saved: text.to_owned(),
             has_bom,
             stale: false,
+            saving: None,
+            saves: 0,
             ending: newline::dominant(text),
         }
     }
@@ -63,9 +79,15 @@ impl Document {
         &self.edit.text
     }
 
-    /// Whether the text has edits the file does not hold.
+    /// Whether the text has edits the file does not hold, or is about to lose to a save under way:
+    /// one that writes other text than this.
     pub fn is_dirty(&self) -> bool {
-        self.stale || self.edit.text != self.saved
+        self.stale
+            || self.edit.text != self.saved
+            || self
+                .saving
+                .as_ref()
+                .is_some_and(|text| *text != self.edit.text)
     }
 
     /// Records that the file on disk no longer holds what this document last saw.
@@ -79,26 +101,52 @@ impl Document {
         std::mem::take(&mut self.stale)
     }
 
-    /// Whether the file holding `text` (with or without a BOM) is the one this document last saw.
+    /// Whether the file holding `text` (with or without a BOM) is the one this document last saw,
+    /// or the one it is writing now.
     pub fn holds(&self, text: &str, has_bom: bool) -> bool {
-        self.saved == text && self.has_bom == has_bom
+        self.has_bom == has_bom && (self.saved == text || self.saving.as_deref() == Some(text))
     }
 
-    /// Whether the file at `path` is no longer the one this document last saw. A file that is gone
-    /// counts as unchanged, since a save recreates it; one that can't be read counts as changed.
-    pub fn changed_on_disk(&self, path: &Path) -> bool {
-        match Source::load(path) {
-            Ok(source) => !self.holds(source.text(), source.has_bom()),
-            Err(_) => path.exists(),
+    /// Whether a save is under way.
+    pub fn is_saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
+    /// Whether the saves asked for end with the file holding the text as it is now. `queued` is the
+    /// text a save that follows the one under way was asked for with.
+    pub fn will_write_all(&self, queued: Option<&str>) -> bool {
+        let last = queued.or(self.saving.as_deref());
+        !self.stale && self.saving.is_some() && last == Some(self.edit.text.as_str())
+    }
+
+    /// Whether the save numbered `number` is the one under way.
+    pub fn is_latest_save(&self, number: u64) -> bool {
+        self.saving.is_some() && self.saves == number
+    }
+
+    /// What to write now. The document is saving until [`Document::saved`] or
+    /// [`Document::not_saved`].
+    pub fn start_save(&mut self) -> Write {
+        self.saving = Some(self.edit.text.clone());
+        self.saves += 1;
+        Write {
+            number: self.saves,
+            text: self.edit.text.clone(),
+            has_bom: self.has_bom,
+            expected: self.saved.clone(),
         }
     }
 
-    /// Writes the text to `path` and records it as saved.
-    pub fn save_to(&mut self, path: &Path) -> Result<(), CoreError> {
-        save::write(path, self.has_bom, &self.edit.text)?;
-        self.saved.clone_from(&self.edit.text);
+    /// Records that the file now holds `text`.
+    pub fn saved(&mut self, text: String) {
+        self.saving = None;
+        self.saved = text;
         self.stale = false;
-        Ok(())
+    }
+
+    /// Records that the save ended without writing.
+    pub fn not_saved(&mut self) {
+        self.saving = None;
     }
 
     /// Puts right the line breaks of a drop Rune has just made, which leaves the dropped text
@@ -154,7 +202,9 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nagira_core::Source;
     use std::fs;
+    use std::path::Path;
     use std::path::PathBuf;
 
     fn scratch(name: &str, bytes: &[u8]) -> PathBuf {
@@ -249,6 +299,13 @@ mod tests {
         assert!(!doc.is_dirty());
     }
 
+    /// Saves as the worker does.
+    fn save_to(doc: &mut Document, path: &Path) {
+        let write = doc.start_save();
+        nagira_core::save::write(path, write.has_bom, &write.text).expect("saves");
+        doc.saved(write.text);
+    }
+
     #[test]
     fn a_document_is_dirty_until_its_text_is_saved() {
         let path = scratch("dirty", b"a");
@@ -256,7 +313,7 @@ mod tests {
         doc.edit.set_caret(1);
         doc.insert_text("b");
         assert!(doc.is_dirty());
-        doc.save_to(&path).expect("saves");
+        save_to(&mut doc, &path);
         assert!(!doc.is_dirty());
     }
 
@@ -270,7 +327,7 @@ mod tests {
         let path = scratch("identical", &bytes);
         let source = Source::load(&path).expect("loads");
         let mut doc = Document::from_text(source.text(), source.has_bom());
-        doc.save_to(&path).expect("saves");
+        save_to(&mut doc, &path);
         assert_eq!(fs::read(&path).expect("reads"), bytes);
     }
 
@@ -285,22 +342,8 @@ mod tests {
         doc.insert_text("again");
         doc.edit.undo();
         doc.edit.undo();
-        doc.save_to(&path).expect("saves");
+        save_to(&mut doc, &path);
         assert_eq!(fs::read(&path).expect("reads"), bytes);
-    }
-
-    #[test]
-    fn a_file_changed_on_disk_is_seen_and_a_missing_one_is_not() {
-        let path = scratch("disk", b"first");
-        let doc = Document::from_text("first", false);
-        assert!(!doc.changed_on_disk(&path));
-        fs::write(&path, "second").expect("write");
-        assert!(doc.changed_on_disk(&path));
-        fs::remove_file(&path).expect("remove");
-        assert!(
-            !doc.changed_on_disk(&path),
-            "a gone file is recreated by a save"
-        );
     }
 }
 

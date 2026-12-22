@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::State;
 use crate::edits;
 use crate::files::{Loaded, load_file};
+use crate::io::{self, Io};
 use crate::watch::Watch;
 use nagira_i18n::Message;
 use rune::{Tx, Waker};
@@ -20,9 +21,14 @@ pub(crate) enum Change {
     Gone(PathBuf),
 }
 
-/// Starts watching the shown file. The app calls this once, at startup, with its waker. When the
+/// Starts the file worker and the watch on the shown file. The app calls this once, at startup,
+/// with its waker. When the
 /// file changes, the watcher thread reads and parses it, and wakes the app so [`poll`] applies it.
 pub fn setup(s: &mut State, wake: Waker) {
+    match Io::spawn(s.done.clone(), wake.clone()) {
+        Ok(io) => s.io = io,
+        Err(err) => tracing::warn!("file work stays on the UI thread: {err}"),
+    }
     let changes = s.changes.clone();
     let watch = Watch::spawn(move |path| {
         let change = match load_file(path) {
@@ -50,9 +56,11 @@ pub fn setup(s: &mut State, wake: Waker) {
     }
 }
 
-/// Applies a change the watcher thread has seen. Runs on the UI thread at each app poll.
-pub fn poll(s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
-    apply_pending(s)
+/// Applies what the file worker and the watcher thread have found. Runs on the UI thread at each
+/// app poll. The worker goes first: the watcher may be reporting a write it made.
+pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
+    let arrived = io::apply_arrived(s, tx);
+    apply_pending(s) || arrived
 }
 
 /// Takes the pending change, if any, and applies it. A file that was read again is shown when it

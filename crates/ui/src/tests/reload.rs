@@ -6,6 +6,8 @@ use nagira_core::open_files::OpenFile;
 use rune::Runtime;
 use rune::Waker;
 use std::fs;
+use std::sync::mpsc;
+use std::time::Duration;
 
 #[test]
 fn a_saved_file_is_shown_again() {
@@ -26,11 +28,23 @@ fn the_watch_follows_the_shown_file() {
     fs::copy(second(), &second_file).expect("copy the second file");
     let mut rt = Runtime::new(opened(&first), view, (900.0, 600.0), env());
     rt.frame(0.0);
-    let wake: Waker = Arc::new(|| {});
+    let (woken, wakes) = mpsc::channel();
+    let wake: Waker = Arc::new(move || {
+        let _ = woken.send(());
+    });
     setup(&mut rt.state, wake);
     rt.drop_files(vec![second_file.clone()], Some((400.0, 300.0)));
+    rt.frame(0.0);
+    // The path is resolved and the file read on the worker, which wakes the app after each.
+    while rt.state.active != Some(1) {
+        wakes
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the dropped file is shown");
+        rt.update(|s, tx| {
+            poll(s, 0.0, tx);
+        });
+    }
     settle(&mut rt);
-    assert_eq!(rt.state.active, Some(1));
     save_until_shown(&mut rt.state, &second_file);
     assert_eq!(
         rt.state.items.len(),

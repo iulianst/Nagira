@@ -488,8 +488,8 @@ fn undoing_every_edit_does_not_hide_that_the_file_changed() {
         s.doc.as_mut().expect("a document").edit.undo();
     });
     assert!(doc(&rt).is_dirty());
-    rt.update(|s, _| {
-        edits::save(s);
+    rt.update(|s, tx| {
+        edits::save(s, tx);
     });
     assert_eq!(rt.state.dialog, Some(Dialog::Prompt(Prompt::Changed(None))));
 }

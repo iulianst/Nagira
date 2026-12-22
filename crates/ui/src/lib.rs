@@ -16,6 +16,7 @@ mod dialog;
 mod document;
 mod edits;
 mod files;
+mod io;
 mod language;
 #[cfg(feature = "measure")]
 pub mod measure;
@@ -33,7 +34,9 @@ use std::sync::{Arc, Mutex};
 use changes::Change;
 use dialog::Dialog;
 use document::Document;
-use files::{Listed, Loaded, file_name, load_file, run_next};
+use edits::AfterSave;
+use files::{Listed, Loaded, Pending, file_name, load_file, run_next};
+use io::{Inbox, Io};
 use mode::Mode;
 use nagira_core::open_files::{self, PathBytes};
 use nagira_core::settings::{self, Settings};
@@ -117,6 +120,16 @@ pub struct State {
     keep_settings_file: bool,
     /// Set when the saved file list could not be read, so it is not written over.
     keep_list_file: bool,
+    /// Where file work is done. A worker thread once [`setup`] has started it.
+    io: Io,
+    /// What the file worker has found, waiting for the UI thread to apply it.
+    done: Inbox,
+    /// The document being read, if one is.
+    loading: Option<Pending>,
+    /// How many documents have been asked for, to tell the latest request apart.
+    load_number: u64,
+    /// What happens when the save under way ends.
+    after_save: AfterSave,
 }
 
 impl Default for State {
@@ -146,6 +159,11 @@ impl Default for State {
             system_tag: None,
             keep_settings_file: false,
             keep_list_file: false,
+            io: Io::default(),
+            done: Inbox::default(),
+            loading: None,
+            load_number: 0,
+            after_save: AfterSave::default(),
         }
     }
 }
@@ -272,7 +290,7 @@ pub fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if edits::is_save_key(ev, tx) {
-        edits::save(s);
+        edits::save(s, tx);
         return true;
     }
     match mode::from_key(ev, tx) {
@@ -289,3 +307,6 @@ mod tests;
 
 #[cfg(test)]
 mod edit_tests;
+
+#[cfg(test)]
+mod io_tests;
