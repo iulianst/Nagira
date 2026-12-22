@@ -1,51 +1,50 @@
 # Nagira
 
-A fast, responsive Markdown viewer and editor. It targets Windows, Linux, macOS, Android and iOS, from one Rust
-codebase.
+[![CI](https://github.com/iulianst/Nagira/actions/workflows/ci.yml/badge.svg)](https://github.com/iulianst/Nagira/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-The file on disk is the only source of truth. Opening a file and saving it without edits gives back the same bytes,
-and an edit changes only the bytes it has to. Nothing is normalized: line endings, the byte-order mark, list markers,
-fence styles and table padding stay as you wrote them. See [round-trip fidelity](docs/round-trip-fidelity.md).
+A fast Markdown viewer and editor that leaves your files the way you wrote them. Written in Rust, for Windows, Linux,
+macOS, Android and iOS from one codebase.
 
-> **Status:** early development, not released. The desktop viewer works. Editing and the mobile apps are next.
-> See the [roadmap](docs/plans/2026-12-19-development-roadmap.md).
+Many Markdown editors reformat a file when they save it. Nagira does not. Opening a file and saving it unchanged gives
+back the same bytes, and an edit changes only what it has to: line endings, the byte-order mark, list markers, fence
+styles and table padding stay as they were. See [round-trip fidelity](docs/round-trip-fidelity.md).
 
-## What works today
+> **Early development, not released.** The desktop viewer and source editing work. Live-preview editing and the mobile
+> apps are not there yet. Keep a backup or version control for files you care about.
 
-- Opens a `.md` file from the command line, from a file dialog, or by dropping it on the window.
-- Renders headings, paragraphs, emphasis, strikethrough, inline code, links, nested and ordered lists, block quotes
-  (indented, without a bar yet), fenced code blocks, horizontal rules and GFM tables with alignment. Task-list items
-  show their text; the checkboxes are not drawn yet. Images show their alt text.
-- Zooms text with Ctrl+wheel (or a trackpad pinch), keeping the text at the center of the view in place. Scrolls large
-  documents smoothly: only the visible part is laid out.
-- Keeps a list of open files in a left panel and reopens them at the next start. A file that is gone stays in
-  the list, struck through.
-- Reloads the shown file when it changes on disk. If there are unsaved edits, it asks whether to overwrite the
-  file, reload it and drop the edits, or cancel.
-- **Source Edit** mode, chosen in the document's toolbar, shows and edits the Markdown text. Ctrl+S saves it with
-  the file's own bytes.
-- Light and dark theme, following the system, with a choice of accent colour.
-- Interface languages: English (United States), English (United Kingdom), Español (España) and Français (France).
-  The language follows the system, or you pick one in the settings.
+## Features
 
-Not yet: images as pictures, math, diagrams, find and replace, spellcheck, task-list checkboxes, and WYSIWYG editing
-(the Edit mode is listed but greyed out). The mobile apps are spikes, not the viewer.
+- Opens a `.md` file from the command line, a file dialog, or by dropping it on the window.
+- Renders headings, emphasis, strikethrough, inline code, links, lists, task-list checkboxes, block quotes, fenced
+  code blocks, horizontal rules and GFM tables with alignment.
+- Stays smooth on large documents: only the visible part is laid out. Zoom with Ctrl+wheel or a trackpad pinch.
+- **Source Edit** mode shows and edits the Markdown text. Ctrl+S saves it.
+- Saves safely: a new file is written and then swapped in, keeping the permissions and attributes of the old one.
+- Reloads a file that changes on disk, and asks first if you have unsaved edits.
+- Keeps your open files in a side panel and reopens them at the next start.
+- Light and dark themes that follow the system, with a choice of accent colour.
+- English (US and UK), Spanish and French.
+
+Planned: live-preview editing, images, math, diagrams, find and replace, spellcheck, and version history with
+device-to-device sync. See the [roadmap](docs/plans/2026-12-19-development-roadmap.md).
 
 ## Platforms
 
 | Platform | State |
 | --- | --- |
-| Windows 11 | Desktop app built, tested and timed on the dev PC. |
-| Linux (Ubuntu 24.04, WSL2) | Desktop app builds, and its tests pass. Not yet run by hand. The Rune spike ran in a window. |
-| macOS | Not yet built or run. The CI job will check it on its first run. |
-| Android | The Rune spike (a window and a tap counter) runs on the emulator. The viewer's timings run there too, with `--features measure`. The viewer has no Android shell yet. |
-| iOS | Not started. The UI crate is checked for the iOS target. |
+| Windows 11 | The desktop app is built, tested and timed here. |
+| Linux (Ubuntu 24.04 under WSL2) | The desktop app builds. Not yet used by hand. |
+| macOS | Not yet run. |
+| Android | Only an early prototype (a window and a tap counter). |
+| iOS | Not started. The shared UI code is checked for the target. |
 
-## Building and running
+## Getting started
 
-You need the Rust toolchain. [rustup](https://rustup.rs) installs the version in `rust-toolchain.toml` the first time
-you build. On Windows, the MSVC build tools (C++ workload) are required. On Linux, install the packages the CI
-installs:
+There are no downloads yet, so you build from source.
+
+You need [rustup](https://rustup.rs), which installs the toolchain named in `rust-toolchain.toml` on the first build.
+On Windows you also need the MSVC build tools (the C++ workload). On Debian or Ubuntu, install:
 
 ```sh
 sudo apt-get install -y mesa-vulkan-drivers libvulkan1 libxkbcommon-dev libwayland-dev mold pkg-config build-essential \
@@ -53,83 +52,74 @@ sudo apt-get install -y mesa-vulkan-drivers libvulkan1 libxkbcommon-dev libwayla
   libxi-dev libxinerama-dev libgl1-mesa-dev
 ```
 
-Run the viewer on a file:
+Then:
 
 ```sh
-cargo run -p nagira-desktop -- path/to/file.md
+git clone https://github.com/iulianst/Nagira.git
+cd Nagira
+cargo run --release -p nagira-desktop -- path/to/file.md
 ```
 
-For a fast build, use `cargo build --release -p nagira-desktop`. The release profile uses link-time optimization and
-strips symbols. On Windows the executable links the C runtime statically, so it needs no Visual C++ runtime installed.
-
-The app keeps its settings and open-file list in your configuration folder: `%APPDATA%\Nagira` on Windows,
+Settings and the list of open files are kept in `%APPDATA%\Nagira` on Windows,
 `~/Library/Application Support/Nagira` on macOS, and `$XDG_CONFIG_HOME/Nagira` (or `~/.config/Nagira`) on Linux.
 
-## Testing and checks
+## Development
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo deny check
+cargo deny check          # needs cargo-deny
 ```
 
-The round-trip corpus in `tests/fixtures/roundtrip` (line endings, byte-order marks, Markdown syntax, malformed
-input and a real document) must open and save back to its own bytes; the tests check that and that every file
-renders without a panic. The 20,000-line stress document in `tests/fixtures/stress` is the performance fixture.
-
-Timings of the viewer on that document, with the method and the budgets, are in [docs/performance.md](docs/performance.md).
+The round-trip corpus in `tests/fixtures/roundtrip` must open and save back to its own bytes. The 20,000-line document
+in `tests/fixtures/stress` is the performance fixture; timings and budgets are in [docs/performance.md](docs/performance.md).
 
 ```sh
 cargo run --release -p nagira-ui --example measure --features measure
 ```
 
-CI runs these checks on Windows, Ubuntu and macOS, plus the Android and iOS builds. The workflow is in
-[.github/workflows/ci.yml](.github/workflows/ci.yml).
-
-## Building the Android spike
-
-The Android spike needs the Android SDK and NDK (27.2.12479018), a JDK, `kotlinc` on the path, and the Rune CLI
-from the pinned Rune commit:
+The Android prototype also needs the Android SDK and NDK (27.2.12479018), a JDK, `kotlinc` on the path, and the Rune
+CLI:
 
 ```sh
 cargo install --locked --git https://github.com/anomalyco/rune --rev 8a0a7bd74a68ae85f100450e9be3883fde8e5bce rune-cli
 rune android build -p nagira-android --abi arm64-v8a
 ```
 
-Add `--features measure` to print the viewer's timings to logcat when the app starts.
-
-## Repository layout
+### Layout
 
 | Path | What it is |
 | --- | --- |
-| `crates/core` | Byte-exact loading and saving, BOM and line-ending detection, settings and the open-file list. No UI. |
+| `crates/core` | Byte-exact loading and saving, line endings, settings and the open-file list. |
 | `crates/markdown` | Parses Markdown into a block tree keyed by source byte ranges. |
-| `crates/render` | Turns the block tree into display items: styled rows, code blocks and tables. No UI. |
-| `crates/ui` | The viewer and editor on the Rune UI framework, the file dialog and file watching. |
-| `crates/i18n` | The interface catalogs (Fluent) and the language picker's list. |
-| `crates/platform` | Placeholder for the mobile document picker. |
-| `apps/desktop` | The desktop binary. |
-| `apps/android` | The Android spike. |
-| `apps/ios` | Placeholder for the iOS project. |
-| `spikes/` | Throwaway prototypes from the early risk checks. Not shipped. |
-| `tests/fixtures` | The round-trip corpus, the stress document and Markdown test files. |
-| `docs/` | Architecture, stack decision, coding rules, specs, plans, measurements and known issues. |
+| `crates/render` | Turns the block tree into display items. |
+| `crates/ui` | The viewer and editor, the file dialog and file watching. |
+| `crates/i18n` | Interface translations. |
+| `crates/platform` | What differs between operating systems. |
+| `apps/` | The desktop app, the Android prototype and a placeholder for iOS. |
+| `spikes/` | Throwaway experiments, not shipped. |
+| `tests/fixtures` | Test documents. |
+| `docs/` | Design, rules, specs, plans and known issues. |
 
 ## Documentation
 
-- [Architecture](docs/architecture.md) and the [stack decision](docs/stack-decision.md), with the reasons for each choice.
-- [Coding rules](docs/coding-rules.md): how code, tests, commits and documentation are written here.
-- [Round-trip fidelity](docs/round-trip-fidelity.md): the rules every editing feature has to keep.
-- [Roadmap](docs/plans/2026-12-19-development-roadmap.md), with the specs and plans in `docs/specs/` and `docs/plans/`.
-- [Performance](docs/performance.md) and [known issues](docs/known-issues.md).
+- [Architecture](docs/architecture.md) and the [stack decision](docs/stack-decision.md)
+- [Coding rules](docs/coding-rules.md)
+- [Round-trip fidelity](docs/round-trip-fidelity.md)
+- [Roadmap](docs/plans/2026-12-19-development-roadmap.md)
+- [Performance](docs/performance.md) and [known issues](docs/known-issues.md)
 
-## Technology
+## Contributing
 
-- [Rune](https://github.com/anomalyco/rune) for the user interface and the rendering, pinned to one commit.
-- [rune-markdown](https://github.com/anomalyco/rune) for parsing, with byte offsets into the source.
-- Fluent for translations, `notify` for file watching, and `sys-locale` for the system language.
+Bug reports and pull requests are welcome. A file that Nagira changes when it should not is the most serious kind of
+bug: please attach a small example. Before a pull request, read the [coding rules](docs/coding-rules.md), add a test,
+and run the checks above.
 
 ## License
 
-Nagira is released under the MIT license. The crates declare it in `Cargo.toml`.
+Nagira is released under the [MIT license](LICENSE).
+
+The user interface is built on [Rune](https://github.com/anomalyco/rune) (MIT). A built app also contains the Inter and
+IBM Plex Mono fonts (SIL Open Font License 1.1) and cursor images from Chromium (BSD-3-Clause), which keep their own
+licenses. Anyone distributing builds has to include those notices and the notices of the Rust dependencies.
