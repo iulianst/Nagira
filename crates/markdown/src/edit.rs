@@ -4,8 +4,13 @@
 //! A rule takes the text and a place, and gives one replacement of a byte range. It never exchanges
 //! `*` and `_` and never adds a backslash: see the fidelity rule in `docs/round-trip-fidelity.md`.
 
+mod enter;
+mod join;
+mod levels;
+mod lists;
 mod marks;
 mod paragraph;
+mod rows;
 mod shown;
 
 use nagira_core::newline::LineEnding;
@@ -14,6 +19,10 @@ use nagira_core::{ByteRange, Replacement};
 use crate::pieces::{Piece, PieceKind, Split, line_end, line_start, trim_break};
 use paragraph::Paragraph;
 
+pub use enter::{enter, hard_break};
+pub use join::{backspace_at_start, delete_at_end};
+pub use lists::{indent, unindent};
+pub use rows::{backspace_on_row, delete_on_row, enter_on_row};
 #[doc(hidden)]
 pub use shown::{IMAGE, MarkKind, Marks, Reading, Shown, read};
 
@@ -86,8 +95,8 @@ impl Formats {
     }
 }
 
-impl Spot<'_> {
-    fn piece(&self) -> &Piece {
+impl<'a> Spot<'a> {
+    fn piece(&self) -> &'a Piece {
         &self.split.pieces[self.piece]
     }
 }
@@ -117,7 +126,20 @@ pub fn insert(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option<
 pub fn delete(at: Spot<'_>, range: ByteRange, kept: &Kept) -> Edited {
     let piece = at.piece();
     if is_in_words(piece, range) && !range.is_empty() {
-        return Paragraph::new(at).delete(range, kept);
+        let paragraph = Paragraph::new(at);
+        let edited = paragraph.delete(range, kept);
+        let above = at.line_above_empty();
+        if above.is_empty() || !paragraph.is_all_in(range) {
+            return edited;
+        }
+        let (start, made) = (at.block_start(), &edited.made);
+        let own = &at.text[start..made.range.start as usize];
+        let new = [&above, own, &made.text].concat();
+        let caret = above.len() + edited.caret as usize - start;
+        return Edited {
+            kept: edited.kept,
+            ..at.changed(start..made.range.end as usize, &new, caret)
+        };
     }
     let end = range.end as usize;
     let mut range = range;
@@ -190,8 +212,13 @@ fn is_in_words(piece: &Piece, range: ByteRange) -> bool {
 
 /// Puts text in the document as it is. A line break takes the prefix of the containers with it.
 fn insert_plain(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Edited {
-    let removed = if range.is_empty() {
+    let content = at.piece().content;
+    let has_no_line = range == content && at.has_no_line();
+    let removed = if has_no_line {
         range
+    } else if range.is_empty() {
+        let place = at.after_prefix(range.start as usize) as u32;
+        ByteRange::new(place, place)
     } else {
         delete(at, range, kept).made.range
     };
@@ -200,11 +227,16 @@ fn insert_plain(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Edite
     } else {
         new.to_owned()
     };
-    let start = [&kept.before, new.as_str()].concat();
-    let caret = range.start + start.len() as u32;
+    let mut start = [&kept.before, new.as_str()].concat();
+    let mut after = kept.after.clone();
+    if has_no_line {
+        start.insert_str(0, &at.piece().prefix(at.text));
+        after.push_str(at.ending.as_str());
+    }
+    let caret = removed.start + start.len() as u32;
     Edited {
         caret,
-        ..edited(removed, start + &kept.after, Kept::default())
+        ..edited(removed, start + &after, Kept::default())
     }
 }
 
@@ -242,6 +274,37 @@ fn edited(range: ByteRange, text: String, kept: Kept) -> Edited {
         caret: range.start,
         made: Replacement { range, text },
         kept,
+    }
+}
+
+/// The change from `old`, which starts at byte `start` of the document, to `new`: from the first
+/// character that differs to the last. The caret is at `caret` in `new`.
+fn changed(old: &str, start: usize, new: &str, caret: usize) -> Edited {
+    let same = |a: &str, b: &str| -> usize {
+        let pairs = a.chars().zip(b.chars()).take_while(|(a, b)| a == b);
+        pairs.map(|(a, _)| a.len_utf8()).sum()
+    };
+    let mut before = same(old, new);
+    // The two bytes of a CRLF change together.
+    if old[..before].ends_with('\r') {
+        before -= 1;
+    }
+    let pairs = old[before..].chars().rev().zip(new[before..].chars().rev());
+    let mut after: usize = pairs
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    if old[old.len() - after..].starts_with('\n') {
+        after -= 1;
+    }
+    let range = ByteRange::new((start + before) as u32, (start + old.len() - after) as u32);
+    Edited {
+        caret: (start + caret) as u32,
+        ..edited(
+            range,
+            new[before..new.len() - after].to_owned(),
+            Kept::default(),
+        )
     }
 }
 

@@ -2,6 +2,8 @@ use super::*;
 use crate::pieces::split;
 use nagira_core::newline::{dominant, normalize};
 
+mod keys;
+
 const ENDINGS: [LineEnding; 3] = [LineEnding::Lf, LineEnding::Crlf, LineEnding::Cr];
 
 /// A text with a caret, and what the last edit left for the next one.
@@ -295,6 +297,23 @@ fn code_is_written_as_it_is() {
     };
     check("> ```\n> a\n> |b\n> ```", join, "> ```\n> a|b\n> ```");
     check("- ```\n  a\n  |b\n  ```", join, "- ```\n  a|b\n  ```");
+}
+
+#[test]
+fn text_goes_into_code_without_lines() {
+    types("```\n|```", "x", "```\nx|\n```");
+    types("> ```\n|> ```", "x", "> ```\n> x|\n> ```");
+    types("> ```\n> |\n> ```", "x", "> ```\n> x|\n> ```");
+    types("```\n|\n```", "x", "```\nx|\n```");
+    types("```|", "r", "```r|");
+}
+
+#[test]
+fn an_item_left_empty_makes_no_heading_of_the_text_above() {
+    deletes("- a\n  - b|", "b", "- a\n\n  - |");
+    deletes("x\n- b|", "b", "x\n\n- |");
+    deletes("- a\n- b|", "b", "- a\n- |");
+    deletes("- a\n  - bc|", "c", "- a\n  - b|");
 }
 
 #[test]

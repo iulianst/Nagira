@@ -101,11 +101,7 @@ impl Piece {
         if after_marker && line + walk.bytes() != at {
             return 0;
         }
-        walk.indent(match self.kind {
-            PieceKind::Code(None) => CODE_INDENT,
-            PieceKind::Code(Some(fence)) => fence.indent.into(),
-            _ => 0,
-        });
+        walk.indent(self.code_indent());
         line + walk.bytes() - at
     }
 
@@ -113,6 +109,20 @@ impl Piece {
     /// indent of its items, and the indent of its code.
     #[must_use]
     pub fn prefix(&self, text: &str) -> String {
+        self.level_prefix(text, self.levels.len()) + &" ".repeat(self.code_indent())
+    }
+
+    /// The columns that the lines of code lose.
+    pub(crate) fn code_indent(&self) -> usize {
+        match self.kind {
+            PieceKind::Code(None) => CODE_INDENT,
+            PieceKind::Code(Some(fence)) => fence.indent.into(),
+            _ => 0,
+        }
+    }
+
+    /// What a new line starts with in the first `count` levels of the piece.
+    pub(crate) fn level_prefix(&self, text: &str, count: usize) -> String {
         let content = self.content.start as usize;
         let mut line = line_start(text, content);
         let mut prefix = String::new();
@@ -122,13 +132,15 @@ impl Piece {
         }
         let source = &text[line..line_end(text, line)];
         let mut walk = Walk::new(source);
-        for level in &self.levels {
-            let from = walk.bytes();
-            walk.levels([*level], true);
+        for level in &self.levels[..count] {
+            let from = walk.taken(source).len();
+            let is_there = walk.levels([*level], self.has_marker());
             match level {
                 Level::Item(item) => prefix.push_str(&" ".repeat(item.width)),
+                Level::Quote if !is_there => prefix.push_str("> "),
                 Level::Quote => {
-                    let marker = source[from..walk.bytes()].trim_end_matches(['\r', '\n']);
+                    let taken = walk.taken(source);
+                    let marker = taken[from..].trim_end_matches(['\r', '\n']);
                     let alone = source[walk.bytes()..].trim().is_empty();
                     prefix.push_str(marker.strip_suffix('\t').unwrap_or(marker));
                     if marker.ends_with('\t') || (alone && !marker.ends_with(' ')) {
@@ -137,18 +149,20 @@ impl Piece {
                 }
             }
         }
-        let indent = match self.kind {
-            PieceKind::Code(None) => CODE_INDENT,
-            PieceKind::Code(Some(fence)) => fence.indent.into(),
-            _ => 0,
-        };
-        prefix + &" ".repeat(indent)
+        prefix
     }
 
     /// Whether the line at `line` has the markers and indents of all levels.
     fn has_levels(&self, text: &str, line: usize) -> bool {
         let mut walk = Walk::new(&text[line..line_end(text, line)]);
-        walk.levels(self.levels.iter().copied(), true)
+        walk.levels(self.levels.iter().copied(), self.has_marker())
+    }
+
+    /// Whether an item starts in the piece, so that its first line has a marker. A first line without
+    /// one can also lack the indent of its items, as any later line of a paragraph.
+    pub(crate) fn has_marker(&self) -> bool {
+        let mut levels = self.levels.iter();
+        levels.any(|level| matches!(level, Level::Item(item) if item.starts))
     }
 }
 

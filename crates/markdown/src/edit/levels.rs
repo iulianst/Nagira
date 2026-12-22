@@ -1,0 +1,330 @@
+//! The quotes and items around text, and how lines are written when those change.
+
+use std::ops::Range;
+
+use super::{Edited, Spot, changed, is_blank};
+use crate::indent::Walk;
+use crate::pieces::{Item, Level, Piece, PieceKind, line_end, line_start, split, trim_break};
+
+/// A change of the levels around a piece: `drop` of them, from the one at `at`, go. The line that an
+/// item starts on gets `first` in their place, and the other lines get `rest`.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Relevel {
+    pub at: usize,
+    pub drop: usize,
+    pub first: String,
+    pub rest: String,
+}
+
+/// The marker of an item, such as `- ` or `10. `.
+#[derive(Clone, Debug)]
+pub(super) struct Marker<'a> {
+    /// The columns before it.
+    indent: usize,
+    /// Its number, as it is written.
+    number: Option<u64>,
+    /// The bullet, or what follows the number.
+    sign: &'a str,
+    /// The columns after it.
+    gap: usize,
+}
+
+impl Marker<'_> {
+    pub fn write(&self) -> String {
+        let number = self
+            .number
+            .map_or(String::new(), |number| number.to_string());
+        let (indent, gap) = (" ".repeat(self.indent), " ".repeat(self.gap));
+        format!("{indent}{number}{}{gap}", self.sign)
+    }
+
+    /// The columns up to the text of the item.
+    pub fn width(&self) -> usize {
+        self.write().len()
+    }
+
+    /// The marker of the first item of a list inside another.
+    pub fn first(mut self) -> Self {
+        self.indent = 0;
+        self.number = self.number.map(|_| 1);
+        self
+    }
+}
+
+impl<'a> Spot<'a> {
+    pub(super) fn at_piece(self, piece: usize) -> Self {
+        Self { piece, ..self }
+    }
+
+    /// Where the first line of the piece that is not blank starts. Its items start on it.
+    pub(super) fn block_start(self) -> usize {
+        let range = self.piece().range;
+        let mut line = range.start as usize;
+        while line < range.end as usize {
+            let end = line_end(self.text, line);
+            if !is_blank(&self.text[line..end]) {
+                return line;
+            }
+            line = end;
+        }
+        range.start as usize
+    }
+
+    /// Where the last line of the piece that is not blank ends, without its line break.
+    pub(super) fn block_end(self) -> usize {
+        let range = self.piece().range;
+        let mut content = self.piece().content.end as usize;
+        if self.has_no_line() {
+            content = trim_break(self.text, content);
+        }
+        let mut end = range.end as usize;
+        while end > content {
+            let line = line_start(self.text, trim_break(self.text, end));
+            if !is_blank(&self.text[line..end]) {
+                break;
+            }
+            end = line;
+        }
+        trim_break(self.text, end).max(content)
+    }
+
+    /// Whether the text above the piece is a blank line, or there is none.
+    pub(super) fn is_apart(self) -> bool {
+        let start = self.block_start();
+        let above = line_start(self.text, trim_break(self.text, start));
+        start == 0 || is_blank(&self.text[above..start])
+    }
+
+    /// Whether the piece is right under a paragraph, or something that could go on like one.
+    pub(super) fn is_below_text(self) -> bool {
+        let above = self.piece.checked_sub(1).map(|above| self.at_piece(above));
+        above.is_some_and(|above| {
+            !matches!(
+                above.piece().kind,
+                PieceKind::Heading(_) | PieceKind::Rule | PieceKind::Code(_) | PieceKind::Empty
+            )
+        }) && !self.is_apart()
+    }
+
+    /// Whether the line after byte `end`, the end of a line, has something on it.
+    pub(super) fn has_text_below(self, end: usize) -> bool {
+        let next = line_end(self.text, end);
+        !is_blank(&self.text[next..line_end(self.text, next)])
+    }
+
+    /// A line break and what an empty line has in the first `levels` levels of the piece.
+    pub(super) fn blank_line(self, levels: usize) -> String {
+        let prefix = self.piece().level_prefix(self.text, levels);
+        [self.ending.as_str(), prefix.trim_end()].concat()
+    }
+
+    /// A blank line to put above the piece, where only the first `levels` levels are.
+    pub(super) fn line_above(self, levels: usize) -> String {
+        let line = self.blank_line(levels);
+        [&line[self.ending.as_str().len()..], self.ending.as_str()].concat()
+    }
+
+    /// The blank line that the item starting in the piece needs above it when it has no text: `-` right
+    /// under text makes a heading of it. Empty if it needs none.
+    pub(super) fn line_above_empty(self) -> String {
+        match self.item() {
+            Some((level, item)) if item.starts => {
+                let is_first = self.item_before(level).is_none();
+                let is_inside = (0..level).any(|level| starts(self.piece(), level));
+                if is_first && !is_inside && self.is_below_text() {
+                    self.line_above(level)
+                } else {
+                    String::new()
+                }
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// Whether the piece is code without any line: its fence, or what is after the code, comes next.
+    pub(super) fn has_no_line(self) -> bool {
+        let content = self.piece().content;
+        let next = content.start as usize;
+        matches!(self.piece().kind, PieceKind::Code(_))
+            && content.is_empty()
+            && line_start(self.text, next) == next
+            && !is_blank(&self.text[next..line_end(self.text, next)])
+    }
+
+    /// Byte `caret`, or the end of the prefix of its line if it is before that.
+    pub(super) fn after_prefix(self, caret: usize) -> usize {
+        let content = self.piece().content.start as usize;
+        if caret < content {
+            return caret;
+        }
+        let line = line_start(self.text, caret).max(content);
+        caret.max(line + self.piece().line_prefix(self.text, line))
+    }
+
+    /// The innermost item, if nothing is between it and the text.
+    pub(super) fn item(self) -> Option<(usize, Item)> {
+        match self.piece().levels.last()? {
+            Level::Item(item) => Some((self.piece().levels.len() - 1, *item)),
+            Level::Quote => None,
+        }
+    }
+
+    /// The pieces of the item at `level` around the piece.
+    pub(super) fn item_pieces(self, level: usize) -> Range<usize> {
+        let pieces = &self.split.pieces;
+        let start = (0..=self.piece).rev();
+        let start = start
+            .into_iter()
+            .find(|&at| starts(&pieces[at], level))
+            .unwrap_or(self.piece);
+        let end = (start + 1..pieces.len())
+            .find(|&at| {
+                let levels = &pieces[at].levels;
+                !matches!(levels.get(level), Some(Level::Item(_)))
+                    || (0..=level).any(|level| starts(&pieces[at], level))
+            })
+            .unwrap_or(pieces.len());
+        start..end
+    }
+
+    /// Whether `pieces`, an item, end in code that only the end of the item closes. Outside it, that code
+    /// would go on in the text below.
+    pub(super) fn is_open_at_end(self, pieces: &Range<usize>) -> bool {
+        let last = &self.split.pieces[pieces.end - 1];
+        let is_open = matches!(last.kind, PieceKind::Code(Some(fence)) if !fence.closed);
+        is_open && pieces.end < self.split.pieces.len()
+    }
+
+    /// The marker of the item at `level`, which starts in the piece.
+    pub(super) fn marker(self, level: usize) -> Option<Marker<'a>> {
+        let Level::Item(item) = self.piece().levels.get(level)? else {
+            return None;
+        };
+        let start = self.block_start();
+        let line = &self.text[start..line_end(self.text, start)];
+        let mut walk = Walk::new(line);
+        walk.levels(self.piece().levels[..level].iter().copied(), true);
+        let outer = walk.column();
+        let source = line[walk.bytes()..].trim_start_matches([' ', '\t']);
+        walk.go_to(line.len() - source.len());
+        let indent = walk.column() - outer;
+        let digits = source.bytes().take_while(u8::is_ascii_digit).count();
+        Some(Marker {
+            indent,
+            number: source[..digits].parse().ok(),
+            sign: source.get(digits..=digits)?,
+            gap: item.width.saturating_sub(indent + digits + 1).max(1),
+        })
+    }
+
+    /// The marker of an item after the one at `level`, which starts in the piece. In a list that has
+    /// the same number everywhere, the new item has it too.
+    pub(super) fn next_marker(self, level: usize) -> Option<Marker<'a>> {
+        let mut marker = self.marker(level)?;
+        let before = self
+            .item_before(level)
+            .and_then(|start| self.at_piece(start).marker(level));
+        if before.is_none_or(|before| before.number != marker.number) {
+            // Markdown reads up to nine digits.
+            marker.number = marker.number.map(|number| (number + 1).min(999_999_999));
+        }
+        Some(marker)
+    }
+
+    /// The first piece of the item before the one at `level`, which starts in the piece.
+    pub(super) fn item_before(self, level: usize) -> Option<usize> {
+        let before = self.at_piece(self.piece.checked_sub(1)?);
+        let is_first = (0..level).any(|level| starts(self.piece(), level));
+        let is_item = matches!(before.piece().levels.get(level), Some(Level::Item(_)));
+        (!is_first && is_item).then(|| before.item_pieces(level).start)
+    }
+
+    /// The text from byte `from` to the end of `pieces`, with their levels changed. Also gives where
+    /// byte `caret` is in it. When `from` is not the start of a line, the rest of that line stays.
+    pub(super) fn relevel(
+        self,
+        from: usize,
+        pieces: Range<usize>,
+        caret: usize,
+        change: impl Fn(&Piece) -> Relevel,
+    ) -> (String, usize) {
+        let mut out = String::new();
+        let mut place = 0;
+        for at in pieces {
+            let spot = self.at_piece(at);
+            let change = change(spot.piece());
+            let (start, end) = (spot.block_start(), spot.piece().range.end as usize);
+            let mut line = from.max(spot.piece().range.start as usize);
+            while line < end {
+                let next = line_end(self.text, line);
+                let source = &self.text[line..next];
+                if line == line_start(self.text, line) {
+                    out.push_str(&relevel_line(source, spot.piece(), &change, line == start));
+                } else {
+                    out.push_str(source);
+                }
+                if (line..next).contains(&caret) || caret == next {
+                    place = out.len().saturating_sub(next - caret);
+                }
+                line = next;
+            }
+        }
+        (out, place)
+    }
+
+    /// The change of the lines of the document from byte `start` to byte `end` to `new`, with the
+    /// caret at `caret` in it.
+    pub(super) fn changed(self, range: Range<usize>, new: &str, caret: usize) -> Edited {
+        changed(&self.text[range.clone()], range.start, new, caret)
+    }
+}
+
+/// Whether an item at `level` starts in `piece`.
+pub(super) fn starts(piece: &Piece, level: usize) -> bool {
+    matches!(piece.levels.get(level), Some(Level::Item(item)) if item.starts)
+}
+
+/// `line` of `piece` with its levels changed. `is_first` is set for the line that items start on.
+fn relevel_line(line: &str, piece: &Piece, change: &Relevel, is_first: bool) -> String {
+    let (outer, inner) = piece.levels.split_at(change.at.min(piece.levels.len()));
+    let gone = &inner[..change.drop.min(inner.len())];
+    let mut walk = Walk::new(line);
+    // A line of a paragraph can be without the levels, and stays so.
+    let has_marker = is_first && piece.has_marker();
+    if !walk.levels(outer.iter().copied(), has_marker) {
+        return line.to_owned();
+    }
+    let before = walk.taken(line);
+    let has_all = walk.levels(gone.iter().copied(), has_marker);
+    let rest = walk.rest(line);
+    let is_empty = rest.trim_matches([' ', '\t', '\r', '\n']).is_empty();
+    if !has_marker && is_empty {
+        let is_quote = gone.contains(&Level::Quote) && has_all;
+        return if is_quote {
+            before + &rest
+        } else {
+            line.to_owned()
+        };
+    }
+    if !has_all && !has_marker {
+        return line.to_owned();
+    }
+    let levels = change.at..change.at + gone.len();
+    let is_marker = has_marker && levels.into_iter().any(|level| starts(piece, level));
+    let new = if is_marker {
+        &change.first
+    } else {
+        &change.rest
+    };
+    [before.as_str(), new, &rest].concat()
+}
+
+/// Whether `line` after a line of text is read as more of that text.
+pub(super) fn runs_on(line: &str) -> bool {
+    let text = ["x\n", line].concat();
+    let pieces = split(&text).pieces;
+    !is_blank(line)
+        && pieces.first().is_some_and(|first| {
+            first.range.end as usize > "x\n".len() || first.kind != PieceKind::Paragraph
+        })
+}

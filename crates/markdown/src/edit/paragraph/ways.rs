@@ -53,6 +53,7 @@ impl Paragraph<'_> {
         caret: usize,
     ) -> Written {
         let mut all_but_new = None;
+        let mut other_block = None;
         let mut places = self.places(&change.gone);
         if let Some(first) = first.and_then(|first| places.iter().position(|&at| at == first)) {
             places[..=first].rotate_right(1);
@@ -63,13 +64,16 @@ impl Paragraph<'_> {
                 match self.fit(&written.source, &change.wanted) {
                     Fit::Exact => return written,
                     Fit::AllButNew => all_but_new = all_but_new.or(Some(written)),
-                    // Text that makes another kind of block is Markdown being written.
                     _ if index == 0 && with_marks && self.is_other_block(&written.source) => {
-                        return written;
+                        other_block = Some(written);
                     }
                     _ => {}
                 }
             }
+        }
+        // Text that makes another kind of block is Markdown being written.
+        if let (None, Some(written)) = (&all_but_new, other_block) {
+            return written;
         }
         let area = self.area(change);
         let again = |wanted: &[Wanted<'_>], least: Fit| {

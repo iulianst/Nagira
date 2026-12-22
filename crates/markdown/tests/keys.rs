@@ -1,0 +1,238 @@
+//! Enter, Backspace, Delete and Tab at every place of nested documents keep all of their text.
+
+use nagira_core::ByteRange;
+use nagira_core::newline::dominant;
+use nagira_core::replacement::is_inside_crlf;
+use nagira_markdown::edit::{
+    Edited, Kept, Spot, backspace_at_start, backspace_on_row, delete, delete_at_end, delete_on_row,
+    enter, enter_on_row, hard_break, indent, insert, insert_on_row, read, unindent,
+};
+use nagira_markdown::{Piece, PieceKind, Split, split};
+use proptest::prelude::*;
+
+mod common;
+
+/// The text that shows in each piece, without spaces. Rules have none.
+fn words(text: &str, split: &Split) -> Vec<String> {
+    let piece = |piece: &Piece| -> String {
+        if matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_)) {
+            let shown = read(text, piece, &split.definitions).shown;
+            return shown.iter().flat_map(|shown| shown.text.chars()).collect();
+        }
+        if piece.kind == PieceKind::Rule {
+            return String::new();
+        }
+        let end = piece.content.end as usize;
+        let mut out = String::new();
+        let mut at = piece.content.start as usize;
+        for line in text[at..end].split_inclusive(['\r', '\n']) {
+            let prefix = piece.line_prefix(text, at).min(line.len());
+            out.push_str(&line[prefix..]);
+            at += line.len();
+        }
+        out
+    };
+    // A line of only quote markers looks the same as an empty one.
+    let is_word = |text: &char| !text.is_whitespace() && *text != '>';
+    let without_spaces = |text: String| text.chars().filter(is_word).collect::<String>();
+    split.pieces.iter().map(piece).map(without_spaces).collect()
+}
+
+/// Whether a line break in `text`, whose piece shows `words`, can make something else than text of what
+/// comes after it.
+fn is_markdown(text: &str, words: &str) -> bool {
+    if words.contains("~~~") || words.contains("```") {
+        return true;
+    }
+    ["[", "<", "&", "\\", "=", "~~~ "]
+        .iter()
+        .any(|word| text.contains(word))
+}
+
+struct Press<'a> {
+    text: &'a str,
+    split: &'a Split,
+    piece: usize,
+    name: &'static str,
+}
+
+impl Press<'_> {
+    fn spot(&self) -> Spot<'_> {
+        Spot {
+            text: self.text,
+            ending: dominant(self.text),
+            split: self.split,
+            piece: self.piece,
+        }
+    }
+
+    fn check(&self, edited: Option<Edited>) -> Result<(), String> {
+        let Some(edited) = edited else {
+            return Ok(());
+        };
+        let text = self.text;
+        let after = edited.made.apply(text).ok_or("the range does not fit")?;
+        let problem = |what: String| {
+            Err(format!(
+                "{} in piece {}: {what}\n{text:?}\n{after:?}",
+                self.name, self.piece
+            ))
+        };
+        let caret = edited.caret as usize;
+        if !after.is_char_boundary(caret) || is_inside_crlf(&after, caret) {
+            return problem(format!("the caret is at {caret}"));
+        }
+        let mut pieces = self.split.clone();
+        pieces.update(&after, &edited.made);
+        if pieces != split(&after) {
+            return problem("other pieces".into());
+        }
+        let was = words(text, self.split);
+        let is = words(&after, &pieces);
+        // Moving an item changes nothing that shows.
+        let piece = self.split.pieces.get(self.piece);
+        let is_code = piece.is_some_and(|piece| matches!(piece.kind, PieceKind::Code(_)));
+        if self.name.contains("tab") && !is_code {
+            return if was == is {
+                Ok(())
+            } else {
+                problem(format!("other blocks: {was:?} {is:?}"))
+            };
+        }
+        // Text that comes to the start of a line there can be a marker or a fence.
+        let is_marker = |text: char| "#-*+_~`\\.".contains(text) || text.is_ascii_digit();
+        let without_markers = |words: Vec<String>| words.concat().replace(is_marker, "");
+        let (was, is) = (without_markers(was), without_markers(is));
+        let count = |text: &str| text.matches('é').count();
+        // A letter on the line of a fence is its language.
+        if self.name.starts_with("type") && !is_code && count(&is) != count(&was) + 1 {
+            return problem("the letter does not show".into());
+        }
+        let is_same = if self.name == "delete a letter" {
+            is.chars().count() == was.chars().count() - 1
+        } else {
+            is.replace('é', "") == was.replace('é', "")
+        };
+        if !is_same {
+            return problem("other text".into());
+        }
+        Ok(())
+    }
+}
+
+/// The places in a piece where the caret can be: before and after what shows.
+fn places(text: &str, piece: &Piece, split: &Split) -> Vec<u32> {
+    let content = piece.content;
+    if !matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_)) {
+        return vec![content.start, content.end];
+    }
+    let shown = read(text, piece, &split.definitions).shown;
+    let ends = shown.iter().map(|shown| shown.range.end as u32);
+    std::iter::once(content.start).chain(ends).collect()
+}
+
+fn check(text: &str) -> Result<(), String> {
+    let split = split(text);
+    let words = words(text, &split);
+    for (index, piece) in split.pieces.iter().enumerate() {
+        let source = &text[piece.range.start as usize..piece.range.end as usize];
+        let is_text = matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_));
+        // Such inline code has a line in it that reads as a fence.
+        let has_fence = is_text && source.contains("```");
+        let is_markdown = has_fence || is_markdown(text, &words[index]);
+        let press = |name| Press {
+            text,
+            split: &split,
+            piece: index,
+            name,
+        };
+        let any = press("");
+        let spot = any.spot();
+        for caret in places(text, piece, &split) {
+            press("tab").check(indent(spot, caret))?;
+            press("shift+tab").check(unindent(spot, caret))?;
+            if !is_markdown {
+                let place = ByteRange::new(caret, caret);
+                press("type").check(insert(spot, place, "é", &Kept::default()))?;
+                press("enter").check(enter(spot, caret))?;
+                press("shift+enter").check(hard_break(spot, caret))?;
+            }
+        }
+        if !is_markdown {
+            for range in letters(text, piece, &split) {
+                press("delete a letter").check(Some(delete(spot, range, &Kept::default())))?;
+            }
+            press("backspace").check(backspace_at_start(spot))?;
+            press("delete").check(delete_at_end(spot))?;
+        }
+    }
+    check_rows(text, &split, &words)
+}
+
+/// Presses the keys on each empty row.
+fn check_rows(text: &str, split: &Split, words: &[String]) -> Result<(), String> {
+    let mut at = 0;
+    for line in text.split_inclusive(['\r', '\n']) {
+        let row = line.trim_end_matches(['\r', '\n']);
+        let caret = at + row.len();
+        at += line.len();
+        let inside = split.pieces.iter().position(|piece| {
+            let content = piece.content.start as usize..=piece.content.end as usize;
+            content.contains(&caret)
+        });
+        let is_row = row.trim_matches([' ', '>']).is_empty();
+        if !is_row
+            || inside.is_some()
+            || is_inside_crlf(text, caret)
+            || is_markdown(text, &words.concat())
+        {
+            continue;
+        }
+        let press = |name| Press {
+            text,
+            split,
+            piece: 0,
+            name,
+        };
+        let (ending, caret) = (dominant(text), caret as u32);
+        let kept = Kept::default();
+        press("type on a row").check(insert_on_row(text, ending, caret, "é", &kept))?;
+        press("enter on a row").check(enter_on_row(text, ending, caret))?;
+        press("backspace on a row").check(backspace_on_row(text, ending, split, caret))?;
+        press("delete on a row").check(delete_on_row(text, ending, split, caret))?;
+    }
+    Ok(())
+}
+
+/// The letters of a paragraph or heading.
+fn letters(text: &str, piece: &Piece, split: &Split) -> Vec<ByteRange> {
+    if !matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_)) {
+        return Vec::new();
+    }
+    let shown = read(text, piece, &split.definitions).shown;
+    let letters = shown
+        .iter()
+        .filter(|shown| shown.text.chars().all(char::is_alphabetic));
+    let letters = letters.filter(|shown| !shown.text.is_empty());
+    letters
+        .map(|shown| ByteRange::new(shown.range.start as u32, shown.range.end as u32))
+        .collect()
+}
+
+#[test]
+fn tab_keeps_the_text_of_every_short_file() {
+    for (name, text) in common::files() {
+        if text.len() < 8 * 1024 {
+            check(&text).unwrap_or_else(|problem| panic!("{name}: {problem:.2000}"));
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1_000))]
+
+    #[test]
+    fn keys_keep_the_text_of_a_nested_document(text in common::nested()) {
+        prop_assert_eq!(check(&text), Ok(()));
+    }
+}

@@ -1,0 +1,376 @@
+//! Enter, Backspace, Delete and Tab.
+
+use super::*;
+
+#[derive(Clone, Copy, Debug)]
+enum Key {
+    Enter,
+    HardBreak,
+    Backspace,
+    Delete,
+    Tab,
+    Untab,
+}
+use Key::{Backspace, Delete, Enter, HardBreak, Tab, Untab};
+
+impl Page {
+    /// Presses a key as the page does. Returns whether it did anything.
+    fn press(&mut self, key: Key) -> bool {
+        let split = split(&self.text);
+        let (text, ending, caret) = (self.text.clone(), self.ending, self.caret);
+        let at = |piece| Spot {
+            text: &text,
+            ending,
+            split: &split,
+            piece,
+        };
+        let inside = (0..split.pieces.len()).find(|&piece| {
+            (at(piece).block_start()..=at(piece).block_end()).contains(&(caret as usize))
+        });
+        let edited = match (inside, key) {
+            (None, Enter) => enter_on_row(&text, ending, caret),
+            (None, Backspace) => backspace_on_row(&text, ending, &split, caret),
+            (None, Delete) => delete_on_row(&text, ending, &split, caret),
+            (None, _) => None,
+            (Some(piece), Enter) => enter(at(piece), caret),
+            (Some(piece), HardBreak) => hard_break(at(piece), caret),
+            (Some(piece), Tab) => indent(at(piece), caret),
+            (Some(piece), Untab) => unindent(at(piece), caret),
+            (Some(piece), Backspace) => match before(at(piece), caret) {
+                Some(range) => Some(delete(at(piece), range, &self.kept)),
+                None => backspace_at_start(at(piece)),
+            },
+            (Some(piece), Delete) => delete_at_end(at(piece)),
+        };
+        let Some(edited) = edited else {
+            return false;
+        };
+        self.text = edited.made.apply(&text).expect("the range fits");
+        self.caret = edited.caret;
+        self.kept = edited.kept;
+        true
+    }
+}
+
+/// What is before the caret in its piece.
+fn before(at: Spot<'_>, caret: u32) -> Option<ByteRange> {
+    let content = at.piece().content;
+    if caret < content.start || (caret == content.start && !content.is_empty()) {
+        return None;
+    }
+    if caret <= content.end && is_in_words(at.piece(), content) {
+        let shown = read(at.text, at.piece(), &at.split.definitions).shown;
+        let last = shown
+            .iter()
+            .rfind(|shown| shown.range.end <= caret as usize)?;
+        return Some(ByteRange::new(
+            last.range.start as u32,
+            last.range.end as u32,
+        ));
+    }
+    if caret == content.start {
+        return None;
+    }
+    // The prefix of a line is hidden, so what is before its text is the line break.
+    let line = line_start(at.text, caret as usize).max(content.start as usize);
+    let is_start = line + at.piece().line_prefix(at.text, line) == caret as usize;
+    let caret = if is_start { line as u32 } else { caret };
+    let text = &at.text[..caret as usize];
+    let length = if text.ends_with("\r\n") {
+        2
+    } else {
+        text.chars().next_back()?.len_utf8()
+    };
+    Some(ByteRange::new(caret - length as u32, caret))
+}
+
+fn presses(key: Key, before: &str, after: &str) {
+    check(
+        before,
+        |page| assert!(page.press(key), "{key:?} in {before:?}"),
+        after,
+    );
+}
+
+fn does_nothing(key: Key, before: &str) {
+    check(
+        before,
+        |page| {
+            assert!(
+                !page.press(key),
+                "{key:?} in {before:?} -> {:?}",
+                page.shown()
+            );
+        },
+        before,
+    );
+}
+
+#[test]
+fn enter_splits_a_paragraph_or_heading() {
+    presses(Enter, "a|b", "a\n\n|b");
+    presses(Enter, "# a|b", "# a\n\n|b");
+    presses(Enter, "a|b\n===", "a\n===\n\n|b");
+    presses(Enter, "# a|b ##", "# a ##\n\n|b");
+    presses(Enter, "# a|\nb", "# a\n\n|\n\nb");
+    presses(Enter, "|# a".replace("|# ", "# |").as_str(), "\n\n# |a");
+    presses(Enter, "|a", "\n\n|a");
+    presses(Enter, "a| b", "a\n\n|b");
+    presses(Enter, "a|\nb", "a\n\n|b");
+    presses(Enter, "a|", "a\n\n|");
+    presses(Enter, "a|\n\nb", "a\n\n|\n\nb");
+}
+
+#[test]
+fn enter_starts_the_marks_again() {
+    presses(Enter, "**a|b**", "**a**\n\n**|b**");
+    presses(Enter, "**a| b**", "**a**\n\n**|b**");
+    presses(Enter, "**a| *b***", "**a**\n\n**|*b***");
+    presses(Enter, "[a|b](u)", "[a](u)\n\n[|b](u)");
+    presses(Enter, "`a|b`", "`a`\n\n`|b`");
+    presses(Enter, "**a|** b", "**a**\n\n|b");
+}
+
+#[test]
+fn enter_starts_the_next_item() {
+    presses(Enter, "- a|", "- a\n- |");
+    presses(Enter, "- a|b", "- a\n- |b");
+    presses(Enter, "9. a|\n10. b", "9. a\n10. |\n10. b");
+    presses(Enter, "9. a|\n   - b", "9. a\n10. |\n    - b");
+    presses(Enter, "1. a\n1. b|", "1. a\n1. b\n1. |");
+    presses(Enter, "- [x] a|", "- [x] a\n- [ ] |");
+    presses(Enter, "- a|\n\n- b", "- a\n\n- |\n\n- b");
+    presses(Enter, "- a|\n  - b", "- a\n- |\n  - b");
+    presses(Enter, "- a|\n\n  - b", "- a\n\n- |\n\n  - b");
+    presses(Enter, "> - a|", "> - a\n> - |");
+    presses(Enter, "- # a|b", "- # a\n- |b");
+    presses(Enter, "- |a", "- \n- |a");
+    presses(Enter, "> - [a]: x\né| b", "> - [a]: x\né\n>\n> - |b");
+    presses(Enter, "- a\n  - |b", "- a\n\n  - \n  - |b");
+}
+
+#[test]
+fn enter_goes_out_of_an_empty_item_or_quote() {
+    presses(Enter, "> a|", "> a\n>\n> |");
+    presses(Enter, "- a\n- |", "- a\n\n|");
+    presses(Enter, "1. a\n   - b\n   - |", "1. a\n   - b\n2. |");
+    presses(Enter, "- a\n  - b\n  - |", "- a\n  - b\n- |");
+    presses(Enter, "9. a\n10. |\n11. b", "9. a\n\n|\n\n11. b");
+    presses(Enter, "> a\n>\n> |", "> a\n\n|");
+    presses(Enter, "- a\n- |\n  - b", "- a\n\n|\n\n- b");
+    does_nothing(Enter, "a\n\n|");
+    does_nothing(Enter, "a\n\n|\n\nb");
+}
+
+#[test]
+fn enter_after_what_has_no_text_starts_a_paragraph() {
+    presses(Enter, "---|", "---\n\n|");
+    presses(Enter, "![x](u)|", "![x](u)\n\n|");
+    presses(Enter, "| a |\n|---||", "| a |\n|---|\n\n|");
+    presses(Enter, "```\na\n```|", "```\na\n```\n\n|");
+    presses(Enter, "a\n===|", "a\n===\n\n|");
+}
+
+#[test]
+fn enter_in_code_adds_a_line() {
+    presses(Enter, "```rust|", "```rust\n|");
+    presses(Enter, "```rust|\n```", "```rust\n|\n```");
+    presses(Enter, "```rust|\na\n```", "```rust\n|a\n```");
+    presses(Enter, "```rust|\n\n```", "```rust\n|\n```");
+    presses(Enter, "```\nx|", "```\nx\n|");
+    presses(Enter, "```\n|```", "```\n\n|\n```");
+    presses(Enter, "<b>\nx|", "<b>\nx\n|");
+    presses(Enter, "[a]: x|", "[a]: x\n|");
+    presses(Enter, "> ```\n> x|\n> ```", "> ```\n> x\n> |\n> ```");
+    presses(Enter, "> ```\n|> x\n> ```", "> ```\n> \n> |x\n> ```");
+}
+
+#[test]
+fn shift_enter_breaks_the_line() {
+    presses(HardBreak, "a|b", "a\\\n|b");
+    presses(HardBreak, "c  \nd\n\na|b", "c  \nd\n\na  \n|b");
+    presses(HardBreak, "a|", "a  \n|");
+    presses(HardBreak, "> a|b", "> a\\\n> |b");
+    presses(HardBreak, "**a|b**", "**a\\\n|b**");
+    presses(HardBreak, "**a|** b", "**a**\\\n|b");
+    presses(HardBreak, "a|\nb", "a\\\n|b");
+    presses(HardBreak, "```\na|\n```", "```\na\n|\n```");
+    does_nothing(HardBreak, "# a|b");
+    does_nothing(HardBreak, "`a|b`");
+}
+
+#[test]
+fn backspace_takes_the_marker_off() {
+    presses(Backspace, "# |a", "|a");
+    presses(Backspace, "|a\n===", "|a");
+    presses(Backspace, "# |a\nb", "|a\n\nb");
+    presses(Backspace, "b\n# |a", "b\n\n|a");
+    presses(Backspace, "- a\n- |b\n- c", "- a\n\n|b\n\n- c");
+    presses(Backspace, "- a\n\n|b\n\n- c", "- a|b\n\n- c");
+    presses(Backspace, "10. |a\n\n    b", "|a\n\nb");
+    presses(Backspace, "- |a\n  - b", "|a\n\n- b");
+    presses(Backspace, "- [ ] |a", "|a");
+    presses(Backspace, "- a\n  - |b", "- a\n\n  |b");
+    presses(Backspace, "> |a\n> b", "|a\nb");
+    presses(Backspace, "x\n> |a", "x\n\n|a");
+    presses(Backspace, "- a\n- |", "- a\n\n|");
+    does_nothing(Backspace, "- |a\n  ```\nb");
+}
+
+#[test]
+fn backspace_joins_blocks() {
+    presses(Backspace, "a\n\n|b", "a|b");
+    presses(Backspace, "\n\n|b", "|b");
+    presses(Backspace, "# a\n\n|b\nc", "# a|b c");
+    presses(Backspace, "a\n===\n\n|b\nc", "a|b\nc\n===");
+    presses(Backspace, "# a #\n\n|b", "# a|b #");
+    presses(Backspace, "**a**\n\n**|b**", "**a|b**");
+    presses(Backspace, "> a\n>\n> |b", "> a|b");
+    presses(Backspace, "> a\n\n|b\nc", "> a|b\n> c");
+    presses(Backspace, "a\n\n|b\n\nc", "a|b\n\nc");
+}
+
+#[test]
+fn backspace_beside_blocks_without_text() {
+    presses(Backspace, "a\n\n---\n\n|b", "a\n\n|b");
+    presses(Backspace, "# a\n---\n|b", "# a\n|b");
+    presses(Backspace, "a\n\n```\n|b\n```", "a|\n\n```\nb\n```");
+    presses(Backspace, "a\n\n```rust\n|\n```", "a\n\n|");
+    presses(Backspace, "```\n|", "|");
+    presses(Backspace, "```\na\n```\n\n|b", "```\na|\n```\n\nb");
+    does_nothing(Backspace, "| a |\n|---|\n\n|b");
+    does_nothing(Backspace, "|a");
+}
+
+#[test]
+fn keys_join_the_lines_of_long_code() {
+    let lines = |count: usize| "x\n".repeat(count);
+    let (start, end) = (lines(crate::PIECE_LINES), lines(3));
+    let long = format!("```\n{start}|{end}```");
+    let joined = format!("```\n{}|{end}```", &start[..start.len() - 1]);
+    presses(Backspace, &long, &joined);
+    let before = format!("```\n{}|\n{end}```", &start[..start.len() - 1]);
+    presses(Delete, &before, &joined);
+}
+
+#[test]
+fn backspace_and_delete_on_an_empty_row() {
+    presses(Backspace, "> a\n>\n> |", "> a|");
+    presses(Backspace, "a\n\n|", "a|");
+    presses(Backspace, "a\n\n|\n\nb", "a|\n\nb");
+    presses(Backspace, "a\n\n|\nb", "a|\n\nb");
+    presses(Backspace, "a\n\n---\n\n|", "a\n\n|");
+    presses(Backspace, "\n\n|", "|");
+    presses(Delete, "a\n\n|\n\nb", "a\n\n|b");
+    presses(Delete, "a\n|\nb", "a\n\n|b");
+    does_nothing(Delete, "a\n\n|");
+}
+
+#[test]
+fn delete_joins_the_next_block() {
+    presses(Delete, "a|\n\n- b", "a|b");
+    presses(Delete, "a|\n\n1. b\n2. c", "a|b\n\n2. c");
+    presses(Delete, "a|\n\n- b\n  - c", "a|b\n- c");
+    presses(Delete, "- a|\n- b\n- c", "- a|b\n- c");
+    presses(Delete, "a|\n\n# b #", "a|b");
+    presses(Delete, "a|\n\n---\n\nb", "a|\n\nb");
+    presses(Delete, "a|\n\n```\nb\n```", "a\n\n```\n|b\n```");
+    does_nothing(Delete, "a|");
+}
+
+#[test]
+fn tab_nests_an_item() {
+    presses(Tab, "- a\n- b|", "- a\n  - b|");
+    presses(Tab, "- a\n- b|\n  - c", "- a\n  - b|\n    - c");
+    presses(Tab, "1. a\n2. b|", "1. a\n   1. b|");
+    presses(Tab, "- a\n- |", "- a\n\n  - |");
+    presses(Tab, "1. a\n   1. b\n2. c|", "1. a\n   1. b\n   2. c|");
+    presses(Tab, "1. a\n   * b\n2. c|", "1. a\n   * b\n   * c|");
+    presses(Tab, "- a\n- [ ] b|", "- a\n  - [ ] b|");
+    does_nothing(Tab, "- ```\n  a\n- b|");
+    does_nothing(Tab, "- a|");
+    does_nothing(Tab, "a|");
+    does_nothing(Tab, "a\n\n|");
+}
+
+#[test]
+fn shift_tab_takes_an_item_out() {
+    presses(Untab, "- a\n  - b|\n    - c", "- a\n- b|\n  - c");
+    presses(Untab, "1. a\n   - b|", "1. a\n2. b|");
+    presses(Untab, "9. a\n   - b|\n   - c", "9. a\n10. b|\n    - c");
+    does_nothing(Untab, "- a|");
+}
+
+#[test]
+fn tab_indents_a_line_of_code() {
+    presses(Tab, "```\na|b\n```", "```\n    a|b\n```");
+    presses(Tab, "```\n\ta\nb|\n```", "```\n\ta\n\tb|\n```");
+    presses(Tab, "> ```\n> a|\n> ```", "> ```\n>     a|\n> ```");
+    presses(Untab, "```\n    a|\n```", "```\na|\n```");
+    presses(Untab, "```\n\ta|\n```", "```\na|\n```");
+    does_nothing(Untab, "```\na|\n```");
+}
+
+/// Types a text key by key. A line break is Enter, and the arrows are Tab, Shift+Tab and Shift+Enter.
+fn sequence(keys: &str, after: &str) {
+    for ending in ENDINGS {
+        let mut page = Page::new("|");
+        page.ending = ending;
+        for key in keys.chars() {
+            let done = match key {
+                '\n' => page.press(Enter),
+                '→' => page.press(Tab),
+                '←' => page.press(Untab),
+                '↓' => page.press(HardBreak),
+                _ => page.type_letter(key),
+            };
+            assert!(done, "{key:?} of {keys:?} in {:?}", page.shown());
+        }
+        assert_eq!(page.shown(), normalize(after, ending), "from {keys:?}");
+        for _ in 0..200 {
+            if page.text.is_empty() {
+                break;
+            }
+            let was = page.shown();
+            assert!(
+                page.press(Backspace),
+                "Backspace in {was:?}, after {keys:?}"
+            );
+        }
+        assert_eq!(page.text, "", "after {keys:?}");
+    }
+}
+
+impl Page {
+    fn type_letter(&mut self, key: char) -> bool {
+        let split = split(&self.text);
+        let place = |piece| Spot {
+            text: &self.text,
+            ending: self.ending,
+            split: &split,
+            piece,
+        };
+        let caret = self.caret as usize;
+        let inside = (0..split.pieces.len())
+            .any(|piece| (place(piece).block_start()..=place(piece).block_end()).contains(&caret));
+        if inside {
+            self.put(&key.to_string())
+        } else {
+            self.put_on_row(&key.to_string())
+        }
+    }
+}
+
+#[test]
+fn whole_texts_can_be_typed_and_deleted() {
+    sequence("a **b** cx", "a **b** cx|");
+    sequence("- a\n→b\n←c\n\nd", "- a\n\n  - b\n- c\n\nd|");
+    sequence("```rust\nx\ny\n```\nz", "```rust\nx\ny\n```\n\nz|");
+    sequence("a↓b", "a  \nb|");
+    sequence("---\na", "---\n\na|");
+    sequence("# a\nb\n> c\nd\n\ne", "# a\n\nb\n\n> c\n>\n> d\n\ne|");
+    sequence("1. a\nb\n\nc", "1. a\n2. b\n\nc|");
+    sequence("- [ ] a\nb", "- [ ] a\n- [ ] b|");
+    sequence("> ```\nx\ny\n```\nz", "> ```\n> x\n> y\n> ```\n>\n> z|");
+    sequence("- ```\nx\ny\n```\nz", "- ```\n  x\n  y\n  ```\n\n  z|");
+}

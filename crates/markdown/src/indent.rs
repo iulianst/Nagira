@@ -38,6 +38,22 @@ impl<'a> Walk<'a> {
         self.column
     }
 
+    /// What was taken of `line`. The part of a tab that was taken is spaces.
+    pub(crate) fn taken(self, line: &str) -> String {
+        let mut whole = Walk::new(line);
+        whole.go_to(self.bytes());
+        [
+            &line[..self.bytes()],
+            &" ".repeat(self.column - whole.column),
+        ]
+        .concat()
+    }
+
+    /// What is left of `line`. The part of a tab that is left is spaces.
+    pub(crate) fn rest(self, line: &str) -> String {
+        [&" ".repeat(self.left), &line[self.at..]].concat()
+    }
+
     /// Takes one column, if it is a space or part of a tab, or any character when `any` is set.
     fn step(&mut self, any: bool) -> bool {
         if self.left == 0 {

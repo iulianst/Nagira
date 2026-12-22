@@ -4,11 +4,11 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
+use nagira_core::ByteRange;
 use nagira_core::newline::is_break;
-use nagira_core::{ByteRange, Replacement};
 
 use super::shown::{FORMATS, MarkKind, Marks, Reading, Shown, read};
-use super::{Edited, Formats, Kept, Spot, typed};
+use super::{Edited, Formats, Kept, Spot, changed, typed};
 use crate::pieces::{Definitions, Piece, line_end, trim_break};
 
 mod ways;
@@ -43,6 +43,25 @@ impl Wanted<'_> {
     }
 }
 
+/// Where a paragraph is split, without the spaces and line breaks there.
+#[derive(Clone, Debug)]
+pub(super) struct Cut {
+    /// What goes from the document.
+    pub range: Range<usize>,
+    /// The marks that end before the cut.
+    pub close: String,
+    /// The same marks, to start again after it.
+    pub open: String,
+    /// Whether nothing shows before it.
+    pub is_at_start: bool,
+    /// Whether nothing shows after it.
+    pub is_at_end: bool,
+    /// Whether it is inside inline code.
+    pub is_in_code: bool,
+    /// The characters that go.
+    gone: Range<usize>,
+}
+
 /// A paragraph or heading to edit. Places are in `source`, the lines of the piece.
 pub(super) struct Paragraph<'a> {
     source: &'a str,
@@ -61,10 +80,16 @@ impl<'a> Paragraph<'a> {
         for range in [&mut piece.range, &mut piece.content] {
             *range = ByteRange::new(range.start - start, range.end - start);
         }
-        let definitions = &at.split.definitions;
+        let mut paragraph = Self::from_source(source, piece, &at.split.definitions);
+        paragraph.start = start as usize;
+        paragraph
+    }
+
+    /// A paragraph that is not in the document. The ranges of `piece` are in `source`.
+    pub fn from_source(source: &'a str, piece: Piece, definitions: &'a Definitions) -> Self {
         Self {
             source,
-            start: start as usize,
+            start: 0,
             reading: read(source, &piece, definitions),
             piece,
             definitions,
@@ -154,6 +179,11 @@ impl<'a> Paragraph<'a> {
         self.edited(&self.best(&change, None, "", 0), kept)
     }
 
+    /// Whether all characters shown are in `range`.
+    pub fn is_all_in(&self, range: ByteRange) -> bool {
+        self.characters(range).len() == self.reading.shown.len()
+    }
+
     /// Puts text with line breaks in place of `range`, as it is. At a blank line in it, the marks
     /// around the place end and start again.
     pub fn insert_lines(&self, range: ByteRange, new: &str, kept: &Kept) -> Edited {
@@ -179,7 +209,7 @@ impl<'a> Paragraph<'a> {
 
     /// The closing and the opening marks that a break in place of `gone` needs: those of everything
     /// with text on both sides of it.
-    pub fn marks_across(&self, gone: &Range<usize>) -> (String, String) {
+    fn marks_across(&self, gone: &Range<usize>) -> (String, String) {
         let shown = &self.reading.shown;
         let (Some(left), Some(right)) = (
             gone.start.checked_sub(1).map(|at| &shown[at]),
@@ -338,42 +368,87 @@ impl<'a> Paragraph<'a> {
         })
     }
 
-    /// The change from the paragraph to `written`: from the first byte that differs to the last.
+    /// The change from the paragraph to `written`.
     fn edited(&self, written: &Written, kept: Kept) -> Edited {
-        let (old, new) = (self.source, written.source.as_str());
-        let same = |a: char, b: char| a == b;
-        let mut start: usize = old
-            .chars()
-            .zip(new.chars())
-            .take_while(|&(a, b)| same(a, b))
-            .map(|(a, _)| a.len_utf8())
-            .sum();
-        let mut end: usize = old[start..]
-            .chars()
-            .rev()
-            .zip(new[start..].chars().rev())
-            .take_while(|&(a, b)| same(a, b))
-            .map(|(a, _)| a.len_utf8())
-            .sum();
-        // The two bytes of a CRLF change together.
-        if old[..start].ends_with('\r') {
-            start -= 1;
-        }
-        if old[old.len() - end..].starts_with('\n') {
-            end -= 1;
-        }
-        let range = ByteRange::new(
-            (self.start + start) as u32,
-            (self.start + old.len() - end) as u32,
-        );
         Edited {
-            made: Replacement {
-                range,
-                text: new[start..new.len() - end].to_owned(),
-            },
-            caret: (self.start + written.caret) as u32,
             kept,
+            ..changed(self.source, self.start, &written.source, written.caret)
         }
+    }
+
+    /// Where the paragraph is split when a line break comes at byte `caret` of the document.
+    pub fn cut(&self, caret: usize) -> Cut {
+        let shown = &self.reading.shown;
+        let is_gap = |at: usize| {
+            shown[at].code.is_none() && matches!(shown[at].text.as_ref(), "" | " " | "\n")
+        };
+        let mut gone = self.characters(ByteRange::new(caret as u32, caret as u32));
+        while gone.start > 0 && is_gap(gone.start - 1) {
+            gone.start -= 1;
+        }
+        while gone.end < shown.len() && is_gap(gone.end) {
+            gone.end += 1;
+        }
+        let content = self.piece.content;
+        let left = gone.start.checked_sub(1).map(|at| &shown[at]);
+        let right = shown.get(gone.end);
+        let marks = &self.reading.marks;
+        // Marks that are only around text on one side stay with it.
+        let start = left.map_or(content.start as usize, |left| {
+            let own = marks.iter().filter(|marks| {
+                marks.hold(&left.range) && !right.is_some_and(|right| marks.hold(&right.range))
+            });
+            own.fold(left.range.end, |end, marks| end.max(marks.close.end))
+        });
+        let end = right.map_or(content.end as usize, |right| {
+            let own = marks.iter().filter(|marks| {
+                marks.hold(&right.range) && !left.is_some_and(|left| marks.hold(&left.range))
+            });
+            own.fold(right.range.start, |start, marks| {
+                start.min(marks.open.start)
+            })
+        });
+        let (close, open) = self.marks_across(&gone);
+        Cut {
+            range: self.start + start..self.start + end,
+            close,
+            open,
+            is_at_start: left.is_none(),
+            is_at_end: right.is_none(),
+            is_in_code: self
+                .code_and_link_for(&(gone.start..gone.start))
+                .0
+                .is_some(),
+            gone,
+        }
+    }
+
+    /// Puts a hard line break, written as `source`, at `cut`.
+    pub fn insert_break(&self, cut: &Cut, source: &str) -> Edited {
+        let gone = cut.gone.clone();
+        let (code, link) = self.code_and_link_for(&(gone.start..gone.start));
+        let mut wanted: Vec<_> = self.wanted(0..gone.start).collect();
+        let at = wanted.len();
+        wanted.push(Wanted {
+            source: source.to_owned().into(),
+            text: "\n".into(),
+            formats: [None; FORMATS],
+            code,
+            link,
+            is_new: true,
+        });
+        wanted.extend(self.wanted(gone.end..self.reading.shown.len()));
+        let change = Change {
+            gone,
+            wanted,
+            new: at..at + 1,
+            rest: at + 1,
+            caret: at + 1,
+        };
+        self.edited(
+            &self.best(&change, None, source, source.len()),
+            Kept::default(),
+        )
     }
 }
 
