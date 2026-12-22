@@ -101,6 +101,11 @@ pub fn inlines(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<Inli
     found.out
 }
 
+/// The content of `piece` with the prefix of every line removed.
+pub(crate) fn unprefixed(text: &str, piece: &Piece) -> String {
+    Joined::new(text, piece).text
+}
+
 /// The content of a piece with the prefix of every line removed, as the parser reads it.
 struct Joined {
     text: String,

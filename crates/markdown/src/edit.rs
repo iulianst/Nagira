@@ -1,0 +1,275 @@
+//! What typing and deleting on the formatted page do to the Markdown. Its marks are hidden there, so
+//! each edit has to leave them in a form that keeps the format of the text around it.
+//!
+//! A rule takes the text and a place, and gives one replacement of a byte range. It never exchanges
+//! `*` and `_` and never adds a backslash: see the fidelity rule in `docs/round-trip-fidelity.md`.
+
+mod marks;
+mod paragraph;
+mod shown;
+
+use nagira_core::newline::LineEnding;
+use nagira_core::{ByteRange, Replacement};
+
+use crate::pieces::{Piece, PieceKind, Split, line_end, line_start, trim_break};
+use paragraph::Paragraph;
+
+#[doc(hidden)]
+pub use shown::{IMAGE, MarkKind, Marks, Reading, Shown, read};
+
+/// Where an edit is made.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot<'a> {
+    /// The document's text.
+    pub text: &'a str,
+    /// Its line ending, which new line breaks take.
+    pub ending: LineEnding,
+    /// Its pieces.
+    pub split: &'a Split,
+    /// The piece that is edited.
+    pub piece: usize,
+}
+
+/// What a rule makes of an edit.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Edited {
+    /// The change to the text.
+    pub made: Replacement,
+    /// Where the caret is after it.
+    pub caret: u32,
+    /// What the next edit in the same place needs.
+    pub kept: Kept,
+}
+
+/// What an edit leaves for the text typed next, until the caret moves.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Kept {
+    /// The format of that text. Without it, the text takes the format of the character before it.
+    pub formats: Option<Formats>,
+    /// The spaces and line breaks that a deletion took with it, as they were. They go back around
+    /// the text.
+    pub before: String,
+    /// As `before`, for after the text.
+    pub after: String,
+}
+
+/// The marks of bold, italic and struck text, such as `**` or `__`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Formats {
+    /// The marks of bold text.
+    pub strong: Option<&'static str>,
+    /// The marks of italic text.
+    pub emphasis: Option<&'static str>,
+    /// The marks of struck text.
+    pub strikethrough: Option<&'static str>,
+}
+
+impl Formats {
+    fn from_marks([strong, emphasis, strikethrough]: [Option<&'static str>; 3]) -> Self {
+        Self {
+            strong,
+            emphasis,
+            strikethrough,
+        }
+    }
+
+    fn marks(self) -> [Option<&'static str>; 3] {
+        [self.strong, self.emphasis, self.strikethrough]
+    }
+
+    /// `text` with the marks around it.
+    fn wrap(self, text: &str) -> String {
+        let marks = self.marks();
+        let open = marks.iter().flatten().copied();
+        let close = marks.iter().rev().flatten().copied();
+        open.chain([text]).chain(close).collect()
+    }
+}
+
+impl Spot<'_> {
+    fn piece(&self) -> &Piece {
+        &self.split.pieces[self.piece]
+    }
+}
+
+/// Puts `new` in place of `range`. `None` for a space that Markdown cannot hold.
+#[must_use]
+pub fn insert(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option<Edited> {
+    let piece = at.piece();
+    let has_break = new.contains(['\r', '\n']);
+    if !is_in_words(piece, range) {
+        return Some(insert_plain(at, range, new, kept));
+    }
+    if piece.content.is_empty() {
+        return insert_first(at, range.start, new, kept);
+    }
+    let paragraph = Paragraph::new(at);
+    if has_break {
+        let new = with_prefix(new, at.ending, &piece.prefix(at.text));
+        return Some(paragraph.insert_lines(range, &new, kept));
+    }
+    paragraph.insert(range, new, kept)
+}
+
+/// Deletes the characters shown in `range`, and whole units it touches. `kept` is what the edit before
+/// left.
+#[must_use]
+pub fn delete(at: Spot<'_>, range: ByteRange, kept: &Kept) -> Edited {
+    let piece = at.piece();
+    if is_in_words(piece, range) && !range.is_empty() {
+        return Paragraph::new(at).delete(range, kept);
+    }
+    let end = range.end as usize;
+    let mut range = range;
+    // The next line comes up to where the deleted break was, without its prefix.
+    if at.text[..end].ends_with(['\r', '\n']) && range.end < piece.content.end {
+        range.end += piece.line_prefix(at.text, end) as u32;
+    }
+    edited(range, String::new(), Kept::default())
+}
+
+/// Puts `new` where the caret is in blank lines or after the last block, so in no piece. Adds a blank
+/// line on a side where the text would join what is there, but not under a hard line break. `None` for
+/// a space.
+#[must_use]
+pub fn insert_on_row(
+    text: &str,
+    ending: LineEnding,
+    caret: u32,
+    new: &str,
+    kept: &Kept,
+) -> Option<Edited> {
+    if new.trim_matches(' ').is_empty() {
+        return None;
+    }
+    let at = caret as usize;
+    let line = line_start(text, at);
+    let is_row = is_blank(&text[line..at]);
+    let prefix = if is_row { &text[line..at] } else { "" };
+    let above = &text[..line];
+    let above = &above[line_start(above, trim_break(above, line))..];
+    let joins_above = !is_row || !(is_blank(above) || ends_in_hard_break(above));
+    let below = &text[line_end(text, at)..];
+    let below = &below[..line_end(below, 0)];
+    let mut start = String::new();
+    if !is_row {
+        start.push_str(ending.as_str());
+    }
+    if joins_above {
+        start.push_str(ending.as_str());
+        start.push_str(prefix);
+    }
+    let new = with_prefix(new, ending, prefix);
+    let formats = kept.formats.unwrap_or_default();
+    start.push_str(&formats.wrap(&new));
+    let marks: usize = formats
+        .marks()
+        .iter()
+        .flatten()
+        .map(|mark| mark.len())
+        .sum();
+    let caret = caret + (start.len() - marks) as u32;
+    if is_row && !is_blank(below) {
+        start.push_str(ending.as_str());
+        start.push_str(prefix.trim_end());
+    }
+    Some(Edited {
+        caret,
+        ..edited(ByteRange::new(at as u32, at as u32), start, typed(formats))
+    })
+}
+
+/// Whether an edit of `range` is in the words of a paragraph or heading.
+fn is_in_words(piece: &Piece, range: ByteRange) -> bool {
+    let words = matches!(
+        piece.kind,
+        PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty
+    );
+    words && piece.content.start <= range.start && range.end <= piece.content.end
+}
+
+/// Puts text in the document as it is. A line break takes the prefix of the containers with it.
+fn insert_plain(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Edited {
+    let removed = if range.is_empty() {
+        range
+    } else {
+        delete(at, range, kept).made.range
+    };
+    let new = if new.contains(['\r', '\n']) {
+        with_prefix(new, at.ending, &at.piece().prefix(at.text))
+    } else {
+        new.to_owned()
+    };
+    let start = [&kept.before, new.as_str()].concat();
+    let caret = range.start + start.len() as u32;
+    Edited {
+        caret,
+        ..edited(removed, start + &kept.after, Kept::default())
+    }
+}
+
+/// Writes the first text of a heading or item. A space completes a marker that has none.
+fn insert_first(at: Spot<'_>, caret: u32, new: &str, kept: &Kept) -> Option<Edited> {
+    let range = ByteRange::new(caret, caret);
+    let before = &at.text[..caret as usize];
+    let is_space = new.trim_matches(' ').is_empty();
+    if is_space && (before.is_empty() || before.ends_with([' ', '\t', '\r', '\n'])) {
+        return None;
+    }
+    if is_space || new.contains(['\r', '\n']) {
+        return Some(insert_plain(at, range, new, kept));
+    }
+    let formats = kept.formats.unwrap_or_default();
+    let written = formats.wrap(new);
+    let marks = (written.len() - new.len()) / 2;
+    Some(Edited {
+        caret: caret + (marks + new.len()) as u32,
+        ..edited(range, written, typed(formats))
+    })
+}
+
+/// What typing leaves: the next text has the same format.
+fn typed(formats: Formats) -> Kept {
+    Kept {
+        formats: Some(formats),
+        ..Kept::default()
+    }
+}
+
+/// The edit that puts `text` in `range`, with the caret at the start.
+fn edited(range: ByteRange, text: String, kept: Kept) -> Edited {
+    Edited {
+        caret: range.start,
+        made: Replacement { range, text },
+        kept,
+    }
+}
+
+/// `text` with each line break written as `ending` and `prefix`. A blank line gets no spaces at its
+/// end.
+fn with_prefix(text: &str, ending: LineEnding, prefix: &str) -> String {
+    let text = nagira_core::newline::normalize(text, LineEnding::Lf);
+    let mut lines = text.split('\n');
+    let mut out = lines.next().unwrap_or_default().to_owned();
+    let count = text.matches('\n').count();
+    for (index, line) in lines.enumerate() {
+        out.push_str(ending.as_str());
+        let blank = line.is_empty() && index + 1 < count;
+        out.push_str(if blank { prefix.trim_end() } else { prefix });
+        out.push_str(line);
+    }
+    out
+}
+
+/// Whether `line` has only spaces and quote markers.
+fn is_blank(line: &str) -> bool {
+    line.trim_matches([' ', '\t', '>', '\r', '\n']).is_empty()
+}
+
+fn ends_in_hard_break(line: &str) -> bool {
+    let line = &line[..trim_break(line, line.len())];
+    line.ends_with("  ") || line.ends_with('\\')
+}
+
+#[cfg(test)]
+mod tests;

@@ -108,6 +108,48 @@ impl Piece {
         });
         line + walk.bytes() - at
     }
+
+    /// What a new line of the piece starts with: the quote markers around it as they are written, the
+    /// indent of its items, and the indent of its code.
+    #[must_use]
+    pub fn prefix(&self, text: &str) -> String {
+        let content = self.content.start as usize;
+        let mut line = line_start(text, content);
+        let mut prefix = String::new();
+        // The first line of open code can be a line without the markers of its quote.
+        while !self.has_levels(text, line) && line > self.range.start as usize {
+            line = line_start(text, trim_break(text, line));
+        }
+        let source = &text[line..line_end(text, line)];
+        let mut walk = Walk::new(source);
+        for level in &self.levels {
+            let from = walk.bytes();
+            walk.levels([*level], true);
+            match level {
+                Level::Item(item) => prefix.push_str(&" ".repeat(item.width)),
+                Level::Quote => {
+                    let marker = source[from..walk.bytes()].trim_end_matches(['\r', '\n']);
+                    let alone = source[walk.bytes()..].trim().is_empty();
+                    prefix.push_str(marker.strip_suffix('\t').unwrap_or(marker));
+                    if marker.ends_with('\t') || (alone && !marker.ends_with(' ')) {
+                        prefix.push(' ');
+                    }
+                }
+            }
+        }
+        let indent = match self.kind {
+            PieceKind::Code(None) => CODE_INDENT,
+            PieceKind::Code(Some(fence)) => fence.indent.into(),
+            _ => 0,
+        };
+        prefix + &" ".repeat(indent)
+    }
+
+    /// Whether the line at `line` has the markers and indents of all levels.
+    fn has_levels(&self, text: &str, line: usize) -> bool {
+        let mut walk = Walk::new(&text[line..line_end(text, line)]);
+        walk.levels(self.levels.iter().copied(), true)
+    }
 }
 
 /// What a piece is.
@@ -224,6 +266,15 @@ impl Definitions {
 /// Where the line that byte `at` is in starts.
 pub(crate) fn line_start(text: &str, at: usize) -> usize {
     text[..at].rfind(['\r', '\n']).map_or(0, |found| found + 1)
+}
+
+/// `end` without the line break before it.
+pub(crate) fn trim_break(text: &str, end: usize) -> usize {
+    let line = &text[..end];
+    line.strip_suffix("\r\n")
+        .or_else(|| line.strip_suffix(['\r', '\n']))
+        .unwrap_or(line)
+        .len()
 }
 
 /// Where the line that byte `at` is in ends, with its line break.

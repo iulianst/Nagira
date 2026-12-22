@@ -1,6 +1,7 @@
 //! A field shows what Read mode shows, for every fixture file and for generated documents.
 
 use nagira_core::ByteRange;
+use nagira_markdown::edit::{IMAGE, read};
 use nagira_markdown::{Block, InlineKind, Piece, PieceKind, Place, Split, inlines, parse, split};
 use nagira_render::{Field, Item, Span, UnitKind, field, items};
 use proptest::prelude::*;
@@ -236,5 +237,63 @@ proptest! {
     #[test]
     fn a_nested_document_shows_as_in_read_mode(text in common::nested()) {
         prop_assert_eq!(check(&text), Ok(()));
+    }
+}
+
+/// The characters an edit works on, in the form of [`shown`]. A field hides its images.
+fn edited(text: &str, piece: &Piece, split: &Split) -> Shown {
+    let reading = read(text, piece, &split.definitions);
+    let mut out = Shown::new();
+    for character in reading.shown.iter().filter(|shown| shown.text != IMAGE) {
+        let [strong, emphasis, struck] = character.formats;
+        let mut styles: Vec<_> = [
+            (character.code, "Code"),
+            (emphasis, "Emphasis"),
+            (character.link, "Link"),
+            (struck, "Strikethrough"),
+            (strong, "Strong"),
+        ]
+        .into_iter()
+        .filter_map(|(marks, style)| marks.map(|_| style.to_owned()))
+        .collect();
+        styles.dedup();
+        out.extend(character.text.chars().map(|text| (text, styles.clone())));
+    }
+    out
+}
+
+/// Checks that edits see the characters and formats that the field shows.
+fn check_edited(text: &str) -> Result<(), String> {
+    let split = split(text);
+    for piece in &split.pieces {
+        if !matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_)) {
+            continue;
+        }
+        let field = field(text, piece, &split.definitions);
+        let mut wanted = shown(&field.text, &field.hidden, &field.spans);
+        for (_, styles) in &mut wanted {
+            styles.dedup();
+        }
+        let edited = edited(text, piece, &split);
+        if trim(edited.clone()) != trim(wanted.clone()) {
+            return Err(format!("{edited:?}\nfield {wanted:?}\nof {text:?}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn edits_see_what_the_field_shows_in_every_file() {
+    for (name, text) in common::files() {
+        check_edited(&text).unwrap_or_else(|problem| panic!("{name}: {problem:.2000}"));
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2_000))]
+
+    #[test]
+    fn edits_see_what_the_field_shows(text in common::nested()) {
+        prop_assert_eq!(check_edited(&text), Ok(()));
     }
 }

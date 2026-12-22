@@ -1,0 +1,385 @@
+use super::*;
+use crate::pieces::split;
+use nagira_core::newline::{dominant, normalize};
+
+const ENDINGS: [LineEnding; 3] = [LineEnding::Lf, LineEnding::Crlf, LineEnding::Cr];
+
+/// A text with a caret, and what the last edit left for the next one.
+struct Page {
+    text: String,
+    caret: u32,
+    ending: LineEnding,
+    kept: Kept,
+}
+
+impl Page {
+    /// The text of `shown`, with the caret where its `|` is.
+    fn new(shown: &str) -> Self {
+        let caret = shown.rfind('|').expect("the caret is marked");
+        Self {
+            text: [&shown[..caret], &shown[caret + 1..]].concat(),
+            caret: caret as u32,
+            ending: dominant(shown),
+            kept: Kept::default(),
+        }
+    }
+
+    fn shown(&self) -> String {
+        let (before, after) = self.text.split_at(self.caret as usize);
+        format!("{before}|{after}")
+    }
+
+    /// Makes an edit with a rule, and says whether it did anything.
+    fn edit(&mut self, rule: impl FnOnce(Spot<'_>, &Kept) -> Option<Edited>) -> bool {
+        let split = split(&self.text);
+        let caret = self.caret;
+        let piece = split
+            .pieces
+            .iter()
+            .position(|piece| piece.range.start <= caret && caret <= piece.content.end)
+            .unwrap_or(split.pieces.len().saturating_sub(1));
+        let spot = Spot {
+            text: &self.text,
+            ending: self.ending,
+            split: &split,
+            piece,
+        };
+        let Some(edited) = rule(spot, &self.kept) else {
+            return false;
+        };
+        self.text = edited.made.apply(&self.text).expect("the range fits");
+        assert!(self.text.is_char_boundary(edited.caret as usize));
+        self.caret = edited.caret;
+        self.kept = edited.kept;
+        true
+    }
+
+    /// Types `new` in one go. Returns whether it was written.
+    fn put(&mut self, new: &str) -> bool {
+        if split(&self.text).pieces.is_empty() {
+            return self.put_on_row(new);
+        }
+        let at = ByteRange::new(self.caret, self.caret);
+        self.edit(|spot, kept| insert(spot, at, new, kept))
+    }
+
+    fn put_on_row(&mut self, new: &str) -> bool {
+        let edited = insert_on_row(&self.text, self.ending, self.caret, new, &self.kept);
+        let Some(edited) = edited else {
+            return false;
+        };
+        self.text = edited.made.apply(&self.text).expect("the range fits");
+        self.caret = edited.caret;
+        self.kept = edited.kept;
+        true
+    }
+
+    /// Puts `new` in place of the `old` beside the caret.
+    fn replace(&mut self, old: &str, new: &str) {
+        let range = self.find(old);
+        assert!(self.edit(|spot, kept| insert(spot, range, new, kept)));
+    }
+
+    fn delete(&mut self, old: &str) {
+        let range = self.find(old);
+        assert!(self.edit(|spot, kept| Some(delete(spot, range, kept))));
+    }
+
+    /// The last `old` before the caret, or else the first one after it.
+    fn find(&self, old: &str) -> ByteRange {
+        let before = self.text[..self.caret as usize].rfind(old);
+        let start = before.or_else(|| self.text.find(old));
+        let start = start.expect("the text has it") as u32;
+        ByteRange::new(start, start + old.len() as u32)
+    }
+
+    fn move_away_and_back(&mut self) {
+        self.kept = Kept::default();
+    }
+}
+
+/// Checks an edit in each line ending.
+fn check(before: &str, edit: impl Fn(&mut Page), after: &str) {
+    for ending in ENDINGS {
+        let mut page = Page::new(&normalize(before, ending));
+        page.ending = ending;
+        edit(&mut page);
+        assert_eq!(page.shown(), normalize(after, ending), "from {before:?}");
+    }
+}
+
+fn types(before: &str, new: &str, after: &str) {
+    let write = |page: &mut Page| {
+        for character in new.chars() {
+            assert!(
+                page.put(&character.to_string()),
+                "{character:?} in {before:?}"
+            );
+        }
+    };
+    check(before, write, after);
+}
+
+fn deletes(before: &str, old: &str, after: &str) {
+    check(
+        before,
+        |page| page.delete(&normalize(old, page.ending)),
+        after,
+    );
+}
+
+#[test]
+fn text_takes_the_format_before_it_but_not_a_link_or_code() {
+    types("**ab|** c", "x", "**abx|** c");
+    types("[a|](u)", "x", "[a](u)x|");
+    types("`a|`", "x", "`a`x|");
+    types("[*a*|](u)", "x", "[*a*](u)x|");
+    types("**[a|](u)**", "x", "**[a](u)x|**");
+    types("[a|b](u)", "x", "[ax|b](u)");
+    types("`a|b`", "x", "`ax|b`");
+}
+
+#[test]
+fn text_at_the_start_of_a_line_takes_the_format_after_it() {
+    types("|**a**", "x", "**x|a**");
+    types("b\n|**a**", "x", "b\n**x|a**");
+}
+
+#[test]
+fn a_space_goes_out_of_formatted_text_and_back_in() {
+    types("**a|**", " ", "**a** |");
+    types("**a|**", " x", "**a x|**");
+    types("**a|** b", " x", "**a x|** b");
+    types("__a|__", " x", "__a x|__");
+    types("[a|](u)", " ", "[a](u) |");
+    let away = |page: &mut Page| {
+        page.put(" ");
+        page.move_away_and_back();
+        page.put("x");
+    };
+    check("**a|**", away, "**a** x|");
+}
+
+#[test]
+fn deleting_keeps_the_marks_in_pairs() {
+    deletes("**ab|**", "b", "**a|**");
+    deletes("**a|**", "a", "|");
+    deletes("**a** |b", " ", "**a|**b");
+    deletes("**a b|**", "b", "**a** |");
+    deletes("x **a|** y", "a", "x | y");
+    deletes("# **a|**", "a", "# |");
+    deletes("a|\n===\n\nb", "a", "|\n\nb");
+}
+
+#[test]
+fn what_stands_for_one_character_goes_whole() {
+    deletes("a\\*|b", "\\*", "a|b");
+    deletes("a&amp;|b", "&amp;", "a|b");
+    deletes("a![x](u)|b", "![x](u)", "a|b");
+    deletes("a\\*|b", "*", "a|b");
+}
+
+#[test]
+fn a_deleted_word_typed_again_looks_as_it_did() {
+    let again = |word: &'static str, new: &'static str| {
+        move |page: &mut Page| {
+            page.delete(word);
+            for character in new.chars() {
+                assert!(page.put(&character.to_string()));
+            }
+        }
+    };
+    check("Hello| world", again("Hello", "Hi"), "Hi| world");
+    check(
+        "- Hello| world\n  - b",
+        again("Hello", "Hi"),
+        "- Hi| world\n  - b",
+    );
+    check("**a|**", again("a", "x"), "**x|**");
+    check("_a|_", again("a", "x"), "_x|_");
+    check("**one two|**", again("two", "six"), "**one six|**");
+    check("x **|one two**", again("one", "six"), "x **six| two**");
+    check("**a**,|", again(",", "."), "**a**.|");
+    check("foo\nbar|", again("bar", "baz"), "foo\nbaz|");
+    check("a\nb|\nc", again("b", "x"), "a\nx|\nc");
+    check("> a\n> b|\n> c", again("b", "x"), "> a\n> x|\n> c");
+    check("a|\nb", again("a", "x"), "x|\nb");
+    check("Foo| - bar", again("Foo", "Hi"), "Hi| - bar");
+}
+
+#[test]
+fn a_word_deleted_by_letters_and_typed_again_looks_as_it_did() {
+    let edit = |page: &mut Page| {
+        for letter in ["o", "w", "t"] {
+            page.delete(letter);
+        }
+        page.put("s");
+    };
+    check("**a two|**", edit, "**a s|**");
+}
+
+#[test]
+fn a_space_or_break_without_a_neighbour_goes() {
+    deletes("Hello| world", "Hello", "|world");
+    deletes("- Hello| world\n  - b", "Hello", "- |world\n  - b");
+    deletes(
+        "- Hello| world\n\n  second",
+        "Hello",
+        "- |world\n\n  second",
+    );
+    deletes("a\nb|\nc", "b", "a|\nc");
+    deletes("a \nb|\nc", "b", "a |\nc");
+    let away = |page: &mut Page| {
+        page.delete("Hello");
+        page.move_away_and_back();
+        page.put("Hi");
+    };
+    check("Hello| world", away, "Hi|world");
+}
+
+#[test]
+fn text_put_in_place_of_other_text_takes_its_format() {
+    check("a **b|** c", |page| page.replace("b", "x"), "a **x|** c");
+    check("[abc|](u)", |page| page.replace("c", "x"), "[abx|](u)");
+    check("a b| c", |page| page.replace("b", "xyz"), "a xyz| c");
+}
+
+#[test]
+fn a_space_completes_a_marker() {
+    types("#|", " a", "# a|");
+    types("-|", " a", "- a|");
+    types("1.|", " a", "1. a|");
+    types("- [ ]|", " a", "- [ ] a|");
+}
+
+#[test]
+fn a_space_that_markdown_cannot_hold_is_not_written() {
+    for before in ["|a", "foo\n|bar", "foo |\nbar", "# |", "- |", "- [ ] |a"] {
+        let mut page = Page::new(before);
+        assert!(!page.put(" "), "{before:?}");
+        assert_eq!(page.shown(), before);
+    }
+    types("foo|\nbar", " x", "foo x|\nbar");
+}
+
+#[test]
+fn markdown_can_be_typed() {
+    types("|", "", "|");
+    types("*word|", "*", "*word*|");
+    types("**bold*|", "*", "**bold**|");
+    types("a|", " **b** c", "a **b** c|");
+    types("-|", "-", "--|");
+    types("***|", "b***", "***b***|");
+    types("![x](u)|", "y", "![x](u)y|");
+    types("a  \n-|", " b", "a  \n- b|");
+}
+
+#[test]
+fn text_goes_around_a_shown_line_break_as_a_whole() {
+    types("> a|\n> b", "x", "> ax|\n> b");
+    types("> a\n> |b", "x", "> a\n> x|b");
+    deletes("> a|\n> b", "\n", "> a|b");
+    deletes("> a\n> b|", "b", "> a|");
+}
+
+#[test]
+fn code_is_written_as_it_is() {
+    types("```\na|\n```", " *b", "```\na *b|\n```");
+    deletes("> ```\n> a\n> |b\n> ```", "\n> b", "> ```\n> a|\n> ```");
+    let join = |page: &mut Page| {
+        // The prefix of a line is two bytes in both.
+        let at = page.text.find('b').expect("the text has it") as u32 - 2;
+        let ending = page.ending.as_str().len() as u32;
+        let range = ByteRange::new(at - ending, at);
+        assert!(page.edit(|spot, kept| Some(delete(spot, range, kept))));
+    };
+    check("> ```\n> a\n> |b\n> ```", join, "> ```\n> a|b\n> ```");
+    check("- ```\n  a\n  |b\n  ```", join, "- ```\n  a|b\n  ```");
+}
+
+#[test]
+fn pasted_lines_stay_in_the_block_around_them() {
+    let paste = |new: &'static str| move |page: &mut Page| assert!(page.put(new));
+    check(
+        "> ```\n> a|\n> ```",
+        paste("x\ny"),
+        "> ```\n> ax\n> y|\n> ```",
+    );
+    check(
+        "- ```\n  a|\n  ```",
+        paste("x\ny"),
+        "- ```\n  ax\n  y|\n  ```",
+    );
+    check("a|b", paste("x\n\ny"), "ax\n\ny|b");
+    check("a|b", paste("x\ny"), "ax\ny|b");
+    check("> a|b", paste("x\n\ny"), "> ax\n>\n> y|b");
+    check("- a|b", paste("x\n\ny"), "- ax\n\n  y|b");
+    check("**a|b**", paste("x\n\ny"), "**ax**\n\n**y|b**");
+    check("`a|b`", paste("x\n\ny"), "`ax`\n\n`y|b`");
+    check("[a|b](u)", paste("x\n\ny"), "[ax](u)\n\n[y|b](u)");
+    check("> [*a|b*](u)", paste("x\n\ny\n\nz"), {
+        "> [*ax*](u)\n>\n> [*y*](u)\n>\n> [*z|b*](u)"
+    });
+}
+
+fn on_row(before: &str, new: &str, kept: &Kept, after: &str) {
+    let write = |page: &mut Page| {
+        page.kept = kept.clone();
+        assert!(page.put_on_row(new));
+    };
+    check(before, write, after);
+}
+
+#[test]
+fn text_on_an_empty_row_is_a_paragraph() {
+    let kept = Kept::default();
+    on_row("|", "x", &kept, "x|");
+    on_row("a\n\n|", "x", &kept, "a\n\nx|");
+    on_row("a\n|\nb", "x", &kept, "a\n\nx|\n\nb");
+    on_row("a\n\n|\n\nb", "x", &kept, "a\n\nx|\n\nb");
+    on_row("a  \n|", "b", &kept, "a  \nb|");
+    on_row("- a  \n  |", "b", &kept, "- a  \n  b|");
+    on_row("> a\n>\n> |", "b", &kept, "> a\n>\n> b|");
+    on_row("---|", "x", &kept, "---\n\nx|");
+    on_row("| a |\n|---||", "x", &kept, "| a |\n|---|\n\nx|");
+    let bold = Kept {
+        formats: Some(Formats {
+            strong: Some("**"),
+            ..Formats::default()
+        }),
+        ..Kept::default()
+    };
+    on_row("a\n\n|\n\nb", "x", &bold, "a\n\n**x|**\n\nb");
+    assert_eq!(insert_on_row("", LineEnding::Lf, 0, " ", &kept), None);
+}
+
+#[test]
+fn an_edit_without_a_form_that_keeps_the_format_loses_little() {
+    deletes("**x.** |b", " ", "**x**.|b");
+    deletes("b| *\"x\"*", " ", "b|\"*x*\"");
+    deletes("**`x`** |b", " ", "`x|`b");
+    deletes("**`xy`** |b", " ", "`xy|`b");
+    deletes("_a_ |b", " ", "a|b");
+    deletes("`x` |`y`", " ", "`x|y`");
+    deletes("2 * |3*4", " ", "2 *|3*4");
+    types("a |*\"a\"*", "x", "a *x|\"a\"*");
+    types("**a|**b", ".", "**a**.|b");
+}
+
+#[test]
+fn one_mark_is_never_written_for_another() {
+    types("**x|** __y__", " z", "**x z|** __y__");
+    types("*x|* _y_", " z", "*x z|* _y_");
+    deletes("**x** |__y__", " ", "**x|**__y__");
+}
+
+#[test]
+fn an_edit_in_a_file_of_mixed_endings_keeps_the_others() {
+    let mut page = Page::new("> **a\r\n> b|\n> c** d\r> e");
+    page.put("x");
+    assert_eq!(page.shown(), "> **a\r\n> bx|\n> c** d\r> e");
+    page.delete("bx");
+    assert_eq!(page.shown(), "> **a|\n> c** d\r> e");
+    page.put("y");
+    assert_eq!(page.shown(), "> **a\r\n> y|\n> c** d\r> e");
+}

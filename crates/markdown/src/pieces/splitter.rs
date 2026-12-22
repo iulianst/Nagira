@@ -7,6 +7,7 @@ use rune_markdown::{CodeBlockKind, Event, Tag, TagEnd};
 
 use super::{
     Fence, Item, Level, PIECE_BYTES, PIECE_LINES, Piece, PieceKind, Place, line_end, line_start,
+    trim_break,
 };
 use crate::indent::{CODE_INDENT, Walk};
 
@@ -529,15 +530,6 @@ impl<'a> Splitter<'a> {
     fn after_marker(&self, at: usize) -> usize {
         at + usize::from(self.text[at..].starts_with([' ', '\t']))
     }
-}
-
-/// `end` without the line break before it.
-fn trim_break(text: &str, end: usize) -> usize {
-    let line = &text[..end];
-    line.strip_suffix("\r\n")
-        .or_else(|| line.strip_suffix(['\r', '\n']))
-        .unwrap_or(line)
-        .len()
 }
 
 /// The end of the list marker at `start`: a bullet, or a number and its delimiter.

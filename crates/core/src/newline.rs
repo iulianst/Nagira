@@ -46,6 +46,12 @@ pub fn dominant(text: &str) -> LineEnding {
     }
 }
 
+/// Whether `character` is a line break or part of one.
+#[must_use]
+pub const fn is_break(character: char) -> bool {
+    matches!(character, '\r' | '\n')
+}
+
 /// `text` with every line break, CRLF, LF or lone CR, written as `ending`. Nothing else changes.
 #[must_use]
 pub fn normalize(text: &str, ending: LineEnding) -> String {

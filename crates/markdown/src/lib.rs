@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 mod build;
+pub mod edit;
 mod indent;
 mod inline;
 mod pieces;
