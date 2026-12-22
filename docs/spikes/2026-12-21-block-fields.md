@@ -82,9 +82,11 @@ appear as empty rows.
 4. **Undo is per block.** Each `TextEdit` has its own history (`TextEdit.history`), so a single undo reverts
    only the field that has the caret. A document undo needs its own log of edits (block, byte range, old text,
    new text), and it has to survive a block being re-split.
-5. **Selection across fields is not verified.** Read mode selects across its items with `selection_group`.
-   Whether a drag can cross from one text input into the next is not tested here. The M3 gate is a headless
-   drag across two blocks, and copy from that selection.
+5. **A drag does not select across fields** (tried 2026-12-22, headless). With the column as a
+   `selection_group`, a drag from the first field into the second selects only in the first field, and the group
+   has no selected text. The same drag over two selectable plain texts selects both (`alpha\nbravo`). So the
+   editor has to handle a selection that spans blocks itself, or keep unedited blocks as something Rune can
+   select across. M3 has to choose.
 6. **Structure changes do not re-split.** Typing a blank line between two paragraphs leaves them in one block
    until the document is split again. The overlay is still right, because it is parsed per block, but keys,
    the window and find highlights assume the split. Re-split the touched block on each edit.
