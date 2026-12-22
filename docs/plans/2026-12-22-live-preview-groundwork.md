@@ -1,6 +1,6 @@
 # Plan: groundwork for live-preview editing (stage 1)
 
-Date: 2026-12-22. Spec: [live-preview editing](../specs/2026-12-22-live-preview-editing.md), stage 1.
+Date: 2026-12-22. Spec: [live-preview editing](../specs/2026-12-22-live-preview-editing.md), stage 1. Status: done.
 
 **Goal:** the parts Edit mode stands on, with nothing changed on screen: line endings set by each edit, the
 document cut into pieces, the byte ranges of inline Markdown, and what a field shows for a piece.
@@ -66,15 +66,16 @@ pub fn restyle(text: &str, inserted: ByteRange, replaced: &str, ending: LineEndi
 
 The rule of `restyle`, for each line break in the inserted text:
 
-1. A `\n` on a line that `replaced` also had, told by comparing the lines of the two, takes the ending it had there.
+1. What the two texts share at their start and end, taking a CRLF and a `\n` as the same, stays as in `replaced`.
+   Between those, a line that `replaced` also had keeps the ending it had there.
 2. Any other line break takes `ending`.
-3. No two breaks become one, unless the text between them was only deleted: a `\n` that would follow a `\r`, in the
+3. No two breaks become one: a `\n` that would follow a `\r`, in the
    inserted text or just before it, is written as `\r\n`. A `\r` at the end that would meet a `\n` after the range
    is written as `\r\n` too.
 
 It returns only the inserted text, so nothing outside the range can change.
 
-- [ ] Tests in `edit_tests.rs`:
+- [x] Tests in `edit_tests.rs`:
   - `undo_after_a_save_gives_back_the_files_own_line_ending`: with `a\r\nb\nc\r\n`, delete the line `b`, save, undo,
     save. The file holds `a\r\nb\nc\r\n`.
   - `text_set_by_an_assistive_tool_keeps_the_line_endings`: with `a\r\nb\r\nc\nd\r\n`, `accessibility_action` with
@@ -92,29 +93,31 @@ It returns only the inserted text, so nothing outside the range can change.
   - `a_save_writes_the_text_as_it_is`: after an edit, the text, the caret and the undo steps are the same before and
     after `start_save`, and `Write::text` equals the text.
   - Remove `a_bare_line_feed_from_any_edit_is_put_right_on_save`: it tests the step that goes.
-- [ ] In `newline.rs`: a test per rule, and `\n` put at the start of `\n\n\r\n` with `replaced` empty changes nothing
+- [x] In `newline.rs`: a test per rule, and `\n` put at the start of `\n\n\r\n` with `replaced` empty changes nothing
   after it. A property over random texts of `a`, `b`, `\n`, `\r\n` and `\r`, with a random range replaced: the number of
   line breaks is that of the three parts together. The range does not start or end inside a CRLF, and the new text
   is not empty.
-- [ ] `Document` has one function that applies `restyle` with `amend_text`, so it stays one undo step. The range comes
+- [x] `Document` has one function that applies `restyle` with `amend_text`, so it stays one undo step. The range comes
   from `TextEdit::last_edit`, and the style is always `Document::ending`. A caret at the end
   of the inserted text goes to the end of the restyled text, since `amend_text` can leave it inside a CRLF.
   Anywhere else it keeps its place in the text.
-  - `restyle_inserted`, for typed and pasted text, passes nothing as `replaced`. `insert_line_break` and
-    `insert_text` go through it too, but only when `content_revision` changed during the insert.
+  - `restyle_inserted`, for text Rune put in, passes nothing as `replaced`.
+  - `insert_text` and `insert_line_break` give the text to `restyle` first and insert the result, so that undo and
+    redo know where the caret goes.
   - `restyle_replaced` (new) reads the replaced text with `undo` and `redo`, as `repair_drop` does.
-  - `repair_drop` gives its text to `restyle` as well. Rune does not report a drop that left the text as it was.
+  - `repair_drop` does the same with the dropped text. Rune does not report a drop that left the text as it was.
   - Without a `last_edit`, which means an edit in several places, nothing is changed. Several carets are off.
-- [ ] `repair_breaks` in `source.rs` names every cause: `Drop` calls `repair_drop`; `Typed`, `LineBreak`,
+- [x] `repair_breaks` in `source.rs` names every cause: `Drop` calls `repair_drop`; `Typed`, `LineBreak`,
   `ImeCommit` and `Paste` call `restyle_inserted`; `Undo`, `Redo`, `Delete` and `Cut` do nothing; `Replace`, `Other`
   and no cause call `restyle_replaced`.
-- [ ] `start_save` no longer changes the text. `restore_breaks` and its tests go; the cases that still apply become
+- [x] `start_save` no longer changes the text. `restore_breaks` and its tests go; the cases that still apply become
   cases of `restyle`.
-- [ ] Extend the property test in `document.rs` with a save between edits, a replaced range as accessibility does it,
+- [x] Extend the property test in `document.rs` with a save between edits, a replaced range as accessibility does it,
   and lone CR in the texts. Bytes outside the range stay, and undoing everything gives the original.
-- [ ] Remove known issue 21 from the list. In `stack-decision.md` the row for `similar` says that it tells which lines a replaced
+- [x] Remove known issue 21 from the list. In `stack-decision.md` the row for `similar` says that it tells which lines
+  a replaced
   text kept.
-- [ ] Commit: `fix(ui): set line endings when an edit is made, not on save`
+- [x] Commit: `fix(ui): set line endings when an edit is made, not on save`
 
 ## Task 2: the document as pieces
 
@@ -166,7 +169,7 @@ starts after the marker, and the later lines keep their prefixes.
 The opening fence is in the range of the first piece and the closing one in that of the last, so no piece holds only
 a fence. The pieces of a cut block, with a line break between them, are the content of the block.
 
-- [ ] Tests, each comparing the source of the pieces and their kind and levels:
+- [x] Tests, each comparing the source of the pieces and their kind and levels:
   - `a_list_is_cut_at_its_items_at_any_depth`: `- a\n  - b\n    1. c\n- d\n` gives four pieces with 1, 2, 3 and 1
     levels. `starts` is true for the innermost item of each.
   - `each_block_in_an_item_or_a_quote_is_a_piece`: `- a\n\n  b\n` and `> a\n>\n> b\n` give two pieces each. The second
@@ -179,7 +182,7 @@ a fence. The pieces of a cut block, with a line break between them, are the cont
     each, and `- [ ]\n` one `Empty` piece.
   - `content_keeps_the_spaces_at_the_end`: `hello \n` has `hello `, `## a  ##\n` has `a `, and `a \nb \n` has `a \nb `.
   - `content_without_text_is_where_typing_starts`: offset 2 in `# \n`, `# #\n`, `- \n` and `-   \n`, 1 in `#\n` and
-    `-\n`, and 6 in `- [ ] \n`.
+    `-\n`, and 6 in `- [x] \n`.
   - `content_starts_after_a_marker_on_its_line`: `- <div>\n`, `- [a]: x\n` and `-      code\n`. The last one starts at
     offset 2, with the four columns of the code in it.
   - `an_item_knows_its_width`: `   - > a\n      > b\n` has width 5, `123. > a\n     > b\n` has 5, `-\ta\n` has 4,
@@ -190,16 +193,16 @@ a fence. The pieces of a cut block, with a line break between them, are the cont
     fence has `closed: false`. A single line of 1 MB is one piece.
   - `a_paragraph_over_the_limit_is_source`, and one exactly at the limit is not.
   - `a_text_of_blank_lines_has_no_pieces`, and neither has an empty text. Stage 2 draws the empty row there.
-- [ ] A generator of nested documents in `crates/markdown/tests/common/mod.rs`: paragraphs, headings, code, definitions
+- [x] A generator of nested documents in `crates/markdown/tests/common/mod.rs`: paragraphs, headings, code, definitions
   and rules inside quotes and items up to three deep, with indented markers, wide and tab gaps after a marker, a
   marker alone on its line, lazy lines, and LF, CRLF or lone CR. The paragraphs have marks, links, code spans, inline
   HTML, escapes, entities, images and hard breaks, also over two lines. There are setext headings, closing `#`s, HTML
   blocks, indented code, fences with an indent, and tabs in code.
-- [ ] Properties in `properties.rs`, over that generator, over the random Markdown there today, and over the round-trip
+- [x] Properties in `properties.rs`, over that generator, over the random Markdown there today, and over the round-trip
   and stress files: the ranges are in order and cover the text exactly, unless it has only blank lines; none is empty;
   each starts at the start of a line and never between `\r` and `\n`; `content` is inside `range`.
   A `Source` piece holds a definition or part of a paragraph over the limit, and nothing else.
-- [ ] `split` in one pass over the parser's events:
+- [x] `split` in one pass over the parser's events:
   - A piece starts at the line of the first container opened since the last leaf, or of the leaf itself.
   - A tight item has no paragraph event: its first inline event opens a paragraph, the next block event closes it.
   - Before each block event, lines passed over that hold more than spaces, tabs and `>` become `Source`. The markers
@@ -211,9 +214,9 @@ a fence. The pieces of a cut block, with a line break between them, are the cont
     starts there: without it, `\*a*` would become emphasis.
   - The definitions come from the same parse. Front matter is left out of it, as in `parse`.
   - The limits are the constants `PIECE_LINES = 64` and `PIECE_BYTES = 16 * 1024`.
-- [ ] Benchmark `split stress-20k` beside `parse`. Expect about 10 ms on the dev PC; record it in the commit.
-- [ ] Update the spec with the three decisions above, and the crate table in `architecture.md`.
-- [ ] Commit: `feat(markdown): cut a document into pieces with their context`
+- [x] Benchmark `split stress-20k` beside `parse`. Expect about 10 ms on the dev PC; record it in the commit.
+- [x] Update the spec with the three decisions above, and the crate table in `architecture.md`.
+- [x] Commit: `feat(markdown): cut a document into pieces with their context`
 
 ## Task 3: inline ranges of a piece
 
@@ -247,7 +250,7 @@ is not in the list: `alt` has its text.
 
 The builder in `build.rs` has a private `InlineKind`; it becomes `OpenInline`.
 
-- [ ] Tests:
+- [x] Tests:
   - `constructs_have_their_whole_range`: `a **b *c* d** ~~e~~ [f](g "h")` slices to `**b *c* d**`, `*c*`, `~~e~~` and
     `[f](g "h")`.
   - `code_content_leaves_out_the_ticks_and_one_space`: ``` `` a`b `` ``` gives ``a`b``; two spaces between single
@@ -258,16 +261,16 @@ The builder in `build.rs` has a private `InlineKind`; it becomes `OpenInline`.
     `   - > a\n      > b`, each in LF, CRLF and lone CR.
   - `code_and_html_over_two_lines_have_a_break_inside`: `` > `a\n> b` `` and `> <b\n> c>`, and in an item with CRLF.
   - `a_lazy_line_is_part_of_the_paragraph`: `> a\nb`, and `> a\n===`, where `===` is text.
-- [ ] Property, over the same random texts and files as task 2: for every `Paragraph` and `Heading`, `inlines` gives
+- [x] Property, over the same random texts and files as task 2: for every `Paragraph` and `Heading`, `inlines` gives
   what the events of the whole document give inside its range. Breaks are compared by their start, and those
   inside code and HTML are left out. At least 2,000 cases of the nested generator run in CI.
-- [ ] `inlines` joins the lines of `content` without the prefix of each line after the first, parses them with
+- [x] `inlines` joins the lines of `content` without the prefix of each line after the first, parses them with
   `Parser::new_inline_with_refs`, and moves the ranges back. Other kinds give an empty list.
-- [ ] `line_prefix` takes up to three spaces, a `>` and one space for a quote, and `width` columns for an item, with
+- [x] `line_prefix` takes up to three spaces, a `>` and one space for a quote, and `width` columns for an item, with
   tab stops of four. It stops at the first level the line does not have. Code also loses the indent of its fence,
   or four columns. A first line that starts after its marker loses only that indent. A paragraph also loses the
   spaces after the prefix.
-- [ ] Commit: `feat(markdown): give the byte ranges of a piece's inline content`
+- [x] Commit: `feat(markdown): give the byte ranges of a piece's inline content`
 
 ## Task 4: what a field shows
 
@@ -293,8 +296,8 @@ pub enum UnitKind { Break, Character, Image { alt: String } }
 `Table` and `Rule` give a field with everything hidden: stage 2 draws them as Read mode does. The role, depth and
 marker come from the piece, so they are not repeated.
 
-- [ ] A test helper `shown(&Field) -> String`: the text without what is hidden.
-- [ ] Tests:
+- [x] A test helper `shown(&Field) -> String`: the text without what is hidden.
+- [x] Tests:
   - `the_syntax_is_hidden`: `## a **b** ##\n` shows `a b`, `Title\n===\n` shows `Title`, `- [x] a\n` shows `a`,
     `[a](b)` shows `a`, and `` `a` `` shows `a`; in a quote, `` `a\n> b` `` shows `a b`. The
     spans cover `b`, `a` and `a`.
@@ -308,7 +311,7 @@ marker come from the piece, so they are not repeated.
   - `raw_html_and_source_show_as_written`, without the markers of a quote around them. Inline HTML shows too.
   - `an_image_is_one_unit`: hidden, with its alt text in the unit.
   - `an_empty_code_block_heading_or_item_shows_nothing`, and does not panic.
-- [ ] Tests over the round-trip and stress files in `tests/field.rs`, and as a property over the
+- [x] Tests over the round-trip and stress files in `tests/field.rs`, and as a property over the
   nested generator of task 2, included by path:
   - `text` has the length of `content`. Outside units it is the document's text, but for `\r`, so its character
     boundaries are the same there.
@@ -319,21 +322,21 @@ marker come from the piece, so they are not repeated.
     `items(&parse(text))` without the marker. The exceptions are a NUL and an entity longer than its source: Read
     mode shows a character that does not fit in their bytes, and the field shows them as written.
     Spaces at the end are left out of the comparison, and line breaks inside inline HTML count as `\n`.
-- [ ] `field` hides what is in `content` and in no leaf (text, character, break, code content, HTML). This one rule
+- [x] `field` hides what is in `content` and in no leaf (text, character, break, code content, HTML). This one rule
   covers marks, link tails and backslashes. Each break is one unit that shows one character. Code, HTML and source
   go line by line with `line_prefix`, but not the first line of a block, which `content` starts after its marker. Code
   also loses the indent of its fence, or four columns. A tab that is only partly indent stays shown.
-- [ ] Benchmark `field` over the first 100 pieces of the stress document. It runs for the mounted pieces, about 20,
+- [x] Benchmark `field` over the first 100 pieces of the stress document. It runs for the mounted pieces, about 20,
   after each edit: it must stay under 1 ms for them.
-- [ ] Commit: `feat(render): derive what an editor's field shows from a piece`
+- [x] Commit: `feat(render): derive what an editor's field shows from a piece`
 
 ## Finish
 
-- [ ] Review the whole branch against the spec's stage 1.
-- [ ] Run `cargo deny check` and `cargo machete`.
-- [ ] Time the start and the scroll of the viewer on the 20k-line document before and after, in a release build.
+- [x] Review the whole branch against the spec's stage 1.
+- [x] Run `cargo deny check` and `cargo machete`.
+- [x] Time the start and the scroll of the viewer on the 20k-line document before and after, in a release build.
   Nothing should change.
-- [ ] Mark stage 1 done in the spec.
+- [x] Mark stage 1 done in the spec.
 
 ## Inputs to look at in review
 
@@ -352,3 +355,6 @@ Tasks 2 to 4 test 1 to 4. The corpus file `zero-width-chars.md` covers 5.
   decides whether to keep the old cuts.
 - Drawing a table from its piece: its lines without their prefixes go through `parse` and `items`, as in Read mode.
 - Replacements of byte ranges in `nagira-core`, and everything on screen.
+- Small differences from Read mode, found in review: an unclosed HTML block in a quote that ends in a bare `>` line
+  shows one more line break, an item with only a form feed or vertical tab shows as source, and a lone CR in HTML
+  inside an image stays in its `alt`.
