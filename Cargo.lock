@@ -796,6 +796,7 @@ version = "0.0.1"
 dependencies = [
  "nagira-i18n",
  "nagira-markdown",
+ "nagira-platform",
  "nagira-render",
  "nagira-ui",
  "rune",
@@ -847,6 +848,7 @@ dependencies = [
 name = "nagira-platform"
 version = "0.0.1"
 dependencies = [
+ "libc",
  "windows-sys 0.61.2",
  "xattr",
 ]

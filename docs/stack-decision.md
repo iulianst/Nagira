@@ -37,6 +37,7 @@ same bytes, and an edit changes only the bytes it has to. Rules and tests are in
 | File watching | `notify` 9 | Watches the shown file's folder through the native backends on all five targets (inotify, ReadDirectoryChangesW, FSEvents, kqueue). Rune's `rune-fs-watch` was not used: it polls on macOS and mobile, which would cost CPU while idle. Reload when the file changes on disk; never silently overwrite external changes |
 | Line diff | `similar` 3 (Apache-2.0), in `nagira-core` | Tells which lines a save added, so only their line breaks take the file's style |
 | Saving | `xattr` 1 on Linux, Android and macOS, `windows-sys` 0.61 on Windows (both MIT OR Apache-2.0), in `nagira-platform` only | A new file that replaces an old one gets its extended attributes; on Windows `ReplaceFileW` keeps access rules, streams and creation time |
+| Device check | `libc` 0.2 (MIT OR Apache-2.0) on Android only, in `nagira-platform` | Reads the chip's name, to keep off the GPU where its driver crashes |
 | Workspace search | `ignore` + `grep` crates | |
 | Localization | **Fluent** (`fluent-bundle` 0.16, Apache-2.0 OR MIT), catalogs compiled into the binary in `crates/i18n/locales/`. The system language is read with `sys-locale` 0.3 (Android, iOS, macOS, Linux, Windows; MIT OR Apache-2.0). English is the source catalog and the fallback. Rune's own menu words follow the same language through `rune::set_labels` |
 | Allocator | `mimalloc` | |

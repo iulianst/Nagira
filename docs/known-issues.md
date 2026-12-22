@@ -155,9 +155,10 @@ Entry format:
   - With the unpatched Rune and `App::cpu_first(CpuFirst::Only)`, the app starts, draws and takes taps.
 - **Reproduce:** `rune android build -p nagira-android --abi arm64-v8a --release`, install on the phone, launch,
   then `adb logcat -b crash`.
-- **For now:** the Android app draws on the CPU on every device (`apps/android`). The viewer, the settings dialog,
-  text selection and the file panel stayed up that way on the phone.
-- **Suggested fix:** report the crash to Rune with the phone's details, and go back to the GPU once it is fixed.
+- **For now:** the Android app draws on the CPU on the Exynos 8895 only (`nagira_platform::gpu_crashes`). The
+  viewer, the settings dialog, text selection and the file panel stayed up that way on the phone. Another chip
+  with the same fault would still crash until it is added to the list.
+- **Suggested fix:** report the crash to Rune with the phone's details, and drop the list once it is fixed.
 
 ## 15. A drawn idle frame misses its budget on a phone
 
@@ -192,9 +193,9 @@ Entry format:
 
 ## 18. Scrolling on a Galaxy S8 is below the screen's rate
 
-- **Where:** `apps/android`, CPU rendering
+- **Where:** `apps/android`, CPU rendering on this chip
 - **Severity:** medium
 - **Found:** 2026-12-22
 - **Problem:** with the 20k-line document, frames reach the 60 Hz screen at 30 to 60 per second while scrolling.
 - **Reproduce:** see [performance.md](performance.md), "Scrolling on the phone".
-- **Suggested fix:** try by hand first; then profile the CPU painter, or use the GPU once known issue 14 allows.
+- **Suggested fix:** try by hand first; then profile the CPU painter, or use the GPU once known issue 14 is fixed.

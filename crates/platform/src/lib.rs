@@ -5,8 +5,10 @@
 #![deny(unsafe_code)]
 
 mod file;
+mod gpu;
 
 pub use file::{carry_over, rename_over};
+pub use gpu::gpu_crashes;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

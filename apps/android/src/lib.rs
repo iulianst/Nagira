@@ -25,14 +25,19 @@ pub fn start() {
             )))
         });
     }
-    // On the CPU: Rune's Vulkan setup crashes some phones (known issue 14).
+    // Rune uses the GPU, except where setting it up is known to crash.
+    let rendering = if nagira_platform::gpu_crashes() {
+        CpuFirst::Only
+    } else {
+        CpuFirst::Auto
+    };
     App::new(AppSpec::new(
         "Nagira",
         (360.0, 800.0),
         init,
         nagira_ui::view,
     ))
-    .cpu_first(CpuFirst::Only)
+    .cpu_first(rendering)
     .run();
 }
 

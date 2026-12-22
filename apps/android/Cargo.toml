@@ -18,6 +18,7 @@ measure = [
 [dependencies]
 rune = { workspace = true }
 nagira-i18n = { workspace = true }
+nagira-platform = { workspace = true }
 nagira-ui = { workspace = true }
 nagira-markdown = { workspace = true, optional = true }
 nagira-render = { workspace = true, optional = true }
