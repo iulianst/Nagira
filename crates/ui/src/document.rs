@@ -186,14 +186,13 @@ impl Document {
         })
     }
 
-    /// Puts the line breaks in `inserted` right, as [`newline::restyle`] says. Returns where that text
-    /// is now.
-    fn restyle(&mut self, inserted: ByteRange, replaced: &str) -> (usize, usize) {
+    /// Puts the line breaks in `inserted` right, as [`newline::restyle`] says.
+    fn restyle(&mut self, inserted: ByteRange, replaced: &str) {
         let (start, end) = (inserted.start as usize, inserted.end as usize);
         let text = &self.edit.text;
         let restyled = newline::restyle(text, inserted, replaced, self.ending);
         if restyled == text[start..end] {
-            return (start, end);
+            return;
         }
         let whole = [&text[..start], &restyled, &text[end..]].concat();
         let caret_follows = self.edit.range() == (end, end);
@@ -203,7 +202,6 @@ impl Document {
         if caret_follows {
             self.edit.set_caret(end);
         }
-        (start, end)
     }
 
     /// Puts right the line breaks of a drop Rune has just made, which leaves the dropped text
@@ -219,6 +217,7 @@ impl Document {
         let after_len = self.edit.text.len();
         // Undoing shows the text before the drop, with the dragged text selected.
         self.edit.undo();
+        let before = self.edit.text.clone();
         let source = self.edit.range();
         let original = self.edit.text[source.0..source.1].to_owned();
         let within = original.replace("\r\n", "\n") == dropped;
@@ -228,6 +227,14 @@ impl Document {
         } else {
             newline::normalize(&dropped, self.ending)
         };
+        // The text around the drop can still join one of its line breaks.
+        let mut whole = before.clone();
+        if moved {
+            whole.replace_range(source.0..source.1, "");
+        }
+        whole.insert_str(start, &restored);
+        let inserted = ByteRange::new(start as u32, (start + restored.len()) as u32);
+        let restored = newline::restyle(&whole, inserted, &restored, self.ending);
         if restored == dropped {
             self.edit.redo();
         } else {
@@ -239,31 +246,30 @@ impl Document {
                 edit.set_caret(start);
                 edit.insert(&restored);
             });
+            // The text was moved to where it was. Redo would still bring back Rune's own drop.
+            if self.edit.text == before {
+                self.edit.redo();
+                self.edit.amend_text(before);
+            }
         }
-        let inserted = ByteRange::new(start as u32, (start + restored.len()) as u32);
-        let (start, end) = self.restyle(inserted, &restored);
-        self.edit.set_selection(start, end);
+        self.edit.set_selection(start, start + restored.len());
     }
 
     /// Inserts a line break at the caret, in the document's line-ending style, replacing the
     /// selection.
     pub fn insert_line_break(&mut self) {
-        self.insert(self.ending.as_str());
+        self.insert_text("\n");
     }
 
     /// Inserts pasted text at the caret, replacing the selection, with its line breaks in the
     /// document's style.
     pub fn insert_text(&mut self, text: &str) {
-        self.insert(&newline::normalize(text, self.ending));
-    }
-
-    fn insert(&mut self, text: &str) {
-        let revision = self.edit.content_revision();
-        self.edit.insert(text);
-        // Text equal to the selection is no edit, and the last one is then an older one.
-        if self.edit.content_revision() != revision {
-            self.restyle_inserted();
-        }
+        // Right from the start, so that undo and redo know the caret's place after a line break.
+        let (start, end) = self.edit.range();
+        let whole = [&self.edit.text[..start], text, &self.edit.text[end..]].concat();
+        let inserted = ByteRange::new(start as u32, (start + text.len()) as u32);
+        let restyled = newline::restyle(&whole, inserted, "", self.ending);
+        self.edit.insert(&restyled);
     }
 }
 
@@ -465,6 +471,12 @@ mod properties {
         offset
     }
 
+    /// `at`, or the place before it when `at` is inside a CRLF.
+    fn offset_at(text: &str, at: usize) -> usize {
+        let inside = text[..at].ends_with('\r') && text[at..].starts_with('\n');
+        at - usize::from(inside)
+    }
+
     /// How many line breaks `text` has.
     fn breaks(text: &str) -> usize {
         newline::normalize(text, LineEnding::Lf)
@@ -480,6 +492,8 @@ mod properties {
         ) {
             let mut doc = Document::from_text(&original, false);
             let mut history = vec![original.clone()];
+            // Whether text between a `\r` and a `\n` was taken out, which leaves the caret between them.
+            let mut joined = false;
             for (from, to, edit) in steps {
                 let before = doc.text().to_owned();
                 let (a, b) = (offset(&before, from), offset(&before, to));
@@ -523,6 +537,7 @@ mod properties {
                                 expected.replace_range(start..end, "");
                             }
                             let added = if copy { breaks(&moved) } else { 0 };
+                            joined |= breaks(doc.text()) < breaks(&before) + added;
                             if breaks(&expected) == breaks(&before) + added {
                                 prop_assert_eq!(doc.text(), expected);
                             }
@@ -534,14 +549,22 @@ mod properties {
                 let after = doc.text();
                 prop_assert!(after.starts_with(&before[..start]));
                 prop_assert!(after.ends_with(&before[end..]));
+                joined |= breaks(after) < breaks(&before[..start]) + breaks(&before[end..]);
                 if after != before {
                     history.push(after.to_owned());
                 }
             }
+            let edited = doc.text().to_owned();
             for _ in 0..history.len() * 2 {
                 doc.edit.undo();
             }
             prop_assert_eq!(doc.text(), original);
+            for _ in 0..history.len() * 2 {
+                doc.edit.redo();
+                let (caret, _) = doc.edit.range();
+                prop_assert!(joined || caret == offset_at(doc.text(), caret), "inside a CRLF");
+            }
+            prop_assert_eq!(doc.text(), edited);
         }
     }
 }

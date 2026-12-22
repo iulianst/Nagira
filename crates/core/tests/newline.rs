@@ -36,9 +36,30 @@ proptest! {
         let (start, end) = (from.min(to), from.max(to));
         let text = [&before[..start], &inserted, &before[end..]].concat();
         let range = ByteRange::new(start as u32, (start + inserted.len()) as u32);
+        // From `\r\r\n`, Rune leaves what reads as one break and stands for two.
+        if before[start..end].contains("\r\r\n") {
+            return Ok(());
+        }
         let styled = newline::restyle(&text, range, &before[start..end], ending);
         let after = [&before[..start], &styled, &before[end..]].concat();
         let expected = breaks(&before[..start]) + breaks(&inserted) + breaks(&before[end..]);
         prop_assert_eq!(breaks(&after), expected, "{:?} to {:?}", text, after);
+    }
+
+    /// As an assistive tool sets the whole text: every CRLF comes back without its `\r`.
+    #[test]
+    fn setting_the_whole_text_changes_only_what_is_new(
+        before in text(),
+        (from, to) in (0_usize..40, 0_usize..40),
+        ending in prop::sample::select(vec![LineEnding::Lf, LineEnding::Crlf, LineEnding::Cr]),
+    ) {
+        let (from, to) = (offset(&before, from), offset(&before, to));
+        let (start, end) = (from.min(to), from.max(to));
+        let put = |text: &str| [&text[..start], "x", &text[end..]].concat();
+        let set = [&before[..start], "x", &before[end..]]
+            .map(|part| part.replace("\r\n", "\n"))
+            .concat();
+        let range = ByteRange::new(0, set.len() as u32);
+        prop_assert_eq!(newline::restyle(&set, range, &before, ending), put(&before));
     }
 }

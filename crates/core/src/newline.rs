@@ -62,9 +62,13 @@ pub fn normalize(text: &str, ending: LineEnding) -> String {
 #[must_use]
 pub fn restyle(text: &str, inserted: ByteRange, replaced: &str, ending: LineEnding) -> String {
     let (start, end) = (inserted.start as usize, inserted.end as usize);
-    let old: Vec<(&str, &str)> = lines(replaced).collect();
-    let new: Vec<(&str, &str)> = lines(&text[start..end]).collect();
+    let (first, last) = Shared::ends(replaced, &text[start..end]);
+    let old = &replaced[first.old..replaced.len() - last.old];
+    let new = &text[start + first.new..end - last.new];
     let mut out = String::with_capacity(end - start);
+    push_break_safe(&mut out, &text[..start], &replaced[..first.old]);
+    let old: Vec<(&str, &str)> = lines(old).collect();
+    let new: Vec<(&str, &str)> = lines(new).collect();
     for (&(content, written), was) in new.iter().zip(lines_before(&old, &new)) {
         out.push_str(content);
         if written.is_empty() {
@@ -74,17 +78,78 @@ pub fn restyle(text: &str, inserted: ByteRange, replaced: &str, ending: LineEndi
             .map(|line| old[line].1)
             .filter(|kept| !kept.is_empty())
             .unwrap_or(ending.as_str());
-        let before = if out.is_empty() { &text[..start] } else { &out };
-        out.push_str(if style == "\n" && before.ends_with('\r') {
-            LineEnding::Crlf.as_str()
-        } else {
-            style
-        });
+        push_break_safe(&mut out, &text[..start], style);
     }
+    let rest = &replaced[replaced.len() - last.old..];
+    push_break_safe(&mut out, &text[..start], rest);
     if out.ends_with('\r') && text[end..].starts_with('\n') {
         out.push('\n');
     }
     out
+}
+
+/// Adds `part` to `out`, which comes after `before`. A line feed at its start that would join a
+/// `\r` becomes a CRLF.
+fn push_break_safe(out: &mut String, before: &str, part: &str) {
+    let before = if out.is_empty() { before } else { out.as_str() };
+    if part.starts_with('\n') && before.ends_with('\r') {
+        out.push('\r');
+    }
+    out.push_str(part);
+}
+
+/// How many bytes a replaced text and the new one have in common at one end. A CRLF is the same as
+/// the line feed that Rune can leave of it.
+#[derive(Clone, Copy, Default)]
+struct Shared {
+    old: usize,
+    new: usize,
+}
+
+impl Shared {
+    /// What is common at the start, and at the end of the rest.
+    fn ends(old: &str, new: &str) -> (Self, Self) {
+        // What Rune leaves of `\r\r\n` looks like a CRLF, but is two breaks.
+        let crlf = old == new || !old.contains("\r\r\n");
+        let mut first = Self::default();
+        while first.grow(
+            first_unit(&old[first.old..], true),
+            first_unit(&new[first.new..], crlf),
+        ) {}
+        let (old, new) = (&old[first.old..], &new[first.new..]);
+        let mut last = Self::default();
+        while last.grow(
+            last_unit(&old[..old.len() - last.old], true),
+            last_unit(&new[..new.len() - last.new], crlf),
+        ) {}
+        (first, last)
+    }
+
+    /// Adds a unit of each text, if they are the same.
+    fn grow(&mut self, old: &str, new: &str) -> bool {
+        let same = !old.is_empty() && (old == new || (old == "\r\n" && new == "\n"));
+        if same {
+            self.old += old.len();
+            self.new += new.len();
+        }
+        same
+    }
+}
+
+/// The first character of `text`, or with `crlf` its first CRLF. Empty when `text` is.
+fn first_unit(text: &str, crlf: bool) -> &str {
+    if crlf && text.starts_with("\r\n") {
+        return &text[..2];
+    }
+    &text[..text.chars().next().map_or(0, char::len_utf8)]
+}
+
+/// As [`first_unit`], for the last one.
+fn last_unit(text: &str, crlf: bool) -> &str {
+    if crlf && text.ends_with("\r\n") {
+        return &text[text.len() - 2..];
+    }
+    &text[text.len() - text.chars().next_back().map_or(0, char::len_utf8)..]
 }
 
 /// Each line of `text` as its content and its ending, which the last line may lack.

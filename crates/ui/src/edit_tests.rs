@@ -651,6 +651,36 @@ fn the_caret_is_never_left_inside_a_new_line_break() {
 }
 
 #[test]
+fn redo_leaves_the_caret_after_a_new_line_break() {
+    let path = scratch_file("redo-caret", b"a\rb\rc\nd\r");
+    let mut rt = editing(&path, Some(5));
+    rt.key(enter());
+    rt.key(primary('z'));
+    rt.frame(0.0);
+    doc_mut(&mut rt).edit.redo();
+    rt.key(typed("x"));
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt), "a\rb\rc\r\nx\nd\r");
+}
+
+#[test]
+fn text_set_by_an_assistive_tool_changes_only_what_it_edits() {
+    for (original, set, expected) in [
+        ("title\r\n\ntext\r\n", "\n\ntext\n", "\r\n\ntext\r\n"),
+        // The tool gives back each `\r\r\n` as Rune reads it out.
+        ("a\r\r\nb\r\r\n", "a\r\r\nb\r\r\ny", "a\r\r\nb\r\r\ny"),
+    ] {
+        let path = scratch_file("set-value-mixed", original.as_bytes());
+        let mut rt = editing(&path, None);
+        assist(&mut rt, Action::SetValue, set);
+        assert_eq!(text_of(&rt), expected);
+        rt.key(primary('z'));
+        rt.frame(0.0);
+        assert_eq!(text_of(&rt), original);
+    }
+}
+
+#[test]
 fn putting_in_the_same_text_leaves_the_edit_before_it_alone() {
     let original = "word\r\nb\nc\r\n";
     let path = scratch_file("same-text", original.as_bytes());
@@ -675,6 +705,19 @@ fn text_dropped_after_a_lone_cr_starts_its_own_line() {
     doc.edit.set_selection(2, 4);
     doc.repair_drop();
     assert_eq!(doc.text(), "a\r\r\nqb\nc\n");
+}
+
+#[test]
+fn redo_after_a_drop_that_moved_nothing_changes_nothing() {
+    let original = "a\r\n\r\nb";
+    let mut doc = Document::from_text(original, false);
+    // The empty line, put just before itself.
+    doc.edit.set_selection(3, 5);
+    doc.edit.drag_selection_to(1, false);
+    doc.repair_drop();
+    assert_eq!(doc.text(), original);
+    doc.edit.redo();
+    assert_eq!(doc.text(), original);
 }
 
 #[test]
