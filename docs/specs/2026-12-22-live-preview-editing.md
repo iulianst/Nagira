@@ -297,7 +297,8 @@ Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a
 - A text command wraps the selection, or the word at the caret, and removes the marks when they are already
   there. Across blocks it marks the text of each block. No other format is lost: where marks would cross, the new
   ones are split, as in `**a** ***b** c* d`. Text that has no form with the format stays as it was, and the command
-  then takes the format off the rest when it is given again.
+  then takes the format off the rest when it is given again. Inline code holds the characters that show, so an escape
+  or entity in it is written as its character. Code whose text would be read as Markdown stays code.
 - A block command changes only the markers of the blocks it applies to. Mostly these are at the starts of lines.
   The others are:
   - A heading underlined with `===` or `---` keeps that form for levels 1 and 2. For any other type the underline

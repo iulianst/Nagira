@@ -1,4 +1,4 @@
-//! The commands that format text: bold, italic and struck.
+//! The commands that format text: bold, italic, struck and inline code.
 
 mod layout;
 mod near;
@@ -24,6 +24,8 @@ pub enum Format {
     Emphasis,
     /// Struck text.
     Strikethrough,
+    /// Inline code. An escape or entity in it becomes the character that it stands for.
+    Code,
 }
 
 impl Format {
@@ -32,16 +34,20 @@ impl Format {
             Self::Strong => MarkKind::Strong,
             Self::Emphasis => MarkKind::Emphasis,
             Self::Strikethrough => MarkKind::Strikethrough,
+            Self::Code => MarkKind::Code,
         }
     }
 
-    /// Its place in [`Shown::formats`].
-    fn index(self) -> usize {
-        match self {
-            Self::Strong => 0,
-            Self::Emphasis => 1,
-            Self::Strikethrough => 2,
-        }
+    /// Whether `shown` has it.
+    fn is_on(self, shown: &Shown<'_>) -> bool {
+        let [strong, emphasis, struck] = shown.formats;
+        let marks = match self {
+            Self::Strong => strong,
+            Self::Emphasis => emphasis,
+            Self::Strikethrough => struck,
+            Self::Code => shown.code,
+        };
+        marks.is_some()
     }
 
     /// The marks that make it. The first ones are written where the document has none.
@@ -50,6 +56,7 @@ impl Format {
             Self::Strong => &["**", "__"],
             Self::Emphasis => &["*", "_"],
             Self::Strikethrough => &["~~", "~"],
+            Self::Code => &["`"],
         }
     }
 
@@ -138,20 +145,33 @@ impl Formats {
     /// Whether `format` is one of them.
     #[must_use]
     pub fn has(self, format: Format) -> bool {
-        self.marks()[format.index()].is_some()
+        match format {
+            Format::Strong => self.strong.is_some(),
+            Format::Emphasis => self.emphasis.is_some(),
+            Format::Strikethrough => self.strikethrough.is_some(),
+            Format::Code => self.code == Some(true),
+        }
     }
 
     /// The formats with `format` added, or without it if it is there. Text typed at `caret` gets the marks
     /// that the document uses nearby. The caret can be in an empty row, which is in no piece.
     #[must_use]
     pub fn switched(self, format: Format, text: &str, split: &Split, caret: u32) -> Self {
-        let mut marks = self.marks();
-        let mark = &mut marks[format.index()];
+        let mut out = self;
+        let mark = match format {
+            Format::Strong => &mut out.strong,
+            Format::Emphasis => &mut out.emphasis,
+            Format::Strikethrough => &mut out.strikethrough,
+            Format::Code => {
+                out.code = Some(!self.has(Format::Code));
+                return out;
+            }
+        };
         *mark = match *mark {
             Some(_) => None,
             None => Some(mark_for_typing(format, text, split, caret)),
         };
-        Self::from_marks(marks)
+        out
     }
 }
 

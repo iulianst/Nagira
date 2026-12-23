@@ -27,6 +27,7 @@ use nagira_core::{ByteRange, Replacement};
 
 use crate::indent::{TAB, Walk};
 use crate::pieces::{Piece, PieceKind, Split, line_end, line_start, trim_break};
+use marks::code_marks;
 use paragraph::{Paragraph, blank_lines};
 
 pub use between::source_between;
@@ -130,7 +131,7 @@ pub struct Above {
     pub end: String,
 }
 
-/// The marks of bold, italic and struck text, such as `**` or `__`.
+/// The marks of bold, italic and struck text, such as `**` or `__`, and whether text is inline code.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Formats {
     /// The marks of bold text.
@@ -139,6 +140,8 @@ pub struct Formats {
     pub emphasis: Option<&'static str>,
     /// The marks of struck text.
     pub strikethrough: Option<&'static str>,
+    /// Whether the text is inline code. Without it, the text is code only inside of code.
+    pub code: Option<bool>,
 }
 
 impl Formats {
@@ -147,6 +150,7 @@ impl Formats {
             strong,
             emphasis,
             strikethrough,
+            code: None,
         }
     }
 
@@ -160,15 +164,24 @@ impl Formats {
         let marks = self.marks();
         let open: String = marks.iter().flatten().copied().collect();
         let close: String = marks.iter().rev().flatten().copied().collect();
-        let mut out = open.clone();
+        let (mut out, mut end) = (String::new(), 0);
+        let mut add = |paragraph: &str, blank: &str| {
+            let (open_code, close_code) = if self.code == Some(true) {
+                code_marks(paragraph, 1)
+            } else {
+                Default::default()
+            };
+            out.extend([&open, &open_code, paragraph]);
+            end = out.len();
+            out.extend([&close_code, &close, blank]);
+        };
         let mut rest = text;
         while let Some(blank) = blank_lines(rest) {
-            out.extend([&rest[..blank.start], &close, &rest[blank.clone()], &open]);
+            add(&rest[..blank.start], &rest[blank.clone()]);
             rest = &rest[blank.end..];
         }
-        out.push_str(rest);
-        let end = out.len();
-        (out + &close, end)
+        add(rest, "");
+        (out, end)
     }
 }
 

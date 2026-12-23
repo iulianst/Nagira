@@ -4,13 +4,16 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
+use nagira_core::newline::is_break;
+
+use crate::edit::marks::code_marks;
 use crate::edit::paragraph::Paragraph;
 use crate::edit::shown::{IMAGE, MarkKind, Marks, Shown, read};
 use crate::indent::Walk;
 use crate::pieces::{Piece, line_end, line_start, split};
 
 /// The mark of the format around each character, or that it gets.
-pub(super) type Wanted = Vec<Option<&'static str>>;
+pub(super) type Wanted<'a> = Vec<Option<&'a str>>;
 
 /// Where the marks go when a link is formatted whole.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -42,6 +45,8 @@ pub(super) struct Layout<'a> {
     pub paragraph: Paragraph<'a>,
     pub kind: MarkKind,
     pub spans: Vec<Span>,
+    /// Those of the format that are not inside others of the same kind, as indexes of `spans`.
+    outer: Vec<usize>,
 }
 
 /// A change of the source: what goes, and what comes there.
@@ -51,6 +56,7 @@ impl<'a> Layout<'a> {
     pub fn new(paragraph: Paragraph<'a>, kind: MarkKind) -> Self {
         let mut layout = Self {
             spans: Vec::new(),
+            outer: Vec::new(),
             paragraph,
             kind,
         };
@@ -65,6 +71,13 @@ impl<'a> Layout<'a> {
                 }
             })
             .collect();
+        let mut end = 0;
+        for (index, Span { marks, .. }) in layout.spans.iter().enumerate() {
+            if marks.kind == kind && marks.close.end > end {
+                layout.outer.push(index);
+                end = marks.close.end;
+            }
+        }
         layout
     }
 
@@ -84,10 +97,20 @@ impl<'a> Layout<'a> {
         )
     }
 
-    /// Whether the character can be left out of the marks at their edge. A space in inline code cannot: the
-    /// marks go around all of the code.
+    /// Whether the character can be left out of the marks at their edge. A space in inline code cannot, unless
+    /// it is the code that changes: other marks go around all of it.
     fn is_gap(&self, at: usize) -> bool {
-        self.is_blank(at) && self.paragraph.reading.shown[at].code.is_none()
+        let is_in_code = self.paragraph.reading.shown[at].code.is_some();
+        self.is_blank(at) && (!is_in_code || self.kind == MarkKind::Code)
+    }
+
+    /// The mark before the text of `marks`, which are of the format.
+    pub fn mark(&self, marks: &Marks) -> Option<&'a str> {
+        if self.kind == MarkKind::Code {
+            let source: &'a str = self.paragraph.source;
+            return source.get(marks.open.clone()).map(str::trim_ascii);
+        }
+        self.paragraph.mark(marks)
     }
 
     fn without_gaps(&self, range: Range<usize>) -> Range<usize> {
@@ -101,117 +124,132 @@ impl<'a> Layout<'a> {
 
     /// The marks of the format around each character. Of marks inside others of the same kind, the outer
     /// ones count.
-    pub fn wanted_before(&self) -> Wanted {
+    pub fn wanted_before(&self) -> Wanted<'a> {
         let mut wanted = vec![None; self.paragraph.reading.shown.len()];
-        for span in self.outer() {
-            wanted[span.held.clone()].fill(self.paragraph.mark(&span.marks));
+        for span in self.outer.iter().map(|&at| &self.spans[at]) {
+            wanted[span.held.clone()].fill(self.mark(&span.marks));
         }
         wanted
-    }
-
-    /// The marks of the format that are not inside others of the same kind.
-    fn outer(&self) -> impl Iterator<Item = &Span> {
-        let own = self
-            .spans
-            .iter()
-            .filter(|span| span.marks.kind == self.kind);
-        own.scan(0, |end, span| {
-            let is_outer = span.marks.close.end > *end;
-            *end = (*end).max(span.marks.close.end);
-            Some(is_outer.then_some(span))
-        })
-        .flatten()
     }
 
     /// Whether `run`, which has `mark`, already has marks of its own.
     pub fn is_as_before(&self, run: &Range<usize>, mark: &str) -> bool {
         let text = self.without_gaps(run.clone());
-        self.outer().any(|span| self.is_run_of(span, &text, mark))
+        let outer = |at: &usize| &self.spans[*at];
+        let first = self
+            .outer
+            .partition_point(|at| outer(at).text.end < text.end);
+        let same_end = self.outer[first..].iter().map(outer);
+        same_end
+            .take_while(|span| span.text.end == text.end)
+            .any(|span| self.is_run_of(span, &text, mark))
     }
 
     fn is_run_of(&self, span: &Span, text: &Range<usize>, mark: &str) -> bool {
-        span.text == *text && self.paragraph.mark(&span.marks) == Some(mark)
+        let is_code = self.kind == MarkKind::Code;
+        span.text == *text && (is_code || self.mark(&span.marks) == Some(mark))
     }
 
     /// Writes the format around the characters that have a mark in `wanted`. `None` if it does not read that
     /// way, or if anything else reads differently.
-    pub fn write(&self, wanted: &Wanted, links: Links) -> Option<Written> {
-        let mut runs: Vec<_> = runs(wanted)
+    pub fn write(&self, wanted: &Wanted<'a>, links: Links) -> Option<Written> {
+        let parts: Vec<_> = runs(wanted)
             .into_iter()
-            .map(|(run, mark)| (self.without_gaps(run), mark))
+            .flat_map(|(run, mark)| {
+                let parts = if self.is_as_before(&run, mark) {
+                    vec![self.without_gaps(run)]
+                } else {
+                    self.parts(self.without_gaps(run), links)
+                };
+                parts.into_iter().map(move |part| (part, mark))
+            })
             .collect();
-        runs.retain(|(run, _)| !run.is_empty());
         let mut changes: Vec<Change<'_>> = Vec::new();
         let mut kept = Vec::new();
-        for span in self.outer() {
-            let at = runs.partition_point(|(run, _)| run.end <= span.text.start);
-            let found = runs.get(at);
-            if found.is_some_and(|(run, mark)| self.is_run_of(span, run, mark)) {
+        for &index in &self.outer {
+            let span = &self.spans[index];
+            let at = parts.partition_point(|(part, _)| part.end <= span.text.start);
+            let found = parts.get(at);
+            if found.is_some_and(|(part, mark)| self.is_run_of(span, part, mark)) {
                 kept.push(at);
                 continue;
             }
             // The marks inside these go with them.
             let whole = span.marks.whole();
-            for inner in self.spans.iter().map(|span| &span.marks) {
-                if inner.kind == self.kind
-                    && whole.start <= inner.open.start
-                    && inner.close.end <= whole.end
-                {
-                    changes.push((inner.open.clone(), "".into()));
-                    changes.push((inner.close.clone(), "".into()));
-                }
+            let inside = self.spans[index..].iter().map(|span| &span.marks);
+            let inside = inside.take_while(|marks| marks.open.start < whole.end);
+            for marks in inside.filter(|marks| marks.kind == self.kind) {
+                changes.push((marks.open.clone(), "".into()));
+                changes.push((marks.close.clone(), "".into()));
             }
         }
         let mut has = vec![false; wanted.len()];
-        for (at, (run, mark)) in runs.into_iter().enumerate() {
-            has[run.clone()].fill(true);
+        for (at, (part, mark)) in parts.into_iter().enumerate() {
+            has[part.clone()].fill(true);
             if kept.binary_search(&at).is_ok() {
                 continue;
             }
-            for part in self.parts(run, links) {
-                let (open, close) = self.edges(&part, links);
-                changes.push((open..open, mark.into()));
-                changes.push((close..close, mark.into()));
+            let (mut before, mut after) = (mark.into(), mark.into());
+            if self.kind == MarkKind::Code {
+                let (code, written) = self.as_code(&part);
+                let (open, close) = code_marks(&code, mark.len());
+                (before, after) = (open.into(), close.into());
+                changes.extend(written);
             }
+            let (open, close) = self.edges(&part, links);
+            changes.push((open..open, before));
+            changes.push((close..close, after));
         }
         let source = self.apply(changes);
         let places = self.read_again(&source, &has)?;
         Some(Written { source, places })
     }
 
+    /// The source of the characters `part` in inline code, and the changes that make it: an escape or entity is
+    /// the character it stands for.
+    fn as_code(&self, part: &Range<usize>) -> (String, Vec<Change<'_>>) {
+        let mut code = String::new();
+        let mut changes = Vec::new();
+        for shown in &self.paragraph.reading.shown[part.clone()] {
+            let source = &self.paragraph.source[shown.range.clone()];
+            let is_break = source.contains(is_break);
+            if shown.code.is_some() || is_break || source == shown.text {
+                code.push_str(source);
+            } else {
+                code.push_str(&shown.text);
+                changes.push((shown.range.clone(), shown.text.as_ref().into()));
+            }
+        }
+        (code, changes)
+    }
+
     /// Cuts `run` where it would cross other marks.
     fn parts(&self, run: Range<usize>, links: Links) -> Vec<Range<usize>> {
-        let mut parts = vec![run];
+        // Marks are nested, so a cut at one pair never crosses another.
+        let mut cuts = vec![run.start, run.end];
         for span in self
             .spans
             .iter()
             .filter(|span| span.marks.kind != self.kind)
         {
             let held = &span.text;
-            let goes_inside = goes_inside(span, links);
-            let crosses = |part: &Range<usize>| {
-                let apart = held.end <= part.start || part.end <= held.start;
-                let is_inside = held.start <= part.start && part.end <= held.end;
-                let is_around = part.start <= held.start && held.end <= part.end;
-                !apart && !is_inside && (goes_inside || !is_around)
-            };
-            if held.is_empty() || !parts.iter().any(crosses) {
-                continue;
+            let is_around = run.start <= held.start && held.end <= run.end;
+            if !held.is_empty() && (!is_around || self.goes_inside(span, links)) {
+                let inside = |at: &usize| run.start < *at && *at < run.end;
+                cuts.extend([held.start, held.end].into_iter().filter(inside));
             }
-            parts = parts
-                .into_iter()
-                .flat_map(|part| {
-                    if !crosses(&part) {
-                        return vec![part];
-                    }
-                    let (start, end) = (held.start.max(part.start), held.end.min(part.end));
-                    vec![part.start..start, start..end, end..part.end]
-                })
-                .map(|part| self.without_gaps(part))
-                .filter(|part| !part.is_empty())
-                .collect();
         }
-        parts
+        cuts.sort_unstable();
+        cuts.dedup();
+        let parts = cuts.windows(2).map(|cut| self.without_gaps(cut[0]..cut[1]));
+        parts.filter(|part| !part.is_empty()).collect()
+    }
+
+    /// Whether the marks go inside those of `span` when both are around the same characters. Inline code has no
+    /// other marks in it.
+    fn goes_inside(&self, span: &Span, links: Links) -> bool {
+        let is_link = span.marks.kind == MarkKind::Link;
+        self.kind == MarkKind::Code || (is_link && links == Links::Inside)
     }
 
     /// Where the marks around the characters `part` go: around the other marks that hold nothing else.
@@ -219,10 +257,13 @@ impl<'a> Layout<'a> {
         let shown = &self.paragraph.reading.shown;
         let mut open = shown[part.start].range.start;
         let mut close = shown[part.end - 1].range.end;
+        if self.kind == MarkKind::Code {
+            return (open, close);
+        }
         for span in &self.spans {
             let held = &span.text;
             let is_around = !held.is_empty() && part.start <= held.start && held.end <= part.end;
-            if span.marks.kind == self.kind || !is_around || goes_inside(span, links) {
+            if span.marks.kind == self.kind || !is_around || self.goes_inside(span, links) {
                 continue;
             }
             if held.start == part.start {
@@ -261,6 +302,7 @@ impl<'a> Layout<'a> {
             MarkKind::Emphasis,
             MarkKind::Strikethrough,
         ];
+        let is_code = self.kind == MarkKind::Code;
         let is_same = |at: usize| {
             let (is, was) = (&after.shown[at], &before.shown[at]);
             let formats = kinds.iter().enumerate().all(|(index, kind)| {
@@ -271,19 +313,30 @@ impl<'a> Layout<'a> {
                 };
                 self.is_gap(at) || is.formats[index].is_some() == expected
             });
+            let has_same_code = if is_code {
+                self.is_gap(at) || is.code.is_some() == has[at]
+            } else {
+                is.code.is_some() == was.code.is_some()
+            };
             // Two links side by side must not become one, nor one two.
             let joins = |shown: &[Shown<'_>]| {
                 let last = at.checked_sub(1).map(|last| &shown[last]);
-                last.map(|last| (last.link == shown[at].link, last.code == shown[at].code))
+                last.map(|last| {
+                    let same_code = is_code || last.code == shown[at].code;
+                    (last.link == shown[at].link, same_code)
+                })
             };
             is.text == was.text
                 && formats
                 && is.link.is_some() == was.link.is_some()
-                && is.code.is_some() == was.code.is_some()
+                && has_same_code
                 && joins(&after.shown) == joins(&before.shown)
         };
+        // HTML can become code, but text that was code must not become HTML.
+        let (html, html_before) = (after.html.len(), before.html.len());
+        let has_same_html = html == html_before || (is_code && html < html_before);
         let fits = after.shown.len() == before.shown.len()
-            && after.html.len() == before.html.len()
+            && has_same_html
             && (0..before.shown.len()).all(is_same)
             && self.is_same_block(source);
         fits.then(|| after.shown.into_iter().map(|shown| shown.range).collect())
@@ -323,13 +376,8 @@ fn alone(source: &str, piece: &Piece) -> String {
     out
 }
 
-/// Whether the marks go inside those of `span` when both are around the same characters.
-fn goes_inside(span: &Span, links: Links) -> bool {
-    span.marks.kind == MarkKind::Link && links == Links::Inside
-}
-
 /// The runs of characters with the same mark.
-pub(super) fn runs(wanted: &Wanted) -> Vec<(Range<usize>, &'static str)> {
+pub(super) fn runs<'a>(wanted: &Wanted<'a>) -> Vec<(Range<usize>, &'a str)> {
     let mut at = 0;
     let mut out = Vec::new();
     for run in wanted.chunk_by(|a, b| a == b) {

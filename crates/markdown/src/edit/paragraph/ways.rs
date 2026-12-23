@@ -5,7 +5,7 @@ use std::ops::Range;
 use nagira_core::replacement::is_inside_crlf;
 
 use super::{Paragraph, Wanted};
-use crate::edit::marks::{Link, with_less_format, write};
+use crate::edit::marks::{Link, code_marks, with_less_format, write};
 use crate::edit::shown::read;
 use crate::edit::{is_blank, push_apart};
 use crate::pieces::{Piece, PieceKind, line_end, split, trim_break};
@@ -96,6 +96,32 @@ impl Paragraph<'_> {
         with_less_format(wanted, at)
             .find_map(|wanted| again(&wanted, Fit::Characters))
             .unwrap_or_else(|| self.plain(&change.gone, places[0], true, text, caret))
+    }
+
+    /// As [`Paragraph::best`], with one pair of marks around the new text and formatted text beside it. Where
+    /// those would cross other marks, they are joined on one side only, or not at all.
+    pub(super) fn best_joined(
+        &self,
+        change: &mut Change<'_>,
+        first: usize,
+        text: &str,
+        caret: usize,
+    ) -> Written {
+        if change.formatted_neighbours() == (None, None) {
+            return self.best(change, Some(first), text, caret);
+        }
+        let apart = change.wanted.clone();
+        let mut best = None;
+        for sides in [[true, true], [true, false], [false, true], [false, false]] {
+            change.wanted.clone_from(&apart);
+            change.format_spaces(sides);
+            let written = self.best(change, Some(first), text, caret);
+            if self.fit(&written.source, &change.wanted) == Fit::Exact {
+                return written;
+            }
+            best = best.or(Some(written));
+        }
+        best.unwrap_or_else(|| self.plain(&change.gone, first, true, text, caret))
     }
 
     /// Where text in place of `gone` can go: at each stop between the marks there.
@@ -302,8 +328,16 @@ impl Paragraph<'_> {
                 is_edited: edited(index),
             }
         };
+        let new_code: String = wanted
+            .iter()
+            .filter(|c| c.is_new)
+            .map(|c| &*c.text)
+            .collect();
+        let (open, close) = code_marks(&new_code, 1);
         let code = |index: usize| {
-            let marks = &self.reading.marks[index];
+            let Some(marks) = self.reading.marks.get(index) else {
+                return (open.as_str(), close.as_str());
+            };
             (
                 &self.source[marks.open.clone()],
                 &self.source[marks.close.clone()],
@@ -354,16 +388,18 @@ impl Change<'_> {
     }
 
     /// Gives the spaces between the new text and formatted text beside it the format that both have, so
-    /// that one pair of marks goes around all of it.
-    pub(super) fn format_spaces(&mut self) {
+    /// that one pair of marks goes around all of it. `sides` says on which
+    /// side of the new text it does so: before it and after it.
+    fn format_spaces(&mut self, sides: [bool; 2]) {
         let Some(formats) = self.wanted[self.new.clone()].first().map(|new| new.formats) else {
             return;
         };
         let (left, right) = self.formatted_neighbours();
         let spaces = left.map_or(self.new.start, |left| left + 1)..self.new.start;
         let after = self.new.end..right.unwrap_or(self.new.end);
-        for (neighbour, spaces) in [(left, spaces), (right, after)] {
-            let Some(neighbour) = neighbour else {
+        let neighbours = [(left, spaces), (right, after)].into_iter().zip(sides);
+        for ((neighbour, spaces), joins) in neighbours {
+            let Some(neighbour) = neighbour.filter(|_| joins) else {
                 continue;
             };
             let both = self.wanted[neighbour].formats;

@@ -27,6 +27,24 @@ struct Atom {
     is_gap: bool,
 }
 
+/// The marks that make `text` inline code: `ticks`, or where the text has as many, the fewest that it has
+/// not. A space keeps them apart from a tick at the edge.
+pub(super) fn code_marks(text: &str, ticks: usize) -> (String, String) {
+    let is_free = |count: &usize| {
+        let mut runs = text.split(|character| character != '`');
+        runs.all(|run| run.len() != *count)
+    };
+    // One of these is always free: a text has fewer kinds of runs than characters.
+    let count = [ticks.max(1)].into_iter().chain(1..=text.len() + 1);
+    let ticks = "`".repeat(count.into_iter().find(is_free).unwrap_or(1));
+    let space = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    ([&ticks, space].concat(), [space, &ticks].concat())
+}
+
 /// The source of `characters`, with marks for their formats. `link` and `code` give what is around the
 /// characters in one, by its index.
 pub(super) fn write<'a>(

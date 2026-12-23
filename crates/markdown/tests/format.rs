@@ -6,7 +6,7 @@ mod marked;
 use marked::{check, selected};
 use nagira_core::ByteRange;
 use nagira_core::newline::LineEnding;
-use nagira_markdown::edit::Format::{self, Emphasis, Strikethrough, Strong};
+use nagira_markdown::edit::Format::{self, Code, Emphasis, Strikethrough, Strong};
 use nagira_markdown::edit::{
     Formats, Kept, Spot, State, format_state, formats_at, insert, insert_on_row, set_format,
 };
@@ -159,6 +159,68 @@ fn text_without_a_form_stays_as_it_was() {
 }
 
 #[test]
+fn text_becomes_inline_code_and_text_again() {
+    switches(Code, "a «b» c", "a `«b»` c");
+    switches(Code, "a«b»c", "a`«b»`c");
+    switches(Code, "«a b\nc»", "`«a b\nc»`");
+    switches(Code, "> «a\n> b» c", "> `«a\n> b»` c");
+    becomes(Code, "a `b «c» d` e", "a `b` «c» `d` e");
+    switches(Code, "a « b c» d", "a « `b c»` d");
+    switches(Code, "a b|c d", "a `b|c` d");
+    // Code beside other code is one with it, but a space between them is not code.
+    becomes(Code, "a `b`«c» d", "a `b«c»` d");
+    becomes(Code, "a``b``«c»`d` e", "a``b«c»d`` e");
+    becomes(Code, "a `b` «c» d", "a `b` `«c»` d");
+    becomes(Code, "«a `b` c»", "`«a b c»`");
+    becomes(Code, "«`a` `b`»", "«a b»");
+}
+
+#[test]
+fn inline_code_holds_the_characters_that_show() {
+    becomes(Code, "«\\*a&amp;»", "`«*a&»`");
+    becomes(Code, "`«*a»`", "«*a»");
+    switches(Code, "«a`b»", "``«a`b»``");
+    switches(Code, "«a``b»", "`«a``b»`");
+    switches(Code, "a «`» b", "a `` «`» `` b");
+    becomes(Code, "a «<b>» c", "a `«<b>»` c");
+}
+
+#[test]
+fn inline_code_is_split_at_other_marks() {
+    switches(Code, "«a **b** c»", "`«a` **`b`** `c»`");
+    switches(Code, "«a *b» c*", "`«a` *`b»` c*");
+    switches(Code, "a [«b»](u)", "a [`«b»`](u)");
+    switches(Code, "«a [b» c](u)", "`«a` [`b»` c](u)");
+    switches(Code, "«a ![b](u) c»", "`«a` ![b](u) `c»`");
+    switches(Code, "«a  \nb»", "`«a`  \n`b»`");
+    switches(Code, "«a \nb»", "`«a` \n`b»`");
+    becomes(Code, "«a <https://b.c>»", "`«a` <https://b.c»>");
+    stays(Code, "a [«b»]\n\n[b]: u");
+}
+
+#[test]
+fn code_that_would_be_read_as_markdown_stays_code() {
+    for text in [
+        "`«*a*»`",
+        "`«*a* b»`",
+        "`«&amp;»`",
+        "`«<b>»`",
+        "`«1. a»`",
+        "`«\\*»`",
+        "`«[x](u)»`",
+    ] {
+        stays(Code, text);
+        let expected = State {
+            is_on: true,
+            can_apply: false,
+        };
+        assert_eq!(state(Code, text), expected, "{text}");
+    }
+    becomes(Code, "«`*a*` `b`»", "`«*a*` b»");
+    becomes(Code, "`*«a»*`", "`*`«a»`*`");
+}
+
+#[test]
 fn every_block_with_text_changes() {
     becomes(
         Strong,
@@ -268,4 +330,17 @@ fn text_typed_next_gets_the_switched_format() {
     types("- |", Emphasis, "x y", "- *x y|*");
     types("_x_ a|", Emphasis, "b", "_x_ a*b|*");
     types("_x_ |", Emphasis, "b", "_x b|_");
+    // The marks of the text beside it would cross those around it.
+    types("a *b|* **c**", Strong, "x", "a *b**x|*** **c**");
+    types("a |", Code, "bc", "a `bc|`");
+    types("a|", Code, "b c", "a`b c|`");
+    types("a |", Code, "`b", "a `` `b| ``");
+    types("**a |b**", Code, "xy", "**a `xy|`b**");
+    types("`a`|", Code, "bc", "`abc|`");
+    types("`a |b`", Code, "xy", "`a `xy|`b`");
+    types("a\n\n|\n\nb", Code, "xy", "a\n\n`xy|`\n\nb");
+    types("|", Code, "x y", "`x y|`");
+    types("- |", Code, "`x", "- `` `x| ``");
+    // Other formats do not end the code around the caret.
+    types("`a |b`", Strong, "xy", "`a xy|b`");
 }

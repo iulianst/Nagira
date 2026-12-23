@@ -24,7 +24,7 @@ pub(super) struct Wanted<'a> {
     pub text: Cow<'a, str>,
     /// The marks of its formats.
     pub formats: [Option<&'static str>; FORMATS],
-    /// The inline code it is in, as an index of the marks before the edit.
+    /// The inline code it is in, as an index of the marks before the edit. New code has the next one.
     pub code: Option<usize>,
     /// The link it is in.
     pub link: Option<usize>,
@@ -114,6 +114,12 @@ impl<'a> Paragraph<'a> {
             .formats
             .map_or_else(|| self.formats_for(&gone), Formats::marks);
         let (code, link) = self.code_and_link_for(&gone);
+        let is_code = kept.formats.and_then(|formats| formats.code);
+        let code = match is_code {
+            Some(true) => Some(self.code_beside(&gone)),
+            Some(false) => None,
+            None => code,
+        };
         let character = |source: String, text: String, is_new: bool| Wanted {
             source: source.into(),
             text: text.into(),
@@ -143,12 +149,15 @@ impl<'a> Paragraph<'a> {
             rest,
             caret: last,
         };
-        change.format_spaces();
         let text = [&kept.before, new, &kept.after].concat();
         let caret = kept.before.len() + new.len();
         let place = (range.start as usize).saturating_sub(self.start);
-        let written = self.best(&change, Some(place), &text, caret);
-        Some(self.edited(&written, typed(Formats::from_marks(formats))))
+        let written = self.best_joined(&mut change, place, &text, caret);
+        let formats = Formats {
+            code: is_code,
+            ..Formats::from_marks(formats)
+        };
+        Some(self.edited(&written, typed(formats)))
     }
 
     /// Deletes the characters shown in `range`.
@@ -320,7 +329,11 @@ impl<'a> Paragraph<'a> {
 
     /// The formats of text typed at the caret in the empty `range`.
     pub fn formats_typed(&self, range: ByteRange) -> Formats {
-        Formats::from_marks(self.formats_for(&self.characters(range)))
+        let gone = self.characters(range);
+        Formats {
+            code: Some(self.code_and_link_for(&gone).0.is_some()),
+            ..Formats::from_marks(self.formats_for(&gone))
+        }
     }
 
     /// The format of text in place of `gone`: that of the first character there, or of the one before,
@@ -377,6 +390,18 @@ impl<'a> Paragraph<'a> {
             before.code.filter(|_| before.code == after.code),
             before.link.filter(|_| before.link == after.link),
         )
+    }
+
+    /// The inline code that code in place of `gone` belongs to: what it takes the place of or is beside. Without
+    /// any it is new, with the index after the last marks.
+    fn code_beside(&self, gone: &Range<usize>) -> usize {
+        let shown = &self.reading.shown;
+        let before = gone.start.checked_sub(1);
+        let beside = [Some(gone.start), before, Some(gone.end)];
+        let mut codes = beside.into_iter().flatten();
+        codes
+            .find_map(|at| shown.get(at)?.code)
+            .unwrap_or(self.reading.marks.len())
     }
 
     fn wanted(&self, range: Range<usize>) -> impl Iterator<Item = Wanted<'a>> {

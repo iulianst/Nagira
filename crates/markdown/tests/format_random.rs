@@ -4,11 +4,22 @@ mod common;
 
 use common::{files, nested};
 use nagira_core::ByteRange;
-use nagira_markdown::edit::{Format, IMAGE, Reading, format_state, read, set_format};
+use nagira_core::newline::dominant;
+use nagira_markdown::edit::{
+    Format, IMAGE, Kept, Reading, Spot, format_state, formats_at, insert, read, set_format,
+};
 use nagira_markdown::{Piece, PieceKind, Split, split};
 use proptest::prelude::*;
 
-const FORMATS: [Format; 3] = [Format::Strong, Format::Emphasis, Format::Strikethrough];
+const FORMATS: [Format; 4] = [
+    Format::Strong,
+    Format::Emphasis,
+    Format::Strikethrough,
+    Format::Code,
+];
+
+/// Where inline code is in [`FORMATS`] and in what [`looks`] gives.
+const CODE: usize = 3;
 
 const WORDS: [&str; 26] = [
     "a",
@@ -37,6 +48,10 @@ const WORDS: [&str; 26] = [
     "<https://a.b>",
     "1.",
     "é",
+];
+/// Words beside which a letter can have any format.
+const SIMPLE: [&str; 8] = [
+    "a", "b c", "*x*", "**x y**", "~~x y~~", "`x y`", "[x y](u)", "é",
 ];
 const GAPS: [&str; 9] = [" ", " ", " ", "", "", ".", "\n", "  \n", "\\\n"];
 const PREFIXES: [(&str, &str); 5] = [
@@ -123,7 +138,8 @@ impl Case<'_> {
         if !state.can_apply {
             return fail("the state says that it cannot apply");
         }
-        if after.matches('\\').count() != text.matches('\\').count() {
+        let backslashes = [text, after.as_str()].map(|text| text.matches('\\').count());
+        if backslashes[1] > backslashes[0] || (format != CODE && backslashes[0] != backslashes[1]) {
             return fail("another backslash");
         }
         let split = split(&after);
@@ -147,7 +163,8 @@ impl Case<'_> {
             }
             let old = read(text, was, &before.definitions);
             let new = read(&after, is, &split.definitions);
-            if old.html.len() != new.html.len() {
+            let (html, html_before) = (new.html.len(), old.html.len());
+            if html > html_before || (format != CODE && html < html_before) {
                 return fail("other HTML");
             }
             self.check_looks(&old, &looks(&new), state.is_on)
@@ -228,6 +245,10 @@ fn check(text: &str, range: (usize, usize), format: usize) -> Result<(), String>
 
 /// Formats text without any format and takes it off again.
 fn check_undo(text: &str, range: ByteRange, format: usize) -> Result<(), String> {
+    // Code in the selection becomes one with the code around it.
+    if format == CODE && text.contains('`') {
+        return Ok(());
+    }
     let format = FORMATS[format];
     let Some(shifted) = set_format(text, &split(text), range, format) else {
         return Ok(());
@@ -242,14 +263,107 @@ fn check_undo(text: &str, range: ByteRange, format: usize) -> Result<(), String>
     Ok(())
 }
 
+/// Switches a format at a caret and types two letters, which get it and leave the rest as it was.
+fn check_typing(text: &str, at: usize, format: usize) -> Result<(), String> {
+    let before = split(text);
+    let words: Vec<usize> = (0..before.pieces.len())
+        .filter(|&piece| is_words(&before.pieces[piece]))
+        .collect();
+    let Some(&piece) = words.get(at % words.len().max(1)) else {
+        return Ok(());
+    };
+    let old = read(text, &before.pieces[piece], &before.definitions);
+    let count = at / words.len() % (old.shown.len() + 1);
+    let content = before.pieces[piece].content.start;
+    let last = count
+        .checked_sub(1)
+        .map(|last| old.shown[last].range.end as u32);
+    let mut caret = last.unwrap_or(content);
+    let mut wanted = looks(&old);
+    let mut after = text.to_owned();
+    let mut kept = Kept::default();
+    for (index, letter) in ["x", "y"].into_iter().enumerate() {
+        let split = split(&after);
+        let spot = Spot {
+            text: &after,
+            ending: dominant(&after),
+            split: &split,
+            piece,
+        };
+        if index == 0 {
+            let formats = formats_at(spot, caret, &kept);
+            // A part of inline code cannot have another format.
+            if formats.has(Format::Code) && format != CODE {
+                return Ok(());
+            }
+            let switched = formats.switched(FORMATS[format], &after, &split, caret);
+            if switched.has(FORMATS[format]) == formats.has(FORMATS[format]) {
+                return Err("it is not switched".to_owned());
+            }
+            kept.formats = Some(switched);
+        }
+        let formats = kept.formats.unwrap_or_default();
+        let marks = FORMATS.map(|format| formats.has(format));
+        let place = ByteRange::new(caret, caret);
+        let edited = insert(spot, place, letter, &kept).ok_or("a letter is not written")?;
+        after = edited.made.apply(&after).ok_or("it does not fit")?;
+        caret = edited.caret;
+        kept = edited.kept;
+        wanted.insert(
+            count + index,
+            (
+                letter.to_owned(),
+                [marks[0], marks[1], marks[2], marks[3], false],
+            ),
+        );
+    }
+    let split = split(&after);
+    let new = looks(&read(&after, &split.pieces[piece], &split.definitions));
+    let fail = |what: &str| {
+        let format = FORMATS[format];
+        Err(format!(
+            "{format:?} at {count}, {what}:\n{text:?}\n{after:?}"
+        ))
+    };
+    let letters = |looks: &[(String, [bool; 5])]| -> String {
+        looks.iter().map(|(text, _)| text.as_str()).collect()
+    };
+    if letters(&new) != letters(&wanted) {
+        return fail("other text");
+    }
+    for (index, (is, want)) in new.iter().zip(&wanted).enumerate() {
+        let is_new = index == count || index == count + 1;
+        if is_new && is.1[..=CODE] != want.1[..=CODE] {
+            return fail("the letters have another format");
+        }
+        if !is_new && !is.0.trim().is_empty() && is.1 != want.1 {
+            return fail("another format changed");
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn only_the_format_of_selected_text_changes_in_the_fixtures() {
     for (name, text) in files() {
         for step in 0..24 {
             let start = text.len() / 24 * step;
-            let result = check(&text, (start, start + 40 * step), step % 3);
+            let result = check(&text, (start, start + 40 * step), step % 4);
             assert!(result.is_ok(), "{name}: {}", result.unwrap_err());
         }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    #[test]
+    fn letters_typed_next_get_the_switched_format(
+        words in prop::collection::vec(prop::sample::select(SIMPLE.to_vec()), 1..5),
+        at in 0usize..60,
+        format in 0usize..4,
+    ) {
+        check_typing(&words.join(" "), at, format).map_err(TestCaseError::fail)?;
     }
 }
 
@@ -260,7 +374,7 @@ proptest! {
     fn only_the_format_of_selected_text_changes(
         text in words(),
         range in (0usize..100, 0usize..100),
-        format in 0usize..3,
+        format in 0usize..4,
     ) {
         check(&text, range, format).map_err(TestCaseError::fail)?;
     }
@@ -269,7 +383,7 @@ proptest! {
     fn only_the_format_of_selected_text_changes_in_nested_documents(
         text in nested(),
         range in (0usize..200, 0usize..200),
-        format in 0usize..3,
+        format in 0usize..4,
     ) {
         check(&text, range, format).map_err(TestCaseError::fail)?;
     }
@@ -278,7 +392,7 @@ proptest! {
     fn a_format_that_is_taken_off_again_leaves_no_trace(
         words in prop::collection::vec(prop::sample::select(vec!["a", "b.", "\"c\"", "[d](u)", "`e`", "é"]), 1..6),
         picked in (0usize..6, 0usize..6),
-        format in 0usize..3,
+        format in 0usize..4,
     ) {
         let text = words.join(" ");
         let (first, last) = (picked.0.min(picked.1), picked.0.max(picked.1));

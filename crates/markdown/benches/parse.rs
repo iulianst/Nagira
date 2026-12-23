@@ -47,7 +47,12 @@ fn type_a_letter(c: &mut Criterion) {
 fn format_everything(c: &mut Criterion) {
     let split = nagira_markdown::split(STRESS);
     let everything = ByteRange::new(0, STRESS.len() as u32);
-    for format in [Format::Strong, Format::Emphasis, Format::Strikethrough] {
+    for format in [
+        Format::Strong,
+        Format::Emphasis,
+        Format::Strikethrough,
+        Format::Code,
+    ] {
         c.bench_function(&format!("give stress-20k the format {format:?}"), |b| {
             b.iter(|| set_format(black_box(STRESS), &split, everything, format));
         });
