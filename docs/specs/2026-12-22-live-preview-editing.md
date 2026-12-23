@@ -176,6 +176,7 @@ format as possible is lost:
 | A letter before formatted punctuation | `x` typed before `*"a"*` after a space | `*x"a"*`: the letter is italic too |
 | Punctuation at the end of bold that a letter follows | `.` typed in `**a\|**b` | `**a**.b`: the full stop is not bold |
 | Two pieces of inline code meet | `` `x` `y` ``, the space deleted | One piece of code: `` `xy` `` |
+| A command takes a format in `_` off part of a word | `_abc_`, italic taken off the `b` | `abc`: the whole word loses it, for the same reason |
 | A star that showed becomes a mark | `2 * 3*4`, the space after the first star deleted | `2 *3*4`: the 3 is italic and the stars are hidden |
 
 Markdown reads `**x.**b` as plain text with four stars, so showing it as bold would not match the file.
@@ -302,10 +303,12 @@ Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a
     form, so its line breaks become spaces.
   - A code block gets two fence lines, longer than any fence in its text. Turning an indented code block into
     text removes its indent.
+  - A blank line is added where a block would otherwise run into its neighbour.
 - The numbering commands are in the context menu and the drop-down of block commands, for a numbered list. Nothing
   else renumbers a list: one cut in two by a paragraph keeps its numbers. Both change only the numbers of the
   items at the level of the caret, from the first item of the list to its last, counting up by one, and the indent of
-  what is in an item whose marker gets longer or shorter.
+  what is in an item whose marker gets longer or shorter. A list right under text gets a blank line above it when it no
+  longer starts with 1, since it would be read as part of the text.
   - **Restart at 1** gives the first item the number 1.
   - **Continue numbering** gives the first item the number after the last one of the numbered list before it, at the
     same level and in the same quote or item. It is greyed when there is none.
