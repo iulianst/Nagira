@@ -94,4 +94,6 @@ fn a_tab_after_a_marker_that_moves_stays_as_wide() {
 fn a_tab_before_a_marker_that_changes_stays() {
     let text = with_other(">\t- a\n>\t  b\n", 1, 1, "  1. ", "     ");
     assert_eq!(text, ">\t1. a\n>\t   b\n");
+    let text = with_other("1.\ta\n\n\tb\n", 0, 1, "2.\t", "    ");
+    assert_eq!(text, "2.\ta\n\n\tb\n");
 }

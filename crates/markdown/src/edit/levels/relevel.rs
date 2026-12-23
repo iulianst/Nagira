@@ -138,6 +138,14 @@ fn relevel_line(line: &str, levels: &[Level], change: &Relevel, is_first: bool) 
     let mut walk = Walk::new(line);
     // A line of a paragraph can be without the levels, and stays so.
     let has_marker = is_first && starts_item(levels);
+    let is_marker = has_marker && starts_item(gone);
+    // Below a marker that is as wide as before, a tab stays a tab.
+    if let [Level::Item(item)] = gone
+        && !is_marker
+        && change.rest == " ".repeat(item.width)
+    {
+        return line.to_owned();
+    }
     if !walk.levels(outer.iter().copied(), has_marker) {
         return line.to_owned();
     }
@@ -171,7 +179,6 @@ fn relevel_line(line: &str, levels: &[Level], change: &Relevel, is_first: bool) 
     if !has_all && !has_marker {
         return line.to_owned();
     }
-    let is_marker = has_marker && starts_item(gone);
     let new = if is_marker {
         &change.first
     } else {
