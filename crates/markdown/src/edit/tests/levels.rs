@@ -5,6 +5,11 @@ use super::*;
 
 /// The lines of all of `text` with the level that `first` and `rest` write, inside `at` others.
 fn with_level(text: &str, at: usize, first: &str, rest: &str) -> String {
+    with_other(text, at, 0, first, rest)
+}
+
+/// As `with_level`, in place of `drop` levels.
+fn with_other(text: &str, at: usize, drop: usize, first: &str, rest: &str) -> String {
     let split = split(text);
     let spot = Spot {
         text,
@@ -14,9 +19,9 @@ fn with_level(text: &str, at: usize, first: &str, rest: &str) -> String {
     };
     let change = |_: &Piece| Relevel {
         at,
+        drop,
         first: first.to_owned(),
         rest: rest.to_owned(),
-        ..Relevel::default()
     };
     spot.relevel(0, 0..split.pieces.len(), 0, change).0
 }
@@ -64,4 +69,20 @@ fn a_new_quote_goes_on_through_blank_lines() {
 #[test]
 fn spaces_on_a_blank_line_of_code_stay_in_a_new_quote() {
     quotes(0, "```\na\n  \n```\n", "> ```\n> a\n>   \n> ```\n");
+}
+
+#[test]
+fn a_tab_after_a_marker_that_moves_stays_as_wide() {
+    quotes(
+        0,
+        "-\ta\n\n    ```\n    b\n    ```\n",
+        "> -   a\n>\n>     ```\n>     b\n>     ```\n",
+    );
+    // Where the tab stops are the same, it stays.
+    let text = with_level("-\ta\n\tb\n", 0, "10. ", "    ");
+    assert_eq!(text, "10. -\ta\n    \tb\n");
+    let text = with_other("- -\ta\n\n      b\n", 0, 1, "1. ", "   ");
+    assert_eq!(text, "1. - a\n\n       b\n");
+    let text = with_other("- a\n  -\tb\n\n    c\n", 0, 1, "1. ", "   ");
+    assert_eq!(text, "1. a\n   - b\n\n     c\n");
 }

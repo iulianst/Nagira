@@ -73,7 +73,8 @@ impl Spot<'_> {
         let piece = self.piece();
         let outer = &piece.levels[..change.at];
         let mut walk = Walk::new(line);
-        let has_outer = walk.levels(outer.iter().copied(), is_first && piece.has_marker());
+        let has_marker = is_first && piece.has_marker();
+        let has_outer = walk.levels(outer.iter().copied(), has_marker);
         let own = if has_outer {
             walk.rest(line)
         } else {
@@ -109,12 +110,21 @@ impl Spot<'_> {
         column.go_to(before.len());
         let is_shifted = (column.column() + new.len()) % TAB != walk.column() % TAB;
         let own = if has_outer && is_shifted {
-            walk.rest_in_spaces(line, walk.column())
+            walk.rest_in_spaces(
+                line,
+                text_column(walk, &piece.levels[change.at..], has_marker),
+            )
         } else {
             own
         };
         [before.as_str(), new, &own].concat()
     }
+}
+
+/// The column after `levels`, which `walk` is in front of. A tab after a marker there is as wide as its place says too.
+fn text_column(mut walk: Walk<'_>, levels: &[Level], has_marker: bool) -> usize {
+    walk.levels(levels.iter().copied(), has_marker);
+    walk.column()
 }
 
 /// `line` of `piece` with its levels changed. `is_first` is set for the line that items start on.
@@ -139,7 +149,7 @@ fn relevel_line(line: &str, piece: &Piece, change: &Relevel, is_first: bool) -> 
     let is_shifted = (column.column() + written.len()) % TAB != walk.column() % TAB;
     // A tab in the indent is as wide as its place on the line says.
     let rest = if is_shifted {
-        walk.rest_in_spaces(line, walk.column())
+        walk.rest_in_spaces(line, text_column(walk, &inner[gone.len()..], has_marker))
     } else {
         walk.rest(line)
     };
