@@ -34,7 +34,7 @@ device-to-device sync. See the [roadmap](docs/plans/2026-12-19-development-roadm
 | Platform | State |
 | --- | --- |
 | Windows 11 | The desktop app is built, tested and timed here. |
-| Linux (Ubuntu 24.04 under WSL2) | The desktop app builds. Not yet used by hand. |
+| Linux (Ubuntu 24.04 under WSL2) | The desktop app builds. Only its menus were tried by hand. |
 | macOS | Builds and passes the tests in CI. Not yet used by hand. |
 | Android | The viewer runs on a phone. It opens files read-only with the system's picker. |
 | iOS | Not started. The shared UI code is checked for the target. |
