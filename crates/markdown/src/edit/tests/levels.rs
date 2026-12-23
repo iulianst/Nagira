@@ -42,6 +42,9 @@ fn a_new_item_starts_on_the_first_line_of_its_block() {
         ("- a\n", 1, "- - a\n"),
         (">\n", 1, "> - \n"),
         (">a\n", 1, ">- a\n"),
+        // The first space after a bare `>` belongs to that.
+        (">a\n>b\n", 1, ">- a\n>   b\n"),
+        ("-\n", 1, "- - \n"),
         ("```\na\n\nb\n```\n", 0, "- ```\n  a\n\n  b\n  ```\n"),
         ("    a\n\n    b\n", 0, "-     a\n\n      b\n"),
         // A tab is as wide as its place on the line says.
@@ -85,4 +88,10 @@ fn a_tab_after_a_marker_that_moves_stays_as_wide() {
     assert_eq!(text, "1. - a\n\n       b\n");
     let text = with_other("- a\n  -\tb\n\n    c\n", 0, 1, "1. ", "   ");
     assert_eq!(text, "1. a\n   - b\n\n     c\n");
+}
+
+#[test]
+fn a_tab_before_a_marker_that_changes_stays() {
+    let text = with_other(">\t- a\n>\t  b\n", 1, 1, "  1. ", "     ");
+    assert_eq!(text, ">\t1. a\n>\t   b\n");
 }

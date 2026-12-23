@@ -49,6 +49,15 @@ impl<'a> Walk<'a> {
         .concat()
     }
 
+    /// What was taken of `line`, and then `new`. A tab that was taken in part stays, if `new` starts with as many spaces
+    /// as are left of it.
+    pub(crate) fn taken_with(self, line: &str, new: &str) -> String {
+        match new.strip_prefix(&" ".repeat(self.left)) {
+            Some(rest) if self.left > 0 => [&line[..self.at], rest].concat(),
+            _ => self.taken(line) + new,
+        }
+    }
+
     /// What is left of `line`. The part of a tab that is left is spaces.
     pub(crate) fn rest(self, line: &str) -> String {
         [&" ".repeat(self.left), &line[self.at..]].concat()
@@ -81,6 +90,14 @@ impl<'a> Walk<'a> {
                 Some(_) => return false,
             }
             self.at += 1;
+            // A place in a line is never inside a character.
+            while self
+                .line
+                .get(self.at)
+                .is_some_and(|byte| (0x80..0xC0).contains(byte))
+            {
+                self.at += 1;
+            }
         }
         self.left -= 1;
         self.column += 1;

@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use super::super::{Spot, is_blank};
 use crate::indent::{TAB, Walk};
-use crate::pieces::{Level, Piece, line_end, line_start, starts_item};
+use crate::pieces::{Level, Piece, PieceKind, line_end, line_start, starts_item};
 
 /// A change of the levels around a piece: `drop` of them, from the one at `at`, go. The line that an
 /// item starts on gets `first` in their place, and the other lines get `rest`. When none go, these are a new
@@ -76,6 +76,9 @@ impl Spot<'_> {
         let mut walk = Walk::new(line);
         let has_marker = is_first && starts_item(levels);
         let has_outer = walk.levels(outer.iter().copied(), has_marker);
+        // A marker without text can be without a space after it.
+        let is_bare = !has_outer && has_marker && self.piece().kind == PieceKind::Empty;
+        let has_outer = has_outer || is_bare;
         let own = if has_outer {
             walk.rest(line)
         } else {
@@ -97,7 +100,10 @@ impl Spot<'_> {
         } else {
             self.piece().level_prefix(self.text, change.at)
         };
-        if is_empty && before.ends_with('>') {
+        // The first space after a bare `>` belongs to that.
+        if is_bare
+            || before.ends_with('>') && (is_empty || !is_first && change.rest.starts_with(' '))
+        {
             before.push(' ');
         }
         let new = if is_first {
@@ -135,7 +141,8 @@ fn relevel_line(line: &str, levels: &[Level], change: &Relevel, is_first: bool) 
     if !walk.levels(outer.iter().copied(), has_marker) {
         return line.to_owned();
     }
-    let before = walk.taken(line);
+    let outer = walk;
+    let before = outer.taken(line);
     let has_all = walk.levels(gone.iter().copied(), has_marker);
     let written = if is_first {
         &change.first
@@ -176,5 +183,5 @@ fn relevel_line(line: &str, levels: &[Level], change: &Relevel, is_first: bool) 
     } else {
         &rest
     };
-    [before.as_str(), new, rest].concat()
+    outer.taken_with(line, new) + rest
 }
