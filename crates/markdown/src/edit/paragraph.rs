@@ -163,7 +163,7 @@ impl<'a> Paragraph<'a> {
             formats,
             before: source(settled.start..gone.start),
             after: source(gone.end..settled.end),
-            above: None,
+            ..Kept::default()
         };
         let before = self.wanted(0..settled.start);
         let after = self.wanted(settled.end..shown.len());

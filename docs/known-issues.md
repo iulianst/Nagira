@@ -254,5 +254,16 @@ Entry format:
 - **Found:** 2026-12-23
 - **Problem:** a paragraph can start with four spaces right below a table in a list. Its text, typed again after
   all of it was deleted, gets a blank line above it, and then four spaces make it code.
+  Enter below the table puts a blank line above that paragraph too.
 - **Reproduce:** put `    b` right below a table in an item of an item, delete the `b` in Edit mode and type `c`.
 - **Suggested fix:** leave out the indent of the row when it has four spaces or more.
+
+## 24. In Edit mode, indented code that starts with a line of only `>` can join the text typed above it
+
+- **Where:** `is_blank` in `crates/markdown/src/edit.rs`
+- **Severity:** low
+- **Found:** 2026-12-23
+- **Problem:** a line with only spaces and `>` is taken for a blank line of a quote, also when it is code. Enter in
+  the block right above then adds no blank line, and the code is read as more of the new text.
+- **Reproduce:** open the lines `> # a` and `    >` in Edit mode, press Enter after the `a` and type `b`.
+- **Suggested fix:** ask the pieces whether the line is code before taking it for a blank one.

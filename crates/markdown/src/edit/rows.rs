@@ -2,6 +2,7 @@
 
 use nagira_core::newline::LineEnding;
 
+use super::lists::keeps_the_blocks;
 use super::{Edited, Spot, is_blank};
 use crate::pieces::{PieceKind, Split, line_end, line_start, trim_break};
 
@@ -68,6 +69,11 @@ pub fn backspace_on_row(
             Some(above.changed(above.block_start()..caret, row, row.len()))
         }
         PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty => {
+            if line == line_end(text, end)
+                && let Some(edited) = without_hard_break(above, caret)
+            {
+                return Some(edited);
+            }
             let below = line_end(text, caret);
             let is_joined = !is_blank(&text[below..line_end(text, below)]);
             let new = if is_joined {
@@ -80,6 +86,19 @@ pub fn backspace_on_row(
             Some(edited)
         }
     }
+}
+
+/// Deletes the row with byte `caret`, right below a paragraph that ends in the spaces of a hard line
+/// break, and those spaces. `None` if there is no such break, or the next line would join the paragraph.
+fn without_hard_break(above: Spot<'_>, caret: usize) -> Option<Edited> {
+    let content = above.piece().content.start as usize;
+    let words = above.text[content..above.block_end()].trim_end_matches(' ');
+    let start = content + words.len();
+    if above.piece().kind != PieceKind::Paragraph || above.block_end() < start + 2 {
+        return None;
+    }
+    let edited = above.changed(start..caret, "", 0);
+    keeps_the_blocks(above, &edited).then_some(edited)
 }
 
 /// Deletes the row, so that the caret is at the start of the block below.

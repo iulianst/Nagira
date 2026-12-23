@@ -542,9 +542,35 @@ impl<'a> Splitter<'a> {
         line + self.walk(line).bytes()
     }
 
-    /// Where typing starts after a marker that ends at `at`: after one space, if there is one.
+    /// Where typing starts after a marker that ends at `at`: after the spaces, if nothing else is on the
+    /// line. After more of them the text would be code, and after a line below that is in the item but
+    /// not as far in, it would not be. Then it starts after one space or tab.
     fn after_marker(&self, at: usize) -> usize {
-        at + usize::from(self.text[at..].starts_with([' ', '\t']))
+        let one = at + usize::from(self.text[at..].starts_with([' ', '\t']));
+        let rest = &self.text[at..line_end(self.text, at)];
+        let gap = rest.len() - rest.trim_start_matches(' ').len();
+        if !(2..=CODE_INDENT).contains(&gap) || !rest[gap..].trim_matches(['\r', '\n']).is_empty() {
+            return one;
+        }
+        let line = line_start(self.text, at);
+        let column = Walk::new(&self.text[line..]);
+        let column = |end: usize| {
+            let mut walk = column;
+            walk.go_to(end);
+            walk.column()
+        };
+        let marker = column(at - line);
+        let next = line_end(self.text, at);
+        let next = &self.text[next..line_end(self.text, next)];
+        let indent = next.len() - next.trim_start_matches([' ', '\t', '>']).len();
+        let mut below = Walk::new(next);
+        below.go_to(indent);
+        let is_less = (marker + 1..marker + gap).contains(&below.column());
+        if is_less && !is_blank(next) {
+            one
+        } else {
+            at + gap
+        }
     }
 }
 

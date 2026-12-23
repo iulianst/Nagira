@@ -533,3 +533,63 @@ fn what_follows_a_tight_list_does_not_make_it_loose() {
     presses(Enter, "- a\n  - b|\n\nc", "- a\n  - b\n  - |\n\nc");
     presses(Enter, "- a|\n\n- b\n\nc", "- a\n\n- |\n\n- b\n\nc");
 }
+
+#[test]
+fn lines_put_in_a_heading_do_not_join_the_line_below() {
+    let paste = |page: &mut Page| assert!(page.put("x\ny"));
+    check("# a|\nb", paste, "# ax\ny|\n\nb");
+    check("# |\nb", paste, "# x\ny|\n\nb");
+    check("> # a|\n> b", paste, "> # ax\n> y|\n>\n> b");
+    check("# a|\n# b", paste, "# ax\ny|\n# b");
+    check("# a|\n\nb", paste, "# ax\ny|\n\nb");
+}
+
+#[test]
+fn shift_tab_takes_out_the_first_of_several_numbered_items() {
+    presses(
+        Untab,
+        "- a\n  1. |b\n  2. c\n- d",
+        "- a\n- |b\n\n  2. c\n- d",
+    );
+    presses(Untab, "- a\n  - |b\n  - c", "- a\n- |b\n  - c");
+}
+
+#[test]
+fn lists_with_other_markers_are_other_lists() {
+    does_nothing(Tab, "- a\n\n1. |b");
+    does_nothing(Tab, "- a\n* |b");
+    presses(Enter, "1. a\n\n- b|\n- c", "1. a\n\n- b\n- |\n- c");
+    presses(Enter, "- a|\n\n1. b", "- a\n- |\n\n1. b");
+}
+
+#[test]
+fn backspace_takes_back_a_hard_line_break() {
+    presses(Backspace, "a  \n|", "a|");
+    presses(Backspace, "> a  \n> |", "> a|");
+    presses(Backspace, "- a  \n  |\n- b", "- a|\n- b");
+    presses(Backspace, "a  \n|\n\nb", "a|\n\nb");
+}
+
+#[test]
+fn text_in_a_new_item_does_not_join_the_paragraph_below() {
+    let enter_x = |page: &mut Page| assert!(page.press(Enter) && page.put("x"));
+    check("- # a|\n  b", enter_x, "- # a\n- x|\n\n  b");
+    check("- # a|\n  2. b", enter_x, "- # a\n- x|\n\n  2. b");
+    check("- a|\n  ===\n  b", enter_x, "- a\n  ===\n- x|\n\n  b");
+}
+
+#[test]
+fn an_item_with_a_wide_gap_works_without_text() {
+    for (before, after) in [
+        ("-   a|", "-   a\n\n|"),
+        ("1.  a|", "1.  a\n\n|"),
+        ("-   a|\n    - b", "-   a\n\n|\n\n  - b"),
+    ] {
+        let twice = |page: &mut Page| assert!(page.press(Enter) && page.press(Enter));
+        check(before, twice, after);
+    }
+    presses(Tab, "-   a\n-   |", "-   a\n\n    -   |");
+    presses(Backspace, "-   |", "|");
+    let typed = |page: &mut Page| assert!(page.type_letter('x'));
+    check("-   |\n  - b", typed, "-   x|\n  - b");
+}

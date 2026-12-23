@@ -24,7 +24,7 @@ pub fn backspace_at_start(at: Spot<'_>) -> Option<Edited> {
     }
     let innermost = piece.levels.len().checked_sub(1);
     if innermost.is_some_and(|level| starts(piece, level)) {
-        return leave_item(at);
+        return leave_item(at, piece.content.start);
     }
     if piece.levels.last() == Some(&Level::Quote) && starts_quote(at) {
         return Some(leave_quote(at));

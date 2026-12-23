@@ -23,7 +23,7 @@ use paragraph::Paragraph;
 pub use copy::source;
 pub use enter::{enter, hard_break, row_below};
 pub use join::{backspace_at_start, delete_at_end};
-pub use lists::{indent, toggle_task, unindent};
+pub use lists::{indent, indent_item, leave_item, toggle_task, unindent, unindent_item};
 pub use rows::{backspace_on_row, delete_on_row, enter_on_row};
 #[doc(hidden)]
 pub use shown::{IMAGE, MarkKind, Marks, Reading, Shown, read};
@@ -65,6 +65,9 @@ pub struct Kept {
     /// Set when the first text of an item was deleted and Markdown has no place left for the text typed
     /// next: more of the item is right below and is its first block now, or the marker is on the line above.
     pub above: Option<Above>,
+    /// Set when the caret is on a new line of indented code or HTML. Until it has text, that line is
+    /// blank and in no block, but its text goes on with the block above.
+    pub is_in_block: bool,
 }
 
 /// Where the first text of an item goes.
@@ -148,9 +151,35 @@ pub fn insert(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option<
     let paragraph = Paragraph::new(at);
     if has_break {
         let new = with_prefix(new, at.ending, &piece.prefix(at.text));
-        return Some(paragraph.insert_lines(range, &new, kept));
+        let edited = paragraph.insert_lines(range, &new, kept);
+        return Some(apart_from_below(at, edited));
     }
     paragraph.insert(range, new, kept)
+}
+
+/// The edit that put lines in a block, with a blank line after them if the line below would go on with
+/// the last one.
+fn apart_from_below(at: Spot<'_>, edited: Edited) -> Edited {
+    // Lines in any other block end where its text ended.
+    let is_last_new = at.piece().kind == PieceKind::Empty || at.has_heading_marker();
+    let blank = at.line_before_next();
+    if blank.is_empty() || !is_last_new {
+        return edited;
+    }
+    let (start, end) = (
+        edited.made.range.start as usize,
+        edited.made.range.end as usize,
+    );
+    // The edit can stop before the closing `#`s, or take in the line break after the block.
+    let block_end = at.block_end();
+    let last = end.max(block_end);
+    let mut new = [&edited.made.text, &at.text[end..last]].concat();
+    new.insert_str(new.len() - (last - block_end), &blank);
+    let caret = edited.caret as usize - start;
+    Edited {
+        kept: edited.kept,
+        ..at.changed(start..last, &new, caret)
+    }
 }
 
 /// Deletes the characters shown in `range`, and whole units it touches. `kept` is what the edit before
@@ -246,7 +275,8 @@ pub fn insert_on_row(
     new: &str,
     kept: &Kept,
 ) -> Option<Edited> {
-    if new.trim_matches(' ').is_empty() {
+    let is_space = new.trim_matches(' ').is_empty();
+    if is_space && !kept.is_in_block {
         return None;
     }
     let at = caret as usize;
@@ -255,6 +285,17 @@ pub fn insert_on_row(
     let prefix = if is_row { &text[line..at] } else { "" };
     if let Some(above) = &kept.above {
         return insert_above(above, ending, prefix, new, kept);
+    }
+    if kept.is_in_block {
+        let new = with_prefix(new, ending, prefix);
+        let kept = Kept {
+            is_in_block: is_space,
+            ..Kept::default()
+        };
+        return Some(Edited {
+            caret: caret + new.len() as u32,
+            ..edited(ByteRange::new(caret, caret), new, kept)
+        });
     }
     let above = &text[..line];
     let above = &above[line_start(above, trim_break(above, line))..];
@@ -314,7 +355,10 @@ fn insert_plain(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Edite
     let missing = if has_no_line || new.starts_with(['\r', '\n']) {
         String::new()
     } else {
-        at.missing_prefix(removed.start as usize)
+        let start = removed.start as usize;
+        let is_indent = new.starts_with([' ', '\t']);
+        let space = is_indent.then(|| at.missing_space(start));
+        [at.missing_prefix(start), space.unwrap_or_default().into()].concat()
     };
     let new = if new.contains(['\r', '\n']) {
         with_prefix(new, at.ending, &at.piece().prefix(at.text))
@@ -370,7 +414,7 @@ fn insert_first(at: Spot<'_>, caret: u32, new: &str, kept: &Kept) -> Option<Edit
     if is_space || new.contains(['\r', '\n']) {
         let mut edited = insert_plain(at, range, new, kept);
         if !is_space {
-            edited.made.text.push_str(&at.line_before_text());
+            edited.made.text.push_str(&at.line_before_next());
         }
         return Some(edited);
     }

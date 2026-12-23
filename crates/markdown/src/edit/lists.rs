@@ -20,6 +20,12 @@ pub fn indent(at: Spot<'_>, caret: u32) -> Option<Edited> {
     if matches!(at.piece().kind, PieceKind::Code(_)) {
         return indent_code(at, caret as usize);
     }
+    indent_item(at, caret)
+}
+
+/// Nests the item around the piece under the one above it. The caret can be on the line of its marker.
+#[must_use]
+pub fn indent_item(at: Spot<'_>, caret: u32) -> Option<Edited> {
     let (level, _) = at.item()?;
     let pieces = at.item_pieces(level);
     let first = at.at_piece(pieces.start);
@@ -48,7 +54,7 @@ pub fn indent(at: Spot<'_>, caret: u32) -> Option<Edited> {
     let (mut new, mut place) =
         at.relevel(start, pieces.clone(), caret as usize, |_| change.clone());
     // `- a` over `  -` is a heading.
-    let is_empty = first.piece().kind == PieceKind::Empty;
+    let is_empty = first.is_marker_alone(level);
     if is_empty && !matches!(list, Some(Level::Item(_))) && !first.is_apart() {
         let blank = first.line_above(level);
         place += blank.len();
@@ -65,6 +71,12 @@ pub fn unindent(at: Spot<'_>, caret: u32) -> Option<Edited> {
     if matches!(at.piece().kind, PieceKind::Code(_)) {
         return unindent_code(at, caret as usize);
     }
+    unindent_item(at, caret)
+}
+
+/// Takes the item around the piece out of the one it is in. The caret can be on the line of its marker.
+#[must_use]
+pub fn unindent_item(at: Spot<'_>, caret: u32) -> Option<Edited> {
     let edited = outdent(at, caret)?;
     shows_the_same(at, &edited).then_some(edited)
 }
@@ -111,6 +123,9 @@ pub(super) fn outdent(at: Spot<'_>, caret: u32) -> Option<Edited> {
         first: marker.write(),
         rest: width.clone(),
     });
+    if pieces.end < around.end && at.at_piece(pieces.end).runs_on_at(level) {
+        new.push_str(&at.line_above(outer));
+    }
     let mut end = at.split.pieces[pieces.end - 1].range.end as usize;
     // What follows in the outer item goes on in this one.
     if parent.width != marker.width() && pieces.end < around.end {
@@ -127,7 +142,9 @@ pub(super) fn outdent(at: Spot<'_>, caret: u32) -> Option<Edited> {
 }
 
 /// Makes a paragraph of an item that starts in the piece, and takes what is nested in it out with it.
-pub(super) fn leave_item(at: Spot<'_>) -> Option<Edited> {
+/// The caret is at the start of its text, or on the line of its marker above its first block.
+#[must_use]
+pub fn leave_item(at: Spot<'_>, caret: u32) -> Option<Edited> {
     let (level, item) = at.item()?;
     let pieces = at.item_pieces(level);
     if at.is_open_at_end(&pieces) {
@@ -138,9 +155,8 @@ pub(super) fn leave_item(at: Spot<'_>) -> Option<Edited> {
         drop: 1,
         ..Relevel::default()
     };
-    let (start, content) = (at.block_start(), at.piece().content.start as usize);
-    let end = at.block_end();
-    let (mut new, mut place) = at.relevel(start, pieces.clone(), content, change);
+    let (start, end) = (at.block_start(), at.block_end());
+    let (mut new, mut place) = at.relevel(start, pieces.clone(), caret as usize, change);
     if item.task.is_some() {
         let before = new[..place].trim_end_matches([' ', '\t']);
         let boxed = before.rfind('[').unwrap_or(before.len());
@@ -217,7 +233,8 @@ fn indent_code(at: Spot<'_>, caret: usize) -> Option<Edited> {
         start = line_end(at.text, start);
     }
     let new = if has_tabs { "\t" } else { INDENT };
-    let mut edited = at.changed(line..line, new, new.len());
+    let new = [at.missing_space(line), new].concat();
+    let mut edited = at.changed(line..line, &new, new.len());
     edited.caret = (caret.max(line) + new.len()) as u32;
     keeps_the_blocks(at, &edited).then_some(edited)
 }
@@ -245,7 +262,7 @@ fn shows_the_same(at: Spot<'_>, edited: &Edited) -> bool {
 }
 
 /// Whether the document has the same blocks after `edited`, which only changes blank space.
-fn keeps_the_blocks(at: Spot<'_>, edited: &Edited) -> bool {
+pub(super) fn keeps_the_blocks(at: Spot<'_>, edited: &Edited) -> bool {
     compare(at, edited, |text, piece, _| {
         let mut words = piece.unprefixed(text);
         words.retain(|c| !c.is_whitespace());

@@ -5,8 +5,9 @@ use nagira_core::newline::LineEnding;
 use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_markdown::PieceKind;
 use nagira_markdown::edit::{
-    Edited, Kept, Spot, backspace_at_start, backspace_on_row, delete, delete_at_end, delete_on_row,
-    enter, enter_on_row, hard_break, indent, row_below, unindent,
+    Above, Edited, Kept, Spot, backspace_at_start, backspace_on_row, delete, delete_at_end,
+    delete_on_row, enter, enter_on_row, hard_break, indent, indent_item, leave_item, row_below,
+    unindent, unindent_item,
 };
 use nagira_render::{Field, UnitKind};
 use rune::text::Affinity;
@@ -211,6 +212,27 @@ fn go_to_column(s: &mut State, target: Target, offset: usize, column: f32, is_li
     });
 }
 
+/// A key in an item without text, with a block of the same item right below. The caret is on the line of
+/// the marker, but Markdown has the item start with that block, which is the piece of `at`.
+fn on_empty_item(at: Spot<'_>, above: &Above, press: Press) -> Option<Edited> {
+    let stays = |mut edited: Edited| {
+        edited.kept.above = Some(Above {
+            at: edited.caret,
+            end: above.end.clone(),
+        });
+        edited
+    };
+    match press {
+        Press::Enter => unindent_item(at, above.at)
+            .map(stays)
+            .or_else(|| leave_item(at, above.at)),
+        Press::Backspace => leave_item(at, above.at),
+        Press::Indent => indent_item(at, above.at).map(stays),
+        Press::Unindent => unindent_item(at, above.at).map(stays),
+        Press::Delete | Press::HardBreak => None,
+    }
+}
+
 impl Page {
     /// Makes the edit of a key, if there is one here.
     fn press(&mut self, doc: &mut Document, press: Press) {
@@ -280,16 +302,13 @@ impl Page {
             split: &self.split,
             piece,
         };
+        if let Some(above) = &self.kept.above {
+            return on_empty_item(at, above, press);
+        }
         match (self.active.place, press) {
             (Where::End, Press::Enter) => Some(row_below(at)),
             (_, Press::Enter) => enter(at, caret),
             (Where::End | Where::Below(_), Press::Backspace) => self.backspace_below(at),
-            // What is before the caret is the marker of the item, or belongs to the block below.
-            (Where::After(_) | Where::Language(_), Press::Backspace)
-                if self.kept.above.is_some() =>
-            {
-                None
-            }
             (Where::After(_) | Where::Language(_), Press::Backspace) => {
                 let last = text[..caret as usize].chars().next_back()?;
                 let range = ByteRange::new(caret - last.len_utf8() as u32, caret);

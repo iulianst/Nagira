@@ -632,8 +632,8 @@ fn code_without_a_line_does_not_take_the_next_quote() {
 #[test]
 fn backspace_in_an_emptied_item_deletes_no_syntax() {
     for (before, after) in [
-        ("- a|\n  ```\n  b\n  ```", "- x|\n  ```\n  b\n  ```"),
-        ("- a|\n  ***", "- x|\n  ***"),
+        ("- a|\n  ```\n  b\n  ```", "x|\n\n```\nb\n```"),
+        ("- a|\n  ***", "x|\n\n***"),
     ] {
         let mut rt = open(before);
         for _ in 0..4 {
@@ -642,4 +642,64 @@ fn backspace_in_an_emptied_item_deletes_no_syntax() {
         press(&mut rt, Key::Text("x".into()));
         assert_eq!(shown(&rt), after, "{before:?}");
     }
+}
+
+/// Presses `keys` and types an `x`.
+fn check_keys(before: &str, keys: &[Key], after: &str) {
+    let mut rt = open(before);
+    for key in keys {
+        press(&mut rt, key.clone());
+    }
+    press(&mut rt, Key::Text("x".into()));
+    assert_eq!(shown(&rt), after, "{before:?} and {keys:?}");
+}
+
+#[test]
+fn an_item_above_a_block_of_the_same_item_takes_the_keys() {
+    let enter = [Key::Enter];
+    check_keys(
+        "- a|\n  ```\n  b\n  ```",
+        &enter,
+        "- a\n- x|\n  ```\n  b\n  ```",
+    );
+    check_keys("- a|\n  # b", &enter, "- a\n- x|\n  # b");
+    check_keys("- a|\n  <div>", &enter, "- a\n- x|\n  <div>");
+    let nested = [Key::Enter, Key::Tab];
+    check_keys("- a|\n  # b", &nested, "- a\n\n  - x|\n    # b");
+    check_keys(
+        "- a|\n  ```\n  b\n  ```",
+        &nested,
+        "- a\n\n  - x|\n    ```\n    b\n    ```",
+    );
+    for last in [Key::Enter, Key::Backspace] {
+        let keys = [Key::Enter, last];
+        check_keys("- a|\n  # b", &keys, "- a\n\nx|\n\n# b");
+        check_keys("- a|\n  ```\n  b\n  ```", &keys, "- a\n\nx|\n\n```\nb\n```");
+    }
+    let twice = [Key::Backspace, Key::Backspace];
+    check_keys("- a|\n  # b", &twice, "x|\n\n# b");
+    check_keys("- > a|\n  >\n  > b", &twice, "- > x|\n  >\n  > b");
+}
+
+#[test]
+fn a_new_line_of_indented_code_or_html_stays_in_it() {
+    check_keys("    a|", &[Key::Enter], "    a\n    x|");
+    let code = [Key::Enter, Key::Text("x".into()), Key::Enter];
+    check_keys("    a|", &code, "    a\n    x\n    x|");
+    let spaces = [Key::Enter, Key::Text(" ".into()), Key::Text(" ".into())];
+    check_keys("    a|", &spaces, "    a\n      x|");
+    check_keys("<div>\na|\n</div>", &[Key::Enter], "<div>\na\nx|\n</div>");
+    check_keys("<div>|", &[Key::Enter], "<div>\nx|");
+}
+
+#[test]
+fn spaces_on_a_bare_line_of_quoted_code_are_all_kept() {
+    let space = || Key::Text(" ".into());
+    let before = "> ```\n> a\n>|\n> b\n> ```";
+    check_keys(
+        before,
+        &[space(), space()],
+        "> ```\n> a\n>   x|\n> b\n> ```",
+    );
+    check_keys(before, &[Key::Tab], "> ```\n> a\n>     x|\n> b\n> ```");
 }

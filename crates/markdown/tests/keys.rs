@@ -177,6 +177,7 @@ fn check(text: &str) -> Result<(), String> {
                 press("delete a letter").check(Some(delete(spot, range, &Kept::default())))?;
             }
             check_retyped(spot, &words)?;
+            check_entered(spot, &words)?;
             press("backspace").check(backspace_at_start(spot))?;
             press("delete").check(delete_at_end(spot))?;
         }
@@ -225,6 +226,54 @@ fn check_retyped(at: Spot<'_>, words: &[String]) -> Result<(), String> {
     let is = self::words(&after, &nagira_markdown::split(&after));
     if others(is) != others(wanted) || !after[..typed.caret as usize].ends_with('é') {
         return Err(format!("typed again: {:?}\n{text:?}\n{after:?}", at.text));
+    }
+    Ok(())
+}
+
+/// Presses Enter at the end of a block and types a letter, which has to come between that block and the next.
+fn check_entered(at: Spot<'_>, words: &[String]) -> Result<(), String> {
+    let end = at.split.pieces[at.piece].content.end;
+    // Known issue 24: a line of code that has only `>` is taken for a blank one.
+    let is_marks = |piece: &Piece| {
+        let line = at.text[piece.content.start as usize..]
+            .split(['\r', '\n'])
+            .next();
+        piece.kind == PieceKind::Code(None)
+            && line.is_some_and(|line| line.trim_matches([' ', '\t', '>']).is_empty())
+    };
+    // Known issue 23: a blank line above makes code of a row with four spaces before it.
+    let is_indented = |piece: &Piece| {
+        let is_table = at.split.pieces[at.piece].kind == PieceKind::Table;
+        is_table && at.text[piece.range.start as usize..].starts_with("    ")
+    };
+    let next = at.split.pieces.get(at.piece + 1);
+    if next.is_some_and(|next| is_marks(next) || is_indented(next)) {
+        return Ok(());
+    }
+    let Some(entered) = enter(at, end).filter(|_| !words[at.piece].is_empty()) else {
+        return Ok(());
+    };
+    let text = entered
+        .made
+        .apply(at.text)
+        .ok_or("the range does not fit")?;
+    let split = split(&text);
+    let caret = entered.caret;
+    let typed = match Spot::find(&text, at.ending, &split, caret) {
+        Some(at) => insert(at, ByteRange::new(caret, caret), "é", &entered.kept),
+        None => insert_on_row(&text, at.ending, caret, "é", &entered.kept),
+    };
+    let typed = typed.ok_or("the letter was not written")?;
+    let after = typed.made.apply(&text).ok_or("the range does not fit")?;
+    let is = self::words(&after, &nagira_markdown::split(&after));
+    let (above, below) = words.split_at(at.piece + 1);
+    let wanted = [&above.concat(), "é", &below.concat()].concat();
+    let is_code = matches!(
+        at.split.pieces[at.piece].kind,
+        PieceKind::Code(_) | PieceKind::Html
+    );
+    if is.concat() != wanted || (!is_code && !is.contains(&"é".to_owned())) {
+        return Err(format!("entered: {:?}\n{text:?}\n{after:?}", at.text));
     }
     Ok(())
 }

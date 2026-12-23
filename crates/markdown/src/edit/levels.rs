@@ -149,16 +149,33 @@ impl<'a> Spot<'a> {
     /// The blank line that text in an empty item or quote needs below it, where the line right below would
     /// go on with that text. Empty if it needs none.
     pub(super) fn line_before_text(self) -> String {
+        if self.piece().kind == PieceKind::Empty {
+            self.line_before_next()
+        } else {
+            String::new()
+        }
+    }
+
+    /// The blank line that a line of plain text at the end of the piece, or in place of it, needs below it.
+    /// Empty if it needs none.
+    pub(super) fn line_before_next(self) -> String {
         let below = self.split.pieces.get(self.piece + 1);
         let Some(below) = below.filter(|_| self.has_text_below(self.block_end())) else {
             return String::new();
         };
-        let is_apart = match below.kind {
-            PieceKind::Code(Some(_)) | PieceKind::Rule | PieceKind::Empty => true,
-            PieceKind::Heading(_) => self.at_piece(self.piece + 1).has_heading_marker(),
-            _ => false,
+        let next = self.at_piece(self.piece + 1);
+        let marked = (0..below.levels.len()).find(|&level| starts(below, level));
+        let is_apart = match (marked, below.kind) {
+            // The next item of a list always ends the text, but a list in it or after a quote may not.
+            (Some(level), _) => {
+                matches!(self.piece().levels.get(level), Some(Level::Item(_)))
+                    || !next.runs_on_at(level)
+            }
+            (_, PieceKind::Code(Some(_)) | PieceKind::Rule | PieceKind::Empty) => true,
+            (_, PieceKind::Heading(_)) => next.has_heading_marker(),
+            _ => below.has_marker(),
         };
-        if self.piece().kind != PieceKind::Empty || below.has_marker() || is_apart {
+        if is_apart {
             return String::new();
         }
         self.blank_line(below.levels.len().min(self.piece().levels.len()))
@@ -178,6 +195,16 @@ impl<'a> Spot<'a> {
             && (self.has_text_below(self.block_end()) || is_quoted)
     }
 
+    /// Whether the first line of the piece is right below text and would go on with that text, if it was
+    /// not in an item at `level`.
+    pub(super) fn runs_on_at(self, level: usize) -> bool {
+        let start = self.block_start();
+        let line = &self.text[start..line_end(self.text, start)];
+        let mut walk = Walk::new(line);
+        walk.levels(self.piece().levels[..level].iter().copied(), false);
+        !self.is_apart() && runs_on(walk.rest(line).trim_start_matches(' '))
+    }
+
     /// Whether an item starts in the piece, with its text on the line below its marker.
     pub(super) fn is_below_marker(self) -> bool {
         let content = self.piece().content.start as usize;
@@ -186,7 +213,7 @@ impl<'a> Spot<'a> {
             && self.block_start() < line_start(self.text, content)
     }
 
-    fn has_heading_marker(self) -> bool {
+    pub(super) fn has_heading_marker(self) -> bool {
         heading_start(self) < self.piece().content.start as usize
     }
 
@@ -241,6 +268,19 @@ impl<'a> Spot<'a> {
         " ".repeat(prefix.len().saturating_sub(walk.column()))
     }
 
+    /// The space that a bare `>` before byte `at` lacks. Markdown takes the first space after it for a
+    /// part of the marker, so one typed there would not show.
+    pub(super) fn missing_space(self, at: usize) -> &'static str {
+        let own = &self.text[line_start(self.text, at)..at];
+        let prefix = self.piece().prefix(self.text);
+        let is_plain = matches!(
+            self.piece().kind,
+            PieceKind::Code(_) | PieceKind::Html | PieceKind::Source
+        );
+        let is_bare = is_plain && own.ends_with('>') && prefix.trim_end() == own && prefix != own;
+        if is_bare { " " } else { "" }
+    }
+
     /// The innermost item, if nothing is between it and the text.
     pub(super) fn item(self) -> Option<(usize, Item)> {
         match self.piece().levels.last()? {
@@ -273,6 +313,15 @@ impl<'a> Spot<'a> {
         let last = &self.split.pieces[pieces.end - 1];
         let is_open = matches!(last.kind, PieceKind::Code(Some(fence)) if !fence.closed);
         is_open && pieces.end < self.split.pieces.len()
+    }
+
+    /// Whether the item at `level`, which starts in the piece, has nothing on the line of its marker.
+    pub(super) fn is_marker_alone(self, level: usize) -> bool {
+        let line = &self.text[self.block_start()..];
+        let line = &line[..line_end(line, 0)];
+        let mut walk = Walk::new(line);
+        walk.levels(self.piece().levels[..=level].iter().copied(), true);
+        is_blank(&walk.rest(line)) || self.piece().kind == PieceKind::Empty
     }
 
     /// The marker of the item at `level`, which starts in the piece.
@@ -311,12 +360,15 @@ impl<'a> Spot<'a> {
         Some(marker)
     }
 
-    /// The first piece of the item before the one at `level`, which starts in the piece.
+    /// The first piece of the item before the one at `level`, which starts in the piece. An item with
+    /// another kind of marker is in another list.
     pub(super) fn item_before(self, level: usize) -> Option<usize> {
         let before = self.at_piece(self.piece.checked_sub(1)?);
         let is_first = (0..level).any(|level| starts(self.piece(), level));
         let is_item = matches!(before.piece().levels.get(level), Some(Level::Item(_)));
-        (!is_first && is_item).then(|| before.item_pieces(level).start)
+        let start = (!is_first && is_item).then(|| before.item_pieces(level).start)?;
+        let sign = |at: Self| at.marker(level).map(|marker| marker.sign);
+        (sign(self.at_piece(start)) == sign(self)).then_some(start)
     }
 
     /// The text from byte `from` to the end of `pieces`, with their levels changed. Also gives where
@@ -398,7 +450,13 @@ fn relevel_line(line: &str, piece: &Piece, change: &Relevel, is_first: bool) -> 
     } else {
         &change.rest
     };
-    [before.as_str(), new, &rest].concat()
+    // The gap after a marker without text goes with it.
+    let rest = if is_marker && is_empty && new.is_empty() {
+        rest.trim_start_matches([' ', '\t'])
+    } else {
+        &rest
+    };
+    [before.as_str(), new, rest].concat()
 }
 
 /// Whether `line` after a line of text is read as more of that text.

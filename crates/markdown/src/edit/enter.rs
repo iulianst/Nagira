@@ -5,7 +5,7 @@ use std::ops::Range;
 use super::levels::{Relevel, starts};
 use super::lists::{leave_item, leave_quote, outdent};
 use super::paragraph::{Cut, Paragraph};
-use super::{Edited, Kept, Spot, is_blank};
+use super::{Above, Edited, Kept, Spot, is_blank};
 use crate::inline::{InlineKind, inlines};
 use crate::pieces::{Level, Piece, PieceKind, line_end, line_start};
 
@@ -35,7 +35,16 @@ pub fn enter(at: Spot<'_>, caret: u32) -> Option<Edited> {
                 return Some(at.changed(caret..caret, &lines, prefix.len() + new.len()));
             }
             let caret = at.after_prefix(caret);
-            Some(at.changed(caret..caret, &new, new.len()))
+            let mut edited = at.changed(caret..caret, &new, new.len());
+            // The last line of HTML ends it, but indented code always goes on.
+            let goes_on = match piece.kind {
+                PieceKind::Code(None) => true,
+                PieceKind::Html => caret < content.end,
+                _ => false,
+            };
+            edited.kept.is_in_block =
+                goes_on && is_blank(&at.text[caret..line_end(at.text, caret)]);
+            Some(edited)
         }
     }
 }
@@ -102,7 +111,8 @@ fn paragraph_break(at: Spot<'_>, levels: usize) -> String {
 fn leave(at: Spot<'_>) -> Option<Edited> {
     match at.piece().levels.last()? {
         Level::Quote => Some(leave_quote(at)),
-        Level::Item(_) => outdent(at, at.piece().content.start).or_else(|| leave_item(at)),
+        Level::Item(_) => outdent(at, at.piece().content.start)
+            .or_else(|| leave_item(at, at.piece().content.start)),
     }
 }
 
@@ -199,13 +209,27 @@ fn next_item(at: Spot<'_>, level: usize, cut: &Cut, tail: Range<usize>) -> Optio
         new.push_str(&write(tail.end));
     }
     let end = at.split.pieces[pieces.end - 1].range.end as usize;
+    // What is right below the text is the first block of the new item until that has text.
+    let next = at.split.pieces.get(at.piece + 1);
+    let is_above = cut.is_at_end
+        && next.is_some_and(|next| !next.has_marker())
+        && at.has_text_below(at.block_end());
     if cut.is_at_start && at.piece == pieces.start {
         // This item is empty now.
         let start = at.block_start();
         let own = [&at.line_above_empty(), &at.text[start..cut.range.start]].concat();
         return Some(at.changed(start..end, &(own.clone() + &new), own.len() + caret));
     }
-    Some(at.changed(cut.range.start..end, &new, caret))
+    let mut edited = at.changed(cut.range.start..end, &new, caret);
+    edited.kept.above = is_above.then(|| Above {
+        at: edited.caret,
+        // The line right below a heading can be plain text.
+        end: match at.piece().kind {
+            PieceKind::Heading(_) => at.line_before_next(),
+            _ => String::new(),
+        },
+    });
+    Some(edited)
 }
 
 /// Whether the items of the list around the piece have blank lines between them. An only item has
