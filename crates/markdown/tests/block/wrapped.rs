@@ -1,0 +1,196 @@
+//! Quotes and code blocks around blocks.
+
+use nagira_core::ByteRange;
+use nagira_markdown::edit::BlockType::{BulletList, Code, Paragraph, Quote};
+use nagira_markdown::edit::{block_state, block_type};
+use nagira_markdown::split;
+
+use crate::command::{does_nothing, makes};
+
+#[test]
+fn a_quote_goes_around_all_of_the_blocks() {
+    makes(Quote, "«a»\n", "> «a»\n");
+    makes(Quote, "«a\n\nb»\n\nc\n", "> «a\n>\n> b»\n\nc\n");
+    makes(
+        Quote,
+        "«a\n\n| b |\n|---|\n\n***\n\n```\nc\n\nd\n```»\n",
+        "> «a\n>\n> | b |\n> |---|\n>\n> ***\n>\n> ```\n> c\n>\n> d\n> ```»\n",
+    );
+    makes(Quote, "# «a»\n", "> # «a»\n");
+    makes(Quote, "\n«a»\n\n", "\n> «a»\n\n");
+    makes(Quote, "- a\n-«»\n", "- a\n- > «»\n");
+    makes(Quote, "«| a |\n|---|»\n", "> «| a |\n> |---|»\n");
+}
+
+#[test]
+fn a_quote_takes_in_whole_items() {
+    makes(Quote, "- «a\n- b»\n", "> - «a\n> - b»\n");
+    makes(Quote, "- «a\n- b»\n- c\n", "> - «a\n> - b»\n- c\n");
+    makes(
+        Quote,
+        "- x\n  - «a\n- b»\n  - c\n",
+        "> - x\n>   - «a\n> - b»\n>   - c\n",
+    );
+    // An item that holds all of it stays around it.
+    makes(Quote, "- «a»\n- b\n", "- > «a»\n- b\n");
+    makes(Quote, "- «a\n\n  b»\n", "- > «a\n  >\n  > b»\n");
+    makes(Quote, "- «a\n  - b»\n", "- > «a\n  > - b»\n");
+    makes(Quote, "- a\n\n  «b»\n", "- a\n\n  > «b»\n");
+}
+
+#[test]
+fn a_task_goes_in_with_its_box() {
+    makes(Quote, "- [x] «a»\n- b\n", "> - [x] «a»\n- b\n");
+    makes(Quote, "- [ ] a\n\n  «b»\n", "- [ ] a\n\n  > «b»\n");
+    makes(Quote, "- [ ] «a\n\n  b»\n", "> - [ ] «a\n>\n>   b»\n");
+    makes(Code, "- [ ] «a\n\n  b»\n", "```\n- [ ] «a\n\n  b»\n```\n");
+}
+
+#[test]
+fn text_below_its_marker_stays_there() {
+    makes(Quote, "-\n  «a»\n", "-\n  > «a»\n");
+    makes(Quote, "-\n  «a\n\n  b»\n", "-\n  > «a\n  >\n  > b»\n");
+    makes(Code, "-\n  «a\n\n  b»\n", "-\n  ```\n  «a\n\n  b»\n  ```\n");
+    makes(Code, "-\n  ## «a»\n  b\n", "-\n  ```\n  «a»\n  ```\n  b\n");
+    makes(Code, "-\n  ```\n  «a»\n  ```\n", "-\n  «a»\n");
+    makes(Code, "-\n  - «a»\n", "-\n  ```\n  «a»\n  ```\n");
+}
+
+#[test]
+fn an_item_in_the_marker_line_of_another() {
+    makes(Code, "- - «a»\n", "- ```\n  «a»\n  ```\n");
+    makes(
+        Code,
+        "-   - «a\n      b»\n",
+        "-   ```\n    «a\n    b»\n    ```\n",
+    );
+}
+
+#[test]
+fn a_blank_line_keeps_a_list_out_of_the_quote_above() {
+    makes(
+        Quote,
+        "2. a\n3. «b\n4. c»\n5. d\n",
+        "2. a\n\n> 3. «b\n> 4. c»\n\n5. d\n"
+            .replacen("\n\n>", "\n>", 1)
+            .as_str(),
+    );
+}
+
+#[test]
+fn a_quote_around_all_of_it_goes() {
+    makes(Quote, "> «a»\n", "«a»\n");
+    makes(Quote, "> «a»\n>\n> b\n>\n\nc\n", "«a»\n\nb\n\n\nc\n");
+    makes(Quote, "> a\n«b»\n", "a\n«b»\n");
+    makes(Quote, "> > «a»\n", "> «a»\n");
+    makes(Quote, "> - «a»\n>   b\n", "- «a»\n  b\n");
+    makes(Quote, "- > «a»\n", "- «a»\n");
+    makes(Quote, "b\n> «a»\n", "b\n\n«a»\n");
+    makes(
+        Quote,
+        "> ```\n> «a\n>\n> b»\n> ```\n",
+        "```\n«a\n\nb»\n```\n",
+    );
+    makes(Quote, ">\n> «a»\n", "\n«a»\n");
+    makes(Quote, "a\n\n>\n> ***«»\n", "a\n\n\n***«»\n");
+    // Two quotes are not one.
+    makes(Quote, "> «a\n\n> b»\n", "> > «a\n>\n> > b»\n");
+    makes(Quote, "> «a»\n\n> b\n", "«a»\n\n> b\n");
+}
+
+#[test]
+fn a_quote_that_would_let_code_go_on_stays() {
+    does_nothing(Quote, "> ```\n> «a»\n\nb\n");
+}
+
+#[test]
+fn fences_go_around_the_source() {
+    makes(Code, "«*a*»\n", "```\n«*a*»\n```\n");
+    makes(Code, "«a\n\n- b»\n\nc\n", "```\n«a\n\n- b»\n```\n\nc\n");
+    makes(
+        Code,
+        "x\n\n> «a\n>\n> b»\n",
+        "x\n\n> ```\n> «a\n>\n> b»\n> ```\n",
+    );
+    makes(Code, "- «a\n- b»\n", "```\n- «a\n- b»\n```\n");
+    makes(Code, "- «a\n\n  b»\n", "- ```\n  «a\n\n  b»\n  ```\n");
+    makes(Code, "«a»", "```\n«a»\n```");
+    // A line of a quote can be without its marker, but not one of code in it.
+    makes(Code, "> «a\nb»\n", "> ```\n> «a\n> b»\n> ```\n");
+}
+
+#[test]
+fn a_heading_or_item_alone_loses_its_marker_in_code() {
+    makes(
+        Code,
+        "## «a» ##\n",
+        "```\n«a» \n```\n".replace("» ", "»").as_str(),
+    );
+    makes(Code, "«a»\n===\nb\n", "```\n«a»\n```\nb\n");
+    makes(Code, "- «a»\n", "```\n«a»\n```\n");
+    makes(Code, "- [ ] «a»\n  - b\n", "```\n«a»\n```\n- b\n");
+    makes(Code, "1. a\n2. «b»\n", "1. a\n```\n«b»\n```\n");
+    makes(Code, "- # «a»\n", "- ```\n  «a»\n  ```\n");
+}
+
+#[test]
+fn fences_are_longer_than_those_in_the_text() {
+    makes(
+        Code,
+        "«a\n\n```\nb\n```»\n",
+        "````\n«a\n\n```\nb\n```»\n````\n",
+    );
+    makes(Code, "«a ````` b»\n", "``````\n«a ````` b»\n``````\n");
+    // They are written as the nearest ones are.
+    makes(
+        Code,
+        "~~~\nx\n~~~\n\n«a»\n",
+        "~~~\nx\n~~~\n\n~~~\n«a»\n~~~\n",
+    );
+}
+
+#[test]
+fn code_becomes_text() {
+    for to in [Code, Paragraph] {
+        makes(to, "```rs\n«a»\n\n*b*\n```\n", "«a»\n\n*b*\n");
+        makes(to, "    «a»\n\n    b\n", "«a»\n\nb\n");
+        makes(to, "\t«a»\n\t\tb\n", "«a»\n\tb\n");
+        makes(to, "- ```\n  «a»\n  ```\n- b\n", "- «a»\n- b\n");
+        makes(to, "> ```\n> «a»\n> ```\n", "> «a»\n");
+        makes(to, "x\n```\n«a»\n```\ny\n", "x\n\n«a»\n\ny\n");
+        makes(to, "```\n«- a»\n```\n", "«- a»\n");
+        makes(to, "```\n«a»\n", "«a»\n");
+    }
+    makes(Code, "```\n«a\n```\n\n    b»\n", "«a\n\nb»\n");
+    makes(Paragraph, "# «a\n\n```\nb\n```»\n", "«a\n\nb»\n");
+}
+
+#[test]
+fn code_that_would_do_harm_as_text_stays() {
+    does_nothing(Code, "```\n«[a]: /u»\n```\n\n[a]\n");
+    does_nothing(Code, "````\n«```»\n````\n\nb\n");
+    does_nothing(Code, "```\n«- a»\n```\n\n  b\n");
+    does_nothing(Code, "---\n«a: b»\n---\n");
+}
+
+#[test]
+fn a_definition_in_code_would_be_gone() {
+    does_nothing(Code, "«a\n\n[b]: /u\n\nc»\n\n[b]\n");
+    makes(BulletList, "«[b]»\n\n[b]: /u\n", "- «[b]»\n\n[b]: /u\n");
+}
+
+#[test]
+fn the_state_says_what_is_around_all() {
+    let text = "> a\n>\n> b\n\n```\nc\n```\n";
+    let state = |start, end, to| {
+        let state = block_state(text, &split(text), ByteRange::new(start, end), to);
+        (state.is_on, state.can_apply)
+    };
+    assert_eq!(state(2, 2, Quote), (true, true));
+    assert_eq!(state(2, 8, Quote), (true, true));
+    assert_eq!(state(2, 17, Quote), (false, true));
+    assert_eq!(state(16, 16, Code), (true, true));
+    assert_eq!(state(2, 17, Code), (false, true));
+    assert_eq!(state(16, 16, Paragraph), (false, true));
+    assert_eq!(block_type(text, &split(text), 16), Some(Code));
+}

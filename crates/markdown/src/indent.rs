@@ -49,13 +49,28 @@ impl<'a> Walk<'a> {
         .concat()
     }
 
-    /// What was taken of `line`, and then `new`. A tab that was taken in part stays, if `new` starts with as many spaces
-    /// as are left of it.
+    /// What was taken of `line`, and then `new`. A tab that was taken in part stays, if `new` starts with as many
+    /// spaces as are left of it.
     pub(crate) fn taken_with(self, line: &str, new: &str) -> String {
         match new.strip_prefix(&" ".repeat(self.left)) {
             Some(rest) if self.left > 0 => [&line[..self.at], rest].concat(),
             _ => self.taken(line) + new,
         }
+    }
+
+    /// What was taken of `line` from here to `end`. The parts of tabs are spaces.
+    pub(crate) fn taken_to(self, end: Walk<'_>, line: &str) -> String {
+        if end.at == self.at {
+            return " ".repeat(end.column - self.column);
+        }
+        let mut whole = Walk::new(line);
+        whole.go_to(end.bytes());
+        [
+            &" ".repeat(self.left),
+            &line[self.at..end.bytes()],
+            &" ".repeat(end.column - whole.column),
+        ]
+        .concat()
     }
 
     /// What is left of `line`. The part of a tab that is left is spaces.

@@ -1,28 +1,11 @@
 //! The commands that make paragraphs and headings of the blocks that are selected.
 
-use crate::command::{changes, stays};
+use crate::command::{does_nothing, makes};
 use nagira_core::ByteRange;
 use nagira_core::newline::LineEnding;
 use nagira_markdown::edit::BlockType::{self, Heading, Paragraph};
 use nagira_markdown::edit::{Kept, State, block_state, block_type, set_block, set_block_on_row};
 use nagira_markdown::split;
-
-fn makes(to: BlockType, before: &str, after: &str) {
-    changes(
-        &format!("{to:?}"),
-        |text, ending, split, range| set_block(text, ending, split, range, to),
-        before,
-        after,
-    );
-}
-
-fn does_nothing(to: BlockType, before: &str) {
-    stays(
-        &format!("{to:?}"),
-        |text, ending, split, range| set_block(text, ending, split, range, to),
-        before,
-    );
-}
 
 #[test]
 fn each_level_to_each_other() {

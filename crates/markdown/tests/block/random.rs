@@ -4,24 +4,44 @@ use std::mem::discriminant;
 
 use crate::command::marked;
 use crate::common::{files, nested};
-use crate::shown::{letters, shown, words};
 use nagira_core::ByteRange;
 use nagira_core::newline::dominant;
 use nagira_core::replacement::is_inside_crlf;
-use nagira_markdown::edit::BlockType::{self, Heading, Paragraph};
-use nagira_markdown::edit::{block_type, set_block};
+use nagira_markdown::edit::BlockType::{
+    self, BulletList, Code, Heading, NumberedList, Paragraph, Quote, TaskList,
+};
+use nagira_markdown::edit::{block_state, block_type, set_block};
 use nagira_markdown::{Piece, PieceKind, Split, split};
 use proptest::prelude::*;
 
-const TYPES: [BlockType; 5] = [Paragraph, Heading(1), Heading(2), Heading(3), Heading(6)];
+use crate::shown::{letters, shown, words};
+
+const TYPES: [BlockType; 9] = [
+    Paragraph,
+    Heading(1),
+    Heading(2),
+    Heading(3),
+    BulletList,
+    NumberedList,
+    TaskList,
+    Quote,
+    Code,
+];
 
 /// The text without the characters that the commands write and take away.
 fn kept(text: &str, to: BlockType) -> String {
     let is_marker = |char: char| match to {
         Heading(_) => "#=->\\".contains(char),
-        Paragraph => "#=->\\*+.)[]xX".contains(char) || char.is_ascii_digit(),
+        Quote => char == '>',
+        _ => "#=->\\*+.)[]xX".contains(char) || char.is_ascii_digit(),
     };
-    text.chars()
+    let is_fence = |line: &&str| {
+        let line = line.trim_start_matches(|char: char| char.is_whitespace() || is_marker(char));
+        line.starts_with("```") || line.starts_with("~~~")
+    };
+    text.split(['\r', '\n'])
+        .filter(|line| !matches!(to, Paragraph | Code) || !is_fence(line))
+        .flat_map(str::chars)
         .filter(|char| !char.is_whitespace() && !is_marker(*char))
         .collect()
 }
@@ -32,13 +52,35 @@ fn blocks(text: &str, split: &Split) -> Vec<(ByteRange, PieceKind, String)> {
     let blocks = split.pieces.iter().map(look);
     // Text that is only a box can become one.
     blocks
-        .filter(|(_, _, words)| !kept(words, Paragraph).is_empty())
+        .filter(|(_, _, words)| !kept(words, BulletList).is_empty())
         .collect()
 }
 
-/// Whether the caret is in a block of the type `to`.
-fn is_type(text: &str, caret: u32, to: BlockType) -> bool {
-    block_type(text, &split(text), caret) == Some(to)
+/// Whether the command makes other text of what is in `range`: code of Markdown, or Markdown of code.
+fn is_read_anew(to: BlockType, split: &Split, range: ByteRange) -> bool {
+    let is_in = |piece: &&Piece| piece.range.start <= range.end && range.start <= piece.range.end;
+    let mut inside = split.pieces.iter().filter(is_in);
+    match to {
+        Code => true,
+        Paragraph => inside.any(|piece| matches!(piece.kind, PieceKind::Code(_))),
+        _ => false,
+    }
+}
+
+/// `range` with all of the lists and quotes that it is in.
+fn whole(split: &Split, range: ByteRange) -> ByteRange {
+    let pieces = &split.pieces;
+    let is_top = |piece: &&Piece| piece.levels.is_empty();
+    let mut before = pieces.iter().rev().filter(is_top);
+    let mut after = pieces.iter().filter(is_top);
+    // A caret at the end of the text is in the last block.
+    let last = pieces.last().map_or(0, |piece| piece.range.end);
+    let start = before.find(|piece| piece.range.end <= range.start && piece.range.end < last);
+    let end = after.find(|piece| piece.range.start > range.end);
+    ByteRange::new(
+        start.map_or(0, |piece| piece.range.end),
+        end.map_or(u32::MAX, |piece| piece.range.start),
+    )
 }
 
 /// What is wrong after the command with `range` selected.
@@ -48,69 +90,140 @@ fn problem(to: BlockType, text: &str, split: &Split, range: ByteRange) -> Option
     let Some(after) = made.apply(text) else {
         return Some(format!("{to:?}: the range does not fit in {text:?}"));
     };
-    let problem = |what: &str| {
-        let (before, after) = (marked(text, range), marked(&after, shifted.range));
-        Some(format!("{to:?}: {what}\n{before:?}\n{after:?}"))
-    };
-    if after == text {
-        return problem("nothing changes");
-    }
-    // A block that was only a marker can be gone.
-    let mut with_text = split
-        .pieces
-        .iter()
-        .filter(|piece| !piece.content.is_empty());
-    let has_text =
-        with_text.any(|piece| piece.content.start <= range.end && range.end <= piece.content.end);
-    if range.is_empty() && has_text && !is_type(&after, shifted.range.start, to) {
-        return problem("another type");
-    }
     let mut pieces = split.clone();
     pieces.update(&after, made);
-    if pieces != nagira_markdown::split(&after) {
-        return problem("other pieces");
-    }
-    if pieces.definitions != split.definitions {
-        return problem("other definitions");
-    }
-    if after.matches('\\').count() > text.matches('\\').count() {
-        return problem("a new backslash");
-    }
-    if kept(text, to) != kept(&after, to) {
-        return problem("other text");
-    }
-    for (was, is) in [
-        (range.start, shifted.range.start),
-        (range.end, shifted.range.end),
-    ] {
-        if !after.is_char_boundary(is as usize) || is_inside_crlf(&after, is as usize) {
-            return problem("an end is inside a character");
-        }
-        // Text that looks like a marker can become one, and a box shows as text in a heading.
-        let words = |text, split, end| {
-            let letters = letters(text, split, ByteRange::new(0, end));
-            kept(&letters, Paragraph)
-        };
-        if words(text, split, was) != words(&after, &pieces, is) {
-            return problem("an end is elsewhere");
-        }
-    }
-    let (was, is) = (blocks(text, split), blocks(&after, &pieces));
+    let is_anew = is_read_anew(to, split, range);
+    let what = if after == text {
+        Some("nothing changes")
+    } else if pieces != nagira_markdown::split(&after) {
+        Some("other pieces")
+    } else if pieces.definitions != split.definitions {
+        Some("other definitions")
+    } else if after.matches('\\').count() > text.matches('\\').count() {
+        Some("a new backslash")
+    } else if kept(text, to) != kept(&after, to) {
+        Some("other text")
+    } else if !is_anew && !has_same_ends(text, split, range, &after, &pieces, shifted.range) {
+        Some("an end is elsewhere")
+    } else if is_anew {
+        other_around(text, split, whole(split, range), &after, &pieces)
+    } else {
+        other_block(to, (text, split), range, &after, &pieces)
+    };
+    let what = what.or_else(|| other_type(to, (text, split), range, &after, shifted.range))?;
+    let (before, after) = (marked(text, range), marked(&after, shifted.range));
+    Some(format!("{to:?}: {what}\n{before:?}\n{after:?}"))
+}
+
+fn has_same_ends(
+    text: &str,
+    split: &Split,
+    range: ByteRange,
+    after: &str,
+    pieces: &Split,
+    now: ByteRange,
+) -> bool {
+    // Text that looks like a marker can become one, and a box shows as text in a heading.
+    let words = |text, split, end| {
+        let letters = letters(text, split, ByteRange::new(0, end));
+        kept(&letters, BulletList)
+    };
+    [(range.start, now.start), (range.end, now.end)]
+        .into_iter()
+        .all(|(was, is)| {
+            after.is_char_boundary(is as usize)
+                && !is_inside_crlf(after, is as usize)
+                && words(text, split, was) == words(after, pieces, is)
+        })
+}
+
+/// What is wrong when all blocks still show what they did.
+fn other_block(
+    to: BlockType,
+    (text, split): (&str, &Split),
+    range: ByteRange,
+    after: &str,
+    pieces: &Split,
+) -> Option<&'static str> {
+    let (was, is) = (blocks(text, split), blocks(after, pieces));
+    // A paragraph further down in an item stands for that item.
+    let range = match to {
+        BulletList | NumberedList | TaskList => whole(split, range),
+        _ => range,
+    };
     if was.len() != is.len() {
-        return problem("another number of blocks");
+        return Some("another number of blocks");
     }
-    for ((place, kind, text), (_, now, shown)) in was.iter().zip(&is) {
-        // Text that looks like a marker can become one.
-        let marker = text.strip_suffix(shown.as_str());
-        if marker.is_none_or(|marker| !kept(marker, to).is_empty()) {
-            return problem("a block shows something else");
-        }
-        let is_outside = place.end < range.start || range.end < place.start;
-        if is_outside && discriminant(kind) != discriminant(now) {
-            return problem("another block changed");
-        }
+    was.iter()
+        .zip(&is)
+        .find_map(|((place, kind, text), (_, now, shown))| {
+            // Text that looks like a marker can become one.
+            let marker = text.strip_suffix(shown.as_str());
+            let is_outside = place.end < range.start || range.end < place.start;
+            if marker.is_none_or(|marker| !kept(marker, to).is_empty()) {
+                Some("a block shows something else")
+            } else if is_outside && discriminant(kind) != discriminant(now) {
+                Some("another block changed")
+            } else {
+                None
+            }
+        })
+}
+
+/// What is wrong with the blocks outside of `range`.
+fn other_around(
+    text: &str,
+    split: &Split,
+    range: ByteRange,
+    after: &str,
+    pieces: &Split,
+) -> Option<&'static str> {
+    let look = |(_, kind, words): (ByteRange, PieceKind, String)| (discriminant(&kind), words);
+    let was = blocks(text, split);
+    let above = was.iter().take_while(|block| block.0.end <= range.start);
+    let above = above.count();
+    let below = was
+        .iter()
+        .filter(|block| block.0.start >= range.end)
+        .count();
+    let was: Vec<_> = was.into_iter().map(look).collect();
+    let is: Vec<_> = blocks(after, pieces).into_iter().map(look).collect();
+    let is_same = is.starts_with(&was[..above]) && is.ends_with(&was[was.len() - below..]);
+    (!is_same).then_some("another block changed")
+}
+
+/// What is wrong when the block with the caret did not become what it should.
+fn other_type(
+    to: BlockType,
+    (text, split): (&str, &Split),
+    range: ByteRange,
+    after: &str,
+    now: ByteRange,
+) -> Option<&'static str> {
+    // A block that was only a marker can be gone, the blank lines at the end of a block stay outside, and text that
+    // looks like a marker can become one.
+    let has_text = split.pieces.iter().any(|piece| {
+        let own = &text[piece.content.start as usize..piece.content.end as usize];
+        let end =
+            piece.content.start as usize + own.trim_end_matches([' ', '\t', '\r', '\n', '>']).len();
+        piece.content.start <= range.end
+            && range.end as usize <= end
+            && !own.starts_with(|char: char| "-+*[".contains(char) || char.is_ascii_digit())
+            && !own.trim().is_empty()
+    });
+    let is_off = !matches!(to, Paragraph | Heading(_)) && block_state(text, split, range, to).is_on;
+    if !range.is_empty() || !has_text || is_off || is_read_anew(to, split, range) && to != Code {
+        return None;
     }
-    None
+    let split = nagira_markdown::split(after);
+    let is_on = match to {
+        // Without its marker, the text of an item can still be in another one that starts there.
+        Paragraph => block_type(after, &split, now.start) == Some(to),
+        // When the first of two boxes goes, the second is one.
+        BulletList | NumberedList if text.matches("[ ]").count() > 1 => true,
+        _ => block_state(after, &split, now, to).is_on,
+    };
+    (!is_on).then_some("another type")
 }
 
 /// The places in `text` where a selection can end.

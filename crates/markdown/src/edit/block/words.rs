@@ -4,10 +4,10 @@ use nagira_core::newline::is_break;
 
 use super::super::Spot;
 use super::super::enter::heading_start;
-use super::super::levels::Relevel;
 use super::super::shown::{Shown, read};
 use super::BlockType;
-use super::draft::{Becomes, Change, Part, Step};
+use super::draft::{Becomes, Part, Step};
+use super::items::without_marker;
 use crate::pieces::{PieceKind, line_end, trim_break};
 
 /// The highest level that an underline can make.
@@ -33,19 +33,7 @@ pub(super) fn paragraph(at: Spot<'_>) -> Option<Step> {
         return Some(words(at, without_marks(at), PieceKind::Paragraph));
     }
     let (level, _) = at.item()?;
-    Some(Step {
-        pieces: at.item_pieces(level),
-        level: Some(Change {
-            lines: Relevel {
-                at: level,
-                drop: 1,
-                ..Relevel::default()
-            },
-            into: None,
-        }),
-        parts: without_box(at).into_iter().collect(),
-        becomes: Becomes::Words(PieceKind::Paragraph),
-    })
+    Some(without_marker(at, level))
 }
 
 /// Makes a paragraph a heading, or changes the level of one.
@@ -76,16 +64,8 @@ fn words(at: Spot<'_>, parts: Vec<Part>, kind: PieceKind) -> Step {
     }
 }
 
-/// Takes the box of a task that starts in the piece out.
-fn without_box(at: Spot<'_>) -> Option<Part> {
-    at.starting_task()?;
-    let (start, content) = (at.block_start(), at.piece().content.start as usize);
-    let boxed = start + at.text[start..content].rfind('[')?;
-    Some(Part::new(boxed..content, ""))
-}
-
 /// Takes the marker and the closing `#`s of a heading out, or its underline.
-fn without_marks(at: Spot<'_>) -> Vec<Part> {
+pub(super) fn without_marks(at: Spot<'_>) -> Vec<Part> {
     let content = at.piece().content;
     let (start, end) = (content.start as usize, content.end as usize);
     let marks = [heading_start(at)..start, end..at.block_end()];

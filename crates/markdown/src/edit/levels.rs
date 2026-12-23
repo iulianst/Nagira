@@ -4,6 +4,7 @@ mod relevel;
 
 use std::ops::Range;
 
+use super::between::shared_with;
 use super::enter::heading_start;
 use super::{Edited, Spot, changed, is_blank};
 use crate::indent::{TAB, Walk};
@@ -17,9 +18,9 @@ pub(super) struct Marker<'a> {
     /// The columns before it.
     indent: usize,
     /// Its number, as it is written.
-    number: Option<u64>,
+    pub number: Option<u64>,
     /// The bullet, or what follows the number.
-    sign: &'a str,
+    pub sign: &'a str,
     /// The columns after it.
     gap: usize,
 }
@@ -354,6 +355,27 @@ impl<'a> Spot<'a> {
             })
             .unwrap_or(pieces.len());
         start..end
+    }
+
+    /// How many levels the piece is in together with the one above it. A blank line without its marker ends a quote.
+    pub(super) fn shared_with_above(self) -> usize {
+        let Some(above) = self.piece.checked_sub(1) else {
+            return 0;
+        };
+        let above = self.at_piece(above);
+        let levels = &self.piece().levels;
+        let count = above.piece().levels.len().min(levels.len());
+        let mut shared = shared_with(above.piece(), self.piece(), count);
+        let mut line = line_end(self.text, above.block_end());
+        let end = self.block_start();
+        while line < end && levels[..shared].contains(&Level::Quote) {
+            let next = line_end(self.text, line);
+            let mut walk = Walk::new(&self.text[line..next]);
+            let is_out = |level: &Level| !walk.levels([*level], false) && *level == Level::Quote;
+            shared = levels[..shared].iter().position(is_out).unwrap_or(shared);
+            line = next;
+        }
+        shared
     }
 
     /// Whether `pieces`, an item, end in code that only the end of the item closes. Outside it, that code

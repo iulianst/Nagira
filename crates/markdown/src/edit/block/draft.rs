@@ -4,13 +4,14 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use nagira_core::newline::push_break_safe;
+use nagira_core::newline::{is_break, push_break_safe};
 use nagira_core::{ByteRange, Replacement};
 
 use super::super::between::shared_with;
 use super::super::levels::{Relevel, starts};
 use super::super::{Edited, Kept, Shifted, Spot, edited};
 use super::check::check;
+use crate::indent::Walk;
 use crate::pieces::{Item, Level, PieceKind, line_end, starts_item};
 
 /// How often the text is written again without the changes that did harm. Each time at least one goes. Changes
@@ -50,6 +51,8 @@ pub(in crate::edit) struct Change {
     pub lines: Relevel,
     /// What is there then, if anything.
     pub into: Option<Level>,
+    /// Set where the lines stay as they are, and only the box of a task changes.
+    pub is_same: bool,
 }
 
 /// What the block in the first piece of a step is after it.
@@ -59,6 +62,10 @@ pub(in crate::edit) enum Becomes {
     Same,
     /// A paragraph or heading with the text it had.
     Words(PieceKind),
+    /// Whatever its text is as Markdown.
+    Markdown,
+    /// Fenced code of all up to the piece at `end`, in as many levels.
+    Source { end: usize, levels: usize },
 }
 
 /// A change that is made whole or not at all.
@@ -191,8 +198,8 @@ impl<'a> Draft<'a> {
                 .iter()
                 .flat_map(|step| step.parts.iter().cloned()),
         );
-        // At the same place, a blank line comes before the levels, and those before the text.
-        parts.sort_by_key(|part| part.range.start);
+        // At the same place, what is only put in comes first: a blank line, then the levels, then the text.
+        parts.sort_by_key(|part| (part.range.start, !part.range.is_empty()));
         Written::of(self.at.text, &parts)
     }
 
@@ -222,21 +229,25 @@ impl<'a> Draft<'a> {
             sweep.go_to(piece);
             let at = self.at.at_piece(piece);
             let block_end = at.block_end();
-            // Blank lines below a new quote or item are not in it.
+            let start = at.block_start();
+            // Blank lines above and below a new quote or item are not in it.
             let is_in = |step: &Step, change: &Change, line: usize| {
-                change.lines.drop > 0 || piece + 1 < step.pieces.end || line < block_end
+                let is_above = piece == step.pieces.start && line < start;
+                let is_below = piece + 1 == step.pieces.end && line >= block_end;
+                change.lines.drop > 0 || !is_above && !is_below
             };
             // The inner levels change first, since where they are is read from the outer ones.
             let mut levels = at.piece().levels.clone();
             let mut changes = Vec::new();
             for step in sweep.open.iter().rev().map(|&step| &self.steps[step]) {
                 if let Some(change) = &step.level {
-                    changes.push((step, change, levels.clone()));
+                    if !change.is_same {
+                        changes.push((step, change, levels.clone()));
+                    }
                     step.change_levels(&mut levels, piece);
                 }
             }
-            let start = at.block_start();
-            let mut line = start;
+            let mut line = at.piece().range.start as usize;
             while line < at.piece().range.end as usize {
                 let next = line_end(at.text, line);
                 let source = &at.text[line..next];
@@ -247,7 +258,13 @@ impl<'a> Draft<'a> {
                         new = Some(at.relevel_line(old, levels, &change.lines, line == start));
                     }
                 }
-                parts.extend(new.and_then(|new| difference(source, line, &new)));
+                let outer = changes.last().map_or(0, |(_, change, _)| {
+                    let outer = at.piece().levels[..change.lines.at].iter().copied();
+                    let mut walk = Walk::new(source);
+                    walk.levels(outer, line == start && at.piece().has_marker());
+                    walk.bytes()
+                });
+                parts.extend(new.and_then(|new| difference(source, line, &new, outer)));
                 line = next;
             }
         }
@@ -256,8 +273,8 @@ impl<'a> Draft<'a> {
 }
 
 /// The change from `old`, which starts at byte `start`, to `new`. It is as far to the left as it can be, so that it
-/// stays in the markers of a line.
-fn difference(old: &str, start: usize, new: &str) -> Option<Part> {
+/// stays in the markers of a line, but not before byte `outer` of it if something only goes.
+fn difference(old: &str, start: usize, new: &str, outer: usize) -> Option<Part> {
     if old == new {
         return None;
     }
@@ -266,13 +283,21 @@ fn difference(old: &str, start: usize, new: &str) -> Option<Part> {
         .take_while(|(a, b)| a == b)
         .map(|(a, _)| a.len_utf8())
         .sum();
+    let line = old;
     let (old, new) = (&old[..old.len() - after], &new[..new.len() - after]);
     let starts = old.chars().zip(new.chars());
     let before: usize = starts
         .take_while(|(a, b)| a == b)
         .map(|(a, _)| a.len_utf8())
         .sum();
-    Some(Part::new(start + before..start + old.len(), &new[before..]))
+    let (mut from, mut to) = (before, old.len());
+    // Of two markers that are the same, the one in the changed level goes.
+    let line = line.as_bytes();
+    while new.len() == before && from < outer && from < to && line.get(from) == line.get(to) {
+        from += 1;
+        to += 1;
+    }
+    Some(Part::new(start + from..start + to, &new[before..]))
 }
 
 /// A text with changes made, and where they are.
@@ -289,16 +314,20 @@ impl Written {
         let mut out = String::new();
         let mut end = start;
         let mut places = Vec::with_capacity(parts.len());
+        let mut last = start;
         for part in parts {
-            // The markers of a line that goes are gone with it.
-            if part.range.start < end {
+            // The markers of a line that goes are gone with it. On one line, a new marker can replace some of what
+            // the next change is for.
+            if part.range.start < end && text[last..end].contains(is_break) {
                 continue;
             }
-            push_break_safe(&mut out, &text[..start], &text[end..part.range.start]);
+            let own = part.range.start.max(end)..part.range.end.max(end);
+            push_break_safe(&mut out, &text[..start], &text[end..own.start]);
             let from = start + out.len();
             push_break_safe(&mut out, &text[..start], &part.new);
-            places.push((part.range.clone(), from..start + out.len(), part.is_after));
-            end = part.range.end;
+            last = own.start;
+            end = own.end;
+            places.push((own, from..start + out.len(), part.is_after));
         }
         let made = Replacement {
             range: ByteRange::new(start as u32, end as u32),

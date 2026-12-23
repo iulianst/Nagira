@@ -307,7 +307,8 @@ Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a
   - A paragraph of several lines becomes a level 1 or 2 heading by adding an underline. Levels 3 to 6 have no such
     form, so its line breaks become spaces.
   - A code block gets two fence lines, longer than any fence in its text. Turning an indented code block into
-    text removes its indent.
+    text removes its indent. Inside a quote, a line of the text without its `>` gets it, or the code would end
+    there.
   - A blank line is added where a block would otherwise run into its neighbour.
   - A block stays as it is where the change would alter another block or a link, or hide some of its text.
 - The numbering commands are in the context menu and the drop-down of block commands, for a numbered list. Nothing

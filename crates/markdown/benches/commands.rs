@@ -5,7 +5,9 @@ use std::hint::black_box;
 use criterion::{Criterion, criterion_group, criterion_main};
 use nagira_core::ByteRange;
 use nagira_core::newline::LineEnding;
-use nagira_markdown::edit::BlockType::{Heading, Paragraph};
+use nagira_markdown::edit::BlockType::{
+    BulletList, Code, Heading, NumberedList, Paragraph, Quote, TaskList,
+};
 use nagira_markdown::edit::{block_state, set_block};
 use nagira_markdown::{Piece, PieceKind, split};
 
@@ -20,7 +22,17 @@ fn commands(c: &mut Criterion) {
     let caret = ByteRange::new(middle, middle);
     let mut group = c.benchmark_group("stress-20k");
     group.sample_size(10);
-    for to in [Paragraph, Heading(1), Heading(3)] {
+    let types = [
+        Paragraph,
+        Heading(1),
+        Heading(3),
+        BulletList,
+        NumberedList,
+        TaskList,
+        Quote,
+        Code,
+    ];
+    for to in types {
         for (range, name) in [(all, "all"), (caret, "one block")] {
             group.bench_function(format!("{to:?} on {name}"), |b| {
                 b.iter(|| set_block(black_box(STRESS), LineEnding::Lf, &split, range, to));

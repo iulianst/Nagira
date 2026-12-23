@@ -6,5 +6,7 @@ mod common;
 mod shown;
 
 mod command;
+mod lists;
 mod random;
 mod words;
+mod wrapped;

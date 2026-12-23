@@ -2,7 +2,7 @@
 
 use nagira_core::ByteRange;
 use nagira_core::newline::{LineEnding, dominant};
-use nagira_markdown::edit::Shifted;
+use nagira_markdown::edit::{BlockType, Shifted, set_block};
 use nagira_markdown::{Split, split};
 
 /// `marked` without the marks of the selection, and where that is.
@@ -57,4 +57,22 @@ pub fn stays(
     before: &str,
 ) {
     run(name, command, before, None);
+}
+
+/// Checks that the blocks are made `to`.
+pub fn makes(to: BlockType, before: &str, after: &str) {
+    changes(
+        &format!("{to:?}"),
+        |text, ending, split, range| set_block(text, ending, split, range, to),
+        before,
+        after,
+    );
+}
+
+pub fn does_nothing(to: BlockType, before: &str) {
+    stays(
+        &format!("{to:?}"),
+        |text, ending, split, range| set_block(text, ending, split, range, to),
+        before,
+    );
 }
