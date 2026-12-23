@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 29
+Next number: 30
 
 Entry format:
 
@@ -310,3 +310,15 @@ Entry format:
   Nagira keeps that empty, because the document has the history, so nothing is undone. The text is not harmed. Read in
   the source, not tried on a phone. The keys and the buttons work through the document.
 - **Suggested fix:** ask Rune for a hook that gives these actions to the app, or handle them in the iOS shell.
+
+## 29. Composing text right after the first letter of a new script in long code can crash the app
+
+- **Where:** Rune, `old_mid_end - before` in `crates/rune-text/src/paragraphs/fallback_retain.rs`, line 775
+- **Severity:** medium: the app closes, but it takes three inputs within one frame
+- **Found:** 2026-12-23
+- **Problem:** in a code block of about 40 lines, a letter of a script that is not in the document yet, such as `א`,
+  then an `a`, and the start of a composition, all before the next frame, make Rune subtract past zero. With a frame
+  between them nothing happens.
+- **Reproduce:** in Edit mode, in a headless test, send those two keys and a `Preedit` to a code block of 40 lines
+  without a frame between them.
+- **Suggested fix:** report it to Rune, and take the fix with the next update of the pinned commit.
