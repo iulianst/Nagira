@@ -202,15 +202,16 @@ Markdown reads `**x.**b` as plain text with four stars, so showing it as bold wo
   heading it removes the marker, and in a quote it goes out one level. Blank lines are added where the text would
   otherwise run into its neighbour. At the start of any other paragraph it deletes the line breaks before it, which
   joins it to the block above. In a heading, which is one line, the line breaks of the joined text become spaces.
+  Enter deletes the spaces where it splits text, and joining the same two parts again puts them back.
 - **Backspace after a block without text** deletes a rule. After a table or code nothing is deleted: the caret goes to
   the end of the code, or stays when it is a table. At the start of code or HTML it goes to the end of the block above.
   In a code block without text it deletes the block.
 - **Tab and Shift+Tab** change the indent and never move the focus. In a list, Tab nests the item under the one above
   it, with everything nested in it, and Shift+Tab takes it out one level. The first item of a list cannot be nested.
   An item that changes level takes the kind of the list it comes to: its bullet, or the next number. One that starts a
-  numbered list has the number 1. An empty item gets a blank line above it, because `- a` over `  -` is a heading. In
-  a code block they add or remove one indent at the start of the line. Elsewhere they do nothing, since Markdown has
-  no indent for a paragraph.
+  numbered list has the number 1. An empty item gets a blank line above it, because `- a` over `  -` is a heading. It
+  goes once the item has text, also when the caret was elsewhere in between. In a code block they add or remove one
+  indent at the start of the line. Elsewhere they do nothing, since Markdown has no indent for a paragraph.
 - **Delete at the end** of a block joins the text of the next one to it, without that block's marker.
 - Enter and paste use the document's line ending. Dropped text does too, but text moved or copied within the
   document keeps its own line endings. Both are as in Source Edit.
@@ -251,6 +252,7 @@ two end blocks becomes that block. Deleting and committing are one undo step.
 | History | Undo (Ctrl+Z), Redo (Ctrl+Y, Ctrl+Shift+Z) |
 | Text | Bold (Ctrl+B), italic (Ctrl+I), strikethrough, inline code, link (Ctrl+K) |
 | Block | Paragraph, heading 1 to 6, bulleted list, numbered list, task list, quote, code block |
+| Numbering | Restart at 1, Continue numbering |
 | Clipboard | Cut, copy, paste, Select All (context menu only) |
 
 Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a screenshot
@@ -274,6 +276,13 @@ Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a
     form, so its line breaks become spaces.
   - A code block gets two fence lines, longer than any fence in its text. Turning an indented code block into
     text removes its indent.
+- The numbering commands are in the context menu and the drop-down of block commands, for a numbered list. Nothing
+  else renumbers a list: one cut in two by a paragraph keeps its numbers. Both change only the numbers of the
+  items at the level of the caret, from the first item of the list to its last, counting up by one, and the indent of
+  what is in an item whose marker gets longer or shorter.
+  - **Restart at 1** gives the first item the number 1.
+  - **Continue numbering** gives the first item the number after the last one of the numbered list before it, at the
+    same level and in the same quote or item. It is greyed when there is none.
 - New marks follow the style already used nearby; otherwise they are `-`, `**`, `*` and three backticks.
 - Each command is one edit and one undo step.
 
@@ -361,7 +370,8 @@ done, so nobody meets it without undo, input methods or a selection across block
 3. **Undo and redo** across the document, shared with Source Edit, with their buttons and step list.
 4. **Selection across blocks** and everything that acts on it, input methods included. Menus on Linux. The check
    by hand with a real input method on Windows. Then Edit mode can be chosen.
-5. **Commands:** formatting from the toolbar, the context menu and the shortcuts, and the link form.
+5. **Commands:** formatting from the toolbar, the context menu and the shortcuts, the two numbering commands, and the
+   link form.
 6. **Finishing:** the budgets at 20k lines, the gaps found on the way.
 
 ## Acceptance

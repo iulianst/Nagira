@@ -579,5 +579,6 @@ Each gets a test in the task named.
 
 - Stage 3: undo and redo. Each `Replacement` as made is what its history will hold.
 - Stage 4: a selection across blocks, dragging text, a check with a real input method, and the mode made available.
-- Stage 5: the toolbar, the context menu, and the format commands. `Formats` is what they will set.
+- Stage 5: the toolbar, the context menu, the numbering commands, and the format commands. `Formats` is what the
+  last will set.
 - Stage 6: the worker and long blocks, if the measurements of task 8 ask for them.
