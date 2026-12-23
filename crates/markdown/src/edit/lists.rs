@@ -55,13 +55,16 @@ pub fn indent_item(at: Spot<'_>, caret: u32) -> Option<Edited> {
         at.relevel(start, pieces.clone(), caret as usize, |_| change.clone());
     // `- a` over `  -` is a heading.
     let is_empty = first.is_marker_alone(level);
+    let mut added = None;
     if is_empty && !matches!(list, Some(Level::Item(_))) && !first.is_apart() {
         let blank = first.line_above(level);
         place += blank.len();
         new.insert_str(0, &blank);
+        added = Some(ByteRange::new(start as u32, (start + blank.len()) as u32));
     }
     let end = at.split.pieces[pieces.end - 1].range.end as usize;
-    let edited = at.changed(start..end, &new, place);
+    let mut edited = at.changed(start..end, &new, place);
+    edited.kept.blank = added;
     shows_the_same(at, &edited).then_some(edited)
 }
 

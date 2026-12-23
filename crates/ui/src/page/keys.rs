@@ -302,9 +302,26 @@ impl Page {
             split: &self.split,
             piece,
         };
-        if let Some(above) = &self.kept.above {
-            return on_empty_item(at, above, press);
-        }
+        let above = self.kept.above.as_ref();
+        let edited = match above {
+            Some(above) => on_empty_item(at, above, press),
+            None => self.pressed_in(at, press),
+        }?;
+        // An item that comes out is below another one, where it can be empty.
+        let caret = above.map_or(caret, |above| above.at);
+        let is_out = matches!(press, Press::Enter | Press::Unindent)
+            && self.kept.blank.is_some()
+            && unindent_item(at, caret).is_some();
+        Some(if is_out {
+            edited.without_blank(text, &self.kept)
+        } else {
+            edited
+        })
+    }
+
+    /// The edit of a key in the piece of `at`, or below it.
+    fn pressed_in(&self, at: Spot<'_>, press: Press) -> Option<Edited> {
+        let (text, caret) = (at.text, self.caret());
         match (self.active.place, press) {
             (Where::End, Press::Enter) => Some(row_below(at)),
             (_, Press::Enter) => enter(at, caret),

@@ -268,3 +268,13 @@ Entry format:
   Text typed below a document that ends in raw HTML with such a line goes into the HTML for the same reason.
 - **Reproduce:** open the lines `> # a` and `    >` in Edit mode, press Enter after the `a` and type `b`.
 - **Suggested fix:** ask the pieces whether the line is code before taking it for a blank one.
+
+## 25. In Edit mode, an underlined heading typed again in a quote can take in a numbered line below it
+
+- **Where:** `emptied` in `crates/markdown/src/edit.rs`
+- **Severity:** low
+- **Found:** 2026-12-23
+- **Problem:** the underline of a heading keeps its text apart from the line below. When all the text is deleted the
+  underline goes too, and a numbered line right below the quote that does not start with 1 then joins what is typed.
+- **Reproduce:** open the lines `> a`, `> > b`, `> > ---` and `123. c` in Edit mode, delete the `b` and type `d`.
+- **Suggested fix:** put a blank line below the emptied heading, as is done for a heading in an item.

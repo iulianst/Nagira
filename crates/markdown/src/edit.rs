@@ -68,6 +68,28 @@ pub struct Kept {
     /// Set when the caret is on a new line of indented code or HTML. Until it has text, that line is
     /// blank and in no block, but its text goes on with the block above.
     pub is_in_block: bool,
+    /// The blank line that the edit put above an item because it has no text. It goes when the item gets
+    /// text, or comes out of the item it is in.
+    pub blank: Option<ByteRange>,
+}
+
+impl Edited {
+    /// The edit, which also deletes the blank line that `kept`, from the edit before it, has.
+    #[must_use]
+    pub fn without_blank(mut self, text: &str, kept: &Kept) -> Self {
+        let range = self.made.range;
+        let Some(blank) = kept.blank.filter(|blank| blank.end <= range.start) else {
+            return self;
+        };
+        let between = &text[blank.end as usize..range.start as usize];
+        self.made.text.insert_str(0, between);
+        self.made.range = ByteRange::new(blank.start, range.end);
+        self.caret -= blank.len();
+        if let Some(above) = &mut self.kept.above {
+            above.at -= blank.len();
+        }
+        self
+    }
 }
 
 /// Where the first text of an item goes.
@@ -137,6 +159,11 @@ impl<'a> Spot<'a> {
 /// Puts `new` in place of `range`. `None` for a space that Markdown cannot hold.
 #[must_use]
 pub fn insert(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option<Edited> {
+    let edited = insert_text(at, range, new, kept)?;
+    Some(edited.without_blank(at.text, kept))
+}
+
+fn insert_text(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option<Edited> {
     let piece = at.piece();
     let has_break = new.contains(['\r', '\n']);
     if let Some(above) = kept.above.as_ref().filter(|_| range.is_empty()) {
@@ -223,8 +250,12 @@ fn emptied(at: Spot<'_>, edited: Edited) -> Edited {
         let own = &at.text[start..made.range.start as usize];
         let new = [&line, own, &made.text].concat();
         let caret = line.len() + edited.caret as usize - start;
+        let blank = ByteRange::new(start as u32, (start + line.len()) as u32);
         Edited {
-            kept: edited.kept,
+            kept: Kept {
+                blank: Some(blank),
+                ..edited.kept
+            },
             ..at.changed(start..made.range.end as usize, &new, caret)
         }
     };

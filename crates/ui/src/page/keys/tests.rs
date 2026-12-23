@@ -665,11 +665,11 @@ fn an_item_above_a_block_of_the_same_item_takes_the_keys() {
     check_keys("- a|\n  # b", &enter, "- a\n- x|\n  # b");
     check_keys("- a|\n  <div>", &enter, "- a\n- x|\n  <div>");
     let nested = [Key::Enter, Key::Tab];
-    check_keys("- a|\n  # b", &nested, "- a\n\n  - x|\n    # b");
+    check_keys("- a|\n  # b", &nested, "- a\n  - x|\n    # b");
     check_keys(
         "- a|\n  ```\n  b\n  ```",
         &nested,
-        "- a\n\n  - x|\n    ```\n    b\n    ```",
+        "- a\n  - x|\n    ```\n    b\n    ```",
     );
     for last in [Key::Enter, Key::Backspace] {
         let keys = [Key::Enter, last];
@@ -706,4 +706,41 @@ fn spaces_on_a_bare_line_of_quoted_code_are_all_kept() {
         "> ```\n> a\n>   x|\n> b\n> ```",
     );
     check_keys(before, &[Key::Tab], "> ```\n> a\n>     x|\n> b\n> ```");
+}
+
+/// Shift+Tab is written `←`, Tab `→`, Enter `\n` and Backspace `⌫`. Anything else is typed.
+fn press_all(rt: &mut Runtime<State>, keys: &str) {
+    for key in keys.chars() {
+        match key {
+            '←' => press_with(rt, Key::Tab, shift()),
+            '→' => press(rt, Key::Tab),
+            '\n' => press(rt, Key::Enter),
+            '⌫' => press(rt, Key::Backspace),
+            _ => press(rt, Key::Text(key.to_string())),
+        }
+    }
+}
+
+#[test]
+fn a_list_gets_no_blank_lines_from_items_that_were_empty() {
+    let list = "- a|\n- b\n  - c";
+    for (before, keys, after) in [
+        (list, "\nx\n→y", "- a\n- x\n  - y|\n- b\n  - c"),
+        (list, "\n→←x\n→y", "- a\n- x\n  - y|\n- b\n  - c"),
+        (list, "\n→x\ny\n\nz", "- a\n  - x\n  - y\n- z|\n- b\n  - c"),
+        (list, "\n→\nx", "- a\n- x|\n- b\n  - c"),
+        ("> - a|\n> - b", "\n→x", "> - a\n>   - x|\n> - b"),
+        ("- a\n  - x|", "⌫y", "- a\n  - y|"),
+        ("- a\n  - x|", "⌫←y", "- a\n- y|"),
+        ("a\n- x|", "⌫y", "a\n- y|"),
+        // A list with blank lines between its items goes on with them.
+        ("- a\n\n- b|", "\n→x", "- a\n\n- b\n\n  - x|"),
+        // Without its text, the item keeps the blank line that it needs.
+        ("- a|", "\n→", "- a\n\n  - |"),
+        ("- a|", "\n→⌫x", "- a\n\n  x|"),
+    ] {
+        let mut rt = open(before);
+        press_all(&mut rt, keys);
+        assert_eq!(shown(&rt), after, "{before:?} and {keys:?}");
+    }
 }

@@ -358,7 +358,7 @@ impl Page {
 #[test]
 fn whole_texts_can_be_typed_and_deleted() {
     sequence("a **b** cx", "a **b** cx|");
-    sequence("- a\n→b\n←c\n\nd", "- a\n\n  - b\n- c\n\nd|");
+    sequence("- a\n→b\n←c\n\nd", "- a\n  - b\n- c\n\nd|");
     sequence("```rust\nx\ny\n```\nz", "```rust\nx\ny\n```\n\nz|");
     sequence("a↓b", "a  \nb|");
     sequence("---\na", "---\n\na|");
