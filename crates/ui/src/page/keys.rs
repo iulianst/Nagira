@@ -226,11 +226,14 @@ impl Page {
     /// Makes the edit of a key, if there is one here.
     fn press(&mut self, doc: &mut Document, press: Press) {
         let is_break = matches!(press, Press::Enter | Press::HardBreak);
-        if let Some(selected) = self.selected.filter(|_| !is_break) {
+        let selected = self.ends();
+        let has_selection = !selected.range().is_empty();
+        // In code, a key of the indent is for the line with the caret.
+        let shifts = self.selected.is_some() || has_selection && !self.is_in_code();
+        if !is_break && shifts {
             self.shift_selected(doc, selected, press);
             return;
         }
-        let has_selection = !self.ends().range().is_empty();
         if press == Press::HardBreak && has_selection && !self.can_break(doc) {
             return;
         }
@@ -265,6 +268,11 @@ impl Page {
             after.pressed(&text, ending, Press::HardBreak)
         };
         breaks().is_some()
+    }
+
+    fn is_in_code(&self) -> bool {
+        let piece = self.active.place.field_piece();
+        piece.is_some_and(|piece| matches!(self.split.pieces[piece].kind, PieceKind::Code(_)))
     }
 
     /// Whether the deletion just made left no text in the block with the caret.

@@ -18,13 +18,17 @@ pub(in crate::page) fn open_selected(text: &str) -> (Runtime<State>, MemoryClipb
     rt.use_clipboard(&board);
     let (anchor, caret) = text.find('[').zip(text.find('|')).expect("a selection");
     let anchor = (anchor - usize::from(caret < anchor)) as u32;
+    let caret = page(&rt).caret();
+    select(&mut rt, anchor, caret);
+    (rt, board)
+}
+
+fn select(rt: &mut Runtime<State>, anchor: u32, caret: u32) {
     rt.update(move |s: &mut State, _| {
         let page = s.page.as_mut().expect("the page");
-        let caret = page.caret();
         page.select(Selected { anchor, caret });
     });
-    settle(&mut rt);
-    (rt, board)
+    settle(rt);
 }
 
 fn hit(rt: &mut Runtime<State>, shortcut: char) {
@@ -212,6 +216,9 @@ fn tab_moves_the_selected_items() {
         ("- a\n- b[c\n- d|e\n", "- a\n  - b[c\n  - d|e\n"),
         ("- a\n- b|c\n- d[e\n", "- a\n  - b|c\n  - d[e\n"),
         ("- a\n- b[c\n\nd|e\n", "- a\n  - b[c\n\nd|e\n"),
+        ("- a\n- b[cd|e\n", "- a\n  - b[cd|e\n"),
+        ("- a\n- b|cd[e\n", "- a\n  - b|cd[e\n"),
+        ("a[bc|d\n", "a[bc|d\n"),
         ("a[b\n\nc|d\n", "a[b\n\nc|d\n"),
     ] {
         moves(before, plain, after);
@@ -229,6 +236,16 @@ fn a_blank_line_that_tab_adds_goes_with_shift_tab() {
     assert_eq!(selected(&rt), "- a\n\n  - [\n  - b|\n");
     press_with(&mut rt, Key::Tab, shift());
     assert_eq!(selected(&rt), source);
+}
+
+#[test]
+fn a_selection_from_above_the_blank_line_of_tab_keeps_its_start() {
+    let (mut rt, _board) = open_selected("- a\n- [\n- b|\n");
+    press(&mut rt, Key::Tab);
+    select(&mut rt, 3, 15);
+    assert_eq!(selected(&rt), "- a[\n\n  - \n  - b|\n");
+    press_with(&mut rt, Key::Tab, shift());
+    assert_eq!(selected(&rt), "- a[\n- \n- b|\n");
 }
 
 #[test]
