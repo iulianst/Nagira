@@ -42,8 +42,8 @@ Headless, on the pinned Rune commit, unless it says read.
 1. **Edit mode stays behind the feature `edit-mode`** until the end of stage 5.
 2. **A held selection opens no empty row,** and the block with the caret changes only when the button is released, so
    nothing moves under the pointer. A selection that starts in a row that is not written closes the row.
-3. **Joining:** the ends join when both hold running text: a paragraph, heading, item or quote. The first block keeps its
-   type. If all of its text was selected, the last one keeps its own. Otherwise what is left of each stays as it was,
+3. **Joining:** the ends join when both hold running text: a paragraph, heading, item or quote. The first block keeps
+   its type. If all of its text was selected, the last one keeps its own. Otherwise what is left of each stays as it was,
    fences included, and the caret goes to the end of the first.
 4. **Bytes that may change outside the selection:** marks that close or open again, an underline, a blank line, a quote
    mark, an indent. Blocks after the last one touched keep their type, level and text.
@@ -118,8 +118,8 @@ Tests: over a selection and beside it; on a table; greyed items; Paste reads the
 
 ## Task 10: menus on Linux
 
-`rune-kit` in `docs/stack-decision.md` with its measured size, then `App::on_popup_menu` for all menus. Tested on Windows
-with `in_window_popup_menus`, and in a window under WSL.
+`rune-kit` in `docs/stack-decision.md` with its measured size, then `App::on_popup_menu` for all menus. Tested on
+Windows with `in_window_popup_menus`, and in a window under WSL.
 
 ## Task 11: the whole
 

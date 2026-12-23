@@ -4,10 +4,11 @@ use std::borrow::Cow;
 
 use live_preview_spike::add_widgets;
 use rune::tok::{self, Theme};
+use rune::{Color, Key, KeyEvent, TextHighlight};
 use rune::{Cx, El, GrowthSpec, ScrollSpec, TextStyle, Tx, col, edit_access_opt, el, text_input};
-use rune::{Key, KeyEvent};
 use rune_markdown::{Event, Options, Parser};
 
+use crate::layer::{Mouse, Task};
 use crate::wrapped::Wrapped;
 
 /// The key of the scroll viewport.
@@ -43,6 +44,9 @@ pub struct Page {
     /// A selection over several blocks, in document order. One end is in the active block.
     pub held: Option<(Place, Place)>,
     pub others: Others,
+    pub mouse: Mouse,
+    /// The blocks whose task box is checked, as bits.
+    pub checked: u64,
     /// The document's text as it was when [`Page::commit_by_blur`] was done, as a save would see it.
     pub committed: Option<String>,
     /// The block that gets focus back once its composition is written.
@@ -58,6 +62,8 @@ impl Page {
             active: None,
             held: None,
             others,
+            mouse: Mouse::default(),
+            checked: 0,
             committed: None,
             returning: None,
             next_id: 0,
@@ -111,6 +117,28 @@ impl Page {
         self.committed = None;
         self.returning = self.active;
         tx.blur();
+    }
+
+    /// Selects from one place to another, if they are in two blocks.
+    pub fn hold(&mut self, from: Place, to: Place) {
+        let order = |page: &Self, place: Place| (page.index_of(place.0), place.1);
+        let ends = if order(self, from) <= order(self, to) {
+            (from, to)
+        } else {
+            (to, from)
+        };
+        self.held = (from.0 != to.0).then_some(ends);
+    }
+
+    /// What is selected of a block, in bytes of its text.
+    fn held_in(&self, index: usize) -> Option<std::ops::Range<usize>> {
+        let ((from, start), (to, end)) = self.held?;
+        let (first, last) = (self.index_of(from)?, self.index_of(to)?);
+        let len = self.blocks[index].text.edit.text.len();
+        (first..=last).contains(&index).then(|| {
+            let start = if index == first { start } else { 0 };
+            start..if index == last { end } else { len }
+        })
     }
 
     /// Deletes the held selection. What is left of its two end blocks becomes the active block,
@@ -173,7 +201,7 @@ pub fn view(page: &Page, _: &mut Cx<Page>) -> El {
         page.blocks.len(),
         ESTIMATED_HEIGHT,
         |page: &Page, i| Cow::Owned(row_key(page.blocks[i].id)),
-        move |page: &Page, i| field(page, &page.blocks[i], &t),
+        move |page: &Page, i| field(page, i, &t),
     );
     col()
         .key(PAGE_KEY)
@@ -185,6 +213,19 @@ pub fn view(page: &Page, _: &mut Cx<Page>) -> El {
             stick_bottom: false,
         })
         .child(rows)
+}
+
+/// The color of a held selection.
+fn held_color() -> Color {
+    Color::srgb_u8(170, 205, 255)
+}
+
+/// A box under each block, as a list of tasks has.
+fn task_box(id: u64) -> El {
+    el().key(format!("box-{id}"))
+        .size(14.0, 14.0)
+        .fill(held_color())
+        .data(Task(id))
 }
 
 /// The key of a block's row.
@@ -199,7 +240,8 @@ pub fn field_key(id: u64) -> String {
     format!("block-{id}")
 }
 
-fn field(page: &Page, block: &Block, t: &Theme) -> El {
+fn field(page: &Page, index: usize, t: &Theme) -> El {
+    let block = &page.blocks[index];
     let id = block.id;
     let field = text_input(&block.text.edit, TextStyle::new(16.0, 400.0))
         .key(field_key(id))
@@ -241,6 +283,8 @@ fn field(page: &Page, block: &Block, t: &Theme) -> El {
                 tx.focus(field_key(id), false);
             }
         });
+    let shown = page.held_in(index).filter(|range| !range.is_empty());
+    let field = field.text_highlights(shown.map(|range| TextHighlight::new(range, held_color())));
     let writable = page.active == Some(id) || page.others == Others::Writable;
     let field = field
         .read_only(!writable)
@@ -249,5 +293,6 @@ fn field(page: &Page, block: &Block, t: &Theme) -> El {
         .key(row_key(id))
         .w_full()
         .child(add_widgets(field, &block.text.overlay, t))
+        .child(task_box(id))
         .child(el().w_full().h(GAP))
 }

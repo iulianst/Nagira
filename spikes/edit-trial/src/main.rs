@@ -7,11 +7,14 @@
 
 mod measure;
 
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use edit_trial_spike::page::{self, Others, PAGE_KEY, Page};
+use edit_trial_spike::layer;
+use edit_trial_spike::page::{Others, PAGE_KEY, Page};
 use rune::{App, AppSpec, Cx, El, Key, KeyEvent, TextStyle, Tx, Waker, col, el, text};
 
 const DELAY: Duration = Duration::from_secs(5);
@@ -19,7 +22,8 @@ const DELAY: Duration = Duration::from_secs(5);
 const SHOWN: usize = 200;
 const HELP: &str = "Click in a block, press a key below, then start composing. The check runs 5 seconds later.\n\
     Ctrl+1 change the blocks around   Ctrl+2 scroll away   Ctrl+3 commit on the model only\n\
-    Ctrl+4 commit by leaving the field and coming back   Ctrl+5 now: select from the first block to the caret";
+    Ctrl+4 commit by leaving the field and coming back   Ctrl+5 now: select from the first block to the caret\n\
+    Dragging with the mouse selects too.";
 
 #[derive(Clone, Copy, Debug)]
 enum Check {
@@ -83,7 +87,10 @@ fn view(page: &Page, cx: &mut Cx<Page>) -> El {
                 .padding(8.0)
                 .child(text(HELP).font(TextStyle::new(13.0, 400.0))),
         )
-        .child(el().w_full().grow(1.0).child(page::view(page, cx)))
+        .child(col().w_full().padding(8.0).child(
+            text(format!("Text now: {:?}", page.source())).font(TextStyle::new(13.0, 700.0)),
+        ))
+        .child(el().w_full().grow(1.0).child(layer::view(page, cx)))
 }
 
 fn key(page: &mut Page, ev: &KeyEvent, _: &mut Tx) -> bool {
@@ -124,6 +131,7 @@ fn hold(page: &mut Page) {
     if let Some(block) = page.block_mut(id).filter(|_| id != first) {
         let end = block.text.edit.range().1;
         page.held = Some(((first, 1), (id, end)));
+        log("selected from the first block to the caret");
         println!("selected from the first block to the caret; the next composition replaces it");
     }
 }
@@ -135,6 +143,7 @@ fn poll(page: &mut Page, _: f64, tx: &mut Tx) -> bool {
     });
     if let Some((_, check)) = check {
         println!("{check:?}");
+        log(&format!("{check:?} composing: {}", is_composing(page)));
         run(page, check, tx);
     }
     print(page);
@@ -165,7 +174,24 @@ fn print(page: &Page) {
         && *printed != now
     {
         println!("  text: {now:?}");
+        log(&format!("text: {now:?} composing: {}", is_composing(page)));
         *printed = now;
+    }
+}
+
+fn is_composing(page: &Page) -> bool {
+    let index = page.active.and_then(|id| page.index_of(id));
+    index.is_some_and(|index| page.blocks[index].text.edit.is_composing())
+}
+
+/// Adds a line to `edit-trial.log`, beside the program, for reading after a check by hand.
+fn log(line: &str) {
+    let Ok(path) = std::env::current_exe().map(|exe| exe.with_file_name("edit-trial.log")) else {
+        return;
+    };
+    let file = OpenOptions::new().create(true).append(true).open(path);
+    if let Err(err) = file.and_then(|mut file| writeln!(file, "{line}")) {
+        eprintln!("edit-trial: the log: {err}");
     }
 }
 
