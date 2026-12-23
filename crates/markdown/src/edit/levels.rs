@@ -60,6 +60,13 @@ impl Marker<'_> {
         self.number = self.number.map(|_| 1);
         self
     }
+
+    /// The marker of the item `count` places further down in its list.
+    pub fn further(mut self, count: u64) -> Self {
+        // Markdown reads up to nine digits.
+        self.number = self.number.map(|number| (number + count).min(999_999_999));
+        self
+    }
 }
 
 impl<'a> Spot<'a> {
@@ -402,15 +409,21 @@ impl<'a> Spot<'a> {
     /// The marker of an item after the one at `level`, which starts in the piece. In a list that has
     /// the same number everywhere, the new item has it too.
     pub(super) fn next_marker(self, level: usize) -> Option<Marker<'a>> {
-        let mut marker = self.marker(level)?;
+        self.marker_below(level, 1)
+    }
+
+    /// As `next_marker`, for the last of `count` new items.
+    pub(super) fn marker_below(self, level: usize, count: u64) -> Option<Marker<'a>> {
+        let marker = self.marker(level)?;
         let before = self
             .item_before(level)
             .and_then(|start| self.at_piece(start).marker(level));
-        if before.is_none_or(|before| before.number != marker.number) {
-            // Markdown reads up to nine digits.
-            marker.number = marker.number.map(|number| (number + 1).min(999_999_999));
-        }
-        Some(marker)
+        let is_same = before.is_some_and(|before| before.number == marker.number);
+        Some(if is_same {
+            marker
+        } else {
+            marker.further(count)
+        })
     }
 
     /// The first piece of the item before the one at `level`, which starts in the piece. An item with

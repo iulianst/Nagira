@@ -14,6 +14,7 @@ mod lists;
 mod marks;
 mod paragraph;
 mod rows;
+mod shift;
 mod shown;
 
 use std::ops::Range;

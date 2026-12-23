@@ -6,6 +6,7 @@ use nagira_core::newline::is_break;
 use nagira_core::{ByteRange, Replacement};
 
 use super::levels::{Relevel, runs_on, starts};
+use super::shift::{nest, raise};
 use super::shown::read;
 use super::{Edited, Spot, is_blank};
 use crate::indent::Walk;
@@ -27,44 +28,8 @@ pub fn indent(at: Spot<'_>, caret: u32) -> Option<Edited> {
 #[must_use]
 pub fn indent_item(at: Spot<'_>, caret: u32) -> Option<Edited> {
     let (level, _) = at.item()?;
-    let pieces = at.item_pieces(level);
-    let first = at.at_piece(pieces.start);
-    let above = first.at_piece(first.item_before(level)?);
-    let Level::Item(parent) = above.piece().levels[level] else {
-        return None;
-    };
-    // The list at the end of the item above goes on.
-    let end = first.at_piece(pieces.start - 1);
-    let list = end.piece().levels.get(level + 1);
-    let marker = match list {
-        Some(Level::Item(_)) => {
-            let start = end.item_pieces(level + 1).start;
-            end.at_piece(start).next_marker(level + 1)?
-        }
-        _ => first.marker(level)?.first(),
-    };
-    let parent = " ".repeat(parent.width);
-    let change = Relevel {
-        at: level,
-        drop: 1,
-        first: [parent.as_str(), &marker.write()].concat(),
-        rest: [parent.as_str(), &" ".repeat(marker.width())].concat(),
-    };
-    let start = first.block_start();
-    let (mut new, mut place) =
-        at.relevel(start, pieces.clone(), caret as usize, |_| change.clone());
-    // `- a` over `  -` is a heading.
-    let is_empty = first.is_marker_alone(level);
-    let mut added = None;
-    if is_empty && !matches!(list, Some(Level::Item(_))) && !first.is_apart() {
-        let blank = first.line_above(level);
-        place += blank.len();
-        new.insert_str(0, &blank);
-        added = Some(ByteRange::new(start as u32, (start + blank.len()) as u32));
-    }
-    let end = at.split.pieces[pieces.end - 1].range.end as usize;
-    let mut edited = at.changed(start..end, &new, place);
-    edited.kept.blank = added;
+    let item = at.item_pieces(level).start;
+    let edited = nest(at, level, &[item], ByteRange::new(caret, caret))?.edited;
     shows_the_same(at, &edited).then_some(edited)
 }
 
@@ -108,40 +73,9 @@ pub fn toggle_task(at: Spot<'_>) -> Option<Replacement> {
 /// Makes the item around the caret the one after the item it is in.
 pub(super) fn outdent(at: Spot<'_>, caret: u32) -> Option<Edited> {
     let (level, _) = at.item()?;
-    let outer = level.checked_sub(1)?;
-    let Level::Item(parent) = at.piece().levels[outer] else {
-        return None;
-    };
-    let pieces = at.item_pieces(level);
-    let around = at.item_pieces(outer);
-    if around.start == pieces.start {
-        return None;
-    }
-    let marker = at.at_piece(around.start).next_marker(outer)?;
-    let width = " ".repeat(marker.width());
-    let start = at.at_piece(pieces.start).block_start();
-    let (mut new, place) = at.relevel(start, pieces.clone(), caret as usize, |_| Relevel {
-        at: outer,
-        drop: 2,
-        first: marker.write(),
-        rest: width.clone(),
-    });
-    if pieces.end < around.end && at.at_piece(pieces.end).runs_on_at(level) {
-        new.push_str(&at.line_above(outer));
-    }
-    let mut end = at.split.pieces[pieces.end - 1].range.end as usize;
-    // What follows in the outer item goes on in this one.
-    if parent.width != marker.width() && pieces.end < around.end {
-        let (rest, _) = at.relevel(end, pieces.end..around.end, end, |_| Relevel {
-            at: outer,
-            drop: 1,
-            first: width.clone(),
-            rest: width.clone(),
-        });
-        new.push_str(&rest);
-        end = at.split.pieces[around.end - 1].range.end as usize;
-    }
-    Some(at.changed(start..end, &new, place))
+    let item = at.item_pieces(level).start;
+    let shifted = raise(at, level, &[item], ByteRange::new(caret, caret))?;
+    Some(shifted.edited)
 }
 
 /// Makes a paragraph of an item that starts in the piece, and takes what is nested in it out with it.
