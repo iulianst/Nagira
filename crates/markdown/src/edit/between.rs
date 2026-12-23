@@ -65,6 +65,8 @@ pub fn source_between(text: &str, ending: LineEnding, split: &Split, range: Byte
         let lines = here.piece().range.start as usize..block_end;
         let lines = if piece == last && is_words_or_plain(here.piece()) {
             tail(here, around, end)
+        } else if is_cut && !is_other {
+            rest_of_code(here, around, lines.start)
         } else {
             without_levels(here, around, lines)
         };
@@ -79,7 +81,8 @@ pub fn source_between(text: &str, ending: LineEnding, split: &Split, range: Byte
         } else {
             &lines
         };
-        let is_changed = around < shared || (piece == first + 1 && is_cut);
+        // A piece of the same block goes on with the one above.
+        let is_changed = is_other && (around < shared || (piece == first + 1 && is_cut));
         // The end of the quote or item closed the HTML too. Only a line with nothing on it does that here.
         let is_html = is_other && above.piece().kind == PieceKind::Html;
         let line = &out[line_start(&out, trim_break(&out, out.len()))..];
@@ -227,9 +230,26 @@ fn head(at: Spot<'_>, start: usize) -> String {
         fence(at).map_or(String::new(), |(opening, _)| opening),
         " ".repeat(piece.code_indent()),
         at.text[start..next].to_owned(),
-        without_levels(at, levels, next..at.block_end().max(next)),
+        rest_of_code(at, levels, next),
     ]
     .concat()
+}
+
+/// The lines of the block from byte `start` on, without its first `count` levels. Front matter that is cut is
+/// other code, so it gets the closing fence of that.
+fn rest_of_code(at: Spot<'_>, count: usize, start: usize) -> String {
+    let piece = at.piece();
+    let first = at.at_piece(first_of_block(at.split, at.piece)).piece();
+    let is_front_matter = first.language(at.text).is_none();
+    let is_last = matches!(piece.place, Place::Only | Place::Last);
+    let closing = fence(at).filter(|_| is_front_matter && is_last);
+    let Some((_, closing)) = closing else {
+        return without_levels(at, count, start..at.block_end().max(start));
+    };
+    let end = trim_break(at.text, piece.content.end as usize).max(start);
+    let after = line_end(at.text, end);
+    let line_break = &at.text[trim_break(at.text, after).max(end)..after];
+    [&at.text[start..end], line_break, &closing].concat()
 }
 
 /// The start of the block up to byte `end` in its text, without its first `shared` levels.

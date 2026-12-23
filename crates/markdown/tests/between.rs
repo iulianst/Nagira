@@ -280,3 +280,39 @@ proptest! {
         lost(&text, from, to);
     }
 }
+
+#[test]
+fn front_matter_that_is_cut_is_code_that_closes() {
+    for (marked, expected) in [
+        ("---\nti«tle: x\n---\n\nne»xt\n", "```\ntle: x\n```\n\nne"),
+        ("---\na: b\nc«: d\n---\n# ne»xt\n", "```\n: d\n```\n# ne"),
+    ] {
+        assert_eq!(copied(marked), expected, "{marked:?}");
+    }
+}
+
+#[test]
+fn long_code_that_is_cut_keeps_its_lines() {
+    let lines = "key: value\n".repeat(200);
+    for (above, below, closing) in [
+        ("---\nx«: y\n", "---\n\nne»xt\n", "```\n\nne"),
+        ("```\nx«: y\n", "```\n\nne»xt\n", "```\n\nne"),
+        ("- ```\n  x«: y\n", "  ```\n\n  ne»xt\n", "```\n\nne"),
+    ] {
+        let is_item = above.starts_with("- ");
+        let own = if is_item {
+            lines.replace("key", "  key")
+        } else {
+            lines.clone()
+        };
+        let copied = copied(&format!("{above}{own}{below}"));
+        let expected = format!("```\n: y\n{lines}{closing}");
+        let same = copied
+            .bytes()
+            .zip(expected.bytes())
+            .take_while(|(a, b)| a == b);
+        let same = same.count();
+        let rest = |text: &str| text[same..].chars().take(40).collect::<String>();
+        assert_eq!(rest(&copied), rest(&expected), "{above:?} at {same}");
+    }
+}
