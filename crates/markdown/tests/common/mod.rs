@@ -110,13 +110,19 @@ fn item(blocks: &[String], marker: &str, gap: &str, lazy: usize) -> Lines {
     out
 }
 
-/// Blocks nested in quotes and items, up to three deep, in any line ending.
+/// Blocks nested in quotes and items, up to three deep, in any line ending. A line can be without the
+/// markers and indent around it.
 pub fn nested() -> impl Strategy<Value = String> {
+    nested_with(0..20)
+}
+
+/// The same, with the line at a place in `lazy` of each quote and item without its marker or indent.
+pub fn nested_with(lazy: std::ops::Range<usize>) -> impl Strategy<Value = String> {
     let leaf = prop_oneof![
         paragraph(),
         prop::sample::select(LEAVES.to_vec()).prop_map(lines),
     ];
-    let blocks = leaf.prop_recursive(3, 24, 3, |inner| {
+    let blocks = leaf.prop_recursive(3, 24, 3, move |inner| {
         let blocks = prop::collection::vec((inner, any::<bool>()), 1..4).prop_map(|blocks| {
             let mut out = Vec::new();
             for (lines, blank) in blocks {
@@ -130,9 +136,9 @@ pub fn nested() -> impl Strategy<Value = String> {
         let gap = prop::sample::select(vec![" ", " ", "   ", "\t", "\n"]);
         prop_oneof![
             blocks.clone(),
-            (blocks.clone(), quote_marker, 0_usize..20)
+            (blocks.clone(), quote_marker, lazy.clone())
                 .prop_map(|(blocks, marker, lazy)| quote(&blocks, marker, lazy)),
-            (blocks.clone(), item_marker, gap, 0_usize..20)
+            (blocks.clone(), item_marker, gap, lazy.clone())
                 .prop_map(|(blocks, marker, gap, lazy)| item(&blocks, marker, gap, lazy)),
         ]
     });

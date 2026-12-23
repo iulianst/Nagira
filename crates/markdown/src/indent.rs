@@ -54,6 +54,22 @@ impl<'a> Walk<'a> {
         [&" ".repeat(self.left), &line[self.at..]].concat()
     }
 
+    /// What is left of `line`, for a line that starts here. Tabs before `column`, and in the indent after it,
+    /// are spaces: a tab is as wide as its place on the line says, and that changes.
+    pub(crate) fn rest_in_spaces(mut self, line: &str, column: usize) -> String {
+        let mut out = String::new();
+        loop {
+            let at = self.at;
+            let is_space = self.left > 0 || matches!(self.line.get(at), Some(b' ' | b'\t'));
+            if (!is_space && self.column >= column) || !self.step(true) {
+                break;
+            }
+            let taken = line.get(at..self.at).unwrap_or_default();
+            out.push_str(if is_space { " " } else { taken });
+        }
+        out + &self.rest(line)
+    }
+
     /// Takes one column, if it is a space or part of a tab, or any character when `any` is set.
     fn step(&mut self, any: bool) -> bool {
         if self.left == 0 {
