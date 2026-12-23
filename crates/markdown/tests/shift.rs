@@ -343,8 +343,8 @@ fn problem(key: Key, text: &str, split: &Split, range: ByteRange) -> Option<Stri
     if !was.eq(is) {
         return problem("other blocks");
     }
-    // A tab is as wide as its place on the line says, so the levels after it can change.
-    if text.contains('\t') || split.pieces.iter().any(|piece| is_indented(text, piece)) {
+    // Known issue 34.
+    if split.pieces.iter().any(|piece| is_indented(text, piece)) {
         return None;
     }
     let is_item = |level: &Level| matches!(level, Level::Item(_));

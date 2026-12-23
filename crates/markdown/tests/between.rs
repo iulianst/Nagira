@@ -7,7 +7,7 @@ mod reading;
 use common::{files, nested, nested_with};
 use nagira_core::ByteRange;
 use nagira_core::newline::{LineEnding, dominant};
-use nagira_markdown::edit::source_between;
+use nagira_markdown::edit::{read, source_between};
 use nagira_markdown::{Level, Piece, PieceKind, Split, split};
 use proptest::prelude::*;
 use reading::{has_bare_line, letters, shown, words};
@@ -113,15 +113,21 @@ fn lost(text: &str, from: usize, to: usize) -> Option<String> {
     if is_marker && !pieces.pieces.iter().any(is_start) {
         return None;
     }
-    // Lines out of one block of code come without what makes them code.
+    // Lines out of one block of code come without what makes them code. Of another block, only marks that
+    // are hidden may be selected.
     let is_touched =
         |piece: &&Piece| piece.range.start < range.end && range.start < piece.range.end;
+    let shows = |piece: &Piece| {
+        let reading = read(text, piece, &pieces.definitions);
+        let mut shown = reading.shown.iter().map(|shown| &shown.range);
+        shown.any(|at| at.start < range.end as usize && (range.start as usize) < at.end)
+    };
     let mut touched = pieces.pieces.iter().filter(is_touched);
     if touched.all(|piece| {
         matches!(
             piece.kind,
             PieceKind::Code(_) | PieceKind::Rule | PieceKind::Empty
-        )
+        ) || !shows(piece)
     }) {
         return None;
     }
@@ -161,7 +167,7 @@ fn difference(text: &str, from: usize, to: usize) -> Option<String> {
     // Nothing is escaped, so text that looks like a marker can become one.
     let is_like_marker = |piece: &Piece| {
         let words = &text[piece.content.start as usize..];
-        piece.kind == PieceKind::Paragraph && words.starts_with(['+', '-', '*', '1'])
+        piece.kind == PieceKind::Paragraph && words.starts_with(['+', '-', '*', '1', '<'])
     };
     let is_odd = |piece: &Piece| has_bare_line(text, piece) || is_like_marker(piece);
     if selected.iter().any(is_odd) {
