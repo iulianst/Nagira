@@ -2,7 +2,7 @@
 
 use super::helpers::*;
 use crate::edit_tests::{editing, hit, press, primary_shift, scratch_file, text_of, typed};
-use crate::page::tests::{assert_focused, open, shown};
+use crate::page::tests::{assert_focused, field_rect, open, shown};
 use crate::popup::open_menu;
 use crate::source::EDITOR_KEY;
 use crate::style::theme;
@@ -174,4 +174,68 @@ fn the_shortcuts_of_the_app_wait_until_a_menu_is_closed() {
     press_key(&mut rt, Key::Escape);
     hit(&mut rt, primary('z'));
     assert_eq!(text_of(&rt), "text", "the text has the keyboard again");
+}
+
+/// The page with `one two`, a selection of `two`, and `held` on the clipboard.
+fn page_with_menus(held: &str) -> (Runtime<State>, rune::clipboard::MemoryClipboard) {
+    let mut rt = drawing_menus(open("one two|\n\nthree\n"));
+    let board = rune::clipboard::memory();
+    board.set_text(held);
+    rt.use_clipboard(&board);
+    let mods = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    for _ in 0..3 {
+        let key = Key::Left;
+        hit(&mut rt, KeyEvent { key, mods });
+    }
+    settle(&mut rt);
+    (rt, board)
+}
+
+#[test]
+fn the_menu_of_the_page_opens_at_the_pointer_and_its_items_work() {
+    let (mut rt, board) = page_with_menus("2");
+    let [x, y, ..] = field_rect(&rt, 0);
+    let two = (x + 55.0, y + 10.0);
+    right_click(&mut rt, two);
+    let [left, top, ..] = menu_rect(&rt).expect("the menu is open");
+    assert!((left - two.0).abs() < 1.0 && (top - two.1).abs() < 1.0);
+    click(&mut rt, "popup-item-cut");
+    assert_eq!(shown(&rt), "one |\n\nthree\n");
+    assert_eq!(board.text().expect("what was cut").to_string(), "two");
+    assert_focused(&rt, "after Cut");
+    for (item, after) in [
+        ("popup-item-undo", "one two|\n\nthree\n"),
+        ("popup-item-redo", "one |\n\nthree\n"),
+        ("popup-item-paste", "one two|\n\nthree\n"),
+    ] {
+        press_key(&mut rt, Key::ContextMenu);
+        assert!(menu_rect(&rt).is_some(), "{item}: the menu key opens it");
+        click(&mut rt, item);
+        assert_eq!(menu_rect(&rt), None, "{item}: closed");
+        assert_eq!(shown(&rt), after, "{item}");
+        assert_focused(&rt, item);
+    }
+    hit(&mut rt, typed("!"));
+    assert_eq!(shown(&rt), "one two!|\n\nthree\n");
+}
+
+#[test]
+fn the_keys_pick_from_the_menu_of_the_page() {
+    let (mut rt, _board) = page_with_menus("2");
+    let before = shown(&rt);
+    press_key(&mut rt, Key::ContextMenu);
+    press_key(&mut rt, Key::Escape);
+    assert_focused(&rt, "after Escape");
+    assert_eq!(shown(&rt), before, "nothing changed");
+    press_key(&mut rt, Key::ContextMenu);
+    // Cut, Copy, Paste.
+    press_key(&mut rt, Key::Home);
+    press_key(&mut rt, Key::Down);
+    press_key(&mut rt, Key::Down);
+    press_key(&mut rt, Key::Enter);
+    assert_eq!(shown(&rt), "one 2|\n\nthree\n");
+    assert_focused(&rt, "after Paste");
 }
