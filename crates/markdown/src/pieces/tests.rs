@@ -250,6 +250,9 @@ fn open_code_ends_in_an_empty_line() {
     ] {
         assert_eq!(content(text), expected, "{text:?}");
     }
+    // A line without its marker ends the quote, and the last line is in another one.
+    let pieces = split("> ```\n\n> ").pieces;
+    assert_eq!(pieces[0].content, ByteRange::new(6, 6));
     let long = format!("```\n{}", "x\n".repeat(64));
     assert_eq!(slice(&long, only(&long).content), &long[4..]);
 }

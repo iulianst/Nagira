@@ -394,6 +394,12 @@ impl<'a> Splitter<'a> {
         };
         let mut last = piece.content.end as usize;
         if self.text[last..].starts_with(['\r', '\n']) {
+            let is_whole_line = line_start(self.text, last) == last;
+            let is_quoted = self.open.iter().any(|open| open.level == Level::Quote);
+            // A line without its marker ends the quote, and the block with it.
+            if is_whole_line && is_quoted {
+                return;
+            }
             last = line_end(self.text, last);
         }
         if line_end(self.text, last) != self.text.len() {
