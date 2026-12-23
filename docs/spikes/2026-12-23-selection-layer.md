@@ -1,11 +1,11 @@
 # Spike: a layer that takes the mouse
 
-Date: 2026-12-23. Verdict: **go, with one check open**. A see-through layer over the page can carry a selection across
-blocks, as [stage 4](../plans/2026-12-23-selection.md) needs. A composition over a selection is still to be tried with
-a real input method on Windows.
+Date: 2026-12-23. Verdict: **go**. A see-through layer over the page can carry a selection across blocks, as
+[stage 4](../plans/2026-12-23-selection.md) needs. A composition over a selection works with the Japanese input method
+of Windows 11.
 
-Prototype: `spikes/edit-trial`, `src/layer.rs`, with its tests in `tests/layer.rs`. All of this is headless, on the
-pinned Rune commit.
+Prototype: `spikes/edit-trial`, `src/layer.rs`, with its tests in `tests/layer.rs`. All of this but the check by hand is
+headless, on the pinned Rune commit.
 
 ## Why a layer
 
@@ -31,7 +31,12 @@ the whole drag.
   a drag are lost then. Both must be asked for in the handler itself.
 - A word and a block are not selected by the layer: Rune gives the count of the clicks, and Nagira has to do the rest.
 
-## Open
+## By hand on Windows
 
-- By hand on Windows: `edit-trial-spike.exe <file.md>`, select with the mouse or Ctrl+5, and compose. The text at the
-  top shows the document, and `edit-trial.log` beside the program keeps it.
+With `edit-trial-spike.exe <file.md>` and Microsoft's Japanese input method, on 2026-12-23:
+
+- Composing over a selection made with the mouse: `First block日本語 the end.`, once.
+- Composing over one with the caret at its end (Ctrl+5): `F日本語`, once.
+- A composition that code ends by taking the focus and giving it back (Ctrl+4), as a save does: `にほんご`, once.
+
+Typing on after that last one was not seen in the log. It is in the check at the end of the stage.
