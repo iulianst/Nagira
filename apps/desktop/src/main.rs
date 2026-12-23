@@ -15,24 +15,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use nagira_ui::State;
 use rune::{App, AppSpec};
 
 /// How long the log can be when the app starts.
 const LOG_BYTES: u64 = 256 * 1024;
-
-/// The state `main` loads before `rune::run`; `init` hands it to the first frame.
-static STATE: Mutex<Option<State>> = Mutex::new(None);
-
-/// The app's state factory: takes what `main` loaded, so the document is held once. An empty state
-/// when there is nothing to take.
-fn init() -> State {
-    STATE
-        .lock()
-        .ok()
-        .and_then(|mut state| state.take())
-        .unwrap_or_default()
-}
 
 fn main() {
     let path = file_arg();
@@ -44,14 +30,12 @@ fn main() {
         nagira_i18n::system_locale().as_deref(),
     );
     let title = nagira_ui::window_title(&state);
-    if let Ok(mut slot) = STATE.lock() {
-        *slot = Some(state);
-    }
     App::new(AppSpec {
         setup: Some(nagira_ui::setup),
         poll: Some(nagira_ui::poll),
-        ..AppSpec::new(title, (900.0, 700.0), init, nagira_ui::view)
+        ..AppSpec::without_init(title, (900.0, 700.0), nagira_ui::view)
     })
+    .with_state(state)
     .on_key_capture(nagira_ui::key)
     .on_quit_request(nagira_ui::quit_request)
     .run();
@@ -92,6 +76,7 @@ fn file_arg() -> Option<PathBuf> {
 mod tests {
     use super::*;
     use nagira_render::{Item, Role};
+    use nagira_ui::State;
     use std::io::Write;
 
     fn fixture() -> PathBuf {
