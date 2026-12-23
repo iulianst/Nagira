@@ -191,7 +191,10 @@ impl<'a> Paragraph<'a> {
     /// around the place end and start again.
     pub fn insert_lines(&self, range: ByteRange, new: &str, kept: &Kept) -> Edited {
         let gone = self.characters(range);
-        let (close, open) = self.marks_across(&gone);
+        // The text goes right after the character before it, so into the marks around that one.
+        let left = gone.start.checked_sub(1).map(|at| &self.reading.shown[at]);
+        let around = |marks: &&Marks| left.is_some_and(|left| marks.hold(&left.range));
+        let (close, open) = self.close_and_open(self.reading.marks.iter().filter(around));
         let mut text = kept.before.clone();
         let mut rest = new;
         while let Some(blank) = blank_lines(rest) {
@@ -225,8 +228,13 @@ impl<'a> Paragraph<'a> {
             .marks
             .iter()
             .filter(|marks| marks.hold(&left.range) && marks.hold(&right.range));
+        self.close_and_open(across)
+    }
+
+    /// What ends `marks`, and what starts them again.
+    fn close_and_open<'m>(&self, marks: impl Iterator<Item = &'m Marks>) -> (String, String) {
         let (mut close, mut open) = (String::new(), String::new());
-        for marks in across {
+        for marks in marks {
             close.insert_str(0, &self.source[marks.close.clone()]);
             open.push_str(&self.source[marks.open.clone()]);
         }
@@ -478,7 +486,7 @@ fn gaps(source: &str) -> Vec<(&str, &'static str)> {
 }
 
 /// The first blank lines in `text`, with the line breaks around them.
-fn blank_lines(text: &str) -> Option<Range<usize>> {
+pub(super) fn blank_lines(text: &str) -> Option<Range<usize>> {
     let mut start = None;
     let mut at = 0;
     while at < text.len() {

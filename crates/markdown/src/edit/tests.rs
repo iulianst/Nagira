@@ -341,11 +341,25 @@ fn pasted_lines_stay_in_the_block_around_them() {
     check("> a|b", paste("x\n\ny"), "> ax\n>\n> y|b");
     check("- a|b", paste("x\n\ny"), "- ax\n\n  y|b");
     check("**a|b**", paste("x\n\ny"), "**ax**\n\n**y|b**");
+    check("**a|** b", paste("x\n\ny"), "**ax**\n\n**y|** b");
+    check("**a|**", paste("x\n\ny"), "**ax**\n\n**y|**");
+    check("|**a**", paste("x\n\ny"), "x\n\ny|**a**");
     check("`a|b`", paste("x\n\ny"), "`ax`\n\n`y|b`");
+    check("`a|`", paste("x\n\ny"), "`ax`\n\n`y|`");
     check("[a|b](u)", paste("x\n\ny"), "[ax](u)\n\n[y|b](u)");
     check("> [*a|b*](u)", paste("x\n\ny\n\nz"), {
         "> [*ax*](u)\n>\n> [*y*](u)\n>\n> [*z|b*](u)"
     });
+}
+
+#[test]
+fn pasted_paragraphs_stay_in_an_item_with_a_wide_marker() {
+    let paste = |page: &mut Page| assert!(page.put("x\n\ny"));
+    check("- |", paste, "- x\n\n  y|");
+    check("-   |", paste, "-   x\n\n    y|");
+    check("-\t|", paste, "-\tx\n\n    y|");
+    check(" -\t|", paste, " -\tx\n\n    y|");
+    check("> 1.  |", paste, "> 1.  x\n>\n>     y|");
 }
 
 fn on_row(before: &str, new: &str, kept: &Kept, after: &str) {
@@ -376,6 +390,7 @@ fn text_on_an_empty_row_is_a_paragraph() {
         ..Kept::default()
     };
     on_row("a\n\n|\n\nb", "x", &bold, "a\n\n**x|**\n\nb");
+    on_row("|", "x\n\ny", &bold, "**x**\n\n**y|**");
     assert_eq!(
         insert_on_row("", LineEnding::Lf, &split(""), 0, " ", &kept),
         None

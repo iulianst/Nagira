@@ -22,8 +22,9 @@ use std::ops::Range;
 use nagira_core::newline::LineEnding;
 use nagira_core::{ByteRange, Replacement};
 
+use crate::indent::{TAB, Walk};
 use crate::pieces::{Piece, PieceKind, Split, line_end, line_start, trim_break};
-use paragraph::Paragraph;
+use paragraph::{Paragraph, blank_lines};
 
 pub use between::source_between;
 pub use copy::source;
@@ -148,12 +149,21 @@ impl Formats {
         [self.strong, self.emphasis, self.strikethrough]
     }
 
-    /// `text` with the marks around it.
-    fn wrap(self, text: &str) -> String {
+    /// `text` with the marks around it, and around each paragraph if it has blank lines. Also where the text ends
+    /// in that.
+    fn wrap(self, text: &str) -> (String, usize) {
         let marks = self.marks();
-        let open = marks.iter().flatten().copied();
-        let close = marks.iter().rev().flatten().copied();
-        open.chain([text]).chain(close).collect()
+        let open: String = marks.iter().flatten().copied().collect();
+        let close: String = marks.iter().rev().flatten().copied().collect();
+        let mut out = open.clone();
+        let mut rest = text;
+        while let Some(blank) = blank_lines(rest) {
+            out.extend([&rest[..blank.start], &close, &rest[blank.clone()], &open]);
+            rest = &rest[blank.end..];
+        }
+        out.push_str(rest);
+        let end = out.len();
+        (out + &close, end)
     }
 }
 
@@ -172,6 +182,27 @@ impl<'a> Spot<'a> {
         };
         let caret = caret as usize;
         (spot.block_start() <= caret && caret <= spot.block_end()).then_some(spot)
+    }
+
+    /// What a line below the first text of the piece starts with. An item without text is as wide as its marker
+    /// and one space, but with text all spaces there count, up to four.
+    fn prefix_of_first(self) -> String {
+        let piece = self.piece();
+        let content = piece.content.start as usize;
+        let line = &self.text[line_start(self.text, content)..content];
+        let is_marker = piece.kind == PieceKind::Empty && !is_blank(line);
+        let columns = |end: usize| {
+            let mut walk = Walk::new(line);
+            walk.go_to(end);
+            walk.column()
+        };
+        let gap = columns(line.len()) - columns(line.trim_end().len());
+        let more = if is_marker && (1..=TAB).contains(&gap) {
+            gap - 1
+        } else {
+            0
+        };
+        piece.prefix(self.text) + &" ".repeat(more)
     }
 
     fn piece(&self) -> &'a Piece {
@@ -201,7 +232,7 @@ fn insert_text(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option
     let piece = at.piece();
     let has_break = new.contains(['\r', '\n']);
     if let Some(above) = kept.above.as_ref().filter(|_| range.is_empty()) {
-        return insert_above(above, at.ending, &piece.prefix(at.text), new, kept);
+        return insert_above(above, at.ending, &at.prefix_of_first(), new, kept);
     }
     if !is_in_words(piece, range) {
         return Some(insert_plain(at, range, new, kept));
@@ -413,14 +444,9 @@ pub fn insert_on_row(
     }
     let new = with_prefix(new, ending, prefix);
     let formats = kept.formats.unwrap_or_default();
-    start.push_str(&formats.wrap(&new));
-    let marks: usize = formats
-        .marks()
-        .iter()
-        .flatten()
-        .map(|mark| mark.len())
-        .sum();
-    let caret = caret + (start.len() - marks) as u32;
+    let (written, end) = formats.wrap(&new);
+    let caret = caret + (start.len() + end) as u32;
+    start.push_str(&written);
     if is_row && !is_blank(below) {
         start.push_str(ending.as_str());
         start.push_str(prefix.trim_end());
@@ -462,7 +488,7 @@ fn insert_plain(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Edite
         [at.missing_prefix(start), space.unwrap_or_default().into()].concat()
     };
     let new = if new.contains(['\r', '\n']) {
-        with_prefix(new, at.ending, &at.piece().prefix(at.text))
+        with_prefix(new, at.ending, &at.prefix_of_first())
     } else {
         new.to_owned()
     };
@@ -492,10 +518,9 @@ fn insert_above(
     }
     let formats = kept.formats.unwrap_or_default();
     let new = with_prefix(new, ending, prefix);
-    let written = formats.wrap(&new);
-    let marks = (written.len() - new.len()) / 2;
+    let (written, end) = formats.wrap(&new);
     Some(Edited {
-        caret: above.at + (marks + new.len()) as u32,
+        caret: above.at + end as u32,
         ..edited(
             ByteRange::new(above.at, above.at),
             written + &above.end,
@@ -520,10 +545,9 @@ fn insert_first(at: Spot<'_>, caret: u32, new: &str, kept: &Kept) -> Option<Edit
         return Some(edited);
     }
     let formats = kept.formats.unwrap_or_default();
-    let written = formats.wrap(new);
-    let marks = (written.len() - new.len()) / 2;
+    let (written, end) = formats.wrap(new);
     Some(Edited {
-        caret: caret + (marks + new.len()) as u32,
+        caret: caret + end as u32,
         ..edited(range, written + &at.line_before_text(), typed(formats))
     })
 }
