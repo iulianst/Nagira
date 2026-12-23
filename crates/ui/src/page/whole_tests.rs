@@ -58,7 +58,7 @@ fn act() -> impl Strategy<Value = Act> {
 }
 
 /// Checks that the page is what it would be if it was made again from the document.
-fn check(rt: &Runtime<State>) -> Result<(), TestCaseError> {
+pub(super) fn check(rt: &Runtime<State>) -> Result<(), TestCaseError> {
     let (page, text) = (page(rt), text(rt));
     let active = &page.active;
     prop_assert!(text.is_char_boundary(page.caret() as usize));
@@ -204,7 +204,7 @@ fn place(rt: &Runtime<State>) -> (String, u32, Where) {
     (text(rt).to_owned(), page.caret(), page.active.place)
 }
 
-fn steps(rt: &Runtime<State>, way: Way) -> usize {
+pub(super) fn steps(rt: &Runtime<State>, way: Way) -> usize {
     let doc = rt.state.doc.as_ref().expect("the document");
     doc.steps(way).len()
 }

@@ -350,7 +350,7 @@ fn text_set_by_an_assistive_tool_is_one_change() {
 }
 
 /// Two files in a folder of their own, the first with these bytes.
-fn files(name: &str, bytes: &[u8]) -> (PathBuf, PathBuf) {
+pub(in crate::page) fn files(name: &str, bytes: &[u8]) -> (PathBuf, PathBuf) {
     let dir = std::env::temp_dir().join(format!("nagira-page-{}-{name}", std::process::id()));
     fs::create_dir_all(&dir).expect("a folder");
     let (a, b) = (dir.join("a.md"), dir.join("b.md"));
@@ -363,7 +363,7 @@ fn files(name: &str, bytes: &[u8]) -> (PathBuf, PathBuf) {
 }
 
 /// `file` in Edit mode, with the work of the file worker held back.
-fn editing(file: &Path) -> Runtime<State> {
+pub(in crate::page) fn editing(file: &Path) -> Runtime<State> {
     let mut s = startup(Some(file), None, None);
     s.mode = Mode::Edit;
     s.open_page();
@@ -380,7 +380,7 @@ fn run_jobs(rt: &mut Runtime<State>) {
     }
 }
 
-fn save(rt: &mut Runtime<State>) {
+pub(in crate::page) fn save(rt: &mut Runtime<State>) {
     rt.key(primary('s'));
     rt.update(edits::save);
     settle(rt);
