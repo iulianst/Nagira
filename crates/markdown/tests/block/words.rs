@@ -264,6 +264,12 @@ fn an_empty_row_gets_the_marker() {
 }
 
 #[test]
+fn text_that_looks_like_a_marker_becomes_one() {
+    makes(Paragraph, "- [ ]\n  123. «a»\n", "123. «a»\n");
+    makes(Paragraph, "# 1. «a»\n", "1. «a»\n");
+}
+
+#[test]
 fn nested_items_lose_their_markers_together() {
     makes(Paragraph, "-\n  123. [ ] «é b»\n", "-\n  «é b»\n");
     makes(Paragraph, "- «a\n  1. é\tb»\n", "«a\n\né\tb»\n");

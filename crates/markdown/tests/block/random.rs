@@ -30,8 +30,9 @@ fn kept(text: &str, to: BlockType) -> String {
 fn blocks(text: &str, split: &Split) -> Vec<(ByteRange, PieceKind, String)> {
     let look = |piece: &Piece| (piece.range, piece.kind, words(&shown(text, split, piece)));
     let blocks = split.pieces.iter().map(look);
+    // Text that is only a box can become one.
     blocks
-        .filter(|(_, kind, words)| *kind != PieceKind::Empty && !words.is_empty())
+        .filter(|(_, _, words)| !kept(words, Paragraph).is_empty())
         .collect()
 }
 
@@ -85,9 +86,11 @@ fn problem(to: BlockType, text: &str, split: &Split, range: ByteRange) -> Option
         if !after.is_char_boundary(is as usize) || is_inside_crlf(&after, is as usize) {
             return problem("an end is inside a character");
         }
-        // The `x` of a box shows as text in a heading.
-        let words =
-            |text, split, end| letters(text, split, ByteRange::new(0, end)).replace('x', "");
+        // Text that looks like a marker can become one, and a box shows as text in a heading.
+        let words = |text, split, end| {
+            let letters = letters(text, split, ByteRange::new(0, end));
+            kept(&letters, Paragraph)
+        };
         if words(text, split, was) != words(&after, &pieces, is) {
             return problem("an end is elsewhere");
         }
