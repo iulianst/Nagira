@@ -107,7 +107,8 @@ A build for the person to try comes here.
 
 ## Task 8: input methods
 
-The deletion keeps the `TextEdit` with its composition.
+The deletion makes a new `TextEdit`, which gets the text composed so far again. The input method goes on without
+knowing. The history gets the deletion with the composed text, however long the composition takes.
 
 Tests: the first letter shows; from both ends; a save, a mode change, undo and a cancel during it; one step.
 

@@ -363,6 +363,7 @@ fn active_el(page: &Page, style: TextStyle, look: &Look) -> El {
         .text_highlights(selected.map(|range| highlight(range, look)))
         .key(field_key(id))
         .on_edit_opt(edit_access_opt(move |s: &mut State| {
+            s.on_page(Page::follow_composition);
             s.page.as_mut().and_then(|page| page.edit_mut(id))
         }))
 }

@@ -1,6 +1,7 @@
 //! The page of Edit mode: the shown document cut into pieces, each drawn as a field, and the caret.
 //! Only the piece with the caret is writable. The text itself is the document's.
 
+mod composed;
 pub(crate) mod draw;
 mod held;
 mod input;
@@ -46,6 +47,9 @@ pub(crate) struct Page {
     row: Option<NewRow>,
     /// What is selected, if it is not all in the field with the caret.
     selected: Option<Selected>,
+    /// Where the caret was before a composition deleted what was selected. The history does not have the
+    /// deletion yet.
+    before_composing: Option<Stop>,
     mouse: Mouse,
     /// Where across the page Up and Down go, in points, while one follows the other.
     column: Option<f32>,
@@ -127,6 +131,7 @@ impl Page {
             left: Left::default(),
             row: None,
             selected: None,
+            before_composing: None,
             mouse: Mouse::default(),
             column: None,
             revision: 0,
@@ -550,3 +555,4 @@ mod undo_tests;
 
 #[cfg(test)]
 mod extend_tests;
+use crate::document::undo::Stop;

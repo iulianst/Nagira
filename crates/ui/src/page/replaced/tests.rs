@@ -1,7 +1,8 @@
 use nagira_core::history::StepKind;
 use rune::clipboard::MemoryClipboard;
-use rune::{Ime, Key, Mods, Runtime};
+use rune::{Key, Mods, Runtime};
 
+use super::super::Selected;
 use super::super::keys::tests::{press, press_with, shift};
 use super::super::mouse::tests::selected;
 use super::super::tests::{assert_focused, open, open_at, page, shown, text};
@@ -11,7 +12,7 @@ use crate::tests::helpers::{primary, settle};
 use crate::{State, show_mode};
 
 /// The page of `text`, with what is from `[` to `|` selected, and a clipboard.
-fn open_selected(text: &str) -> (Runtime<State>, MemoryClipboard) {
+pub(in crate::page) fn open_selected(text: &str) -> (Runtime<State>, MemoryClipboard) {
     let mut rt = open(&text.replacen('[', "", 1));
     let board = rune::clipboard::memory();
     rt.use_clipboard(&board);
@@ -20,7 +21,7 @@ fn open_selected(text: &str) -> (Runtime<State>, MemoryClipboard) {
     rt.update(move |s: &mut State, _| {
         let page = s.page.as_mut().expect("the page");
         let caret = page.caret();
-        page.select(super::super::Selected { anchor, caret });
+        page.select(Selected { anchor, caret });
     });
     settle(&mut rt);
     (rt, board)
@@ -31,7 +32,7 @@ fn hit(rt: &mut Runtime<State>, shortcut: char) {
     settle(rt);
 }
 
-fn steps(rt: &Runtime<State>) -> Vec<StepKind> {
+pub(in crate::page) fn steps(rt: &Runtime<State>) -> Vec<StepKind> {
     let doc = rt.state.doc.as_ref().expect("the document");
     doc.steps(Way::Undo)
 }
@@ -131,7 +132,7 @@ fn text_typed_where_nothing_can_be_deleted_is_written() {
     // From inside the table to the blank lines below it.
     rt.update(|s: &mut State, _| {
         let page = s.page.as_mut().expect("the page");
-        page.select(super::super::Selected {
+        page.select(Selected {
             anchor: 8,
             caret: 24,
         });
@@ -148,18 +149,6 @@ fn letters_typed_over_a_selection_are_one_step() {
     }
     assert_eq!(shown(&rt), "oxyz|o\n");
     assert_eq!(steps(&rt), [StepKind::Typing]);
-}
-
-#[test]
-fn composed_text_replaces_what_is_selected() {
-    let act = |rt: &mut Runtime<State>| {
-        rt.ime(Ime::Preedit("に".into(), Some((3, 3)), Vec::new()));
-        settle(rt);
-        rt.ime(Ime::Commit("日".into()));
-        settle(rt);
-    };
-    check("o[ne\n\ntw|o\n", act, StepKind::Typing, "o日|o\n");
-    check("o|ne\n\ntw[o\n", act, StepKind::Typing, "o日|o\n");
 }
 
 #[test]

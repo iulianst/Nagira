@@ -29,7 +29,7 @@ pub(crate) struct Held {
 
 impl Page {
     /// Where the caret is, as it was before an edit that is not taken into the document yet.
-    fn stop(&self) -> Stop {
+    pub(super) fn stop(&self) -> Stop {
         let active = &self.active;
         let caret = active.caret as usize;
         let anchor = if active.from == active.placed {
@@ -72,7 +72,8 @@ impl Page {
         if self.has_moved {
             doc.end_run();
         }
-        let before = self.stop();
+        let before = self.before_composing.take();
+        let before = before.unwrap_or_else(|| self.stop());
         let made = edit(self, doc);
         doc.record_between(kind, before, self.stop());
         self.has_moved = false;
