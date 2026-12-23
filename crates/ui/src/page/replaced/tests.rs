@@ -5,7 +5,7 @@ use rune::{Key, Mods, Runtime};
 use super::super::Selected;
 use super::super::keys::tests::{press, press_with, shift};
 use super::super::mouse::tests::selected;
-use super::super::tests::{assert_focused, open, open_at, page, shown, text};
+use super::super::tests::{assert_focused, open, open_at, page, put_caret, shown, text};
 use crate::document::undo::Way;
 use crate::mode::Mode;
 use crate::tests::helpers::{primary, settle};
@@ -142,7 +142,7 @@ fn text_typed_where_nothing_can_be_deleted_is_written() {
         });
     });
     press(&mut rt, Key::Text("x".into()));
-    assert_eq!(text(&rt), source.replace("two", "twox"));
+    assert_eq!(text(&rt), source.replace("| b |\n\n", "| b |\n\nx\n\n"));
 }
 
 #[test]
@@ -246,6 +246,15 @@ fn a_selection_from_above_the_blank_line_of_tab_keeps_its_start() {
     assert_eq!(selected(&rt), "- a[\n\n  - \n  - b|\n");
     press_with(&mut rt, Key::Tab, shift());
     assert_eq!(selected(&rt), "- a[\n- \n- b|\n");
+}
+
+#[test]
+fn a_letter_typed_over_an_empty_line_goes_there() {
+    let (mut rt, _board) = open_selected("[\n|***\na");
+    put_caret(&mut rt, 6);
+    select(&mut rt, 0, 1);
+    press(&mut rt, Key::Text("x".into()));
+    assert_eq!(text(&rt), "x\n\n***\na");
 }
 
 #[test]

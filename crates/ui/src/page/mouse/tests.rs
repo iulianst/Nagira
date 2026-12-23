@@ -227,6 +227,17 @@ fn a_drag_from_an_open_row_closes_it() {
 }
 
 #[test]
+fn a_drag_in_the_space_below_the_last_block_puts_the_caret_there() {
+    for (source, after) in [("# one\n", "# onex|\n"), ("a\n\n---\n", "a\n\n---\n\nx|\n")] {
+        let mut rt = open_at(source, 0);
+        drag(&mut rt, (400.0, 700.0), (400.0, 800.0));
+        assert_eq!(page(&rt).selected, None, "{source:?}");
+        press(&mut rt, Key::Text("x".into()));
+        assert_eq!(shown(&rt), after, "{source:?}");
+    }
+}
+
+#[test]
 fn an_edit_and_a_caret_move_end_the_selection() {
     let mut rt = open("|one\n\ntwo\n");
     let (start, end) = (at(&rt, 0, 0.0), at(&rt, 1, FAR));

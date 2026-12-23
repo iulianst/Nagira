@@ -66,6 +66,10 @@ impl Page {
             inside.rfind(has_field)
         };
         let Some(piece) = piece else {
+            // Nothing is selected in the space below the last block, or at one without text.
+            if range.is_empty() {
+                self.set_caret(text, selected.caret);
+            }
             return;
         };
         let content = self.split.pieces[piece].content;
