@@ -39,6 +39,10 @@ pub(crate) fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Goes one step in the history. In a row that is not written yet, an undo only closes it.
 pub(crate) fn go(s: &mut State, tx: &mut Tx, way: Way) {
+    // Text being composed is a step of its own, which this one takes back.
+    if let Some(doc) = s.doc.as_mut() {
+        doc.end_run();
+    }
     s.when_written(tx, move |s, tx| {
         let is_closed = way == Way::Undo
             && s.on_page(|page, doc| page.close_row(doc.text()))
@@ -74,3 +78,6 @@ fn show_caret(s: &mut State, tx: &mut Tx) {
         tx.focus(source::EDITOR_KEY, false);
     }
 }
+
+#[cfg(test)]
+mod tests;

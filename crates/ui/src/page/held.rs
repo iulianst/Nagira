@@ -48,7 +48,7 @@ impl Page {
     }
 
     /// Makes an edit, and records what it changed as one step.
-    pub(super) fn recorded<T>(
+    pub(crate) fn recorded<T>(
         &mut self,
         doc: &mut Document,
         kind: StepKind,

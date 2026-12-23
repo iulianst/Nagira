@@ -16,7 +16,7 @@ use rune::a11y::{Action, ActionData};
 use rune::{Ime, Key, KeyEvent, Mods, PopupEntry, Runtime};
 
 /// A Markdown file with `bytes` in a folder unique to `name`.
-fn scratch_file(name: &str, bytes: &[u8]) -> PathBuf {
+pub(crate) fn scratch_file(name: &str, bytes: &[u8]) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("nagira-edit-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch folder");
@@ -26,7 +26,7 @@ fn scratch_file(name: &str, bytes: &[u8]) -> PathBuf {
 }
 
 /// The primary-modifier chord `key` with Shift held, such as Ctrl+Shift+2.
-fn primary_shift(key: char) -> KeyEvent {
+pub(crate) fn primary_shift(key: char) -> KeyEvent {
     let mut ev = primary(key);
     ev.mods.shift = true;
     ev
@@ -34,15 +34,21 @@ fn primary_shift(key: char) -> KeyEvent {
 
 /// Presses a shortcut the way the app's key handler sees it: a key no focused element took. The
 /// headless runtime has no app key handler, so the handler runs directly with the runtime's `Tx`.
-fn press(rt: &mut Runtime<State>, ev: KeyEvent) {
+pub(crate) fn press(rt: &mut Runtime<State>, ev: KeyEvent) {
     rt.update(move |s, tx| {
         key(s, &ev, tx);
     });
     rt.frame(0.0);
 }
 
+/// Presses a key in the editor, which handles it in the next frame.
+pub(crate) fn hit(rt: &mut Runtime<State>, ev: KeyEvent) {
+    rt.key(ev);
+    rt.frame(0.0);
+}
+
 /// A key that types `text`.
-fn typed(text: &str) -> KeyEvent {
+pub(crate) fn typed(text: &str) -> KeyEvent {
     KeyEvent {
         key: Key::Text(text.into()),
         mods: Mods::default(),
@@ -50,7 +56,7 @@ fn typed(text: &str) -> KeyEvent {
 }
 
 /// The Enter key.
-fn enter() -> KeyEvent {
+pub(crate) fn enter() -> KeyEvent {
     KeyEvent {
         key: Key::Enter,
         mods: Mods::default(),
@@ -58,7 +64,7 @@ fn enter() -> KeyEvent {
 }
 
 /// A runtime showing `path` in Source Edit, with the editor focused and the caret at `caret`.
-fn editing(path: &Path, caret: Option<usize>) -> Runtime<State> {
+pub(crate) fn editing(path: &Path, caret: Option<usize>) -> Runtime<State> {
     let mut rt = Runtime::new(opened(path), view, (900.0, 700.0), env());
     rt.frame(0.0);
     press(&mut rt, primary_shift('2'));
@@ -69,7 +75,7 @@ fn editing(path: &Path, caret: Option<usize>) -> Runtime<State> {
     rt
 }
 
-fn doc(rt: &Runtime<State>) -> &Document {
+pub(crate) fn doc(rt: &Runtime<State>) -> &Document {
     rt.state.doc.as_ref().expect("a document is shown")
 }
 
@@ -77,7 +83,7 @@ fn doc_mut(rt: &mut Runtime<State>) -> &mut Document {
     rt.state.doc.as_mut().expect("a document is shown")
 }
 
-fn text_of(rt: &Runtime<State>) -> String {
+pub(crate) fn text_of(rt: &Runtime<State>) -> String {
     doc(rt).text().to_owned()
 }
 
@@ -350,7 +356,7 @@ fn the_echo_of_a_save_changes_nothing() {
 }
 
 /// Where the editor's text lies, as `[x, y, width, height]`.
-fn editor_rect(rt: &Runtime<State>) -> [f32; 4] {
+pub(crate) fn editor_rect(rt: &Runtime<State>) -> [f32; 4] {
     rt.elements()
         .iter()
         .find(|e| e.key.as_deref() == Some(source::EDITOR_KEY))
@@ -569,14 +575,14 @@ fn a_saved_path_spelled_another_way_is_the_same_file() {
 }
 
 /// Edits the document's text as an assistive tool does.
-fn assist(rt: &mut Runtime<State>, action: Action, text: &str) {
+pub(crate) fn assist(rt: &mut Runtime<State>, action: Action, text: &str) {
     let data = Some(ActionData::Value(text.into()));
     assert!(rt.accessibility_action(source::EDITOR_KEY, action, data));
     rt.frame(0.0);
 }
 
 /// Saves with Ctrl+S.
-fn save(rt: &mut Runtime<State>) {
+pub(crate) fn save(rt: &mut Runtime<State>) {
     press(rt, primary('s'));
     rt.frame(0.0);
 }
@@ -603,144 +609,6 @@ fn undo_after_a_save_gives_back_the_files_own_line_ending() {
     rt.frame(0.0);
     save(&mut rt);
     assert_eq!(fs::read(&path).expect("reads"), original);
-}
-
-fn key_of(key: Key) -> KeyEvent {
-    let mods = Mods::default();
-    KeyEvent { key, mods }
-}
-
-/// Presses a key in the editor, which handles it in the next frame.
-fn hit(rt: &mut Runtime<State>, ev: KeyEvent) {
-    rt.key(ev);
-    rt.frame(0.0);
-}
-
-fn steps(rt: &Runtime<State>) -> Vec<StepKind> {
-    doc(rt).steps(Way::Undo)
-}
-
-#[test]
-fn each_edit_in_source_edit_is_one_step() {
-    use StepKind::{Deletion, LineBreak, Other, Paste, Typing};
-    let original = "one\r\ntwo\nthree\r";
-    let path = scratch_file("steps", original.as_bytes());
-    let mut rt = editing(&path, Some(3));
-    let mut expected = Vec::new();
-    let mut texts = vec![original.to_owned()];
-    let mut done = |rt: &mut Runtime<State>, kind| {
-        rt.frame(0.0);
-        expected.insert(0, kind);
-        assert_eq!(steps(rt), expected);
-        texts.push(text_of(rt));
-    };
-    hit(&mut rt, typed("x"));
-    hit(&mut rt, typed("y"));
-    done(&mut rt, Typing);
-    hit(&mut rt, enter());
-    done(&mut rt, LineBreak);
-    rt.paste("p\nq");
-    done(&mut rt, Paste);
-    press(&mut rt, key_of(Key::Tab));
-    done(&mut rt, Typing);
-    hit(&mut rt, key_of(Key::Backspace));
-    hit(&mut rt, key_of(Key::Backspace));
-    done(&mut rt, Deletion);
-    hit(&mut rt, key_of(Key::Left));
-    hit(&mut rt, key_of(Key::Right));
-    hit(&mut rt, key_of(Key::Delete));
-    done(&mut rt, Deletion);
-    rt.ime(Ime::Commit("日本".into()));
-    done(&mut rt, Typing);
-    assist(&mut rt, Action::ReplaceSelectedText, "z\nz");
-    done(&mut rt, Other);
-    for text in texts.iter().rev().skip(1) {
-        hit(&mut rt, primary('z'));
-        assert_eq!(&text_of(&rt), text);
-    }
-    for (index, text) in texts.iter().enumerate().skip(1) {
-        hit(
-            &mut rt,
-            if index % 2 == 0 {
-                primary('y')
-            } else {
-                primary_shift('z')
-            },
-        );
-        assert_eq!(&text_of(&rt), text);
-    }
-}
-
-#[test]
-fn a_caret_moved_with_the_keys_or_the_mouse_starts_a_new_step() {
-    let path = scratch_file("steps-caret", b"one two");
-    let mut rt = editing(&path, Some(7));
-    hit(&mut rt, typed("x"));
-    hit(&mut rt, key_of(Key::Left));
-    hit(&mut rt, typed("y"));
-    assert_eq!(steps(&rt).len(), 2);
-    let [x, y, ..] = editor_rect(&rt);
-    rt.pointer_down(x + 1.0, y + 5.0);
-    rt.pointer_up(x + 1.0, y + 5.0);
-    rt.frame(0.0);
-    hit(&mut rt, typed("z"));
-    assert_eq!(text_of(&rt), "zone twoyx");
-    assert_eq!(steps(&rt).len(), 3);
-    hit(&mut rt, primary('z'));
-    assert_eq!(doc(&rt).edit.range(), (0, 0));
-    hit(&mut rt, primary('z'));
-    assert_eq!(doc(&rt).edit.range(), (7, 7));
-}
-
-#[test]
-fn an_undo_shows_where_the_text_changed() {
-    let text = "line\r\n".repeat(400);
-    let path = scratch_file("undo-scroll", text.as_bytes());
-    let mut rt = editing(&path, Some(4));
-    hit(&mut rt, typed("x"));
-    let mods = primary('z').mods;
-    hit(
-        &mut rt,
-        KeyEvent {
-            key: Key::End,
-            mods,
-        },
-    );
-    settle(&mut rt);
-    let far = rt.state.scroll_y;
-    assert!(far > 1_000.0, "at the end: {far}");
-    hit(&mut rt, primary('z'));
-    settle(&mut rt);
-    assert_eq!(text_of(&rt), text);
-    assert!(rt.state.scroll_y < 100.0, "{}", rt.state.scroll_y);
-}
-
-#[test]
-fn read_mode_undoes_nothing() {
-    let path = scratch_file("undo-read", b"a");
-    let mut rt = editing(&path, Some(1));
-    hit(&mut rt, typed("b"));
-    press(&mut rt, primary_shift('1'));
-    press(&mut rt, primary('z'));
-    assert_eq!(text_of(&rt), "ab");
-    press(&mut rt, primary_shift('2'));
-    settle(&mut rt);
-    hit(&mut rt, primary('z'));
-    assert_eq!(text_of(&rt), "a");
-}
-
-#[test]
-fn undo_works_while_a_button_has_the_focus() {
-    let path = scratch_file("undo-button-focus", b"a");
-    let mut rt = editing(&path, Some(1));
-    hit(&mut rt, typed("b"));
-    rt.update(|_, tx| tx.focus("mode-button", false));
-    settle(&mut rt);
-    press(&mut rt, primary('z'));
-    assert_eq!(text_of(&rt), "a");
-    settle(&mut rt);
-    hit(&mut rt, typed("c"));
-    assert_eq!(text_of(&rt), "ac", "the text has the focus again");
 }
 
 #[test]

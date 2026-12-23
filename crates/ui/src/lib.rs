@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 mod changes;
+mod composing;
 mod dialog;
 mod document;
 mod edits;
@@ -99,8 +100,8 @@ pub struct State {
     mode: Mode,
     /// The page of Edit mode, while the document is shown in it.
     page: Option<Page>,
-    /// What waits until the text being composed in the page is written.
-    waiting: page::Waiting,
+    /// What waits until the text being composed is written.
+    waiting: composing::Waiting,
     /// The open files, in list order. The panel lists them; the shown document is `files[active]`.
     files: Vec<Listed>,
     /// The index into `files` of the document being shown, or `None` when nothing is open.
@@ -167,7 +168,7 @@ impl Default for State {
             doc: None,
             mode: Mode::default(),
             page: None,
-            waiting: page::Waiting::default(),
+            waiting: composing::Waiting::default(),
             files: Vec::new(),
             active: None,
             panel_open: true,

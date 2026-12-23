@@ -1,7 +1,5 @@
 //! Text typed, pasted, composed and deleted in the field with the caret.
 
-use std::fmt;
-
 use nagira_core::history::StepKind;
 use nagira_core::newline::{LineEnding, normalize};
 use nagira_core::{ByteRange, Replacement};
@@ -11,45 +9,12 @@ use rune::{ClipboardContent, El, Key, KeyEvent, Mods, Tx};
 use super::keys::page_key;
 use super::reading::{edit_of, whole_units};
 use super::{Active, Page, Where};
+use crate::composing::focus_changed;
 use crate::document::Document;
 use crate::source::step_of;
 use crate::{State, undo};
 
-/// What waits until the text being composed is written.
-#[derive(Default)]
-pub(crate) struct Waiting(Vec<Action>);
-
-type Action = Box<dyn FnOnce(&mut State, &mut Tx) + Send>;
-
-impl fmt::Debug for Waiting {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("Waiting").field(&self.0.len()).finish()
-    }
-}
-
 impl State {
-    /// Whether an input method has text in the page that is not written yet.
-    pub(crate) fn is_composing(&self) -> bool {
-        self.page
-            .as_ref()
-            .is_some_and(|page| page.active.edit.is_composing())
-    }
-
-    /// Does `then` once the text being composed is written, or now if there is none. Only a field that
-    /// loses the focus writes it and resets the system's input method too.
-    pub(crate) fn when_written(
-        &mut self,
-        tx: &mut Tx,
-        then: impl FnOnce(&mut State, &mut Tx) + Send + 'static,
-    ) {
-        if self.is_composing() {
-            self.waiting.0.push(Box::new(then));
-            tx.blur();
-        } else {
-            then(self, tx);
-        }
-    }
-
     /// Changes the page and the document together, if both are there.
     pub(crate) fn on_page<T>(
         &mut self,
@@ -100,23 +65,14 @@ fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bool {
     written.is_some()
 }
 
-/// Goes on with what waited for the field to write its text, and gives the focus back.
-fn focus_changed(s: &mut State, has_focus: bool, tx: &mut Tx) {
-    if has_focus || s.waiting.0.is_empty() {
-        return;
-    }
-    s.on_page(|page, doc| page.recorded(doc, StepKind::Typing, Page::take_edit));
-    if let Some(page) = &mut s.page {
-        page.take_focus();
-    }
-    for action in std::mem::take(&mut s.waiting.0) {
-        action(s, tx);
-    }
-}
-
 impl Page {
+    /// Whether an input method has text in the field that is not written yet.
+    pub(crate) fn is_composing(&self) -> bool {
+        self.active.edit.is_composing()
+    }
+
     /// Takes what was edited in the field into the document. Text being composed is not edited yet.
-    fn take_edit(&mut self, doc: &mut Document) {
+    pub(crate) fn take_edit(&mut self, doc: &mut Document) {
         let active = &self.active;
         let edit = &active.edit;
         if edit.is_composing() || edit.text == active.field.text {

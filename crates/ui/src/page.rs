@@ -21,7 +21,6 @@ use row::NewRow;
 use rune::TextEdit;
 
 pub(crate) use held::Held;
-pub(crate) use input::Waiting;
 
 /// The pieces of the shown document, and where the caret is.
 #[derive(Clone, Debug)]
@@ -518,7 +517,7 @@ fn edit_of(field: &Field) -> TextEdit {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 mod whole_tests;
