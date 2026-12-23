@@ -3,6 +3,8 @@
 //! its own line, so the desktop example and the Android build (logcat, tag `Rune`) show the same numbers.
 //! The method is in `docs/performance.md`.
 
+mod selection;
+
 use std::fmt::Display;
 use std::time::{Duration, Instant};
 
@@ -83,6 +85,7 @@ pub fn run_edit<E: Display>(label: &str, load: impl FnOnce() -> Result<State, E>
     let letters: Vec<_> = (0..TYPED_LETTERS).map(|_| typed(&mut rt, "a")).collect();
     report("a letter in the middle", &letters);
     undo_steps(&mut rt, end / 2);
+    selection::run(&mut rt, end / 2);
     put_caret(&mut rt, 0);
     for key in [Key::End, Key::Enter] {
         press(&mut rt, key);
@@ -141,14 +144,18 @@ fn type_steps(rt: &mut Runtime<State>, count: usize) {
 
 /// The time from the undo keys to the frame that shows what they did.
 fn undo(rt: &mut Runtime<State>) -> Duration {
+    press_with(rt, Key::Text("z".to_owned()), shortcut())
+}
+
+/// The keys held for a shortcut of the system.
+fn shortcut() -> Mods {
     let is_mac = cfg!(target_os = "macos");
-    let mods = Mods {
+    Mods {
         cmd: true,
         ctrl: !is_mac,
         logo: is_mac,
         ..Mods::default()
-    };
-    press_with(rt, Key::Text("z".to_owned()), mods)
+    }
 }
 
 fn env() -> Env {
@@ -182,8 +189,15 @@ fn press(rt: &mut Runtime<State>, key: Key) -> Duration {
 }
 
 fn press_with(rt: &mut Runtime<State>, key: Key, mods: Mods) -> Duration {
+    elapsed(rt, |rt| {
+        rt.key(KeyEvent { key, mods });
+    })
+}
+
+/// The time of `act` and the frame that shows what it did.
+fn elapsed(rt: &mut Runtime<State>, act: impl FnOnce(&mut Runtime<State>)) -> Duration {
     let started = Instant::now();
-    rt.key(KeyEvent { key, mods });
+    act(rt);
     rt.frame(FRAME_SECONDS);
     started.elapsed()
 }
