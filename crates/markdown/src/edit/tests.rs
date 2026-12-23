@@ -362,6 +362,14 @@ fn pasted_paragraphs_stay_in_an_item_with_a_wide_marker() {
     check("> 1.  |", paste, "> 1.  x\n>\n>     y|");
 }
 
+#[test]
+fn a_pasted_line_break_does_not_join_the_one_below() {
+    let mut page = Page::new("ab|\n\nc");
+    page.ending = LineEnding::Cr;
+    assert!(page.put("x\n"));
+    assert_eq!(page.shown(), "abx\r\n|\n\nc");
+}
+
 fn on_row(before: &str, new: &str, kept: &Kept, after: &str) {
     let write = |page: &mut Page| {
         page.kept = kept.clone();

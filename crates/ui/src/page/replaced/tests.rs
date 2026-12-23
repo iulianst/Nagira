@@ -265,6 +265,13 @@ fn a_letter_typed_over_a_rule_does_not_join_the_text_below() {
 }
 
 #[test]
+fn a_letter_typed_over_a_rule_between_two_kinds_of_line_breaks_stays() {
+    let (mut rt, _board) = open_selected("a\r\r[***|\n\nb");
+    press(&mut rt, Key::Text("x".into()));
+    assert!(text(&rt).contains('x'), "{:?}", text(&rt));
+}
+
+#[test]
 fn everything_can_be_selected_and_deleted_out_of_view() {
     let source = "- some words\n".repeat(400);
     let mut rt = open(&format!("|{source}"));

@@ -20,6 +20,7 @@ mod shown;
 use std::ops::Range;
 
 use nagira_core::newline::LineEnding;
+use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{ByteRange, Replacement};
 
 use crate::indent::{TAB, Walk};
@@ -570,7 +571,7 @@ fn edited(range: ByteRange, text: String, kept: Kept) -> Edited {
 }
 
 /// The change from `old`, which starts at byte `start` of the document, to `new`: from the first
-/// character that differs to the last. The caret is at `caret` in `new`.
+/// character that differs to the last. The caret is at `caret` in `new`, or after the line break there.
 fn changed(old: &str, start: usize, new: &str, caret: usize) -> Edited {
     let same = |a: &str, b: &str| -> usize {
         let pairs = a.chars().zip(b.chars()).take_while(|(a, b)| a == b);
@@ -590,6 +591,7 @@ fn changed(old: &str, start: usize, new: &str, caret: usize) -> Edited {
         after -= 1;
     }
     let range = ByteRange::new((start + before) as u32, (start + old.len() - after) as u32);
+    let caret = caret + usize::from(is_inside_crlf(new, caret));
     Edited {
         caret: (start + caret) as u32,
         ..edited(
@@ -614,6 +616,14 @@ fn with_prefix(text: &str, ending: LineEnding, prefix: &str) -> String {
         out.push_str(line);
     }
     out
+}
+
+/// Adds `part` to `text`. Two line breaks that meet stay two, as in `Replacement::apart`.
+fn push_apart(text: &mut String, part: &str) {
+    if text.ends_with('\r') && part.starts_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(part);
 }
 
 /// Whether `line` has only spaces and quote markers.

@@ -1,8 +1,8 @@
 //! The blocks below the last one, once they are below the first.
 
-use super::super::Spot;
 use super::super::between::{fence, shared_with};
 use super::super::levels::{Relevel, starts};
+use super::super::{Spot, push_apart};
 use super::{Cut, line_between, shared_between};
 use crate::pieces::{Level, Piece, PieceKind};
 
@@ -36,7 +36,7 @@ impl Cut<'_> {
                     moved.shared,
                     is_item,
                 );
-                out.push_str(&blank);
+                push_apart(&mut out, &blank);
             }
             if !is_moved {
                 break;

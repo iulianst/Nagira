@@ -2,10 +2,12 @@
 
 use std::ops::Range;
 
+use nagira_core::replacement::is_inside_crlf;
+
 use super::{Paragraph, Wanted};
-use crate::edit::is_blank;
 use crate::edit::marks::{Link, with_less_format, write};
 use crate::edit::shown::read;
+use crate::edit::{is_blank, push_apart};
 use crate::pieces::{Piece, PieceKind, line_end, split, trim_break};
 
 /// How well a way of writing an edit shows what is wanted.
@@ -157,16 +159,18 @@ impl Paragraph<'_> {
         let end = self.source.len();
         for cut in cuts.into_iter().chain(std::iter::once(end..end)) {
             if put.is_none() && place <= cut.start {
-                source.push_str(&self.source[at..place.max(at)]);
+                push_apart(&mut source, &self.source[at..place.max(at)]);
                 put = Some(source.len());
                 source.push_str(text);
                 at = at.max(place);
             }
-            source.push_str(&self.source[at.min(cut.start)..cut.start]);
+            push_apart(&mut source, &self.source[at.min(cut.start)..cut.start]);
             at = at.max(cut.end);
         }
+        let caret = put.unwrap_or(source.len()) + caret;
+        let is_inside = is_inside_crlf(&source, caret);
         Written {
-            caret: put.unwrap_or(source.len()) + caret,
+            caret: caret + usize::from(is_inside),
             source,
         }
     }

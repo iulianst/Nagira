@@ -9,7 +9,7 @@ use super::between::{fence, first_of_block, shared_with};
 use super::join::text_start;
 use super::levels::runs_on;
 use super::paragraph::Paragraph;
-use super::{Edited, Kept, Spot, changed, delete, is_blank};
+use super::{Edited, Kept, Spot, changed, delete, is_blank, push_apart};
 use crate::indent::{CODE_INDENT, TAB, Walk};
 use crate::pieces::{
     Level, Piece, PieceKind, Place, Split, line_end, line_start, split as split_text, trim_break,
@@ -210,7 +210,7 @@ impl Cut<'_> {
             return if has_no_text {
                 self.keep_empty(&own)
             } else {
-                let edited = self.with_below(own.text.clone() + self.end_of_first(&own), own.caret);
+                let edited = self.with_below(self.with_end(own.text.clone(), &own), own.caret);
                 let kept = own.kept;
                 Edited { kept, ..edited }
             };
@@ -219,25 +219,23 @@ impl Cut<'_> {
             return self.keep_both(own, end);
         }
         let (text, caret) = own.join(first, last, end);
-        self.with_below(text + self.end_of_first(&own), caret)
+        self.with_below(self.with_end(text, &own), caret)
     }
 
     /// The first block keeps `own`, and the last one what it has after byte `end`.
     fn keep_both(&self, own: Own, end: usize) -> Edited {
         let (first, last) = (self.first, self.last);
         let (text, from) = (first.text, first.piece().range.start as usize);
-        let mut new = own.text.clone() + self.end_of_first(&own);
+        let mut new = self.with_end(own.text.clone(), &own);
         if self.is_open_above(last.piece) {
-            new.push_str(&closing_below(first));
+            push_apart(&mut new, &closing_below(first));
         }
         let gap = &text[first.block_end()..first.piece().range.end as usize];
-        new.push_str(if gap.is_empty() {
-            first.ending.as_str()
-        } else {
-            gap
-        });
+        let ending = first.ending.as_str();
+        push_apart(&mut new, if gap.is_empty() { ending } else { gap });
         let (block, _) = self.rest_of_last(first.piece + 1, end);
-        new.push_str(&self.line_before_last(first, first.piece + 1, &new, &block));
+        let blank = self.line_before_last(first, first.piece + 1, &new, &block);
+        push_apart(&mut new, &blank);
         new.push_str(&block);
         Edited {
             kept: own.kept,
@@ -260,11 +258,17 @@ impl Cut<'_> {
     fn with_below(&self, mut text: String, caret: usize) -> Edited {
         let from = self.first.piece().range.start as usize;
         if self.is_open_above(self.last.piece + 1) {
-            text.push_str(&closing_below(self.first));
+            push_apart(&mut text, &closing_below(self.first));
         }
         let (below, to) = self.below(&text);
-        text.push_str(&below);
+        push_apart(&mut text, &below);
         changed(&self.first.text[from..to], from, &text, caret)
+    }
+
+    /// `text`, which is that of the first block now, with what comes after it there.
+    fn with_end(&self, mut text: String, own: &Own) -> String {
+        push_apart(&mut text, self.end_of_first(own));
+        text
     }
 
     /// What the first block has after its text: the closing `#`s, the underline or the fence.
@@ -516,12 +520,13 @@ fn emptied(at: Spot<'_>, edited: &Edited, kept: &Kept) -> Option<Edited> {
     let spot = Spot::find(&text, at.ending, &split, edited.caret)?;
     let letter = ByteRange::new(edited.caret, edited.caret + 1);
     let last = delete(spot, letter, &Kept::default());
-    let after = last.made.apply(&text)?;
+    let (made, caret) = last.made.apart_at(&text, last.caret);
+    let after = made.apply(&text)?;
     Some(Edited {
         kept: Kept {
             formats: kept.formats,
             ..last.kept
         },
-        ..changed(at.text, 0, &after, last.caret as usize)
+        ..changed(at.text, 0, &after, caret as usize)
     })
 }

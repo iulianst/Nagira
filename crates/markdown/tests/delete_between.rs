@@ -159,6 +159,20 @@ fn the_caret_stays_on_its_line_of_open_code() {
 }
 
 #[test]
+fn a_lone_cr_and_an_lf_that_meet_stay_two_line_breaks() {
+    for (marked, after) in [
+        ("- ```\n  a«b\r\r\nc»\n", "- ```\n  a|\r\n\n"),
+        ("a«a\n\nb»c\n---\rd\n", "a|c\r\n\nd\n"),
+        ("> b\n> a«a\n\n- x»\r> c\n", "> b\n> a|\r\n\n> c\n"),
+        ("```\ra\r«\rb\n```\r\rc»\n", "```\ra\r\n|\n```\n"),
+        ("a\r\r«***»\n\nb", "a\r\r|\r\n\nb"),
+        ("```\na«b\n```\r---\nc»d\n", "```\na|\n```\rd\n"),
+    ] {
+        assert_eq!(deleted(marked), after, "from {marked:?}");
+    }
+}
+
+#[test]
 fn what_is_below_stays_what_it_is() {
     check(&[
         ("- a«x\n- b»y\n\n  c\n", "- a|y\n\n  c\n"),
