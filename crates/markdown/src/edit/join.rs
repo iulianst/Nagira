@@ -287,8 +287,10 @@ fn joined(at: Spot<'_>, text: &str, gap: Option<&Gap>) -> (String, usize) {
 
 /// Whether the last line of `text` would be the marker of an item or heading if a space came after it.
 fn is_marker_alone(text: &str) -> bool {
+    // A marker can be right after that of a quote.
+    let is_space = [' ', '\t', '>'];
     let line = text[line_start(text, text.len())..].trim_end_matches([' ', '\t']);
-    let word = line.rsplit([' ', '\t']).next().unwrap_or(line);
+    let word = line.rsplit(is_space).next().unwrap_or(line);
     let is_number = |word: &str| {
         let number = word.strip_suffix(['.', ')']);
         number.is_some_and(|number| {
@@ -299,8 +301,8 @@ fn is_marker_alone(text: &str) -> bool {
         || (!word.is_empty() && word.bytes().all(|byte| byte == b'#'))
         || is_number(word);
     let before = &line[..line.len() - word.len()];
-    let mut words = before.split([' ', '\t']).filter(|word| !word.is_empty());
-    is_marker && words.all(|word| matches!(word, "*" | "+" | "-" | ">") || is_number(word))
+    let mut words = before.split(is_space).filter(|word| !word.is_empty());
+    is_marker && words.all(|word| matches!(word, "*" | "+" | "-") || is_number(word))
 }
 
 /// The text of `after` as it is written in `before`. A heading is one line, unless it is underlined.

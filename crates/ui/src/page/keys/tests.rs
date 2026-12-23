@@ -13,7 +13,7 @@ fn press_with(rt: &mut Runtime<State>, key: Key, mods: Mods) {
     settle(rt);
 }
 
-fn press(rt: &mut Runtime<State>, key: Key) {
+pub(in crate::page) fn press(rt: &mut Runtime<State>, key: Key) {
     press_with(rt, key, Mods::default());
 }
 
@@ -362,12 +362,7 @@ fn control_with_tab_or_enter_does_nothing() {
 fn enter_reaches_its_rule() {
     goes("- a|b", &[(Key::Enter, "- a\n- |b")]);
     goes("a\n\n|\n\nb", &[(Key::Enter, "a\n\n|\n\nb")]);
-    goes(
-        "> a|",
-        &[(Key::Enter, "> a\n>\n> |"), (Key::Enter, "> a\n\n|")],
-    );
     goes("```rust|\na\n```", &[(Key::Enter, "```rust\n|a\n```")]);
-    goes("---|\n", &[(Key::Enter, "---\n\n|\n")]);
 }
 
 #[test]
@@ -709,7 +704,7 @@ fn spaces_on_a_bare_line_of_quoted_code_are_all_kept() {
 }
 
 /// Shift+Tab is written `←`, Tab `→`, Enter `\n` and Backspace `⌫`. Anything else is typed.
-fn press_all(rt: &mut Runtime<State>, keys: &str) {
+pub(in crate::page) fn press_all(rt: &mut Runtime<State>, keys: &str) {
     for key in keys.chars() {
         match key {
             '←' => press_with(rt, Key::Tab, shift()),
@@ -808,6 +803,7 @@ fn text_that_enter_split_joins_again_with_its_space() {
         ("a\n|b", "\n⌫", "a |b"),
         // With the space, the line of the star would be an item.
         ("a\n*\n|b", "\n⌫", "a\n*|b"),
+        ("> a\n>*\n> |b", "\n⌫", "> a\n>*|b"),
         // Caps Lock gives capitals without Shift.
         ("a |b", "\nWX⌫⌫⌫", "a |b"),
     ] {
