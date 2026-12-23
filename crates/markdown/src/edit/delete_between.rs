@@ -444,13 +444,26 @@ fn shared_between(at: Spot<'_>, from: usize, to: usize) -> usize {
 fn line_between(at: Spot<'_>, above: &str, block: &str, shared: usize, is_item: bool) -> String {
     let piece = at.piece();
     let is_apart = is_line_above_blank(above, above.len());
-    let is_closed =
-        at.has_heading_marker() || matches!(piece.kind, PieceKind::Rule | PieceKind::Code(_));
+    let is_closed = match piece.kind {
+        PieceKind::Code(Some(fence)) => fence.closed,
+        PieceKind::Rule | PieceKind::Code(None) => true,
+        _ => at.has_heading_marker(),
+    };
     let is_next_item = is_item && matches!(piece.levels.get(shared), Some(Level::Item(_)));
     if is_apart || is_closed || is_next_item {
         return String::new();
     }
     let line = &block[..line_end(block, 0)];
+    // Only the end of its quote closed the code, and another quote right below would go on with it.
+    if matches!(piece.kind, PieceKind::Code(Some(fence)) if !fence.closed) {
+        let is_quote = matches!(piece.levels.get(shared), Some(Level::Quote));
+        let goes_on = Walk::new(line).levels(piece.levels.iter().copied(), false);
+        return if is_quote && goes_on {
+            at.line_above(shared)
+        } else {
+            String::new()
+        };
+    }
     // A quote of its own goes on with the one above it.
     let runs = (shared..=piece.levels.len()).any(|count| {
         let mut walk = Walk::new(line);

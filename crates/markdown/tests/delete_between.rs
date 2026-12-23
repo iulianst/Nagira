@@ -123,6 +123,19 @@ fn open_code_does_not_take_what_is_below() {
 }
 
 #[test]
+fn open_code_in_a_quote_does_not_take_the_next_quote() {
+    check(&[
+        ("> ```\n«a\n> ```\n> b»c\n", "> ```\n\n> ```\n> |c\n"),
+        ("> ```\n> a\n«b\n> c»d\n", "> ```\n> a\n\n> |d\n"),
+        (
+            "> ```\n> a\n> ```\n«b\n\n> c»d\n",
+            "> ```\n> a\n> ```\n> |d\n",
+        ),
+        ("> ```\n> a«a\nb\n\n> c»d\n", "> ```\n> a|\n\n> d\n"),
+    ]);
+}
+
+#[test]
 fn the_caret_stays_on_its_line_of_open_code() {
     check(&[
         ("- ```\n  a«b\n\nc»d\n", "- ```\n  a|\n\nd\n"),
