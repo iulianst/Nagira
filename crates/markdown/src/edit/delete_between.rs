@@ -438,6 +438,11 @@ fn shared_between(at: Spot<'_>, from: usize, to: usize) -> usize {
     })
 }
 
+/// Whether the last line of `text`, which ends with a rule or with text in its place, is the rule.
+fn ends_in_rule(text: &str) -> bool {
+    text.trim_end().ends_with(['*', '-', '_'])
+}
+
 /// The blank line that keeps `block` out of the piece of `at`, when it comes right below `above`, which
 /// ends in the text of that piece. They have `shared` levels together, and `is_item` is set if an item
 /// starts after those.
@@ -446,7 +451,9 @@ fn line_between(at: Spot<'_>, above: &str, block: &str, shared: usize, is_item: 
     let is_apart = is_line_above_blank(above, above.len());
     let is_closed = match piece.kind {
         PieceKind::Code(Some(fence)) => fence.closed,
-        PieceKind::Rule | PieceKind::Code(None) => true,
+        // Text can be in the place of the rule now.
+        PieceKind::Rule => ends_in_rule(above),
+        PieceKind::Code(None) => true,
         _ => at.has_heading_marker(),
     };
     let is_next_item = is_item && matches!(piece.levels.get(shared), Some(Level::Item(_)));

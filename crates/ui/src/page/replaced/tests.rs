@@ -258,6 +258,13 @@ fn a_letter_typed_over_an_empty_line_goes_there() {
 }
 
 #[test]
+fn a_letter_typed_over_a_rule_does_not_join_the_text_below() {
+    let (mut rt, _board) = open_selected("b\n\n[***|\na\n");
+    press(&mut rt, Key::Text("x".into()));
+    assert_eq!(shown(&rt), "b\n\nx|\n\na\n");
+}
+
+#[test]
 fn everything_can_be_selected_and_deleted_out_of_view() {
     let source = "- some words\n".repeat(400);
     let mut rt = open(&format!("|{source}"));

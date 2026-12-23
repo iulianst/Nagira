@@ -123,6 +123,15 @@ fn open_code_does_not_take_what_is_below() {
 }
 
 #[test]
+fn text_below_a_rule_that_goes_stays_a_block() {
+    check(&[
+        ("«***»\na\n", "|\n\na\n"),
+        ("b\n\n«***»\na\n", "b\n\n|\n\na\n"),
+        ("***\n«b\n\nc»a\n", "***\n|a\n"),
+    ]);
+}
+
+#[test]
 fn open_code_in_a_quote_does_not_take_the_next_quote() {
     check(&[
         ("> ```\n«a\n> ```\n> b»c\n", "> ```\n\n> ```\n> |c\n"),
