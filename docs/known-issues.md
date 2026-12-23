@@ -234,3 +234,14 @@ Entry format:
 - **Reproduce:** run a debug build, choose Source Edit and read what it prints.
 - **Suggested fix:** give the fields a label with a translated name. In Edit mode each block is a field, so the
   label should not be read again for each one.
+
+## 22. In Edit mode, text typed right below code that is still open goes into the code
+
+- **Where:** `Page::place_of` in `crates/ui/src/page.rs`
+- **Severity:** low
+- **Found:** 2026-12-23
+- **Problem:** a fence without code and without an end, in a quote or an item, can have a line outside of it
+  right below. When all the text of that line is deleted, what is typed next becomes code.
+- **Reproduce:** open the lines `` > ``` ``, `a` and `` > ``` `` in Edit mode, delete the `a` and type `b`: the
+  `b` is in the first block of code.
+- **Suggested fix:** tell the end of the fence's line from the start of the empty line after it.

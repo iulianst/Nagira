@@ -185,9 +185,11 @@ impl Page {
         let Some(last) = self.split.pieces.len().checked_sub(1) else {
             return false;
         };
-        match self.split.pieces[last].kind {
+        let piece = &self.split.pieces[last];
+        match piece.kind {
             PieceKind::Code(Some(fence)) => fence.closed,
-            PieceKind::Html | PieceKind::Table | PieceKind::Rule => true,
+            PieceKind::Html => !piece.is_open_html(text),
+            PieceKind::Table | PieceKind::Rule => true,
             _ => !self.has_field(text, last),
         }
     }
@@ -435,6 +437,24 @@ fn empty_field() -> Field {
     }
 }
 
+/// What is hidden in a field and shows nothing. An image shows something else.
+fn concealed(field: &Field) -> Vec<ByteRange> {
+    let is_image = |unit: &&Unit| matches!(unit.kind, UnitKind::Image { .. });
+    let images = field.units.iter().filter(is_image);
+    let mut left = images.map(|unit| unit.range).peekable();
+    let mut hidden = Vec::new();
+    for range in &field.hidden {
+        let mut start = range.start;
+        while let Some(image) = left.next_if(|image| image.start < range.end) {
+            hidden.push(ByteRange::new(start, image.start));
+            start = image.end;
+        }
+        hidden.push(ByteRange::new(start, range.end));
+    }
+    hidden.retain(|range| !range.is_empty());
+    hidden
+}
+
 /// The field as Rune holds it. An image shows as in Read mode.
 fn edit_of(field: &Field) -> TextEdit {
     let place = |range: ByteRange| range.start as usize..range.end as usize;
@@ -443,19 +463,8 @@ fn edit_of(field: &Field) -> TextEdit {
         _ => None,
     });
     let images: Vec<_> = images.collect();
-    let mut hidden = Vec::new();
-    let mut left = images.iter().map(|(range, _)| *range).peekable();
-    for range in &field.hidden {
-        let mut start = range.start;
-        // What is hidden is not replaced, so the images are left out of it.
-        while let Some(image) = left.next_if(|image| image.start < range.end) {
-            hidden.push(start as usize..image.start as usize);
-            start = image.end;
-        }
-        hidden.push(start as usize..range.end as usize);
-    }
     let mut edit = TextEdit::new(field.text.as_str());
-    edit.set_concealed(hidden.into_iter().filter(|range| range.start < range.end));
+    edit.set_concealed(concealed(field).into_iter().map(place));
     edit.set_replacements(
         images
             .into_iter()

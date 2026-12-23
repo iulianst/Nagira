@@ -1,6 +1,7 @@
 //! The keys that go from one block to another, or change what a block is. The field with the caret does
 //! the others.
 
+use nagira_core::newline::LineEnding;
 use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_markdown::PieceKind;
 use nagira_markdown::edit::{
@@ -219,8 +220,12 @@ impl Page {
         }
         if matches!(press, Press::Enter | Press::HardBreak) && !selected.is_empty() {
             self.write(doc, selected, "");
+            // Enter in an empty item or quote goes out of it, which takes a key of its own.
+            if self.is_emptied() {
+                return;
+            }
         }
-        let edited = self.pressed(doc, press);
+        let edited = self.pressed(doc.text(), doc.ending(), press);
         if edited.is_some() {
             self.make(doc, edited);
         }
@@ -236,15 +241,23 @@ impl Page {
             let Edited { made, caret, .. } = self.edited(text, ending, selected, "")?;
             let (made, caret) = made.apart_at(text, caret);
             let text = made.apply(text)?;
-            let mut split = self.split.clone();
-            split.update(&text, &made);
-            hard_break(Spot::find(&text, ending, &split, caret)?, caret)
+            let mut after = self.clone();
+            after.update(&text, &made, caret);
+            after.pressed(&text, ending, Press::HardBreak)
         };
         breaks().is_some()
     }
 
-    fn pressed(&self, doc: &Document, press: Press) -> Option<Edited> {
-        let (text, ending) = (doc.text(), doc.ending());
+    /// Whether the deletion just made left no text in the block with the caret.
+    fn is_emptied(&self) -> bool {
+        match self.active.place {
+            Where::Row => true,
+            Where::Piece(piece) if self.split.pieces[piece].kind == PieceKind::Empty => true,
+            _ => self.kept.above.is_some(),
+        }
+    }
+
+    fn pressed(&self, text: &str, ending: LineEnding, press: Press) -> Option<Edited> {
         let caret = self.caret();
         let piece = match self.active.place {
             Where::Row => {

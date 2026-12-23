@@ -381,10 +381,37 @@ fn enter_over_a_selection_deletes_it_first() {
     assert_eq!(shown(&rt), "a\n\n|d");
 }
 
+/// Selects bytes of the text in the field with the caret.
+fn select(rt: &mut Runtime<State>, from: usize, to: usize) {
+    rt.update(move |s, _| {
+        let page = s.page.as_mut().expect("the page");
+        page.active.edit.set_selection(from, to);
+    });
+    settle(rt);
+}
+
+#[test]
+fn enter_over_all_of_a_block_leaves_it_empty() {
+    for (source, start, end, after) in [
+        ("- a\n- bcd\n- e", 6, 9, "- a\n- |\n- e"),
+        ("1. bcd", 3, 6, "1. |"),
+        ("> a\n>\n> bcd", 8, 11, "> a\n>\n> |"),
+        ("- bcd\n  - e", 2, 5, "- |\n  - e"),
+    ] {
+        let mut rt = open_at(source, start);
+        select(&mut rt, 0, (end - start) as usize);
+        press(&mut rt, Key::Enter);
+        press(&mut rt, Key::Text("x".into()));
+        assert_eq!(shown(&rt), after.replace('|', "x|"), "{source:?}");
+    }
+}
+
 #[test]
 fn shift_enter_over_a_selection_deletes_only_where_it_breaks() {
     for (source, selected, after) in [
         ("# abcd", (1, 3), "# abc|d"),
+        ("![x](u)ab", (7, 9), "![x](u)ab|"),
+        ("---a", (3, 4), "---a|"),
         ("a `bcd` e", (4, 5), "a `bc|d` e"),
         ("abcd", (0, 2), "ab|cd"),
         ("abcd", (1, 3), "a\\\n|d"),
@@ -392,14 +419,14 @@ fn shift_enter_over_a_selection_deletes_only_where_it_breaks() {
     ] {
         let start = if source.starts_with('`') { 4 } else { 0 };
         let mut rt = open_at(source, start);
-        rt.update(move |s, _| {
-            let page = s.page.as_mut().expect("the page");
-            page.active.edit.set_selection(selected.0, selected.1);
-        });
-        settle(&mut rt);
+        select(&mut rt, selected.0, selected.1);
         press_with(&mut rt, Key::Enter, shift());
         assert_eq!(shown(&rt), after, "{source:?}");
     }
+    let mut rt = open("```rust|\na\n```");
+    select(&mut rt, 0, 4);
+    press_with(&mut rt, Key::Enter, shift());
+    assert_eq!(shown(&rt), "```rust|\na\n```");
 }
 
 #[test]

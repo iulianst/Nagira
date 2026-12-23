@@ -129,6 +129,43 @@ impl Piece {
         Some(ByteRange::new((end - info.len()) as u32, end as u32))
     }
 
+    /// Whether raw HTML has no end: a comment without `-->` or a `<pre>` without its closing tag goes on
+    /// over blank lines.
+    #[must_use]
+    pub fn is_open_html(&self, text: &str) -> bool {
+        if self.kind != PieceKind::Html {
+            return false;
+        }
+        let html = &text[self.content.start as usize..self.content.end as usize];
+        let html = html.trim_start().to_ascii_lowercase();
+        let is_tag = |name: &&str| {
+            let rest = html
+                .strip_prefix('<')
+                .and_then(|tag| tag.strip_prefix(*name));
+            rest.is_some_and(|rest| {
+                rest.is_empty() || rest.starts_with([' ', '\t', '\r', '\n', '>'])
+            })
+        };
+        let tags = ["pre", "script", "style", "textarea"];
+        let is_declaration = html
+            .strip_prefix("<!")
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()));
+        let ends: &[&str] = if html.starts_with("<!--") {
+            &["-->"]
+        } else if html.starts_with("<?") {
+            &["?>"]
+        } else if html.starts_with("<![cdata[") {
+            &["]]>"]
+        } else if is_declaration {
+            &[">"]
+        } else if tags.iter().any(is_tag) {
+            &["</pre>", "</script>", "</style>", "</textarea>"]
+        } else {
+            return false;
+        };
+        !ends.iter().any(|end| html.contains(end))
+    }
+
     /// The content of the piece without what the quotes and items around it add to its lines.
     #[must_use]
     pub fn unprefixed(&self, text: &str) -> String {

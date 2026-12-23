@@ -523,3 +523,73 @@ fn a_report_of_the_apps_own_save_leaves_a_composition() {
     commit(&mut rt, "に");
     assert_eq!(text(&rt), "にa\n");
 }
+
+#[test]
+fn an_image_is_deleted_whole() {
+    let (back, forward) = (Key::Backspace, Key::Delete);
+    for (source, caret, gone, after) in [
+        ("a![d](y)b", 8, &back, "a|b"),
+        ("a![d](y)b", 1, &forward, "a|b"),
+        ("# a ![d](y) b", 11, &back, "# a | b"),
+        ("a **c![d](y)** b", 14, &back, "a **c|** b"),
+        ("a![d](y)![e](z)b", 15, &back, "a![d](y)|b"),
+    ] {
+        let mut rt = open_at(source, caret);
+        key(&mut rt, gone.clone());
+        assert_eq!(shown(&rt), after, "{gone:?} in {source:?}");
+    }
+    for gone in [back, forward] {
+        let mut rt = open_at("a![d](y)b", 0);
+        select(&mut rt, 1, 8);
+        key(&mut rt, gone);
+        assert_eq!(shown(&rt), "a|b");
+    }
+}
+
+#[test]
+fn text_typed_again_at_the_start_of_an_item_stays_there() {
+    for (before, after) in [
+        ("- a|\n  ===\n  b", "- x|\n\n  b"),
+        ("- a|\n  ===\n  # b", "- x|\n\n  # b"),
+        (
+            "- a|\n  ===\n  ```\n  b\n  ```",
+            "- x|\n\n  ```\n  b\n  ```",
+        ),
+        ("- a|\n  ```\n  b\n  ```", "- x|\n  ```\n  b\n  ```"),
+        ("- a|\n  - b", "- x|\n  - b"),
+        ("- a|\n  ***\n", "- x|\n  ***\n"),
+        ("1. > **a|**\n   > # b", "1. > **x|**\n   > # b"),
+        ("- a|\n- b", "- x|\n- b"),
+        ("-\n  a|", "-\n  x|"),
+        ("-\n  a| ", "-\n  x|"),
+        ("> -\n>   a|\n>\n>   b", "> -\n>   x|\n>\n>   b"),
+        ("-\n  a|\n  ===\n  b", "-\n  x|\n\n  b"),
+    ] {
+        let mut rt = open(before);
+        key(&mut rt, Key::Backspace);
+        types(&mut rt, "x");
+        assert_eq!(shown(&rt), after, "{before:?}");
+    }
+}
+
+#[test]
+fn text_below_html_that_is_open_goes_on_in_it() {
+    for source in [
+        "<!-- a\nb",
+        "<pre>\nb\n",
+        "<SCRIPT>\nb",
+        "<?a",
+        "<![CDATA[ a",
+    ] {
+        let mut rt = open_at(source, 0);
+        click_at(&mut rt, 500.0, 1200.0);
+        assert_eq!(page(&rt).active.place, Where::Piece(0), "{source:?}");
+    }
+    for source in ["<!-- a -->", "<pre>\nb</pre>\n", "<div>\nb", "<p", "<?a?>"] {
+        let mut rt = open_at(source, 0);
+        click_at(&mut rt, 500.0, 1200.0);
+        types(&mut rt, "x");
+        let source = source.trim_end();
+        assert_eq!(shown(&rt), format!("{source}\n\nx|"));
+    }
+}

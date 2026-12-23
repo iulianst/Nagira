@@ -137,9 +137,8 @@ impl Page {
             ..
         } = &self.active;
         let (from, to) = (made.range.start - start, made.range.end - start);
-        let hidden = field
-            .hidden
-            .iter()
+        let hidden = super::concealed(field)
+            .into_iter()
             .find(|hidden| hidden.start <= from && to <= hidden.end)?;
         if !made.text.is_empty() || from == to {
             return None;
