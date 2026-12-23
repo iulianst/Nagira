@@ -3,7 +3,7 @@
 
 use nagira_core::history::{Change, StepKind};
 use nagira_core::newline::{self, LineEnding};
-use nagira_core::{ByteRange, Replacement};
+use nagira_core::{ByteRange, Replacement, is_same_file};
 use rune::TextEdit;
 use rune::edit::LastEdit;
 use undo::Past;
@@ -64,8 +64,8 @@ impl Document {
         }
     }
 
-    /// Puts the caret where `earlier` had it, or as near as this text allows. A reload of the same
-    /// file keeps the reader's place.
+    /// Puts the caret where `earlier` had it, or as near as this text allows, and keeps the keyboard. A
+    /// reload of the same file keeps the reader's place.
     pub fn keep_caret(&mut self, earlier: &Document) {
         let (_, mut caret) = earlier.edit.range();
         caret = caret.min(self.edit.text.len());
@@ -76,6 +76,7 @@ impl Document {
             caret -= 1;
         }
         self.set_caret(caret);
+        self.edit.focused = earlier.edit.focused;
     }
 
     /// Whether any of the document's line breaks is CRLF.
@@ -113,7 +114,8 @@ impl Document {
     /// Whether the file holding `text` (with or without a BOM) is the one this document last saw,
     /// or the one it is writing now.
     pub fn holds(&self, text: &str, has_bom: bool) -> bool {
-        self.has_bom == has_bom && (self.saved == text || self.saving.as_deref() == Some(text))
+        let is_same = |own: &str| is_same_file((own, self.has_bom), (text, has_bom));
+        is_same(&self.saved) || self.saving.as_deref().is_some_and(is_same)
     }
 
     /// Whether a save is under way.

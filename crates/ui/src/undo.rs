@@ -94,3 +94,6 @@ fn show_caret(s: &mut State, tx: &mut Tx) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod random_tests;

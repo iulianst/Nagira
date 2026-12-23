@@ -255,6 +255,11 @@ pub(crate) fn supersede(s: &mut State) -> u64 {
     s.load_number
 }
 
+/// Drops the reading of the shown file again, if it is under way.
+pub(crate) fn stop_reload(s: &mut State) {
+    s.loading = s.loading.take().filter(|pending| !pending.reload);
+}
+
 /// Why a document is read.
 #[derive(Clone, Debug)]
 pub(crate) enum Purpose {
@@ -270,7 +275,7 @@ pub(crate) struct LoadRequest {
     pub(crate) path: PathBuf,
     /// Which request this is. Only the latest is applied.
     number: u64,
-    /// The text on screen when it was asked for, edits included: those the user chose to drop.
+    /// The text on screen when it was asked for, if it had edits: those the user chose to drop.
     replaced: Option<Arc<str>>,
     purpose: Purpose,
 }
@@ -286,7 +291,11 @@ pub(crate) fn request_load(s: &mut State, tx: &mut Tx, path: PathBuf, purpose: P
     let request = LoadRequest {
         path,
         number,
-        replaced: s.doc.as_ref().map(|doc| doc.text().into()),
+        replaced: s
+            .doc
+            .as_ref()
+            .filter(|doc| doc.is_dirty())
+            .map(|doc| doc.text().into()),
         purpose,
     };
     s.submit(tx, Job::Load(request));

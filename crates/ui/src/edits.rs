@@ -8,7 +8,7 @@ use rune::{Chord, KeyEvent, QuitResponse, Tx};
 
 use crate::dialog::{Answer, Dialog, Next, Prompt};
 use crate::document::Document;
-use crate::files::{Purpose, request_load};
+use crate::files::{Purpose, request_load, stop_reload};
 use crate::io::{Job, Saved};
 use crate::{Loaded, State, run_next};
 
@@ -27,6 +27,10 @@ pub fn save(s: &mut State, tx: &mut Tx) {
 }
 
 fn save_written(s: &mut State, tx: &mut Tx) {
+    // A save ends a run of typing also when nothing is written for it now.
+    if let Some(doc) = &mut s.doc {
+        doc.end_run();
+    }
     let Some(path) = s.shown_path().map(Path::to_path_buf) else {
         return;
     };
@@ -212,6 +216,10 @@ pub fn answer(s: &mut State, tx: &mut Tx, answer: Answer) {
             let Some(path) = s.shown_path().map(Path::to_path_buf) else {
                 return;
             };
+            // An earlier answer may have asked for the file, which would still replace the edits.
+            if answer != Answer::Reload {
+                stop_reload(s);
+            }
             match answer {
                 Answer::Overwrite => {
                     s.after_save.leave = next;

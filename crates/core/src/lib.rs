@@ -122,6 +122,17 @@ pub enum CoreError {
     },
 }
 
+/// Whether two files hold the same bytes. Each is its text and whether a UTF-8 BOM comes before that. A
+/// text can start with the character of the BOM itself, which a file read back then has as its BOM.
+#[must_use]
+pub fn is_same_file(first: (&str, bool), second: (&str, bool)) -> bool {
+    match (first, second) {
+        ((first, true), (second, false)) => second.strip_prefix('\u{feff}') == Some(first),
+        ((first, false), (second, true)) => first.strip_prefix('\u{feff}') == Some(second),
+        ((first, _), (second, _)) => first == second,
+    }
+}
+
 /// A document as loaded from disk: the raw bytes, untouched.
 #[derive(Debug)]
 pub struct Source {
@@ -192,6 +203,21 @@ mod tests {
         let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
         path
+    }
+
+    #[test]
+    fn a_bom_is_the_same_in_the_text_and_before_it() {
+        for (first, second, is_same) in [
+            (("a", false), ("a", false), true),
+            (("a", true), ("a", true), true),
+            (("a", true), ("a", false), false),
+            (("a", true), ("\u{feff}a", false), true),
+            (("\u{feff}a", true), ("\u{feff}a", false), false),
+            (("a", true), ("b", true), false),
+        ] {
+            assert_eq!(is_same_file(first, second), is_same, "{first:?} {second:?}");
+            assert_eq!(is_same_file(second, first), is_same, "{second:?} {first:?}");
+        }
     }
 
     #[test]

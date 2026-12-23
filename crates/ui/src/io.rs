@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use nagira_core::open_files::{self, OpenFile};
 use nagira_core::settings::{self, Settings};
-use nagira_core::{CoreError, Source, save};
+use nagira_core::{CoreError, Source, is_same_file, save};
 use nagira_i18n::Message;
 use rune::{FileHandle, Tx, Waker};
 
@@ -333,7 +333,7 @@ fn save_document(path: &Path, write: &Write, overwrite: bool) -> Saved {
 /// counts as unchanged, since a save recreates it; one that can't be read counts as changed.
 fn changed_on_disk(path: &Path, text: &str, has_bom: bool) -> bool {
     match Source::load(path) {
-        Ok(source) => source.text() != text || source.has_bom() != has_bom,
+        Ok(source) => !is_same_file((source.text(), source.has_bom()), (text, has_bom)),
         Err(_) => path.exists(),
     }
 }

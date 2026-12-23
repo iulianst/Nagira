@@ -98,9 +98,8 @@ pub(crate) fn focus_changed(s: &mut State, has_focus: bool, tx: &mut Tx) {
             page.recorded(doc, StepKind::Typing, Page::take_edit);
             page.take_focus();
         });
-    } else if let Some(doc) = &mut s.doc {
-        doc.restyle_inserted();
-        doc.record(StepKind::Typing);
+    } else if s.doc.is_some() {
+        // Rune has reported the text that it wrote, so there is no edit to take here.
         tx.focus(source::EDITOR_KEY, false);
     }
     for action in std::mem::take(&mut s.waiting.0) {

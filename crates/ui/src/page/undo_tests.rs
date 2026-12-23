@@ -6,6 +6,7 @@ use super::Where;
 use super::keys::tests::press;
 use super::tests::{click_at, field_rect, open, open_at, page, shown, text};
 use crate::State;
+#[cfg(not(target_os = "linux"))]
 use crate::document::undo::Way;
 use crate::mode::Mode;
 use crate::tests::helpers::{click, primary, settle};

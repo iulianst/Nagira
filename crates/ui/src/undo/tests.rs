@@ -1,10 +1,14 @@
 //! Headless tests of undo and redo in the window.
 
+use std::fs;
+use std::path::{Path, PathBuf};
+
 use nagira_core::history::StepKind;
 use rune::a11y::Action;
 use rune::{Ime, Key, KeyEvent, Mods, Runtime};
 
 use crate::State;
+use crate::dialog::{Answer, Next};
 use crate::document::undo::Way;
 use crate::edit_tests::{
     assist, doc, editing, editor_rect, enter, hit, press, primary_shift, save, scratch_file,
@@ -12,7 +16,8 @@ use crate::edit_tests::{
 };
 use crate::mode::Mode;
 use crate::page::tests::{open, page, shown, text};
-use crate::tests::helpers::{primary, settle};
+use crate::tests::helpers::{click, primary, settle};
+use crate::{edits, io, load_file};
 
 fn key_of(key: Key) -> KeyEvent {
     let mods = Mods::default();
@@ -222,7 +227,7 @@ fn the_shortcuts_of_the_window_work_during_a_composition() {
     compose(&mut rt, "日");
     rt.key(primary('s'));
     settle(&mut rt);
-    let bytes = std::fs::read(&path).expect("reads");
+    let bytes = fs::read(&path).expect("reads");
     assert_eq!(bytes, "a日".as_bytes());
     compose(&mut rt, "本");
     rt.key(primary_shift('1'));
@@ -257,8 +262,137 @@ fn a_save_in_source_edit_writes_the_text_being_composed() {
     compose(&mut rt, "日");
     save(&mut rt);
     settle(&mut rt);
-    let bytes = std::fs::read(&path).expect("reads");
+    let bytes = fs::read(&path).expect("reads");
     assert_eq!(bytes, "a日\r\n".as_bytes());
     hit(&mut rt, typed("x"));
     assert_eq!(text_of(&rt), "a日x\r\n", "the text keeps the focus");
+}
+
+/// A file of CRLFs with one bare line feed, whose line `b` was deleted, and then a click in the text.
+fn deleted_then_clicked(name: &str) -> (PathBuf, Runtime<State>) {
+    let path = scratch_file(name, b"a\r\nb\nc\r\n");
+    let mut rt = editing(&path, Some(3));
+    hit(&mut rt, key_of(Key::Delete));
+    hit(&mut rt, key_of(Key::Delete));
+    let [x, y, ..] = editor_rect(&rt);
+    rt.pointer_down(x + 1.0, y + 5.0);
+    rt.pointer_up(x + 1.0, y + 5.0);
+    settle(&mut rt);
+    (path, rt)
+}
+
+#[test]
+fn the_buttons_keep_the_line_endings_an_undo_brings_back() {
+    let (path, mut rt) = deleted_then_clicked("button-endings");
+    click(&mut rt, "undo");
+    assert_eq!(text_of(&rt), "a\r\nb\nc\r\n");
+    assert!(!doc(&rt).is_dirty());
+    click(&mut rt, "redo");
+    save(&mut rt);
+    let bytes = fs::read(&path).expect("reads");
+    assert_eq!(String::from_utf8_lossy(&bytes), "a\r\nc\r\n");
+}
+
+/// What the watcher reports, as read from the disk now.
+fn disk_reports(rt: &mut Runtime<State>, path: &Path) {
+    let loaded = load_file(path).expect("loads");
+    rt.update(|s, _| {
+        edits::apply_disk(s, loaded);
+    });
+    settle(rt);
+}
+
+#[test]
+fn the_text_keeps_the_keyboard_when_its_file_is_reloaded() {
+    let path = scratch_file("reload-focus", b"a");
+    let mut rt = editing(&path, Some(1));
+    fs::write(&path, "ab").expect("write");
+    disk_reports(&mut rt, &path);
+    hit(&mut rt, typed("x"));
+    assert_eq!(text_of(&rt), "axb");
+}
+
+#[test]
+fn a_save_keeps_the_history_when_the_text_starts_with_a_bom() {
+    let path = scratch_file("undo-bom", "x\u{feff}y".as_bytes());
+    let mut rt = editing(&path, Some(1));
+    hit(&mut rt, key_of(Key::Backspace));
+    save(&mut rt);
+    disk_reports(&mut rt, &path);
+    hit(&mut rt, primary('z'));
+    assert_eq!(text_of(&rt), "x\u{feff}y");
+}
+
+#[test]
+fn a_save_after_a_bom_at_the_start_asks_nothing() {
+    let path = scratch_file("undo-bom-save", "x\u{feff}y".as_bytes());
+    let mut rt = editing(&path, Some(1));
+    hit(&mut rt, key_of(Key::Backspace));
+    save(&mut rt);
+    hit(&mut rt, primary('z'));
+    save(&mut rt);
+    assert_eq!(rt.state.dialog, None, "only the app wrote the file");
+    let bytes = fs::read(&path).expect("reads");
+    assert_eq!(bytes, "x\u{feff}y".as_bytes());
+}
+
+#[test]
+fn an_undo_during_a_save_is_kept_when_another_file_arrives() {
+    let a = scratch_file("undo-race", b"a");
+    let b = a.with_file_name("b.md");
+    fs::write(&b, "b").expect("write");
+    let mut rt = editing(&a, Some(1));
+    io::hold(&mut rt.state);
+    let next = Next::Open(b);
+    rt.update(move |s, tx| edits::leave_or_run(s, tx, next));
+    hit(&mut rt, typed("1"));
+    save(&mut rt);
+    hit(&mut rt, primary('z'));
+    assert_eq!(text_of(&rt), "a");
+    rt.update(io::run_held);
+    settle(&mut rt);
+    let asks = rt.state.dialog.is_some();
+    let disk = fs::read_to_string(&a);
+    assert!(text_of(&rt) == "a" || asks, "left without asking: {disk:?}");
+}
+
+#[test]
+fn cancel_stops_a_reload_that_has_not_arrived() {
+    let path = scratch_file("reload-cancel", b"a");
+    let mut rt = editing(&path, Some(1));
+    io::hold(&mut rt.state);
+    hit(&mut rt, typed("1"));
+    fs::write(&path, "theirs").expect("write");
+    for answer in [Answer::Reload, Answer::Cancel] {
+        disk_reports(&mut rt, &path);
+        rt.update(move |s, tx| edits::answer(s, tx, answer));
+    }
+    rt.update(io::run_held);
+    assert_eq!(text_of(&rt), "a1");
+}
+
+#[test]
+fn a_save_asked_for_during_a_save_ends_the_run() {
+    let path = scratch_file("run-save", b"");
+    let mut rt = editing(&path, Some(0));
+    io::hold(&mut rt.state);
+    hit(&mut rt, typed("a"));
+    save(&mut rt);
+    hit(&mut rt, typed("b"));
+    save(&mut rt);
+    hit(&mut rt, typed("c"));
+    hit(&mut rt, primary('z'));
+    assert_eq!(text_of(&rt), "ab");
+}
+
+#[test]
+fn a_save_with_nothing_to_write_ends_the_run() {
+    let path = scratch_file("run-save-clean", b"abc");
+    let mut rt = editing(&path, Some(3));
+    hit(&mut rt, typed("d"));
+    hit(&mut rt, key_of(Key::Backspace));
+    save(&mut rt);
+    hit(&mut rt, key_of(Key::Backspace));
+    hit(&mut rt, primary('z'));
+    assert_eq!(text_of(&rt), "abc");
 }
