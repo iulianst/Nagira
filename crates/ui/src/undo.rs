@@ -52,7 +52,7 @@ fn has_step(s: &State, way: Way) -> bool {
 }
 
 /// Whether [`go`] does anything.
-fn can_go(s: &State, way: Way) -> bool {
+pub(crate) fn can_go(s: &State, way: Way) -> bool {
     let has_open_row = s.page.as_ref().is_some_and(Page::has_open_row);
     has_step(s, way) || way == Way::Undo && has_open_row
 }
@@ -99,7 +99,7 @@ pub(crate) fn travel(s: &mut State, tx: &mut Tx, way: Way, steps: usize) {
 }
 
 /// Gives the keyboard to the text, and scrolls to the caret.
-fn show_caret(s: &mut State, tx: &mut Tx) {
+pub(crate) fn show_caret(s: &mut State, tx: &mut Tx) {
     if let Some(page) = &mut s.page {
         page.take_focus();
         // The field takes its key along to another block, so that key does not tell where it is now.

@@ -3,11 +3,11 @@
 
 use nagira_core::{BlockId, ByteRange, Replacement};
 use rune::edit::EditCmd;
-use rune::{Cursor, Drag, El, Phase, Pick, Picked, PointerEvent, TextHit, Tx, el};
+use rune::{Cursor, Drag, El, Phase, Pick, Picked, PointerEvent, PointerPress, TextHit, Tx, el};
 
 use super::draw::{PAGE_KEY, Target};
 use super::selected::Selected;
-use super::{Page, Where, edit_of};
+use super::{Page, Where, edit_of, menu};
 use crate::State;
 
 /// How far the pointer goes with the button down before it selects, in points.
@@ -93,6 +93,7 @@ pub(crate) fn layer(page: &Page) -> El {
         .wheel_passes_below()
         .preserve_focus_on_press(true)
         .on_drag(drag)
+        .on_secondary_press(open_menu)
         .on_pointer_move_local(hover)
 }
 
@@ -212,6 +213,26 @@ fn press(s: &mut State, hit: Option<&TextHit>, grain: Grain, has_shift: bool, tx
     });
 }
 
+/// The right button was released. A press beside the selection puts the caret where it is, as a click does.
+fn open_menu(_: &mut State, at: PointerPress, tx: &mut Tx) {
+    find_pressed(tx, [at.x, at.y], move |s, hit, tx| {
+        s.on_page(|page, doc| {
+            page.mouse.press = None;
+            page.start_press(doc.text(), hit.as_ref(), Grain::Letter, false);
+        });
+        // Text that is written first moves the place, which the press follows.
+        s.when_written(tx, move |s, tx| {
+            s.on_page(|page, doc| {
+                if !page.is_press_selected() {
+                    page.release(doc.text());
+                }
+                page.take_focus();
+            });
+            menu::open(s, at, tx);
+        });
+    });
+}
+
 /// Checks the box of a task, or clears it. The caret stays.
 fn press_box(s: &mut State, tx: &mut Tx, id: BlockId) {
     s.when_written(tx, move |s, _| {
@@ -252,6 +273,13 @@ impl Page {
             grain,
             aim: is_click.then_some(aim),
         });
+    }
+
+    /// Whether all of what was pressed is selected.
+    fn is_press_selected(&self) -> bool {
+        let range = self.ends().range();
+        let holds = |press: Press| range.start <= press.found.start && press.found.end <= range.end;
+        !range.is_empty() && self.mouse.press.is_some_and(holds)
     }
 
     /// Shows what was pressed. The caret waits for the release if a row opens or closes with it.

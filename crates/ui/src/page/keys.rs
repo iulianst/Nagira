@@ -156,8 +156,8 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     .is_some()
 }
 
-/// Copies what is selected over several blocks. The field has none of it selected, so Rune does not ask.
-fn copy(s: &mut State, tx: &mut Tx) {
+/// Copies what is selected. For a selection over several blocks, the field has none and Rune does not ask.
+pub(super) fn copy(s: &mut State, tx: &mut Tx) {
     let text = s.on_page(|page, doc| page.selected_source(doc));
     if let Some(text) = text.filter(|text| !text.is_empty()) {
         tx.copy(text);

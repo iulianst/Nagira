@@ -9,6 +9,7 @@ use nagira_markdown::edit::{
 use rune::{ClipboardContent, El, Key, KeyEvent, Mods, Tx};
 
 use super::keys::page_key;
+use super::menu;
 use super::reading::{edit_of, whole_units};
 use super::selected::Selected;
 use super::{Active, Page, Where};
@@ -54,6 +55,8 @@ pub(super) fn with_input(field: El) -> El {
             Some(ClipboardContent::new(text))
         })
         .on_focus_change(focus_changed)
+        // The menu key. The mouse does not reach the field.
+        .on_secondary_press(menu::open)
 }
 
 /// Pasted text takes the document's line ending.

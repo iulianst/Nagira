@@ -284,7 +284,11 @@ Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a
   groups; the block commands other than the lists and quote sit in one drop-down that names the current type.
   Source Edit has the history group only.
 - **Context menu:** right-click on the page in Edit mode gives the clipboard items, then the history, text and
-  block commands. Stage 4 brings the clipboard and history items. A click inside a selection keeps it.
+  block commands. Stage 4 brings the clipboard and history items.
+  - A right-click inside a selection keeps it. Beside it, the caret goes where a click would put it. It never checks
+    a task box. The menu key opens the same menu at the block with the caret.
+  - Cut and Copy are greyed without a selection, Paste when the clipboard has no text, and Undo and Redo without a
+    step. The system says what kind of content the clipboard has without reading it, and the menu opens after that.
 - **Linux** has no native menus, so there the mode menu, the drop-downs and the context menu are drawn in the
   window with `App::on_popup_menu` ([known issue 20](../known-issues.md)).
 - A button or menu item is marked when the caret is in what it makes, and greyed when it cannot apply.
@@ -437,8 +441,6 @@ done, so nobody meets it without undo, input methods, a selection across blocks 
 - **Input methods over a selection Nagira holds.** It works headless
   ([the trial](../spikes/2026-12-22-live-preview-trial.md)). It is still to be checked with a real input method, in
   stage 4. If that fails, how text is composed has to change late.
-- **The context menu.** Rune lets an app add to the menu of a text field and of selectable text; the trials
-  did not cover a menu over a selection Nagira holds. The menus drawn in the window on Linux have not been tried
-  either.
+- **The context menu.** The menus drawn in the window on Linux have not been tried.
 - **Rune surface.** The trials use fields Rune documents for its own tests, on a pinned commit. An upgrade can
   break them; the headless tests would show it.
