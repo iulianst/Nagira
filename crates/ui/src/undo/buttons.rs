@@ -4,11 +4,10 @@ use nagira_core::history::StepKind;
 use nagira_i18n::Message;
 use rune::{Color, Cursor, El, Icon, PopupItem, PopupMenu, Tx, el, row, tok};
 
-use super::{go, travel};
+use super::{can_go, go, has_step, travel};
 use crate::State;
 use crate::document::undo::Way;
 use crate::mode::Mode;
-use crate::page::Page;
 use crate::style::{ICON_BUTTON, icon_button};
 
 /// How many steps a list shows at most.
@@ -46,17 +45,10 @@ fn pair(s: &State, t: &tok::Theme, way: Way) -> El {
             Message::RedoSteps,
         ),
     };
-    let has_step = s
-        .doc
-        .as_ref()
-        .is_some_and(|doc| !doc.recent(way, 1).is_empty());
-    let has_open_row = s.page.as_ref().is_some_and(Page::has_open_row);
-    // A press writes the text being composed first.
-    let has_step = has_step || way == Way::Undo && s.is_composing();
-    let can_go = has_step || way == Way::Undo && has_open_row;
+    let has_step = has_step(s, way);
     let button = usable(
         icon_button(key, glyph, s.localizer.text(name), t),
-        can_go,
+        can_go(s, way),
         move |s, tx| s.on_return(tx, move |s, tx| go(s, tx, way)),
     );
     if cfg!(target_os = "linux") {

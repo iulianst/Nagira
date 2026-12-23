@@ -5,6 +5,7 @@ use rune::{Chord, KeyEvent, Tx};
 use crate::document::Document;
 use crate::document::undo::Way;
 use crate::mode::Mode;
+use crate::page::Page;
 use crate::{State, source};
 
 pub(crate) mod buttons;
@@ -38,6 +39,22 @@ pub(crate) fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     };
     go(s, tx, way);
     true
+}
+
+/// Whether the history has a step that way.
+fn has_step(s: &State, way: Way) -> bool {
+    let has_recorded = s
+        .doc
+        .as_ref()
+        .is_some_and(|doc| !doc.recent(way, 1).is_empty());
+    // A press writes the text being composed first.
+    has_recorded || way == Way::Undo && s.is_composing()
+}
+
+/// Whether [`go`] does anything.
+fn can_go(s: &State, way: Way) -> bool {
+    let has_open_row = s.page.as_ref().is_some_and(Page::has_open_row);
+    has_step(s, way) || way == Way::Undo && has_open_row
 }
 
 /// Goes one step in the history. In a row that is not written yet, an undo only closes it.

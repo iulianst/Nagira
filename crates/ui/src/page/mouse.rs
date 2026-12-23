@@ -130,6 +130,28 @@ fn find(
     tx.text_at_in(PAGE_KEY, x, y, true, then);
 }
 
+/// Asks what was pressed. Above or below the text, the answer would be its start or its end. A press goes to
+/// the nearest letter.
+fn find_pressed(
+    tx: &mut Tx,
+    [x, y]: [f32; 2],
+    then: impl FnOnce(&mut State, Option<TextHit>, &mut Tx) + Send + 'static,
+) {
+    find(tx, [x, y], move |s, hit, tx| {
+        let under = s.page.as_ref().and_then(|page| page.mouse.under);
+        let line = hit.as_ref().map(TextHit::rect);
+        let is_beside = |[_, top, _, height]: &[f32; 4]| *top <= y && y <= top + height;
+        match (under, line) {
+            (None, Some(line)) if !is_beside(&line) => {
+                let [_, top, _, height] = line;
+                let y = y.clamp(top + 1.0, (top + height - 1.0).max(top + 1.0));
+                tx.text_at_in(PAGE_KEY, x, y, true, then);
+            }
+            _ => then(s, hit, tx),
+        }
+    });
+}
+
 fn drag(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
     let point = drag.window_point();
     if drag.phase == Phase::Down {
@@ -144,8 +166,8 @@ fn drag(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
             page.mouse.press = None;
             page.mouse.is_down = true;
         }
-        find(tx, point, move |s, hit, tx| {
-            press(s, hit, point, grain, has_shift, tx);
+        find_pressed(tx, point, move |s, hit, tx| {
+            press(s, hit.as_ref(), grain, has_shift, tx);
         });
         return;
     }
@@ -177,36 +199,17 @@ fn keep_inside(drag: &Drag, is_over: bool, tx: &mut Tx) -> [f32; 2] {
     [x, y.clamp(top + 1.0, (bottom - 1.0).max(top + 1.0))]
 }
 
-/// The button went down at `point`.
-fn press(
-    s: &mut State,
-    hit: Option<TextHit>,
-    [x, y]: [f32; 2],
-    grain: Grain,
-    has_shift: bool,
-    tx: &mut Tx,
-) {
-    let under = s.page.as_ref().and_then(|page| page.mouse.under);
-    if let Some(Under::Box(id)) = under {
+/// The button went down.
+fn press(s: &mut State, hit: Option<&TextHit>, grain: Grain, has_shift: bool, tx: &mut Tx) {
+    if let Some(Under::Box(id)) = s.page.as_ref().and_then(|page| page.mouse.under) {
         press_box(s, tx, id);
         return;
     }
-    let line = hit.as_ref().map(TextHit::rect);
-    let is_beside = |[_, top, _, height]: &[f32; 4]| *top <= y && y <= top + height;
-    let hit = match (under, line) {
-        // Above or below the text, the answer is its start or its end. A click goes to the nearest
-        // letter.
-        (None, Some(line)) if !is_beside(&line) => {
-            let [_, top, _, height] = line;
-            let y = y.clamp(top + 1.0, (top + height - 1.0).max(top + 1.0));
-            tx.text_at_in(PAGE_KEY, x, y, true, move |s: &mut State, hit, tx| {
-                press_at(s, hit.as_ref(), grain, has_shift, tx);
-            });
-            return;
-        }
-        _ => hit,
-    };
-    press_at(s, hit.as_ref(), grain, has_shift, tx);
+    s.on_page(|page, doc| page.start_press(doc.text(), hit, grain, has_shift));
+    // Text that is written first moves the place, which the press follows.
+    s.when_written(tx, |s, _| {
+        s.on_page(|page, doc| page.show_press(doc.text()));
+    });
 }
 
 /// Checks the box of a task, or clears it. The caret stays.
@@ -216,14 +219,6 @@ fn press_box(s: &mut State, tx: &mut Tx, id: BlockId) {
             page.toggle_box(doc, id);
             page.take_focus();
         });
-    });
-}
-
-fn press_at(s: &mut State, hit: Option<&TextHit>, grain: Grain, has_shift: bool, tx: &mut Tx) {
-    s.on_page(|page, doc| page.start_press(doc.text(), hit, grain, has_shift));
-    // Text that is written first moves the place, which the press follows.
-    s.when_written(tx, |s, _| {
-        s.on_page(|page, doc| page.show_press(doc.text()));
     });
 }
 
