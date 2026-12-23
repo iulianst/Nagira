@@ -279,3 +279,24 @@ Entry format:
   An empty item written as only `-` there makes what is typed a heading again.
 - **Reproduce:** open the lines `> a`, `> > b`, `> > ---` and `123. c` in Edit mode, delete the `b` and type `d`.
 - **Suggested fix:** put a blank line below the emptied heading, as is done for a heading in an item.
+
+## 26. In Edit mode, deleting the only struck letter of a line can leave its marks
+
+- **Where:** `delete` in `crates/markdown/src/edit/paragraph.rs`
+- **Severity:** low
+- **Found:** 2026-12-23
+- **Problem:** in an item that starts with a quote, a line of the item after the quote kept the `~~` on both sides of
+  the deleted letter. The line then starts with `~~~~`, which begins a code block, so the text after it shows as code.
+- **Reproduce:** delete the `d` in the lines `-`, ``  > `a``, ``> b` `` and ``  ~~d~~ `code` ``.
+- **Suggested fix:** leave the marks out of such a deletion, as is done in a paragraph without that quote.
+
+## 27. In Edit mode, text typed after a table with uneven indents can go astray
+
+- **Where:** `new_row` in `crates/markdown/src/edit/enter.rs`
+- **Severity:** low
+- **Found:** 2026-12-23
+- **Problem:** a row of what looks like one table can have less indent than the item it is in, which ends the item. A
+  row opened above it then does not get the text that is typed: it changes how the lines below are read.
+- **Reproduce:** put the caret after the second row of a table in nested items in a quote, where the third row is
+  indented less, press Enter and type.
+- **Suggested fix:** check the blocks after the edit, as `indent_item` does.
