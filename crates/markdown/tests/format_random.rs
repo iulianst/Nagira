@@ -1,0 +1,290 @@
+//! The commands that format text, on random ranges of random documents.
+
+mod common;
+
+use common::{files, nested};
+use nagira_core::ByteRange;
+use nagira_markdown::edit::{Format, IMAGE, Reading, format_state, read, set_format};
+use nagira_markdown::{Piece, PieceKind, Split, split};
+use proptest::prelude::*;
+
+const FORMATS: [Format; 3] = [Format::Strong, Format::Emphasis, Format::Strikethrough];
+
+const WORDS: [&str; 26] = [
+    "a",
+    "b c",
+    "*x*",
+    "**x y**",
+    "_x_",
+    "__x y__",
+    "~~x y~~",
+    "~x~",
+    "`x y`",
+    "[x y](u)",
+    "[*x* y](u)",
+    "***x y***",
+    "**a *b***",
+    "*a **b** c*",
+    "**[x](u)**",
+    "**`x`**",
+    "\"x\"",
+    "*\"x\"*",
+    "\\*",
+    "&amp;",
+    "![d](u)",
+    "[x]",
+    "<b>",
+    "<https://a.b>",
+    "1.",
+    "é",
+];
+const GAPS: [&str; 9] = [" ", " ", " ", "", "", ".", "\n", "  \n", "\\\n"];
+const PREFIXES: [(&str, &str); 5] = [
+    ("", ""),
+    ("# ", ""),
+    ("> ", "> "),
+    ("- ", "  "),
+    ("> 1. ", ">    "),
+];
+
+/// Paragraphs and headings of formatted words.
+fn words() -> impl Strategy<Value = String> {
+    let word = prop::sample::select(WORDS.to_vec());
+    let gap = prop::sample::select(GAPS.to_vec());
+    let block = (
+        prop::sample::select(PREFIXES.to_vec()),
+        prop::collection::vec((word, gap), 1..5),
+    );
+    let ending = prop::sample::select(vec!["\n", "\r\n", "\r"]);
+    let blocks = prop::collection::vec(block, 1..4);
+    (blocks, ending).prop_map(|(blocks, ending)| {
+        let blocks: Vec<String> = blocks
+            .into_iter()
+            .map(|((first, rest), words)| {
+                let words: String = words.iter().flat_map(|(word, gap)| [*word, *gap]).collect();
+                let between = if first == "# " {
+                    " ".to_owned()
+                } else {
+                    format!("\n{rest}")
+                };
+                format!("{first}{}", words.trim().replace('\n', &between))
+            })
+            .collect();
+        (blocks.join("\n\n") + "\n\n[x]: u\n").replace('\n', ending)
+    })
+}
+
+fn is_words(piece: &Piece) -> bool {
+    matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_))
+}
+
+/// Whether each character has bold, italic, struck, code and link.
+fn looks(reading: &Reading<'_>) -> Vec<(String, [bool; 5])> {
+    let shown = reading.shown.iter();
+    shown
+        .map(|shown| {
+            let [strong, emphasis, struck] = shown.formats;
+            let marks = [strong, emphasis, struck, shown.code, shown.link];
+            (shown.text.to_string(), marks.map(|marks| marks.is_some()))
+        })
+        .collect()
+}
+
+/// A selected document before and after a command.
+struct Case<'a> {
+    text: &'a str,
+    split: &'a Split,
+    range: ByteRange,
+    format: usize,
+}
+
+impl Case<'_> {
+    fn check(&self) -> Result<(), String> {
+        let Self {
+            text,
+            split: before,
+            range,
+            format,
+        } = *self;
+        let state = format_state(text, before, range, FORMATS[format]);
+        let Some(shifted) = set_format(text, before, range, FORMATS[format]) else {
+            // Without a word at the caret the state is that of the text typed next.
+            return if state.can_apply && !range.is_empty() {
+                Err(format!("it does nothing: {text:?} {range:?}"))
+            } else {
+                Ok(())
+            };
+        };
+        let after = shifted.edited.made.apply(text).ok_or("it does not fit")?;
+        let fail = |what: &str| {
+            let format = FORMATS[format];
+            Err(format!("{format:?} {range:?} {what}:\n{text:?}\n{after:?}"))
+        };
+        if !state.can_apply {
+            return fail("the state says that it cannot apply");
+        }
+        if after.matches('\\').count() != text.matches('\\').count() {
+            return fail("another backslash");
+        }
+        let split = split(&after);
+        if split.pieces.len() != before.pieces.len() || split.definitions != before.definitions {
+            return fail("other blocks");
+        }
+        let mut selected = [String::new(), String::new()];
+        for (was, is) in before.pieces.iter().zip(&split.pieces) {
+            if (was.kind, &was.levels) != (is.kind, &is.levels) {
+                return fail("another kind of block");
+            }
+            let source = |text: &str, piece: &Piece| {
+                text[piece.range.start as usize..piece.range.end as usize].to_owned()
+            };
+            let is_selected = was.range.start < range.end && range.start < was.range.end;
+            if !is_words(was) || !is_selected {
+                if source(text, was) != source(&after, is) {
+                    return fail("a block that is not selected changed");
+                }
+                continue;
+            }
+            let old = read(text, was, &before.definitions);
+            let new = read(&after, is, &split.definitions);
+            if old.html.len() != new.html.len() {
+                return fail("other HTML");
+            }
+            self.check_looks(&old, &looks(&new), state.is_on)
+                .or_else(|what| fail(&what))?;
+            for ((reading, range), out) in [(&old, range), (&new, shifted.range)]
+                .into_iter()
+                .zip(&mut selected)
+            {
+                let is_in = |place: &std::ops::Range<usize>| {
+                    place.start < range.end as usize && (range.start as usize) < place.end
+                };
+                let shown = reading.shown.iter().filter(|shown| is_in(&shown.range));
+                out.extend(shown.map(|shown| shown.text.as_ref()));
+            }
+        }
+        if !range.is_empty() && selected[0] != selected[1] {
+            return fail("another selection");
+        }
+        Ok(())
+    }
+
+    /// Checks what a block shows, after the format was taken off if `is_on` is set.
+    fn check_looks(
+        &self,
+        old: &Reading<'_>,
+        new: &[(String, [bool; 5])],
+        is_on: bool,
+    ) -> Result<(), String> {
+        let was = looks(old);
+        if was.len() != new.len() {
+            return Err("other text".to_owned());
+        }
+        for ((was, is), shown) in was.iter().zip(new).zip(&old.shown) {
+            if was.0 != is.0 {
+                return Err("other text".to_owned());
+            }
+            if matches!(was.0.as_str(), "" | " " | "\n" | IMAGE) {
+                continue;
+            }
+            for kind in (0..5).filter(|kind| *kind != self.format) {
+                if was.1[kind] != is.1[kind] {
+                    return Err("another format changed".to_owned());
+                }
+            }
+            let (had, has) = (was.1[self.format], is.1[self.format]);
+            let is_selected = (shown.range.start as u32) < self.range.end
+                && self.range.start < shown.range.end as u32;
+            if had && !has && !is_on {
+                return Err("the command that gives the format takes it".to_owned());
+            }
+            if has && !had && (is_on || !(is_selected || self.range.is_empty())) {
+                return Err("text gets the format that should not".to_owned());
+            }
+        }
+        Ok(())
+    }
+}
+
+fn check(text: &str, range: (usize, usize), format: usize) -> Result<(), String> {
+    let split = split(text);
+    let place = |at: usize| {
+        let mut at = at % (text.len() + 1);
+        while !text.is_char_boundary(at) || nagira_core::replacement::is_inside_crlf(text, at) {
+            at -= 1;
+        }
+        at as u32
+    };
+    let (start, end) = (place(range.0), place(range.1));
+    let range = ByteRange::new(start.min(end), start.max(end));
+    let case = Case {
+        text,
+        split: &split,
+        range,
+        format,
+    };
+    case.check()
+}
+
+/// Formats text without any format and takes it off again.
+fn check_undo(text: &str, range: ByteRange, format: usize) -> Result<(), String> {
+    let format = FORMATS[format];
+    let Some(shifted) = set_format(text, &split(text), range, format) else {
+        return Ok(());
+    };
+    let there = shifted.edited.made.apply(text).ok_or("it does not fit")?;
+    let back = set_format(&there, &split(&there), shifted.range, format);
+    let back = back.ok_or_else(|| format!("no way back: {text:?} {there:?}"))?;
+    let after = back.edited.made.apply(&there).ok_or("it does not fit")?;
+    if after != text {
+        return Err(format!("not undone: {text:?} {there:?} {after:?}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn only_the_format_of_selected_text_changes_in_the_fixtures() {
+    for (name, text) in files() {
+        for step in 0..24 {
+            let start = text.len() / 24 * step;
+            let result = check(&text, (start, start + 40 * step), step % 3);
+            assert!(result.is_ok(), "{name}: {}", result.unwrap_err());
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    #[test]
+    fn only_the_format_of_selected_text_changes(
+        text in words(),
+        range in (0usize..100, 0usize..100),
+        format in 0usize..3,
+    ) {
+        check(&text, range, format).map_err(TestCaseError::fail)?;
+    }
+
+    #[test]
+    fn only_the_format_of_selected_text_changes_in_nested_documents(
+        text in nested(),
+        range in (0usize..200, 0usize..200),
+        format in 0usize..3,
+    ) {
+        check(&text, range, format).map_err(TestCaseError::fail)?;
+    }
+
+    #[test]
+    fn a_format_that_is_taken_off_again_leaves_no_trace(
+        words in prop::collection::vec(prop::sample::select(vec!["a", "b.", "\"c\"", "[d](u)", "`e`", "é"]), 1..6),
+        picked in (0usize..6, 0usize..6),
+        format in 0usize..3,
+    ) {
+        let text = words.join(" ");
+        let (first, last) = (picked.0.min(picked.1), picked.0.max(picked.1));
+        let start: usize = words.iter().take(first).map(|word| word.len() + 1).sum();
+        let end: usize = words.iter().take(last + 1).map(|word| word.len() + 1).sum();
+        let range = ByteRange::new(start.min(text.len()) as u32, (end - 1).min(text.len()) as u32);
+        check_undo(&text, range, format).map_err(TestCaseError::fail)?;
+    }
+}

@@ -1,0 +1,275 @@
+//! The commands that format text: bold, italic and struck.
+
+mod layout;
+mod near;
+mod restyle;
+mod rewritten;
+
+use nagira_core::ByteRange;
+
+use super::paragraph::Paragraph;
+use super::shown::{MarkKind, Shown};
+use super::{Formats, Kept, Shifted, Spot, State};
+use crate::pieces::{PieceKind, Split};
+use near::Near;
+use restyle::{Restyle, Turn};
+use rewritten::Rewritten;
+
+/// A format that a command gives to text.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Format {
+    /// Bold text.
+    Strong,
+    /// Italic text.
+    Emphasis,
+    /// Struck text.
+    Strikethrough,
+}
+
+impl Format {
+    fn kind(self) -> MarkKind {
+        match self {
+            Self::Strong => MarkKind::Strong,
+            Self::Emphasis => MarkKind::Emphasis,
+            Self::Strikethrough => MarkKind::Strikethrough,
+        }
+    }
+
+    /// Its place in [`Shown::formats`].
+    fn index(self) -> usize {
+        match self {
+            Self::Strong => 0,
+            Self::Emphasis => 1,
+            Self::Strikethrough => 2,
+        }
+    }
+
+    /// The marks that make it. The first ones are written where the document has none.
+    fn marks(self) -> &'static [&'static str] {
+        match self {
+            Self::Strong => &["**", "__"],
+            Self::Emphasis => &["*", "_"],
+            Self::Strikethrough => &["~~", "~"],
+        }
+    }
+
+    fn default_mark(self) -> &'static str {
+        self.marks()[0]
+    }
+}
+
+/// The state of the command for `format` with `range` selected, or for the word around the caret if it is
+/// empty. Without such a word the command changes the format of the text typed next, which
+/// [`formats_at`] gives: then this has the state for a caret that has just come there.
+///
+/// The format is on when all the selected text has it, spaces aside, or all that Markdown can give it to.
+#[must_use]
+pub fn format_state(text: &str, split: &Split, range: ByteRange, format: Format) -> State {
+    if let Some(range) = target(text, split, range) {
+        return state(
+            text,
+            split,
+            range,
+            format,
+            &mut Near::new(text, split, format),
+        );
+    }
+    if !range.is_empty() {
+        return State::default();
+    }
+    typed_next(text, split, range.start).map_or(State::default(), |formats| State {
+        is_on: formats.has(format),
+        can_apply: true,
+    })
+}
+
+/// Gives `format` to the text in `range`, or takes it off when it is on, as [`format_state`] says. An empty
+/// range stands for the word around it. Code, HTML, tables, rules and source stay as they are, and so does
+/// text that has no form in Markdown with the format. The selection stays on the same characters. `None`
+/// if nothing changes.
+#[must_use]
+pub fn set_format(text: &str, split: &Split, range: ByteRange, format: Format) -> Option<Shifted> {
+    let target = target(text, split, range)?;
+    let mut near = Near::new(text, split, format);
+    let state = state(text, split, target, format, &mut near);
+    if !state.can_apply {
+        return None;
+    }
+    let turn = if state.is_on { Turn::Off } else { Turn::On };
+    let mut near = Near::new(text, split, format);
+    let mut new = Rewritten::new(text, range);
+    for piece in words_in(split, target) {
+        let paragraph = Paragraph::of(text, split, piece);
+        let start = paragraph.start;
+        let end = start + paragraph.source.len();
+        let selected = paragraph.characters(target);
+        let restyle = Restyle::new(paragraph, selected, format);
+        if let Some(written) = restyle.turn(turn, piece, &mut near) {
+            new.replace(start..end, &written.source, |at, is_start| {
+                restyle.place(&written, at, is_start)
+            });
+        }
+        near.pass(restyle.last_mark());
+    }
+    new.finish()
+}
+
+/// The formats that text typed at `caret` gets, after an edit that left `kept`. None of them in a piece
+/// without formatted text, such as code.
+#[must_use]
+pub fn formats_at(at: Spot<'_>, caret: u32, kept: &Kept) -> Formats {
+    let has_words = matches!(
+        at.piece().kind,
+        PieceKind::Paragraph | PieceKind::Heading(_)
+    );
+    let has_formats = has_words || at.piece().kind == PieceKind::Empty;
+    match kept.formats {
+        _ if !has_formats => Formats::default(),
+        Some(formats) => formats,
+        None if has_words => {
+            let caret = ByteRange::new(caret, caret);
+            Paragraph::new(at).formats_typed(caret)
+        }
+        None => Formats::default(),
+    }
+}
+
+impl Formats {
+    /// Whether `format` is one of them.
+    #[must_use]
+    pub fn has(self, format: Format) -> bool {
+        self.marks()[format.index()].is_some()
+    }
+
+    /// The formats with `format` added, or without it if it is there. Text typed at `caret` gets the marks
+    /// that the document uses nearby. The caret can be in an empty row, which is in no piece.
+    #[must_use]
+    pub fn switched(self, format: Format, text: &str, split: &Split, caret: u32) -> Self {
+        let mut marks = self.marks();
+        let mark = &mut marks[format.index()];
+        *mark = match *mark {
+            Some(_) => None,
+            None => Some(mark_for_typing(format, text, split, caret)),
+        };
+        Self::from_marks(marks)
+    }
+}
+
+/// The mark for text typed at `caret`. Next to a letter it is not `_`, which does not work inside a word.
+fn mark_for_typing(format: Format, text: &str, split: &Split, caret: u32) -> &'static str {
+    let is_letter = |character: Option<char>| character.is_some_and(char::is_alphanumeric);
+    let (before, after) = text.split_at(caret as usize);
+    let next = split
+        .pieces
+        .partition_point(|piece| piece.range.end <= caret);
+    let mark = Near::new(text, split, format).mark(next);
+    let is_in_word = is_letter(before.chars().next_back()) || is_letter(after.chars().next());
+    if is_in_word && mark.starts_with('_') {
+        format.default_mark()
+    } else {
+        mark
+    }
+}
+
+/// The formats of text typed at `caret`. `None` where there is no formatted text.
+fn typed_next(text: &str, split: &Split, caret: u32) -> Option<Formats> {
+    // The line ending does not matter: nothing is written.
+    let ending = nagira_core::newline::LineEnding::Lf;
+    let Some(at) = Spot::find(text, ending, split, caret) else {
+        return Some(Formats::default());
+    };
+    let has_formats = matches!(
+        at.piece().kind,
+        PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty
+    );
+    has_formats.then(|| formats_at(at, caret, &Kept::default()))
+}
+
+/// The state of the command for the text in `range`, which is not empty.
+fn state(
+    text: &str,
+    split: &Split,
+    range: ByteRange,
+    format: Format,
+    near: &mut Near<'_>,
+) -> State {
+    let restyle = |piece| {
+        let paragraph = Paragraph::of(text, split, piece);
+        let selected = paragraph.characters(range);
+        Restyle::new(paragraph, selected, format)
+    };
+    let mut has_some = false;
+    let mut lacks_some = false;
+    for piece in words_in(split, range) {
+        let restyle = restyle(piece);
+        let coverage = restyle.coverage();
+        has_some |= coverage.has_some;
+        lacks_some |= coverage.lacks_some;
+        if coverage.lacks_some && restyle.turn(Turn::On, piece, near).is_some() {
+            return State {
+                is_on: false,
+                can_apply: true,
+            };
+        }
+    }
+    let mut pieces = words_in(split, range);
+    let can_apply =
+        has_some && pieces.any(|piece| restyle(piece).turn(Turn::Off, piece, near).is_some());
+    State {
+        // What has no form with the format does not keep the rest from losing it.
+        is_on: has_some && (can_apply || !lacks_some),
+        can_apply,
+    }
+}
+
+/// The paragraphs and headings with text in `range`.
+fn words_in(split: &Split, range: ByteRange) -> impl Iterator<Item = usize> {
+    let pieces = &split.pieces;
+    let first = pieces.partition_point(|piece| piece.range.end <= range.start);
+    let last = pieces.partition_point(|piece| piece.range.start < range.end);
+    (first..last.max(first)).filter(move |&piece| {
+        let (kind, content) = (pieces[piece].kind, pieces[piece].content);
+        let has_words = matches!(kind, PieceKind::Paragraph | PieceKind::Heading(_));
+        has_words && content.start < range.end && range.start < content.end
+    })
+}
+
+/// What a command with `range` selected works on: that, or the word around the caret.
+fn target(text: &str, split: &Split, range: ByteRange) -> Option<ByteRange> {
+    if range.is_empty() {
+        word_at(text, split, range.start)
+    } else {
+        Some(range)
+    }
+}
+
+/// The word that has letters on both sides of `caret`.
+fn word_at(text: &str, split: &Split, caret: u32) -> Option<ByteRange> {
+    let around = ByteRange::new(caret.saturating_sub(1), caret + 1);
+    let piece = words_in(split, around).next()?;
+    let paragraph = Paragraph::of(text, split, piece);
+    let shown = &paragraph.reading.shown;
+    let at = paragraph.characters(ByteRange::new(caret, caret)).start;
+    let is_letter = |at: usize| shown.get(at).is_some_and(is_in_word);
+    // An apostrophe between letters is part of the word.
+    let is_apostrophe = |at: usize| {
+        let text = shown.get(at).map(|shown| shown.text.as_ref());
+        matches!(text, Some("'" | "’")) && at > 0 && is_letter(at - 1) && is_letter(at + 1)
+    };
+    let is_part = |at: &usize| is_letter(*at) || is_apostrophe(*at);
+    let first = (0..at).rev().take_while(is_part).last()?;
+    let last = (at..shown.len()).take_while(is_part).last()?;
+    let place = |at: usize| (paragraph.start + at) as u32;
+    Some(ByteRange::new(
+        place(shown[first].range.start),
+        place(shown[last].range.end),
+    ))
+}
+
+/// Whether the character is one that words are made of.
+fn is_in_word(shown: &Shown<'_>) -> bool {
+    let is_accent = |character: char| ('\u{300}'..='\u{36f}').contains(&character);
+    let mut characters = shown.text.chars();
+    characters.all(|character| character.is_alphanumeric() || is_accent(character))
+        && !shown.text.is_empty()
+}

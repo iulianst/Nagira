@@ -1,0 +1,271 @@
+//! Bold, italic and struck text, given and taken off by a command.
+
+#[path = "common/marked.rs"]
+mod marked;
+
+use marked::{check, selected};
+use nagira_core::ByteRange;
+use nagira_core::newline::LineEnding;
+use nagira_markdown::edit::Format::{self, Emphasis, Strikethrough, Strong};
+use nagira_markdown::edit::{
+    Formats, Kept, Spot, State, format_state, formats_at, insert, insert_on_row, set_format,
+};
+use nagira_markdown::split;
+
+fn becomes(format: Format, before: &str, after: &str) {
+    check(before, Some(after), |text, range| {
+        set_format(text, &split(text), range, format)
+    });
+}
+
+/// Checks the command, and that it goes back when it is given again.
+fn switches(format: Format, before: &str, after: &str) {
+    becomes(format, before, after);
+    becomes(format, after, before);
+}
+
+fn stays(format: Format, before: &str) {
+    check(before, None, |text, range| {
+        set_format(text, &split(text), range, format)
+    });
+}
+
+fn state(format: Format, marked: &str) -> State {
+    let (text, range) = selected(marked);
+    format_state(&text, &split(&text), range, format)
+}
+
+const ON: State = State {
+    is_on: true,
+    can_apply: true,
+};
+const OFF: State = State {
+    is_on: false,
+    can_apply: true,
+};
+
+#[test]
+fn a_part_of_a_text_gets_a_format_and_loses_it() {
+    switches(Strong, "a «b» c", "a **«b»** c");
+    switches(Emphasis, "a «b» c", "a *«b»* c");
+    switches(Strikethrough, "a «b» c", "a ~~«b»~~ c");
+    switches(Strong, "«a b»", "**«a b»**");
+    switches(Strong, "a«b»c", "a**«b»**c");
+    switches(Strong, "**a** «b» c", "**a «b»** c");
+    switches(Strong, "a **b «c» d** e", "a **b** «c» **d** e");
+    switches(Strong, "**«a» b**", "«a» **b**");
+    switches(Strong, "# a «b»\n", "# a **«b»**\n");
+    switches(
+        Strong,
+        "> - a\n>   «b\n>   c» d\n",
+        "> - a\n>   **«b\n>   c»** d\n",
+    );
+    switches(Strong, "«a\\\nb»\n", "**«a\\\nb»**\n");
+    switches(Strong, "«a  \nb»\n", "**«a  \nb»**\n");
+    switches(Strong, "a «\\*b&amp;» c", "a **«\\*b&amp;»** c");
+}
+
+#[test]
+fn spaces_at_the_edge_stay_outside() {
+    becomes(Strong, "a« b »c", "a« **b** »c");
+    becomes(Strong, "**«a »b**", "«a »**b**");
+    becomes(Strong, "a« b» **c**", "a« **b» c**");
+    stays(Strong, "a« »b");
+    stays(Strong, "«![d](u)»");
+}
+
+#[test]
+fn text_that_has_it_in_part_gets_it_whole() {
+    becomes(Strong, "«a **b** c»", "**«a b c»**");
+    becomes(Strong, "a «b **c» d** e", "a **«b c» d** e");
+    becomes(Strong, "**a «b** c» d", "**a «b c»** d");
+    becomes(Strong, "«**a** b __c__»", "**«a b** __c»__");
+    // Spaces do not count.
+    becomes(Strong, "«**a** **b**»", "«a b»");
+}
+
+#[test]
+fn other_formats_stay() {
+    switches(Strong, "«a *b* c»", "**«a *b* c»**");
+    switches(Emphasis, "**a «b» c**", "**a *«b»* c**");
+    switches(Emphasis, "**«b»**", "***«b»***");
+    switches(Strong, "*a«b»*", "*a**«b»***");
+    switches(Strong, "«a *b» c* d", "**«a** ***b»** c* d");
+    switches(Strong, "a *b «c* d»", "a *b **«c*** **d»**");
+    switches(Strong, "«a ~~*b» c* d~~", "**«a** ~~***b»** c* d~~");
+    becomes(Strong, "**a *b «c* d»**", "**a** ***b** «c* d»");
+}
+
+#[test]
+fn links_and_code_are_formatted_whole_or_inside() {
+    switches(Strong, "«a [b](u) c»", "**«a [b](u) c»**");
+    switches(Strong, "a [«b» c](u)", "a [**«b»** c](u)");
+    switches(Strong, "«a [b» c](u)", "**«a** [**b»** c](u)");
+    switches(Strong, "«a `b` c»", "**«a `b` c»**");
+    switches(Strong, "a `«b»` c", "a **`«b»`** c");
+    switches(Strong, "a <«https://b.c»> d", "a **<«https://b.c»>** d");
+    switches(Strong, "a [«b»] c\n\n[b]: u\n", "a **[«b»]** c\n\n[b]: u\n");
+    switches(Strong, "a «<b>» c", "a **«<b>»** c");
+    // Beside a letter the marks only work inside the link.
+    switches(Strong, "a[«b»](u)c", "a[**«b»**](u)c");
+    // A part of these has no form with a format.
+    stays(Strong, "a `b«c»` d");
+    stays(Strong, "a [b«c»] d\n\n[bc]: u\n");
+    stays(Strong, "a <«b»> c");
+    becomes(Strong, "«a `b» c`", "**«a** `b» c`");
+    becomes(Strong, "«**a** `b» c`", "«a `b» c`");
+}
+
+#[test]
+fn the_marks_are_those_used_nearby() {
+    becomes(Strong, "__x__\n\n«b»", "__x__\n\n__«b»__");
+    becomes(Strong, "«b»\n\n__x__", "__«b»__\n\n__x__");
+    becomes(
+        Strong,
+        "**w**\n\n__x__\n\n«b»\n\n**y**",
+        "**w**\n\n__x__\n\n__«b»__\n\n**y**",
+    );
+    becomes(Emphasis, "_x_, «b»", "_x_, _«b»_");
+    becomes(Emphasis, "«b», _x_", "_«b»_, _x_");
+    becomes(Strikethrough, "~x~, «b»", "~x~, ~«b»~");
+    becomes(Strong, "a_b\n\n`__x__`\n\n«b»", "a_b\n\n`__x__`\n\n**«b»**");
+    // Inside a word `_` does not work.
+    switches(Emphasis, "_x_\n\na«b»c", "_x_\n\na*«b»*c");
+    switches(Emphasis, "_x_ «b»c", "_x_ *«b»*c");
+}
+
+#[test]
+fn a_format_in_underscores_goes_from_the_whole_word() {
+    becomes(Emphasis, "_a«b»c_", "a«b»c");
+    becomes(Emphasis, "_ab«c» def_ g", "ab«c» _def_ g");
+    becomes(Strong, "__ab-c«d»__", "__ab__-c«d»");
+}
+
+#[test]
+fn text_without_a_form_stays_as_it_was() {
+    becomes(Strong, "a«\"x\"»b", "a«\"**x**\"»b");
+    stays(Strong, "a«\"»b");
+    // The second time it goes off, although the quotes never got it.
+    becomes(Strong, "a«\"**x**\"»b", "a«\"x\"»b");
+    becomes(Strong, "**a.«b»**", "**a**.«b»");
+    becomes(Strong, "«c a** b **c»", "**«c a**** **b** ****c»**");
+    // Without the marks this would be a list, a heading or a rule.
+    stays(Strong, "**«1.»** a");
+    stays(Strong, "x\n**«---»**");
+    stays(Strong, "**«#»**");
+    becomes(Strong, "**«1. a»**", "**«1.** a»");
+    becomes(Strong, "**«[a]: u»**", "**«[a]:** u»");
+    assert!(!state(Strong, "**«1.»** a").can_apply);
+}
+
+#[test]
+fn every_block_with_text_changes() {
+    becomes(
+        Strong,
+        "«a\n\n| b |\n|---|\n\n- c\n  - d\n\n---\n\n```\ne\n```\n\n    f\n\n<p>\n\n[g]: h\n\n# i» j\n",
+        "**«a**\n\n| b |\n|---|\n\n- **c**\n  - **d**\n\n---\n\n```\ne\n```\n\n    f\n\n<p>\n\n[g]: h\n\n# **i»** j\n",
+    );
+    becomes(Strong, "«a\n\n**b**\n\nc»\n", "**«a**\n\n**b**\n\n**c»**\n");
+    becomes(Strong, "«**a**\n\n**b**»\n", "«a\n\nb»\n");
+    // An end in a block that does not change stays where it is.
+    becomes(
+        Strong,
+        "```\n«a\n```\n\nb\n\n---\n»\nc\n",
+        "```\n«a\n```\n\n**b**\n\n---\n»\nc\n",
+    );
+    stays(Strong, "```\n«a»\n```\n");
+    // One that cannot change does not keep the others from it.
+    becomes(Strong, "«**1.** a\n\n**b**»\n", "**«1. a**\n\n**b**»\n");
+}
+
+#[test]
+fn a_caret_stands_for_the_word_around_it() {
+    switches(Strong, "a b|c d", "a **b|c** d");
+    switches(Strong, "a don|'t d", "a **don|'t** d");
+    switches(Strong, "a b|*c* d", "a **b|*c*** d");
+    for beside in ["a |b", "a| b", "|a", "a|", "a\n\n|\n\nb", "|"] {
+        stays(Strong, beside);
+        assert_eq!(state(Strong, beside), OFF, "{beside:?}");
+    }
+    assert_eq!(state(Strong, "**a b|** c"), ON);
+    assert_eq!(state(Strong, "```\na |\n```"), State::default());
+    assert_eq!(state(Strong, "a **b|c** d"), ON);
+}
+
+#[test]
+fn the_state_says_what_the_command_does() {
+    assert_eq!(state(Strong, "a «b» c"), OFF);
+    assert_eq!(state(Strong, "«**a** *b*»"), OFF);
+    assert_eq!(state(Strong, "«**a** **b**»"), ON);
+    assert_eq!(state(Strong, "```\n«a»\n```"), State::default());
+}
+
+#[test]
+fn a_mixed_line_ending_and_a_bom_stay() {
+    let text = "\u{feff}a\r\nb\n\nc\r\rd";
+    let range = ByteRange::new(3, text.len() as u32);
+    let shifted = set_format(text, &split(text), range, Strong).expect("it changes");
+    let after = shifted.edited.made.apply(text).expect("the range fits");
+    assert_eq!(after, "\u{feff}**a\r\nb**\n\n**c**\r\r**d**");
+}
+
+/// Types `new` at the `|`, one character after the other, after switching `format`.
+fn types(before: &str, format: Format, new: &str, after: &str) {
+    check(before, Some(after), |text, range| {
+        let mut text = text.to_owned();
+        let old = text.clone();
+        let mut caret = range.start;
+        let mut kept = None;
+        for character in new.chars().map(String::from) {
+            let split = split(&text);
+            let spot = Spot::find(&text, LineEnding::Lf, &split, caret);
+            let mut now = kept.take().unwrap_or_else(|| {
+                let before = Kept::default();
+                let formats = spot.map_or(Formats::default(), |at| formats_at(at, caret, &before));
+                Kept {
+                    formats: Some(formats.switched(format, &text, &split, caret)),
+                    ..before
+                }
+            });
+            let at = ByteRange::new(caret, caret);
+            let edited = match spot {
+                Some(spot) => insert(spot, at, &character, &now),
+                None => insert_on_row(&text, LineEnding::Lf, &split, caret, &character, &now),
+            };
+            if let Some(edited) = edited {
+                text = edited.made.apply(&text).expect("the range fits");
+                caret = edited.caret;
+                now = edited.kept;
+            }
+            kept = Some(now);
+        }
+        let whole = nagira_core::Replacement {
+            range: ByteRange::new(0, old.len() as u32),
+            text,
+        };
+        Some(nagira_markdown::edit::Shifted {
+            edited: nagira_markdown::edit::Edited {
+                made: whole,
+                caret,
+                kept: Kept::default(),
+            },
+            range: ByteRange::new(caret, caret),
+        })
+    });
+}
+
+#[test]
+fn text_typed_next_gets_the_switched_format() {
+    types("a |", Strong, "bc", "a **bc|**");
+    types("a |", Strong, "b c", "a **b c|**");
+    types("a |", Strong, "b ", "a **b** |");
+    types("a|", Strong, " b", "a **b|**");
+    types("a| c", Strikethrough, "bc", "a~~bc|~~ c");
+    types("**a|**", Strong, "b", "**a**b|");
+    types("**a |b**", Strong, "x", "**a** x|**b**");
+    types("a\n\n|\n\nb", Emphasis, "xy", "a\n\n*xy|*\n\nb");
+    types("|", Emphasis, "x y", "*x y|*");
+    types("- |", Emphasis, "x y", "- *x y|*");
+    types("_x_ a|", Emphasis, "b", "_x_ a*b|*");
+    types("_x_ |", Emphasis, "b", "_x b|_");
+}

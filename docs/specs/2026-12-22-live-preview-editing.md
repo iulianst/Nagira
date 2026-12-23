@@ -177,6 +177,7 @@ format as possible is lost:
 | Punctuation at the end of bold that a letter follows | `.` typed in `**a\|**b` | `**a**.b`: the full stop is not bold |
 | Two pieces of inline code meet | `` `x` `y` ``, the space deleted | One piece of code: `` `xy` `` |
 | A command takes a format in `_` off part of a word | `_abc_`, italic taken off the `b` | `abc`: the whole word loses it, for the same reason |
+| A command formats text that has no form with it | `a"x"b`, bold on `"x"` | `a"**x**"b`: the quotes are not bold |
 | A star that showed becomes a mark | `2 * 3*4`, the space after the first star deleted | `2 *3*4`: the 3 is italic and the stars are hidden |
 
 Markdown reads `**x.**b` as plain text with four stars, so showing it as bold would not match the file.
@@ -294,7 +295,9 @@ Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a
   window with `App::on_popup_menu` and `rune-kit`.
 - A button or menu item is marked when the caret is in what it makes, and greyed when it cannot apply.
 - A text command wraps the selection, or the word at the caret, and removes the marks when they are already
-  there. Across blocks it marks the text of each block.
+  there. Across blocks it marks the text of each block. No other format is lost: where marks would cross, the new
+  ones are split, as in `**a** ***b** c* d`. Text that has no form with the format stays as it was, and the command
+  then takes the format off the rest when it is given again.
 - A block command changes only the markers of the blocks it applies to. Mostly these are at the starts of lines.
   The others are:
   - A heading underlined with `===` or `---` keeps that form for levels 1 and 2. For any other type the underline

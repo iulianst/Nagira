@@ -194,7 +194,7 @@ impl Paragraph<'_> {
     }
 
     /// The piece after an edit that makes its lines `source`.
-    fn piece_in(&self, source: &str) -> Piece {
+    pub(in crate::edit) fn piece_in(&self, source: &str) -> Piece {
         let mut piece = self.piece.clone();
         let after = self.source.len() - piece.content.end as usize;
         piece.content.end = source.len().saturating_sub(after) as u32;

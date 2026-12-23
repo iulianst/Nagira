@@ -8,6 +8,7 @@ mod between;
 mod copy;
 mod delete_between;
 mod enter;
+mod format;
 mod join;
 mod levels;
 mod lists;
@@ -16,6 +17,7 @@ mod paragraph;
 mod rows;
 mod shift;
 mod shown;
+mod state;
 
 use std::ops::Range;
 
@@ -31,12 +33,14 @@ pub use between::source_between;
 pub use copy::source;
 pub use delete_between::delete_between;
 pub use enter::{enter, hard_break, row_above, row_below};
+pub use format::{Format, format_state, formats_at, set_format};
 pub use join::{backspace_at_start, delete_at_end};
 pub use lists::{indent, indent_item, leave_item, toggle_task, unindent, unindent_item};
 pub use rows::{backspace_on_row, delete_on_row, enter_on_row};
 pub use shift::{Shifted, indent_between, unindent_between};
 #[doc(hidden)]
 pub use shown::{IMAGE, MarkKind, Marks, Reading, Shown, read};
+pub use state::State;
 
 /// Where an edit is made.
 #[derive(Clone, Copy, Debug)]

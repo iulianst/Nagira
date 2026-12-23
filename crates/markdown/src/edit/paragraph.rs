@@ -9,7 +9,7 @@ use nagira_core::newline::is_break;
 
 use super::shown::{FORMATS, MarkKind, Marks, Reading, Shown, read};
 use super::{Edited, Formats, Kept, Spot, changed, typed};
-use crate::pieces::{Definitions, Piece, line_end, trim_break};
+use crate::pieces::{Definitions, Piece, Split, line_end, trim_break};
 
 mod ways;
 
@@ -66,23 +66,28 @@ pub(super) struct Cut {
 
 /// A paragraph or heading to edit. Places are in `source`, the lines of the piece.
 pub(super) struct Paragraph<'a> {
-    source: &'a str,
+    pub source: &'a str,
     /// Where `source` starts in the document.
-    start: usize,
-    piece: Piece,
-    definitions: &'a Definitions,
-    reading: Reading<'a>,
+    pub start: usize,
+    pub piece: Piece,
+    pub definitions: &'a Definitions,
+    pub reading: Reading<'a>,
 }
 
 impl<'a> Paragraph<'a> {
     pub fn new(at: Spot<'a>) -> Self {
-        let mut piece = at.split.pieces[at.piece].clone();
+        Self::of(at.text, at.split, at.piece)
+    }
+
+    /// The paragraph or heading that is piece `piece` of `text`.
+    pub fn of(text: &'a str, split: &'a Split, piece: usize) -> Self {
+        let mut piece = split.pieces[piece].clone();
         let start = piece.range.start;
-        let source = &at.text[start as usize..piece.range.end as usize];
+        let source = &text[start as usize..piece.range.end as usize];
         for range in [&mut piece.range, &mut piece.content] {
             *range = ByteRange::new(range.start - start, range.end - start);
         }
-        let mut paragraph = Self::from_source(source, piece, &at.split.definitions);
+        let mut paragraph = Self::from_source(source, piece, &split.definitions);
         paragraph.start = start as usize;
         paragraph
     }
@@ -242,7 +247,7 @@ impl<'a> Paragraph<'a> {
     }
 
     /// Which characters `range` touches. An empty range is after the characters before it.
-    fn characters(&self, range: ByteRange) -> Range<usize> {
+    pub fn characters(&self, range: ByteRange) -> Range<usize> {
         let shown = &self.reading.shown;
         let start = (range.start as usize).saturating_sub(self.start);
         let end = (range.end as usize).saturating_sub(self.start);
@@ -306,10 +311,16 @@ impl<'a> Paragraph<'a> {
             .map(|marks| marks.and_then(|marks| self.mark(&self.reading.marks[marks])))
     }
 
-    fn mark(&self, marks: &Marks) -> Option<&'static str> {
+    /// The mark of a format, before its text.
+    pub fn mark(&self, marks: &Marks) -> Option<&'static str> {
         ["**", "__", "*", "_", "~~", "~"]
             .into_iter()
             .find(|mark| self.source[marks.open.clone()] == **mark)
+    }
+
+    /// The formats of text typed at the caret in the empty `range`.
+    pub fn formats_typed(&self, range: ByteRange) -> Formats {
+        Formats::from_marks(self.formats_for(&self.characters(range)))
     }
 
     /// The format of text in place of `gone`: that of the first character there, or of the one before,

@@ -73,6 +73,8 @@ pub struct Reading<'a> {
     pub shown: Vec<Shown<'a>>,
     /// Its marks, outer ones before the ones inside them.
     pub marks: Vec<Marks>,
+    /// Its raw HTML, which shows as written.
+    pub html: Vec<Range<usize>>,
 }
 
 /// Reads `piece`, a paragraph or heading of `text`.
@@ -118,8 +120,12 @@ pub fn read<'a>(text: &'a str, piece: &Piece, definitions: &Definitions) -> Read
         text,
         end.max(content.start + words)..content.end,
     );
+    let html = inlines
+        .iter()
+        .filter(|inline| inline.kind == InlineKind::Html);
     Reading {
         shown: with_marks(shown, &marks),
+        html: html.map(|inline| usize_range(inline.range)).collect(),
         marks,
     }
 }
