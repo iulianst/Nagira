@@ -43,7 +43,9 @@ The seven items under "First test version" in the project overview, in this orde
 ## M3: Live-preview editing
 
 Editing over the raw source, with the round-trip test suite as the gate for every editing command. Caret,
-selection, undo, IME, save, external-change detection.
+selection, undo, IME, save, external-change detection. Progress is by stage in
+[its spec](../specs/2026-12-22-live-preview-editing.md); writing, and undo and redo, are done (2026-12-23), behind the
+feature `edit-mode`.
 
 ## M4: Rich blocks
 

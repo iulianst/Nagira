@@ -58,7 +58,7 @@ pub(crate) fn go(s: &mut State, tx: &mut Tx, way: Way) {
 }
 
 /// Goes up to `steps` steps in the history, and shows where the text changed.
-fn travel(s: &mut State, tx: &mut Tx, way: Way, steps: usize) {
+pub(crate) fn travel(s: &mut State, tx: &mut Tx, way: Way, steps: usize) {
     let Some(doc) = &mut s.doc else {
         return;
     };

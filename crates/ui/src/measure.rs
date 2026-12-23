@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
+use crate::document::undo::Way;
 use crate::mode::Mode;
+use crate::undo::travel;
 use crate::{State, view};
 
 /// The size the document is laid out in, in points.
@@ -21,6 +23,8 @@ const STEADY_FRAMES: usize = 60;
 const FLING_STEP: f32 = 5000.0;
 const FLING_FRAMES: usize = 30;
 const TYPED_LETTERS: usize = 60;
+const FAR_UNDOS: usize = 10;
+const HISTORY_STEPS: usize = 1_000;
 const DOC_KEY: &str = "doc";
 
 /// Loads a document with `load`, then times the viewer on it. Prints the measures under `label`.
@@ -78,6 +82,7 @@ pub fn run_edit<E: Display>(label: &str, load: impl FnOnce() -> Result<State, E>
     put_caret(&mut rt, end / 2);
     let letters: Vec<_> = (0..TYPED_LETTERS).map(|_| typed(&mut rt, "a")).collect();
     report("a letter in the middle", &letters);
+    undo_steps(&mut rt, end / 2);
     put_caret(&mut rt, 0);
     for key in [Key::End, Key::Enter] {
         press(&mut rt, key);
@@ -87,6 +92,63 @@ pub fn run_edit<E: Display>(label: &str, load: impl FnOnce() -> Result<State, E>
         println!("a fence at the top: {:.2} ms", ms(*fence));
     }
     Ok(())
+}
+
+/// Times undo with the keys, near the caret and far from it, and all the steps of a full history at once.
+fn undo_steps(rt: &mut Runtime<State>, middle: usize) {
+    let before = text_of(rt);
+    type_steps(rt, TYPED_LETTERS);
+    let near: Vec<_> = (0..TYPED_LETTERS).map(|_| undo(rt)).collect();
+    report("an undo in the middle", &near);
+    let far: Vec<_> = (0..FAR_UNDOS)
+        .map(|_| {
+            put_caret(rt, middle);
+            type_steps(rt, 1);
+            put_caret(rt, 0);
+            undo(rt)
+        })
+        .collect();
+    report("an undo from the top", &far);
+    put_caret(rt, middle);
+    type_steps(rt, HISTORY_STEPS);
+    let started = Instant::now();
+    rt.update(|s, tx| travel(s, tx, Way::Undo, HISTORY_STEPS));
+    rt.frame(FRAME_SECONDS);
+    println!(
+        "{HISTORY_STEPS} undos at once: {:.2} ms",
+        ms(started.elapsed())
+    );
+    // Timing keys that undid nothing would pass for a result.
+    if text_of(rt) != before {
+        println!("the undos did not bring back the text");
+    }
+}
+
+fn text_of(rt: &Runtime<State>) -> Option<String> {
+    let doc = rt.state.doc.as_ref()?;
+    Some(doc.text().to_owned())
+}
+
+/// Types letters, each a step of its own.
+fn type_steps(rt: &mut Runtime<State>, count: usize) {
+    for _ in 0..count {
+        if let Some(doc) = &mut rt.state.doc {
+            doc.end_run();
+        }
+        typed(rt, "a");
+    }
+}
+
+/// The time from the undo keys to the frame that shows what they did.
+fn undo(rt: &mut Runtime<State>) -> Duration {
+    let is_mac = cfg!(target_os = "macos");
+    let mods = Mods {
+        cmd: true,
+        ctrl: !is_mac,
+        logo: is_mac,
+        ..Mods::default()
+    };
+    press_with(rt, Key::Text("z".to_owned()), mods)
 }
 
 fn env() -> Env {
@@ -116,11 +178,12 @@ fn typed(rt: &mut Runtime<State>, text: &str) -> Duration {
 
 /// The time from a key to the frame that shows what it did.
 fn press(rt: &mut Runtime<State>, key: Key) -> Duration {
+    press_with(rt, key, Mods::default())
+}
+
+fn press_with(rt: &mut Runtime<State>, key: Key, mods: Mods) -> Duration {
     let started = Instant::now();
-    rt.key(KeyEvent {
-        key,
-        mods: Mods::default(),
-    });
+    rt.key(KeyEvent { key, mods });
     rt.frame(FRAME_SECONDS);
     started.elapsed()
 }

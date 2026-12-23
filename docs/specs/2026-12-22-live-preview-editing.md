@@ -387,6 +387,7 @@ done, so nobody meets it without undo, input methods or a selection across block
    inside a block, Enter, Backspace, Tab, arrows from block to block, save.
    [Done](../plans/2026-12-22-live-preview-writing.md), behind the feature `edit-mode`.
 3. **Undo and redo** across the document, shared with Source Edit, with their buttons and step list.
+   [Done](../plans/2026-12-23-undo-redo.md). The step lists wait for the menus of stage 4 on Linux.
 4. **Selection across blocks** and everything that acts on it, input methods included. Menus on Linux. The check
    by hand with a real input method on Windows. Then Edit mode can be chosen.
 5. **Commands:** formatting from the toolbar, the context menu and the shortcuts, the two numbering commands, and the

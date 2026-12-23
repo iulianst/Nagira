@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 22
+Next number: 29
 
 Entry format:
 
@@ -300,3 +300,13 @@ Entry format:
 - **Reproduce:** put the caret after the second row of a table in nested items in a quote, where the third row is
   indented less, press Enter and type.
 - **Suggested fix:** check the blocks after the edit, as `indent_item` does.
+
+## 28. The system's own undo gestures do nothing on iOS
+
+- **Where:** `perform_edit_action_impl` in Rune, `crates/rune-runtime/src/runtime/input/field_menu/edit_action.rs`
+- **Severity:** low, there is no iOS app yet
+- **Found:** 2026-12-23
+- **Problem:** shaking the phone, a three-finger swipe and Undo in the edit menu ask the field for its own history.
+  Nagira keeps that empty, because the document has the history, so nothing is undone. The text is not harmed. Read in
+  the source, not tried on a phone. The keys and the buttons work through the document.
+- **Suggested fix:** ask Rune for a hook that gives these actions to the app, or handle them in the iOS shell.
