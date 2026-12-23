@@ -1,6 +1,7 @@
 //! The page of Edit mode: the shown document cut into pieces, each drawn as a field, and the caret.
 //! Only the piece with the caret is writable. The text itself is the document's.
 
+mod commands;
 mod composed;
 pub(crate) mod draw;
 mod held;
@@ -15,6 +16,7 @@ mod row;
 mod selected;
 mod vertical;
 
+use commands::Known;
 use draw::{Target, field_key};
 use left::Left;
 use mouse::Mouse;
@@ -53,6 +55,8 @@ pub(crate) struct Page {
     mouse: Mouse,
     /// Where across the page Up and Down go, in points, while one follows the other.
     column: Option<f32>,
+    /// The states of the commands, for the toolbar.
+    known: Known,
     /// Counts the changes of what the rows are, so that Rune asks for their keys again.
     revision: u64,
     /// Whether the caret was put somewhere since the last edit, even if it came back.
@@ -134,6 +138,7 @@ impl Page {
             before_composing: None,
             mouse: Mouse::default(),
             column: None,
+            known: Known::default(),
             revision: 0,
             has_moved: false,
         };

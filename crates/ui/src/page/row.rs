@@ -61,6 +61,21 @@ impl Page {
         }
     }
 
+    /// The row after the last block, if the caret is in it.
+    fn row_at_end(&self, text: &str, ending: LineEnding) -> Option<NewRow> {
+        let last = self.split.pieces.len().checked_sub(1)?;
+        let mut at = self
+            .spot(text, last)
+            .filter(|_| self.active.place == Where::End)?;
+        at.ending = ending;
+        let Edited { made, caret, .. } = row_below(at);
+        Some(NewRow {
+            made,
+            caret,
+            depth: 0,
+        })
+    }
+
     /// The page and the document as they are once `row` is written.
     fn with_row(&self, text: &str, row: &NewRow) -> Option<(Self, String)> {
         let written = row.made.apply(text)?;
@@ -71,10 +86,25 @@ impl Page {
 
     /// The edit that writes the row with `new` in it.
     pub(super) fn first_text(&self, text: &str, ending: LineEnding, new: &str) -> Option<Edited> {
-        let row = self.new_row(text, ending)?;
-        let (page, written) = self.with_row(text, &row)?;
-        let place = ByteRange::new(row.caret, row.caret);
-        let edited = page.edited(&written, ending, place, new)?;
+        self.in_new_row(text, ending, |page, written, caret| {
+            page.edited(written, ending, ByteRange::new(caret, caret), new)
+        })
+    }
+
+    /// The edit that writes a row that is not in the document and then makes `edit` there. That gets the page and the text with the row,
+    /// and the caret in it.
+    pub(super) fn in_new_row(
+        &self,
+        text: &str,
+        ending: LineEnding,
+        edit: impl FnOnce(&Self, &str, u32) -> Option<Edited>,
+    ) -> Option<Edited> {
+        let row = self
+            .new_row(text, ending)
+            .or_else(|| self.row_at_end(text, ending))?;
+        let (mut page, written) = self.with_row(text, &row)?;
+        page.kept.formats = self.kept.formats;
+        let edited = edit(&page, &written, row.caret)?;
         Some(Edited {
             made: together(text, &row.made, &edited.made)?,
             ..edited

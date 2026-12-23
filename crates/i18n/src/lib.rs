@@ -84,6 +84,7 @@ pub enum Message {
     LinkText,
     LinkAddress,
     LinkAddressFixed,
+    FormRefused,
     Apply,
     Close,
     Minimize,
@@ -98,7 +99,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 84] = [
+    pub const ALL: [Self; 85] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -173,6 +174,7 @@ impl Message {
         Self::LinkText,
         Self::LinkAddress,
         Self::LinkAddressFixed,
+        Self::FormRefused,
         Self::Apply,
         Self::Close,
         Self::Minimize,
@@ -263,6 +265,7 @@ impl Message {
             Self::LinkText => "link-text",
             Self::LinkAddress => "link-address",
             Self::LinkAddressFixed => "link-address-fixed",
+            Self::FormRefused => "form-refused",
             Self::Apply => "apply",
             Self::Close => "close",
             Self::Minimize => "minimize",

@@ -12,11 +12,13 @@
 #![forbid(unsafe_code)]
 
 mod changes;
+mod commands;
 mod composing;
 mod dialog;
 mod document;
 mod edits;
 mod files;
+mod form;
 mod io;
 mod language;
 #[cfg(feature = "measure")]
@@ -327,6 +329,12 @@ fn open_settings(s: &mut State) {
 fn close_dialog(s: &mut State) {
     s.dialog = match s.dialog.take() {
         Some(Dialog::Error(failure)) => failure.then.map(|then| *then),
+        Some(Dialog::Form(_)) => {
+            if let Some(page) = &mut s.page {
+                page.take_focus();
+            }
+            None
+        }
         _ => None,
     };
 }
@@ -380,7 +388,7 @@ pub fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         edits::save(s, tx);
         return true;
     }
-    if !undo::has_focus(s, tx) && undo::take_key(s, ev, tx) {
+    if !undo::has_focus(s, tx) && (undo::take_key(s, ev, tx) || commands::take_key(s, ev, tx)) {
         return true;
     }
     match mode::from_key(ev, tx) {

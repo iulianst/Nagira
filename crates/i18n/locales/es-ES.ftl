@@ -79,6 +79,7 @@ code-language = Lenguaje del código
 link-text = Texto
 link-address = Dirección
 link-address-fixed = Una definición del documento fija esta dirección.
+form-refused = Markdown no puede escribir este texto aquí.
 apply = Aplicar
 
 close = Cerrar

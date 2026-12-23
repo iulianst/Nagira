@@ -59,7 +59,11 @@ fn pair(s: &State, t: &tok::Theme, way: Way) -> El {
 
 /// `button` with what it does, or greyed. A press leaves the keyboard with the text. A greyed one still
 /// takes the press, and does nothing: a press on what takes none would take the keyboard from the text.
-fn usable(button: El, is_usable: bool, press: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+pub(crate) fn usable(
+    button: El,
+    is_usable: bool,
+    press: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
     let button = button.preserve_focus_on_press(true);
     if is_usable {
         button.on_press(press)
@@ -142,7 +146,7 @@ static ICON_REDO: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M10.2 3.2L13.2 6.2L10.2 9.2M13 6.2H6.3C4.2 6.2 2.6 7.8 2.6 9.7S4.2 13.2 6.3 13.2H9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
-static ICON_LIST: Icon = Icon {
+pub(crate) static ICON_LIST: Icon = Icon {
     name: "nagira-steps",
     view: 16.0,
     body: r#"<path d="M5 6.8L8 9.8L11 6.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,

@@ -7,10 +7,10 @@ use rune::{PointerPress, PopupItem, PopupMenu, Shortcut, Tx};
 
 use super::Page;
 use super::replaced::copy;
-use crate::State;
 use crate::document::undo::Way;
 use crate::undo::{can_go, go, show_caret};
 use crate::view::SELECT_ALL;
+use crate::{State, commands};
 
 /// What the menu offers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -95,9 +95,16 @@ pub(super) fn open(s: &mut State, at: PointerPress, tx: &mut Tx) {
             let menu = PopupMenu::new()
                 .items(items(&Command::CLIPBOARD))
                 .separator()
-                .items(items(&Command::HISTORY));
+                .items(items(&Command::HISTORY))
+                .separator();
+            let menu = commands::with_commands(s, menu);
             tx.popup_menu(menu, at, |s: &mut State, picked, tx| {
-                if let Some(command) = picked.and_then(Command::from_id) {
+                let Some(id) = picked else {
+                    return;
+                };
+                if let Some(command) = Command::from_id(id) {
+                    command.run(s, tx);
+                } else if let Some(command) = commands::Command::from_id(id) {
                     command.run(s, tx);
                 }
             });

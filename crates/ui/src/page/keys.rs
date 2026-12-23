@@ -224,7 +224,7 @@ fn on_empty_item(at: Spot<'_>, above: &Above, press: Press) -> Option<Edited> {
 
 impl Page {
     /// Makes the edit of a key, if there is one here.
-    fn press(&mut self, doc: &mut Document, press: Press) {
+    pub(super) fn press(&mut self, doc: &mut Document, press: Press) {
         let is_break = matches!(press, Press::Enter | Press::HardBreak);
         let selected = self.ends();
         let has_selection = !selected.range().is_empty();

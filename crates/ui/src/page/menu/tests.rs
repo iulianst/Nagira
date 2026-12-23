@@ -6,8 +6,8 @@ use super::super::keys::tests::{press, press_with, shift};
 use super::super::mouse::tests::selected;
 use super::super::tests::{assert_focused, click_at, field_rect, open, page, shown, text};
 use super::super::{Selected, Where};
-use crate::State;
 use crate::tests::helpers::{centre, primary, settle};
+use crate::{State, commands};
 
 /// More than any line is wide, in points.
 const FAR: f32 = 500.0;
@@ -60,14 +60,15 @@ fn right_click(rt: &mut Runtime<State>, (x, y): (f32, f32)) {
     settle(rt);
 }
 
-/// The ids of the items that can be picked.
+/// The ids of the items that can be picked, without the commands that format.
 fn usable(rt: &Runtime<State>) -> Vec<&str> {
     let menu = rt.popup_menu().expect("the menu");
     let items = menu.entries().iter().filter_map(|entry| match entry {
         PopupEntry::Item(item) => item.is_enabled().then(|| item.id()),
         _ => None,
     });
-    items.collect()
+    let is_own = |id: &&str| commands::Command::from_id(id).is_none();
+    items.filter(is_own).collect()
 }
 
 fn pick(rt: &mut Runtime<State>, id: &str) {
@@ -96,6 +97,7 @@ fn the_menu_has_its_items_in_the_language_of_the_app() {
     let menu = rt.popup_menu().expect("the menu");
     let names = menu.entries().iter().map(|entry| match entry {
         PopupEntry::Item(item) => item.title(),
+        PopupEntry::Submenu { title, .. } => title,
         _ => "-",
     });
     let expected = [
@@ -106,6 +108,10 @@ fn the_menu_has_its_items_in_the_language_of_the_app() {
         "-",
         "Deshacer",
         "Rehacer",
+        "-",
+        "Formato",
+        "Tipo de bloque: Párrafo",
+        "Enlace",
     ];
     assert_eq!(names.collect::<Vec<_>>(), expected);
     close(&mut rt);
@@ -422,4 +428,39 @@ fn a_right_click_on_a_bullet_opens_the_menu_of_its_item() {
     right_click(&mut rt, point);
     assert!(usable(&rt).contains(&"cut"));
     assert_eq!(selected(&rt), "o[ne\n\n- two\n- three|\n");
+}
+
+#[test]
+fn the_menu_has_the_commands() {
+    let (mut rt, _board) = open_selected("one [two| three\n", "");
+    press_menu_key(&mut rt);
+    pick(&mut rt, "bold");
+    assert_eq!(text(&rt), "one **two** three\n");
+    press_menu_key(&mut rt);
+    let menu = rt.popup_menu().expect("the menu");
+    assert!(menu.find("bold").is_some_and(rune::PopupItem::is_checked));
+    pick(&mut rt, "heading-2");
+    assert_eq!(text(&rt), "## one **two** three\n");
+    assert_focused(&rt, "after the menu");
+}
+
+#[test]
+fn the_menu_names_a_link_and_the_language_where_they_are() {
+    let find = |source: &str, id: &str| {
+        let (mut rt, _board) = open_with(source, "");
+        press_menu_key(&mut rt);
+        let menu = rt.popup_menu().expect("the menu");
+        menu.find(id)
+            .map(|item| (item.title().to_owned(), item.is_enabled()))
+    };
+    let is = |name: &str, is_enabled| Some((name.to_owned(), is_enabled));
+    assert_eq!(find("[on|e](u)\n", "link"), is("Edit link", true));
+    assert_eq!(find("on|e\n", "link"), is("Link", true));
+    assert_eq!(find("on|e\n", "code-language"), None);
+    let code = "```rust\non|e\n```\n";
+    assert_eq!(
+        find(code, "code-language"),
+        is("Language of the code", true)
+    );
+    assert_eq!(find(code, "link"), is("Link", false));
 }

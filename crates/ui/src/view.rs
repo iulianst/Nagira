@@ -14,10 +14,10 @@ use crate::preferences::{accent_color, is_dark};
 use crate::style::{PANEL_PAD_X, PANEL_PAD_Y, icon_button, theme};
 use crate::view::items::item_el;
 use crate::view::options::settings_scrim;
-use crate::view::panel::{ICON_OPEN, panel_col, panel_fill, toggle_col};
+use crate::view::panel::{ICON_OPEN, PANEL_WIDTH, panel_col, panel_fill, toggle_col};
 use crate::zoom::{magnify_zoom, scroll_track, track_scroll, wheel_zoom};
 use crate::{State, open_settings};
-use crate::{dialog, mode, page, picker, popup, source, tasks, undo};
+use crate::{commands, dialog, form, mode, page, picker, popup, source, tasks, undo};
 use nagira_i18n::Message;
 use rune::tok::{self, type_};
 use rune::{
@@ -36,12 +36,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = s.font_scale();
     // A phone's status bar, navigation bar and cutout; all zero on a desktop.
     let [top, right, bottom, left] = cx.safe_area();
+    let mut width = cx.window_width();
     let mut body = row().key("body").w_full().grow(1.0);
     // A phone has no list of files, and the panel would leave its text a sliver.
     if s.phone.is_none() {
         body = body.child(toggle_col(s, &t));
         if s.panel_open {
             body = body.child(panel_col(s, &t, panel_fill(dark)));
+            width -= PANEL_WIDTH;
         }
     }
     let mut root = col()
@@ -57,12 +59,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_wheel(wheel_zoom)
         .on_drop_files(drop_open)
         .child(toolbar(s, &t))
-        .child(body.child(doc_area(s, &t, link, scale)));
+        .child(body.child(doc_area(s, &t, link, scale, width)));
     match &s.dialog {
         Some(Dialog::Settings) => root = root.child(settings_scrim(s, &t, dark, system_accent)),
         Some(Dialog::Prompt(prompt)) => {
             root = root.child(dialog::prompt_scrim(s, prompt, &t, link));
         }
+        Some(Dialog::Form(form)) => root = root.child(form::scrim_of(s, form, &t, link)),
         Some(Dialog::Error(failure)) => {
             root = root.child(dialog::error_scrim(s, failure, &t, link));
         }
@@ -104,14 +107,14 @@ pub(crate) fn toolbar(s: &State, t: &tok::Theme) -> El {
         )
 }
 
-/// The document area: its toolbar over the scrolling page column and the scroll track.
-pub(crate) fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+/// The document area, about `width` points wide: its toolbar over the scrolling page column and the scroll track.
+pub(crate) fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32, width: f32) -> El {
     col()
         .key("doc-column")
         .w_full()
         .grow(1.0)
         .h_full()
-        .child(doc_toolbar(s, t))
+        .child(doc_toolbar(s, t, width))
         .child(
             row()
                 .key("doc-row")
@@ -130,9 +133,9 @@ pub(crate) fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32)
         )
 }
 
-/// The toolbar of the document area: the mode button, Undo and Redo, and a note while the document has unsaved
-/// edits.
-pub(crate) fn doc_toolbar(s: &State, t: &tok::Theme) -> El {
+/// The toolbar of the document area, which is `width` points wide: the mode button, Undo and Redo, the commands of
+/// Edit mode, and a note while the document has unsaved edits.
+pub(crate) fn doc_toolbar(s: &State, t: &tok::Theme, width: f32) -> El {
     let unsaved = if s.doc.as_ref().is_some_and(Document::is_dirty) {
         text(s.localizer.text(Message::UnsavedChanges))
             .font(type_::LABEL)
@@ -149,6 +152,7 @@ pub(crate) fn doc_toolbar(s: &State, t: &tok::Theme) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
         .child(mode::button(s.mode, t, &s.localizer))
         .child(undo::buttons::buttons(s, t))
+        .child(commands::toolbar::buttons(s, t, width))
         .child(
             match s.phone.as_ref().and_then(|phone| phone.picked.as_ref()) {
                 Some(name) => text(name.clone())

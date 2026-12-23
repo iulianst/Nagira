@@ -1,5 +1,5 @@
-//! The dialogs over the window: the settings dialog, and the prompts that ask before unsaved edits
-//! are left, replaced or thrown away.
+//! The dialogs over the window: the settings dialog, the forms of the page, and the prompts that ask before
+//! unsaved edits are left, replaced or thrown away.
 
 use std::path::PathBuf;
 
@@ -7,21 +7,24 @@ use nagira_i18n::{Localizer, Message};
 use rune::tok::{self, type_};
 use rune::{El, Tx, col, row, text};
 
+use crate::form::Form;
 use crate::{State, choice, edits, scrim};
 
 /// The dialog over the window, when one is open. A dialog covers the window and takes its keys.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Dialog {
     /// The settings dialog: theme and accent.
     Settings,
     /// A question about the document's unsaved edits.
     Prompt(Prompt),
+    /// The form of a link, or of the language of code.
+    Form(Form),
     /// Something the app could not do.
     Error(Failure),
 }
 
 /// What went wrong, and the dialog that was open when it did, which returns once this is closed.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Failure {
     /// What could not be done, in the user's language.
     pub what: Message,
@@ -138,7 +141,7 @@ pub fn error_scrim(s: &State, failure: &Failure, t: &tok::Theme, link: rune::Col
 }
 
 /// An empty modal card keyed `key` and named `label`.
-fn card(key: &str, label: String) -> El {
+pub(crate) fn card(key: &str, label: String) -> El {
     col()
         .key(key)
         .role("dialog")
@@ -151,7 +154,7 @@ fn card(key: &str, label: String) -> El {
 }
 
 /// A card's colors.
-fn styled(card: El, t: &tok::Theme) -> El {
+pub(crate) fn styled(card: El, t: &tok::Theme) -> El {
     card.fill(t.card).border(PROMPT_BORDER, t.separator)
 }
 

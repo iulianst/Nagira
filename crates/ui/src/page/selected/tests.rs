@@ -75,7 +75,11 @@ fn a_selection_moves_nothing_on_the_page() {
     let mut rt = open_at(SAMPLE, 3);
     let places = |rt: &Runtime<State>| {
         let elements = rt.elements();
-        let texts = elements.iter().filter(|e| e.text.is_some());
+        // The toolbar names the block with the caret, so only the page counts.
+        let top = field_rect(rt, 0)[1];
+        let texts = elements
+            .iter()
+            .filter(|e| e.text.is_some() && e.rect[1] >= top);
         texts.map(|e| (e.text.clone(), e.rect)).collect::<Vec<_>>()
     };
     let before = places(&rt);

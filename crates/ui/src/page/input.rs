@@ -16,7 +16,7 @@ use super::{Active, Page, Where};
 use crate::composing::{focus_changed, window_key};
 use crate::document::Document;
 use crate::source::step_of;
-use crate::{State, undo};
+use crate::{State, commands, undo};
 
 impl State {
     /// Changes the page and the document together, if both are there.
@@ -34,7 +34,10 @@ pub(super) fn with_input(field: El) -> El {
         .return_inserts_newline(true)
         .reveal_caret_on_focus(true)
         .on_input_key(|s: &mut State, ev, tx| {
-            undo::take_key(s, ev, tx) || window_key(s, ev, tx) || page_key(s, ev, tx)
+            undo::take_key(s, ev, tx)
+                || commands::take_key(s, ev, tx)
+                || window_key(s, ev, tx)
+                || page_key(s, ev, tx)
         })
         .drag_selection(false)
         .accepts_text_drop(false)

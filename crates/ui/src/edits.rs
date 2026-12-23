@@ -233,7 +233,7 @@ pub fn answer(s: &mut State, tx: &mut Tx, answer: Answer) {
     }
 }
 
-/// Takes the prompts about the shown document out of the dialogs, once another replaces it.
+/// Takes the prompts and forms about the shown document out of the dialogs, once another replaces it.
 /// Returns the leave that was waiting in them.
 pub(crate) fn drop_prompts(s: &mut State) -> Option<Next> {
     let next = waiting_leave(s.dialog.clone());
@@ -243,7 +243,8 @@ pub(crate) fn drop_prompts(s: &mut State) -> Option<Next> {
 
 fn without_prompts(dialog: Dialog) -> Option<Dialog> {
     match dialog {
-        Dialog::Prompt(_) => None,
+        // What a form is about can be gone.
+        Dialog::Prompt(_) | Dialog::Form(_) => None,
         Dialog::Error(mut failure) => {
             let then = failure.then.take().and_then(|then| without_prompts(*then));
             failure.then = then.map(Box::new);
@@ -271,7 +272,7 @@ fn waiting_leave(dialog: Option<Dialog>) -> Option<Next> {
         Dialog::Prompt(Prompt::Unsaved(next)) => Some(next),
         Dialog::Prompt(Prompt::Changed(next)) => next,
         Dialog::Error(failure) => waiting_leave(failure.then.map(|then| *then)),
-        Dialog::Settings => None,
+        Dialog::Form(_) | Dialog::Settings => None,
     }
 }
 

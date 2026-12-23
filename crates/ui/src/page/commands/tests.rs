@@ -1,0 +1,329 @@
+use nagira_markdown::edit::{BlockType, Format};
+use rune::{Key, Runtime};
+
+use super::super::keys::tests::press;
+use super::super::tests::{open, page, put_caret, shown, text};
+use super::super::{Selected, Where};
+use crate::State;
+use crate::commands::Command;
+use crate::edit_tests::{hit, typed};
+use crate::tests::helpers::{primary, settle};
+
+const BOLD: Command = Command::Text(Format::Strong);
+const ITALIC: Command = Command::Text(Format::Emphasis);
+
+/// The page of `text`, with what is between `[` and `|` selected, either first.
+fn open_selected(text: &str) -> Runtime<State> {
+    let mut rt = open(&text.replacen('[', "", 1));
+    let (anchor, caret) = (text.find('['), text.find('|'));
+    let (anchor, caret) = anchor.zip(caret).expect("a selection");
+    let anchor = (anchor - usize::from(caret < anchor)) as u32;
+    rt.update(move |s: &mut State, _| {
+        let page = s.page.as_mut().expect("the page");
+        let caret = page.caret();
+        page.select(Selected { anchor, caret });
+    });
+    settle(&mut rt);
+    rt
+}
+
+fn run(rt: &mut Runtime<State>, command: Command) {
+    rt.update(move |s: &mut State, tx| command.run(s, tx));
+    settle(rt);
+}
+
+fn is_on(rt: &Runtime<State>, command: Command) -> bool {
+    page(rt).state_of(text(rt), command).is_on
+}
+
+fn can_apply(rt: &Runtime<State>, command: Command) -> bool {
+    page(rt).state_of(text(rt), command).can_apply
+}
+
+/// The text with `[` where the selection was started and `|` at the caret.
+fn selected(rt: &Runtime<State>) -> String {
+    let Selected { anchor, caret } = page(rt).ends();
+    let mut shown = text(rt).to_owned();
+    let (first, last) = if anchor <= caret {
+        ((anchor, '['), (caret, '|'))
+    } else {
+        ((caret, '|'), (anchor, '['))
+    };
+    shown.insert(last.0 as usize, last.1);
+    shown.insert(first.0 as usize, first.1);
+    shown
+}
+
+fn type_text(rt: &mut Runtime<State>, text: &str) {
+    for letter in text.chars() {
+        hit(rt, typed(&letter.to_string()));
+        settle(rt);
+    }
+}
+
+#[test]
+fn a_command_keeps_what_is_selected() {
+    let mut rt = open_selected("one [two| three\n");
+    run(&mut rt, BOLD);
+    assert_eq!(selected(&rt), "one **[two|** three\n");
+    assert!(is_on(&rt, BOLD));
+    run(&mut rt, ITALIC);
+    assert_eq!(selected(&rt), "one ***[two|*** three\n");
+    run(&mut rt, BOLD);
+    assert_eq!(selected(&rt), "one *[two|* three\n");
+    hit(&mut rt, primary('z'));
+    settle(&mut rt);
+    assert_eq!(selected(&rt), "one ***[two|*** three\n");
+}
+
+#[test]
+fn a_backward_selection_over_blocks_stays_so() {
+    let mut rt = open_selected("a|b\n\nc[d\n");
+    run(&mut rt, BOLD);
+    assert_eq!(selected(&rt), "a**|b**\n\n**c[**d\n");
+    assert_eq!(page(&rt).active.place, Where::Piece(0));
+    run(&mut rt, BOLD);
+    assert_eq!(selected(&rt), "a|b\n\nc[d\n");
+}
+
+#[test]
+fn without_a_selection_the_word_changes_and_the_caret_stays_in_it() {
+    let mut rt = open("one tw|o three\n");
+    run(&mut rt, BOLD);
+    assert_eq!(shown(&rt), "one **tw|o** three\n");
+    run(&mut rt, BOLD);
+    assert_eq!(shown(&rt), "one tw|o three\n");
+}
+
+#[test]
+fn beside_a_word_the_text_typed_next_changes() {
+    let mut rt = open("one |\n");
+    assert!(!is_on(&rt, BOLD));
+    run(&mut rt, BOLD);
+    assert_eq!(text(&rt), "one \n", "nothing is written yet");
+    assert!(is_on(&rt, BOLD));
+    type_text(&mut rt, "ab");
+    assert_eq!(shown(&rt), "one **ab|**\n");
+    run(&mut rt, BOLD);
+    assert!(!is_on(&rt, BOLD));
+    type_text(&mut rt, " c");
+    assert_eq!(shown(&rt), "one **ab** c|\n");
+}
+
+#[test]
+fn a_moved_caret_forgets_the_format_for_the_text_typed_next() {
+    let mut rt = open("one |\n");
+    run(&mut rt, BOLD);
+    press(&mut rt, Key::Left);
+    press(&mut rt, Key::Right);
+    assert!(!is_on(&rt, BOLD));
+    type_text(&mut rt, "a");
+    assert_eq!(shown(&rt), "one a|\n");
+}
+
+#[test]
+fn an_empty_row_takes_a_format_and_a_heading() {
+    // Rows that are written, and one that is not.
+    for source in ["a\n\n|\n\nb\n", "|", "a\n\n|"] {
+        let mut rt = open(source);
+        run(&mut rt, BOLD);
+        assert!(is_on(&rt, BOLD), "{source:?}");
+        type_text(&mut rt, "x");
+        assert_eq!(shown(&rt), source.replace('|', "**x|**"), "{source:?}");
+
+        let mut rt = open(source);
+        run(&mut rt, Command::Block(BlockType::Heading(2)));
+        type_text(&mut rt, "x");
+        assert_eq!(shown(&rt), source.replace('|', "## x|"), "{source:?}");
+    }
+}
+
+#[test]
+fn a_new_row_after_enter_takes_a_format_and_a_heading() {
+    let mut rt = open("_a_ b|\n");
+    press(&mut rt, Key::Enter);
+    assert!(is_on(&rt, Command::Block(BlockType::Paragraph)));
+    assert!(!can_apply(&rt, Command::Block(BlockType::Paragraph)));
+    run(&mut rt, ITALIC);
+    assert!(is_on(&rt, ITALIC));
+    type_text(&mut rt, "x");
+    assert_eq!(shown(&rt), "_a_ b\n\n_x|_\n");
+
+    let mut rt = open("a|\n");
+    press(&mut rt, Key::Enter);
+    run(&mut rt, Command::Block(BlockType::Heading(1)));
+    assert_eq!(shown(&rt), "a\n\n# |\n");
+    hit(&mut rt, primary('z'));
+    settle(&mut rt);
+    assert_eq!(text(&rt), "a\n");
+}
+
+#[test]
+fn the_row_below_a_table_takes_a_format() {
+    let table = "| a |\n|---|\n| b |\n";
+    let mut rt = open(&format!("|{table}\nend\n"));
+    put_caret(&mut rt, 3);
+    assert_eq!(page(&rt).active.place, Where::Below(0));
+    run(&mut rt, BOLD);
+    type_text(&mut rt, "x");
+    assert_eq!(shown(&rt), format!("{table}\n**x|**\n\nend\n"));
+}
+
+#[test]
+fn a_command_changes_nothing_where_it_is_greyed() {
+    let source = "```\nab|c\n```\n";
+    let mut rt = open(source);
+    for command in Command::TEXT {
+        assert!(!can_apply(&rt, command), "{command:?}");
+    }
+    run(&mut rt, BOLD);
+    assert_eq!(shown(&rt), source);
+
+    let source = "| a |\n|---|\n\n[---|\n";
+    let mut rt = open("| a |\n|---|\n\n---|\n");
+    let before = shown(&rt);
+    run(&mut rt, BOLD);
+    assert_eq!(shown(&rt), before, "{source}");
+}
+
+#[test]
+fn a_heading_command_changes_the_blocks_that_are_selected() {
+    let mut rt = open_selected("a[b\n\n- c\n\nd|e\n");
+    run(&mut rt, Command::Block(BlockType::Heading(2)));
+    assert_eq!(selected(&rt), "## a[b\n\n- ## c\n\n## d|e\n");
+    assert!(is_on(&rt, Command::Block(BlockType::Heading(2))));
+    assert_eq!(
+        page(&rt).type_of_block(text(&rt)),
+        Some(BlockType::Heading(2))
+    );
+}
+
+#[test]
+fn each_command_is_one_step_of_its_own() {
+    let mut rt = open("on|e\n");
+    type_text(&mut rt, "x");
+    run(&mut rt, BOLD);
+    run(&mut rt, Command::Block(BlockType::Heading(1)));
+    type_text(&mut rt, "y");
+    assert_eq!(shown(&rt), "# **onxy|e**\n");
+    for expected in ["# **onx|e**\n", "**onx|e**\n", "onx|e\n", "on|e\n"] {
+        hit(&mut rt, primary('z'));
+        settle(&mut rt);
+        assert_eq!(shown(&rt), expected);
+    }
+}
+
+#[test]
+fn select_all_and_bold_leaves_the_page_where_it_is() {
+    let source = "Some words.\n\n".repeat(400);
+    let mut rt = open(&format!("|{source}"));
+    hit(&mut rt, primary('a'));
+    settle(&mut rt);
+    let before = rt.state.scroll_y;
+    run(&mut rt, BOLD);
+    assert_eq!(text(&rt), "**Some words.**\n\n".repeat(400));
+    // Less than a line: the first rows get other heights.
+    assert!((rt.state.scroll_y - before).abs() < 2.0);
+    run(&mut rt, BOLD);
+    assert_eq!(text(&rt), source);
+}
+
+#[test]
+fn the_language_of_code_changes_and_nothing_else() {
+    for (before, name, after) in [
+        ("```rust\na|b\n```\n", "c", "```c\na|b\n```\n"),
+        ("```\na|b\n```\n", " c ", "```c\na|b\n```\n"),
+        (
+            "~~~  js x \r\na|b\r\n~~~\r\n",
+            "`",
+            "~~~  ` \r\na|b\r\n~~~\r\n",
+        ),
+        ("> ```js\n> a|b\n> ```\n", "", "> ```\n> a|b\n> ```\n"),
+    ] {
+        let mut rt = open(before);
+        let name = name.to_owned();
+        rt.update(move |s: &mut State, _| {
+            let is_set = s.on_page(|page, doc| page.set_language(doc, &name));
+            assert_eq!(is_set, Some(true));
+        });
+        settle(&mut rt);
+        assert_eq!(shown(&rt), after);
+    }
+}
+
+#[test]
+fn a_language_that_would_break_the_fence_is_refused() {
+    for (source, name) in [("```\na|b\n```\n", "a`b"), ("~~~\na|b\n~~~\n", "~a")] {
+        let mut rt = open(source);
+        rt.update(move |s: &mut State, _| {
+            let is_set = s.on_page(|page, doc| page.set_language(doc, name));
+            assert_eq!(is_set, Some(false));
+        });
+        assert_eq!(shown(&rt), source);
+    }
+    let rt = open("    a|b\n");
+    assert!(!can_apply(&rt, Command::Language));
+}
+
+#[test]
+fn a_list_a_quote_and_code_go_around_and_off_again() {
+    for (to, after) in [
+        (BlockType::BulletList, "- [a\n\n- b|\n"),
+        (BlockType::NumberedList, "1. [a\n\n2. b|\n"),
+        (BlockType::TaskList, "- [ ] [a\n\n- [ ] b|\n"),
+        (BlockType::Quote, "> [a\n>\n> b|\n"),
+        (BlockType::Code, "```\n[a\n\nb|\n```\n"),
+    ] {
+        let mut rt = open_selected("[a\n\nb|\n");
+        run(&mut rt, Command::Block(to));
+        assert!(is_on(&rt, Command::Block(to)), "{to:?}");
+        assert_eq!(selected(&rt), after, "{to:?}");
+        run(&mut rt, Command::Block(to));
+        assert_eq!(selected(&rt), "[a\n\nb|\n", "{to:?} off");
+    }
+}
+
+#[test]
+fn an_empty_row_takes_every_type() {
+    for (to, after) in [
+        (BlockType::BulletList, "a\n\n- x|\n"),
+        (BlockType::NumberedList, "a\n\n1. x|\n"),
+        (BlockType::TaskList, "a\n\n- [ ] x|\n"),
+        (BlockType::Quote, "a\n\n> x|\n"),
+        (BlockType::Code, "a\n\n```\nx|\n```\n"),
+    ] {
+        let mut rt = open("a|\n");
+        press(&mut rt, Key::Enter);
+        run(&mut rt, Command::Block(to));
+        type_text(&mut rt, "x");
+        assert_eq!(shown(&rt), after, "{to:?}");
+    }
+}
+
+#[test]
+fn the_quote_button_leaves_the_quote_in_an_empty_row() {
+    const QUOTE: Command = Command::Block(BlockType::Quote);
+    let mut rt = open("> a|\n");
+    press(&mut rt, Key::Enter);
+    assert!(is_on(&rt, QUOTE));
+    run(&mut rt, QUOTE);
+    assert!(!is_on(&rt, QUOTE));
+    type_text(&mut rt, "x");
+    assert_eq!(shown(&rt), "> a\n\nx|\n");
+}
+
+#[test]
+fn a_list_is_numbered_again() {
+    let mut rt = open("1. a\n2. b\n\ntext\n\n5. c|\n6. d\n");
+    assert!(can_apply(&rt, Command::Restart) && can_apply(&rt, Command::Continue));
+    run(&mut rt, Command::Continue);
+    assert_eq!(shown(&rt), "1. a\n2. b\n\ntext\n\n3. c|\n4. d\n");
+    run(&mut rt, Command::Restart);
+    assert_eq!(shown(&rt), "1. a\n2. b\n\ntext\n\n1. c|\n2. d\n");
+    assert!(!can_apply(&rt, Command::Restart));
+    hit(&mut rt, primary('z'));
+    settle(&mut rt);
+    assert_eq!(shown(&rt), "1. a\n2. b\n\ntext\n\n3. c|\n4. d\n");
+    put_caret(&mut rt, 13);
+    assert!(!can_apply(&rt, Command::Restart));
+}
