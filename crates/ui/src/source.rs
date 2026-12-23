@@ -8,7 +8,7 @@ use rune::{
     ClipboardContent, El, InputCause, Key, KeyEvent, KeyPlatform, Tx, edit_access_opt, text_input,
 };
 
-use crate::composing::focus_changed;
+use crate::composing::{focus_changed, window_key};
 use crate::document::Document;
 use crate::{State, code_font, selection_fill, undo};
 
@@ -27,7 +27,9 @@ pub fn editor(doc: &Document, t: &tok::Theme, scale: f32) -> El {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.doc.as_mut().map(|doc| &mut doc.edit)
         }))
-        .on_input_key(|s: &mut State, ev, tx| undo::take_key(s, ev, tx) || enter_key(s, ev))
+        .on_input_key(|s: &mut State, ev, tx| {
+            undo::take_key(s, ev, tx) || window_key(s, ev, tx) || enter_key(s, ev)
+        })
         .on_input_paste(paste)
         .on_focus_change(focus_changed)
         .on_input_change(take_edit)

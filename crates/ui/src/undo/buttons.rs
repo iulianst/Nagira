@@ -23,10 +23,8 @@ pub(crate) fn buttons(s: &State, t: &tok::Theme) -> El {
     if s.mode == Mode::Read || s.doc.is_none() {
         return el();
     }
-    // A press leaves the keyboard with the text.
     row()
         .items_center()
-        .preserve_focus_on_press(true)
         .children([Way::Undo, Way::Redo].map(|way| pair(s, t, way)))
 }
 
@@ -57,7 +55,7 @@ fn pair(s: &State, t: &tok::Theme, way: Way) -> El {
     let button = usable(
         icon_button(key, glyph, s.localizer.text(name), t),
         can_go,
-        move |s, tx| go(s, tx, way),
+        move |s, tx| s.on_return(tx, move |s, tx| go(s, tx, way)),
     );
     if cfg!(target_os = "linux") {
         return button;
@@ -68,9 +66,10 @@ fn pair(s: &State, t: &tok::Theme, way: Way) -> El {
     row().items_center().child(button).child(list)
 }
 
-/// `button` with what it does, or greyed. A greyed one still takes the press, and does nothing: a press on
-/// what takes none would take the keyboard from the text.
+/// `button` with what it does, or greyed. A press leaves the keyboard with the text. A greyed one still
+/// takes the press, and does nothing: a press on what takes none would take the keyboard from the text.
 fn usable(button: El, is_usable: bool, press: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    let button = button.preserve_focus_on_press(true);
     if is_usable {
         button.on_press(press)
     } else {
@@ -103,7 +102,7 @@ fn open_list(s: &mut State, tx: &mut Tx, way: Way, key: &'static str) {
         key,
         move |s: &mut State, picked: Option<&str>, tx: &mut Tx| {
             if let Some(steps) = picked.and_then(|picked| picked.parse().ok()) {
-                s.when_written(tx, move |s, tx| travel(s, tx, way, steps));
+                s.on_return(tx, move |s, tx| travel(s, tx, way, steps));
             }
         },
     );

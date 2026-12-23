@@ -9,7 +9,7 @@ use rune::{ClipboardContent, El, Key, KeyEvent, Mods, Tx};
 use super::keys::page_key;
 use super::reading::{edit_of, whole_units};
 use super::{Active, Page, Where};
-use crate::composing::focus_changed;
+use crate::composing::{focus_changed, window_key};
 use crate::document::Document;
 use crate::source::step_of;
 use crate::{State, undo};
@@ -29,7 +29,9 @@ pub(super) fn with_input(field: El) -> El {
     field
         .return_inserts_newline(true)
         .reveal_caret_on_focus(true)
-        .on_input_key(|s: &mut State, ev, tx| undo::take_key(s, ev, tx) || page_key(s, ev, tx))
+        .on_input_key(|s: &mut State, ev, tx| {
+            undo::take_key(s, ev, tx) || window_key(s, ev, tx) || page_key(s, ev, tx)
+        })
         .drag_selection(false)
         .accepts_text_drop(false)
         .on_input_change(|s: &mut State, tx: &mut Tx| {
@@ -187,6 +189,7 @@ impl Page {
         let caret = self.caret();
         let has_moved = caret != self.active.caret;
         self.active.from = self.active.edit.range().0;
+        self.active.is_backward = self.active.edit.anchor > self.active.edit.focus;
         if has_moved {
             self.active.caret = caret;
             self.active.placed = self.active.edit.range().1;

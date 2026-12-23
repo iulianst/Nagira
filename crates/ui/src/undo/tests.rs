@@ -199,6 +199,30 @@ fn an_undo_in_an_empty_row_takes_back_the_text_being_composed() {
     assert!(page(&rt).has_open_row());
 }
 
+/// Rune keeps the window's shortcuts from the app during a composition, so the field has to pass them on.
+#[test]
+fn the_shortcuts_of_the_window_work_during_a_composition() {
+    let path = scratch_file("compose-keys", b"a");
+    let mut rt = editing(&path, Some(1));
+    compose(&mut rt, "日");
+    rt.key(primary('s'));
+    settle(&mut rt);
+    let bytes = std::fs::read(&path).expect("reads");
+    assert_eq!(bytes, "a日".as_bytes());
+    compose(&mut rt, "本");
+    rt.key(primary_shift('1'));
+    settle(&mut rt);
+    assert_eq!(rt.state.mode, Mode::Read);
+    assert_eq!(text_of(&rt), "a日本");
+
+    let mut rt = open("a|");
+    compose(&mut rt, "日");
+    rt.key(primary_shift('1'));
+    settle(&mut rt);
+    assert_eq!(rt.state.mode, Mode::Read);
+    assert_eq!(text(&rt), "a日");
+}
+
 #[test]
 fn a_mode_change_in_source_edit_writes_the_text_being_composed() {
     let path = scratch_file("compose-mode", b"a\r\nb");

@@ -17,7 +17,7 @@ use crate::document::undo::Stop;
 pub(crate) struct Held {
     place: Where,
     caret: u32,
-    /// What is selected in the field.
+    /// What is selected in the field: where the selection was started, and the caret.
     selected: (usize, usize),
     kept: Kept,
     left: Left,
@@ -34,12 +34,19 @@ impl Page {
         } else {
             active.start as usize + active.from
         };
+        let directed = |start, end| {
+            if active.is_backward {
+                (end, start)
+            } else {
+                (start, end)
+            }
+        };
         Stop {
-            selection: (anchor, caret),
+            selection: directed(anchor, caret),
             held: Some(Held {
                 place: active.place,
                 caret: active.caret,
-                selected: (active.from, active.placed),
+                selected: directed(active.from, active.placed),
                 kept: self.kept.clone(),
                 left: self.left.clone(),
                 row: self.row.clone(),
@@ -54,9 +61,14 @@ impl Page {
         kind: StepKind,
         edit: impl FnOnce(&mut Self, &mut Document) -> T,
     ) -> T {
+        // The caret may have come back to where the last edit left it.
+        if self.has_moved {
+            doc.end_run();
+        }
         let before = self.stop();
         let made = edit(self, doc);
         doc.record_between(kind, before, self.stop());
+        self.has_moved = false;
         made
     }
 
@@ -78,6 +90,7 @@ impl Page {
         let (from, to) = held.selected;
         self.active.edit.set_selection(from, to);
         (self.active.from, self.active.placed) = self.active.edit.range();
+        self.active.is_backward = from > to;
     }
 
     /// Closes the row with the caret if it is not in the document. Returns whether it was open.

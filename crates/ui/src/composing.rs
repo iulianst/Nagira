@@ -4,11 +4,11 @@
 use std::fmt;
 
 use nagira_core::history::StepKind;
-use rune::Tx;
+use rune::{KeyEvent, Tx};
 
 use crate::mode::Mode;
 use crate::page::Page;
-use crate::{State, source};
+use crate::{State, source, undo};
 
 /// What waits until the text being composed is written.
 #[derive(Default)]
@@ -40,12 +40,40 @@ impl State {
         then: impl FnOnce(&mut State, &mut Tx) + Send + 'static,
     ) {
         if self.is_composing() {
-            self.waiting.0.push(Box::new(then));
-            tx.blur();
+            self.leave_first(tx, then);
         } else {
             then(self, tx);
         }
     }
+
+    /// Does `then` with the focus taken from the text and given back, or now if the text does not have it.
+    /// Rune scrolls to the caret only when the focus comes to its field, or for a key the field took.
+    pub(crate) fn on_return(
+        &mut self,
+        tx: &mut Tx,
+        then: impl FnOnce(&mut State, &mut Tx) + Send + 'static,
+    ) {
+        if self.is_composing() || undo::has_focus(self, tx) {
+            self.leave_first(tx, then);
+        } else {
+            then(self, tx);
+        }
+    }
+
+    fn leave_first(
+        &mut self,
+        tx: &mut Tx,
+        then: impl FnOnce(&mut State, &mut Tx) + Send + 'static,
+    ) {
+        self.waiting.0.push(Box::new(then));
+        tx.blur();
+    }
+}
+
+/// Handles the window's shortcuts in the field with the text being composed, because Rune keeps them from
+/// the app then. Returns whether the key is one.
+pub(crate) fn window_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    s.is_composing() && crate::key(s, ev, tx)
 }
 
 /// Goes on with what waited for a field of the document to write its text, and gives the focus back.

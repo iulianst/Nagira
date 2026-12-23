@@ -351,3 +351,29 @@ fn clicking_the_shown_file_does_not_cancel_its_reload() {
     run_jobs(&mut rt);
     assert_eq!(text_of(&rt), "theirs");
 }
+
+#[test]
+fn an_undo_never_goes_back_past_a_reload_or_into_another_file() {
+    let (a, b) = two_files("undo-files");
+    let mut rt = held(&a);
+    append(&mut rt, "1");
+    assert!(has_undo(&rt));
+    changed_outside(&mut rt, &a, "theirs");
+    reply(&mut rt, Answer::Reload);
+    run_jobs(&mut rt);
+    assert_eq!(text_of(&rt), "theirs");
+    assert!(!has_undo(&rt), "after a reload");
+    append(&mut rt, "2");
+    assert!(has_undo(&rt));
+    rt.state.join(b.clone());
+    leave(&mut rt, Next::Show(b));
+    reply(&mut rt, Answer::Discard);
+    run_jobs(&mut rt);
+    assert_eq!(text_of(&rt), "b");
+    assert!(!has_undo(&rt), "in another file");
+}
+
+fn has_undo(rt: &Runtime<State>) -> bool {
+    let doc = rt.state.doc.as_ref().expect("a document");
+    !doc.recent(crate::document::undo::Way::Undo, 1).is_empty()
+}

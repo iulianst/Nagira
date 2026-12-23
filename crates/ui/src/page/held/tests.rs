@@ -170,6 +170,46 @@ fn a_caret_that_moved_starts_a_new_step() {
 }
 
 #[test]
+fn a_caret_back_from_another_block_starts_a_new_step() {
+    for trip in ["→←", "↓↑"] {
+        let mut rt = open("a|\n\nb");
+        keys(&mut rt, &format!("x{trip}y"));
+        assert_eq!(shown(&rt), "axy|\n\nb", "{trip}");
+        assert_eq!(steps(&rt, Way::Undo), [Typing, Typing], "{trip}");
+    }
+}
+
+#[test]
+fn a_selection_keeps_its_direction() {
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    for (key, caret) in [
+        (Key::Left, "one two| three"),
+        (Key::Right, "one |two three"),
+    ] {
+        let mut rt = open(caret);
+        let select = |rt: &mut Runtime<State>, times| {
+            for _ in 0..times {
+                rt.key(KeyEvent {
+                    key: key.clone(),
+                    mods: shift,
+                });
+                settle(rt);
+            }
+        };
+        select(&mut rt, 3);
+        keys(&mut rt, "x");
+        hit(&mut rt, 'z');
+        assert_eq!(page(&rt).active.edit.range(), (4, 7));
+        select(&mut rt, 1);
+        let grown = if key == Key::Left { (3, 7) } else { (4, 8) };
+        assert_eq!(page(&rt).active.edit.range(), grown, "{caret}");
+    }
+}
+
+#[test]
 fn an_undone_task_box_shows_its_task() {
     let mut rt = open("a|\n\n- [ ] b\n");
     click_box(&mut rt, 1);

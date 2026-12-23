@@ -1,9 +1,9 @@
-use rune::{Ime, Runtime};
+use rune::{Ime, Key, KeyEvent, Runtime};
 
 use crate::State;
 use crate::edit_tests::{editing, enter, hit, press, primary_shift, scratch_file, text_of, typed};
-use crate::page::tests::{assert_focused, open, page, shown};
-use crate::tests::helpers::{click, settle};
+use crate::page::tests::{assert_focused, open, open_at, page, put_caret, shown, text};
+use crate::tests::helpers::{click, primary, settle};
 
 fn has(rt: &Runtime<State>, key: &str) -> bool {
     rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
@@ -63,6 +63,50 @@ fn a_press_goes_one_step_and_leaves_the_focus_in_the_text() {
 }
 
 #[test]
+fn a_press_that_does_nothing_leaves_the_keyboard_with_the_text() {
+    let path = scratch_file("undo-press-out", b"a");
+    let mut rt = editing(&path, Some(1));
+    hit(&mut rt, typed("b"));
+    let (x, y) = rt.find("undo").expect("the button");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y + 200.0);
+    settle(&mut rt);
+    hit(&mut rt, typed("c"));
+    assert_eq!(text_of(&rt), "abc");
+}
+
+#[test]
+fn a_press_shows_where_the_text_changed() {
+    let source = "Some text.\n\n".repeat(600);
+    let path = scratch_file("undo-press-scroll", source.as_bytes());
+    let end = primary('z').mods;
+    let mut rt = editing(&path, Some(4));
+    hit(&mut rt, typed("x"));
+    hit(
+        &mut rt,
+        KeyEvent {
+            key: Key::End,
+            mods: end,
+        },
+    );
+    settle(&mut rt);
+    assert!(rt.state.scroll_y > 1_000.0, "at the end");
+    press_button(&mut rt, "undo");
+    assert_eq!(text_of(&rt), source);
+    assert!(rt.state.scroll_y < 200.0, "{}", rt.state.scroll_y);
+
+    let mut rt = open_at(&source, 4);
+    keys(&mut rt, "x");
+    put_caret(&mut rt, source.len() as u32 - 1);
+    rt.update(|s, tx| s.reveal_page_caret(tx));
+    settle(&mut rt);
+    assert!(rt.state.scroll_y > 1_000.0, "at the end");
+    press_button(&mut rt, "undo");
+    assert_eq!(text(&rt), source);
+    assert!(rt.state.scroll_y < 200.0, "{}", rt.state.scroll_y);
+}
+
+#[test]
 fn an_empty_row_is_something_to_undo() {
     let mut rt = open("a|");
     keys(&mut rt, "\n");
@@ -104,8 +148,6 @@ mod lists {
 
     use super::*;
     use crate::document::undo::Way;
-    use crate::page::tests::text;
-    use crate::tests::helpers::primary;
 
     /// The names in the open list.
     fn listed(rt: &Runtime<State>) -> Vec<String> {
@@ -149,6 +191,7 @@ mod lists {
         rt.resolve_popup(None).expect("closed");
         settle(&mut rt);
         assert_eq!(shown(&rt), edited, "a list that is closed does nothing");
+        assert_focused(&rt, "after a list is closed");
     }
 
     #[test]

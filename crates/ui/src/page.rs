@@ -43,6 +43,8 @@ pub(crate) struct Page {
     column: Option<f32>,
     /// Counts the changes of what the rows are, so that Rune asks for their keys again.
     revision: u64,
+    /// Whether the caret was put somewhere since the last edit, even if it came back.
+    has_moved: bool,
 }
 
 /// The field with the caret.
@@ -56,6 +58,8 @@ struct Active {
     placed: usize,
     /// Where the selection of the field starts, as `placed` is where it ends.
     from: usize,
+    /// Whether the caret is at the start of the selection.
+    is_backward: bool,
     /// Where in the document the text of the field starts.
     start: u32,
     field: Field,
@@ -106,6 +110,7 @@ impl Page {
                 caret: 0,
                 placed: 0,
                 from: 0,
+                is_backward: false,
                 start: 0,
                 field: empty_field(),
                 edit: TextEdit::new(""),
@@ -116,6 +121,7 @@ impl Page {
             aim: None,
             column: None,
             revision: 0,
+            has_moved: false,
         };
         page.last_id = last_id;
         page.set_caret(text, caret);
@@ -272,6 +278,7 @@ impl Page {
 
     /// A move of the caret, which changes no id.
     fn go_to(&mut self, text: &str, place: Where, caret: u32) {
+        self.has_moved = true;
         self.column = None;
         self.row = None;
         let piece = place.field_piece();
@@ -309,6 +316,7 @@ impl Page {
             caret,
             placed: edit.range().1,
             from: edit.range().0,
+            is_backward: false,
             start,
             field,
             edit,
