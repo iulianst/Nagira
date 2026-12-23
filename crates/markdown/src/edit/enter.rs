@@ -212,7 +212,7 @@ fn next_item(at: Spot<'_>, level: usize, cut: &Cut, tail: Range<usize>) -> Optio
     // What is right below the text is the first block of the new item until that has text.
     let next = at.split.pieces.get(at.piece + 1);
     let is_above = cut.is_at_end
-        && next.is_some_and(|next| !next.has_marker())
+        && next.is_some_and(|next| pieces.end > at.piece + 1 || !next.has_marker())
         && at.has_text_below(at.block_end());
     if cut.is_at_start && at.piece == pieces.start {
         // This item is empty now.

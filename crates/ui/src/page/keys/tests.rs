@@ -689,6 +689,10 @@ fn a_new_line_of_indented_code_or_html_stays_in_it() {
     let spaces = [Key::Enter, Key::Text(" ".into()), Key::Text(" ".into())];
     check_keys("    a|", &spaces, "    a\n      x|");
     check_keys("<div>\na|\n</div>", &[Key::Enter], "<div>\na\nx|\n</div>");
+    let mut rt = open_at("<b>\na  \n", 0);
+    click_at(&mut rt, 500.0, 1200.0);
+    press(&mut rt, Key::Text("x".into()));
+    assert_eq!(shown(&rt), "<b>\na  \n\nx|");
     check_keys("<div>|", &[Key::Enter], "<div>\nx|");
 }
 

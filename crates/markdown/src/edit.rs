@@ -271,6 +271,7 @@ fn with_next_prefix(at: Spot<'_>, range: ByteRange) -> ByteRange {
 pub fn insert_on_row(
     text: &str,
     ending: LineEnding,
+    split: &Split,
     caret: u32,
     new: &str,
     kept: &Kept,
@@ -297,9 +298,13 @@ pub fn insert_on_row(
             ..edited(ByteRange::new(caret, caret), new, kept)
         });
     }
+    // Two spaces at the end of a line are a hard line break only in a paragraph.
+    let starts = |piece: &Piece| (piece.range.start as usize) < line;
+    let block = split.pieces.partition_point(starts).checked_sub(1);
+    let is_text = block.is_some_and(|block| split.pieces[block].kind == PieceKind::Paragraph);
     let above = &text[..line];
     let above = &above[line_start(above, trim_break(above, line))..];
-    let joins_above = !is_row || !(is_blank(above) || ends_in_hard_break(above));
+    let joins_above = !is_row || !(is_blank(above) || is_text && ends_in_hard_break(above));
     let below = &text[line_end(text, at)..];
     let below = &below[..line_end(below, 0)];
     let mut start = String::new();

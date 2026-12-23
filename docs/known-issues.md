@@ -265,5 +265,6 @@ Entry format:
 - **Found:** 2026-12-23
 - **Problem:** a line with only spaces and `>` is taken for a blank line of a quote, also when it is code. Enter in
   the block right above then adds no blank line, and the code is read as more of the new text.
+  Text typed below a document that ends in raw HTML with such a line goes into the HTML for the same reason.
 - **Reproduce:** open the lines `> # a` and `    >` in Edit mode, press Enter after the `a` and type `b`.
 - **Suggested fix:** ask the pieces whether the line is code before taking it for a blank one.

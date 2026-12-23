@@ -170,7 +170,8 @@ impl Page {
         range: ByteRange,
         new: &str,
     ) -> Option<Edited> {
-        let on_row = |text: &str, caret| insert_on_row(text, ending, caret, new, &self.kept);
+        let on_row =
+            |text: &str, caret| insert_on_row(text, ending, &self.split, caret, new, &self.kept);
         let at = |piece| Spot {
             text,
             ending,

@@ -542,30 +542,24 @@ impl<'a> Splitter<'a> {
         line + self.walk(line).bytes()
     }
 
-    /// Where typing starts after a marker that ends at `at`: after the spaces, if nothing else is on the
-    /// line. After more of them the text would be code, and after a line below that is in the item but
-    /// not as far in, it would not be. Then it starts after one space or tab.
+    /// Where typing starts after a marker that ends at `at`: after one space or tab, or after all the
+    /// spaces if there is nothing else on the line. Not so if text there would be code, or if a line
+    /// below is in the item now and would not be with text that far in.
     fn after_marker(&self, at: usize) -> usize {
         let one = at + usize::from(self.text[at..].starts_with([' ', '\t']));
-        let rest = &self.text[at..line_end(self.text, at)];
-        let gap = rest.len() - rest.trim_start_matches(' ').len();
-        if !(2..=CODE_INDENT).contains(&gap) || !rest[gap..].trim_matches(['\r', '\n']).is_empty() {
+        let end = line_end(self.text, at);
+        let gap = trim_break(self.text, end).saturating_sub(at);
+        let is_gap = self.text[at..at + gap].bytes().all(|b| b == b' ');
+        if !is_gap || !(2..=CODE_INDENT).contains(&gap) {
             return one;
         }
         let line = line_start(self.text, at);
-        let column = Walk::new(&self.text[line..]);
-        let column = |end: usize| {
-            let mut walk = column;
-            walk.go_to(end);
-            walk.column()
-        };
-        let marker = column(at - line);
-        let next = line_end(self.text, at);
-        let next = &self.text[next..line_end(self.text, next)];
-        let indent = next.len() - next.trim_start_matches([' ', '\t', '>']).len();
+        let mut marker = Walk::new(&self.text[line..end]);
+        marker.go_to(at - line);
+        let next = &self.text[end..line_end(self.text, end)];
         let mut below = Walk::new(next);
-        below.go_to(indent);
-        let is_less = (marker + 1..marker + gap).contains(&below.column());
+        below.go_to(next.len() - next.trim_start_matches([' ', '\t', '>']).len());
+        let is_less = (1..gap).contains(&below.column().saturating_sub(marker.column()));
         if is_less && !is_blank(next) {
             one
         } else {

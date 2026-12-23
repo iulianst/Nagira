@@ -329,10 +329,19 @@ impl<'a> Spot<'a> {
         let Level::Item(item) = self.piece().levels.get(level)? else {
             return None;
         };
-        let start = self.block_start();
-        let line = &self.text[start..line_end(self.text, start)];
-        let mut walk = Walk::new(line);
-        walk.levels(self.piece().levels[..level].iter().copied(), true);
+        let mut start = self.block_start();
+        let content = self.piece().content.start as usize;
+        let (line, mut walk) = loop {
+            let end = line_end(self.text, start);
+            let line = &self.text[start..end];
+            let mut walk = Walk::new(line);
+            walk.levels(self.piece().levels[..level].iter().copied(), true);
+            // An item in a quote can start on a line below the marker of the quote.
+            if end > content || !is_blank(&line[walk.bytes()..]) {
+                break (line, walk);
+            }
+            start = end;
+        };
         let outer = walk.column();
         let source = line[walk.bytes()..].trim_start_matches([' ', '\t']);
         walk.go_to(line.len() - source.len());

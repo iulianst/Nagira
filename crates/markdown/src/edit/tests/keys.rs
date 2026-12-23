@@ -574,8 +574,14 @@ fn backspace_takes_back_a_hard_line_break() {
 fn text_in_a_new_item_does_not_join_the_paragraph_below() {
     let enter_x = |page: &mut Page| assert!(page.press(Enter) && page.put("x"));
     check("- # a|\n  b", enter_x, "- # a\n- x|\n\n  b");
+    check("+\t# a|\n      -", enter_x, "+\t# a\n+   x|\n\n      -");
     check("- # a|\n  2. b", enter_x, "- # a\n- x|\n\n  2. b");
     check("- a|\n  ===\n  b", enter_x, "- a\n  ===\n- x|\n\n  b");
+}
+
+#[test]
+fn an_item_below_the_marker_of_its_quote_has_its_own_marker() {
+    presses(Enter, "- > \n  > - a|", "- > \n  > - a\n  > - |");
 }
 
 #[test]

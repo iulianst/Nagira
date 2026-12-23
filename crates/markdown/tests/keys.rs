@@ -217,7 +217,7 @@ fn check_retyped(at: Spot<'_>, words: &[String]) -> Result<(), String> {
     }
     let typed = match Spot::find(&text, at.ending, &split, gone.caret) {
         Some(at) => insert(at, ByteRange::new(gone.caret, gone.caret), "é", &gone.kept),
-        None => insert_on_row(&text, at.ending, gone.caret, "é", &gone.kept),
+        None => insert_on_row(&text, at.ending, &split, gone.caret, "é", &gone.kept),
     };
     let typed = typed.ok_or("the letter was not written")?;
     let after = typed.made.apply(&text).ok_or("the range does not fit")?;
@@ -261,7 +261,7 @@ fn check_entered(at: Spot<'_>, words: &[String]) -> Result<(), String> {
     let caret = entered.caret;
     let typed = match Spot::find(&text, at.ending, &split, caret) {
         Some(at) => insert(at, ByteRange::new(caret, caret), "é", &entered.kept),
-        None => insert_on_row(&text, at.ending, caret, "é", &entered.kept),
+        None => insert_on_row(&text, at.ending, &split, caret, "é", &entered.kept),
     };
     let typed = typed.ok_or("the letter was not written")?;
     let after = typed.made.apply(&text).ok_or("the range does not fit")?;
@@ -305,7 +305,7 @@ fn check_rows(text: &str, split: &Split, words: &[String]) -> Result<(), String>
         };
         let (ending, caret) = (dominant(text), caret as u32);
         let kept = Kept::default();
-        press("type on a row").check(insert_on_row(text, ending, caret, "é", &kept))?;
+        press("type on a row").check(insert_on_row(text, ending, split, caret, "é", &kept))?;
         press("enter on a row").check(enter_on_row(text, ending, caret))?;
         press("backspace on a row").check(backspace_on_row(text, ending, split, caret))?;
         press("delete on a row").check(delete_on_row(text, ending, split, caret))?;

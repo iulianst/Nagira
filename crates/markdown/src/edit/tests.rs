@@ -66,7 +66,14 @@ impl Page {
     }
 
     fn put_on_row(&mut self, new: &str) -> bool {
-        let edited = insert_on_row(&self.text, self.ending, self.caret, new, &self.kept);
+        let edited = insert_on_row(
+            &self.text,
+            self.ending,
+            &split(&self.text),
+            self.caret,
+            new,
+            &self.kept,
+        );
         let Some(edited) = edited else {
             return false;
         };
@@ -369,7 +376,10 @@ fn text_on_an_empty_row_is_a_paragraph() {
         ..Kept::default()
     };
     on_row("a\n\n|\n\nb", "x", &bold, "a\n\n**x|**\n\nb");
-    assert_eq!(insert_on_row("", LineEnding::Lf, 0, " ", &kept), None);
+    assert_eq!(
+        insert_on_row("", LineEnding::Lf, &split(""), 0, " ", &kept),
+        None
+    );
 }
 
 #[test]
