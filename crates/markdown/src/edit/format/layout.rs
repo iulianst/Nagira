@@ -1,16 +1,14 @@
 //! Writes the marks of one format around other characters than before. No other mark moves, so the marks of
 //! this format are split where they would cross another.
 
-use std::borrow::Cow;
 use std::ops::Range;
 
 use nagira_core::newline::is_break;
 
+use crate::edit::alone::{Change, apply, is_same_block};
 use crate::edit::marks::code_marks;
 use crate::edit::paragraph::Paragraph;
 use crate::edit::shown::{IMAGE, MarkKind, Marks, Shown, read};
-use crate::indent::Walk;
-use crate::pieces::{Piece, line_end, line_start, split};
 
 /// The mark of the format around each character, or that it gets.
 pub(super) type Wanted<'a> = Vec<Option<&'a str>>;
@@ -49,9 +47,6 @@ pub(super) struct Layout<'a> {
     outer: Vec<usize>,
 }
 
-/// A change of the source: what goes, and what comes there.
-type Change<'a> = (Range<usize>, Cow<'a, str>);
-
 impl<'a> Layout<'a> {
     pub fn new(paragraph: Paragraph<'a>, kind: MarkKind) -> Self {
         let mut layout = Self {
@@ -63,7 +58,10 @@ impl<'a> Layout<'a> {
         let marks = layout.paragraph.reading.marks.iter();
         layout.spans = marks
             .map(|marks| {
-                let held = layout.characters_in(marks.open.end..marks.close.start);
+                let held = layout
+                    .paragraph
+                    .reading
+                    .characters_in(marks.open.end..marks.close.start);
                 Span {
                     marks: marks.clone(),
                     text: layout.without_gaps(held.clone()),
@@ -79,14 +77,6 @@ impl<'a> Layout<'a> {
             }
         }
         layout
-    }
-
-    /// The characters whose source is in `range`.
-    pub fn characters_in(&self, range: Range<usize>) -> Range<usize> {
-        let shown = &self.paragraph.reading.shown;
-        let first = shown.partition_point(|character| character.range.start < range.start);
-        let last = shown.partition_point(|character| character.range.end <= range.end);
-        first..last.max(first)
     }
 
     /// Whether the character is no text: a space or line break, or an image.
@@ -200,7 +190,7 @@ impl<'a> Layout<'a> {
             changes.push((open..open, before));
             changes.push((close..close, after));
         }
-        let source = self.apply(changes);
+        let source = apply(self.paragraph.source, changes);
         let places = self.read_again(&source, &has)?;
         Some(Written { source, places })
     }
@@ -276,20 +266,6 @@ impl<'a> Layout<'a> {
         (open, close)
     }
 
-    fn apply(&self, mut changes: Vec<Change<'_>>) -> String {
-        // At one place, marks that close come before those that open, as they were added.
-        changes.sort_by_key(|(range, _)| (range.start, range.end));
-        let source = self.paragraph.source;
-        let mut out = String::with_capacity(source.len() + 4 * changes.len());
-        let mut at = 0;
-        for (range, new) in changes {
-            out.push_str(&source[at..range.start]);
-            out.push_str(&new);
-            at = range.end;
-        }
-        out + &source[at..]
-    }
-
     /// Where the characters are in `source`, if it shows the same ones with the same marks around them, but
     /// for the marks of this format, which are around those in `has`.
     fn read_again(&self, source: &str, has: &[bool]) -> Option<Vec<Range<usize>>> {
@@ -338,42 +314,9 @@ impl<'a> Layout<'a> {
         let fits = after.shown.len() == before.shown.len()
             && has_same_html
             && (0..before.shown.len()).all(is_same)
-            && self.is_same_block(source);
+            && is_same_block(paragraph, source);
         fits.then(|| after.shown.into_iter().map(|shown| shown.range).collect())
     }
-
-    /// Whether `source` is still a block of the same kind, with all of its text.
-    fn is_same_block(&self, source: &str) -> bool {
-        let piece = self.paragraph.piece_in(source);
-        let text = alone(source, &piece);
-        let words = |text: &str| text.trim_end().to_owned();
-        let alone = split(&text);
-        let [block] = alone.pieces.as_slice() else {
-            return false;
-        };
-        block.kind == piece.kind
-            && words(&block.unprefixed(&text)) == words(&piece.unprefixed(source))
-    }
-}
-
-/// The lines of `piece` without the quotes and items around it. They start with a line break, so that they
-/// are not read as front matter.
-fn alone(source: &str, piece: &Piece) -> String {
-    let content = piece.content.start as usize;
-    let first = line_start(source, content);
-    let mut walk = Walk::new(&source[first..content]);
-    walk.levels(piece.levels.iter().copied(), piece.has_marker());
-    let mut out = "\n".to_owned();
-    let mut line = first + walk.bytes();
-    while line < source.len() {
-        let end = line_end(source, line);
-        out.push_str(&source[line..end]);
-        line = end;
-        if line < source.len() {
-            line += piece.line_prefix(source, line);
-        }
-    }
-    out
 }
 
 /// The runs of characters with the same mark.

@@ -152,7 +152,8 @@ What is hidden is still in the document, so each edit has a rule for it:
   not type. So a few edits lose format: see below.
 - **Typing Markdown** works: `**word**` or `# ` formats as soon as it is complete, and its symbols are then
   hidden. Until then the characters show as typed.
-- **Links:** Ctrl+K on a link, or Edit link in its context menu, opens a small form with its text and address.
+- **Links:** Ctrl+K on a link, or Edit link in its context menu, opens a small form with its text and address. An
+  empty address takes the link off. Text with a single bracket cannot be written without a `\`, so it is not taken.
 - **Code blocks:** the fence lines are hidden. The context menu of the block sets its language. It can be typed
   too: with the caret on the line of an opening fence, the field shows what follows the fence, and never the fence.
 - **Task boxes** are drawn, and a click changes `[ ]` to `[x]` and back.

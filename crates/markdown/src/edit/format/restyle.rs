@@ -103,7 +103,7 @@ impl<'a> Restyle<'a> {
         spans
             .filter(|span| is_whole(&span.marks))
             .map(|span| span.held.clone())
-            .chain(html.map(|html| self.layout.characters_in(html.clone())))
+            .chain(html.map(|html| reading.characters_in(html.clone())))
             .collect()
     }
 

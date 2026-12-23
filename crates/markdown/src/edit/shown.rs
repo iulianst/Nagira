@@ -28,6 +28,13 @@ pub struct Shown<'a> {
     pub link: Option<usize>,
 }
 
+impl Shown<'_> {
+    /// Whether it is a space or line break outside inline code, where its format cannot be seen.
+    pub(crate) fn is_gap(&self) -> bool {
+        self.code.is_none() && matches!(self.text.as_ref(), "" | " " | "\n")
+    }
+}
+
 /// What the marks around some text make of it. The first three are the formats, in their order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MarkKind {
@@ -75,6 +82,19 @@ pub struct Reading<'a> {
     pub marks: Vec<Marks>,
     /// Its raw HTML, which shows as written.
     pub html: Vec<Range<usize>>,
+}
+
+impl Reading<'_> {
+    /// The characters whose source is in `range`.
+    pub(crate) fn characters_in(&self, range: Range<usize>) -> Range<usize> {
+        let first = self
+            .shown
+            .partition_point(|shown| shown.range.start < range.start);
+        let last = self
+            .shown
+            .partition_point(|shown| shown.range.end <= range.end);
+        first..last.max(first)
+    }
 }
 
 /// Reads `piece`, a paragraph or heading of `text`.

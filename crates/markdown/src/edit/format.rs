@@ -5,10 +5,12 @@ mod near;
 mod restyle;
 mod rewritten;
 
+use std::ops::Range;
+
 use nagira_core::ByteRange;
 
 use super::paragraph::Paragraph;
-use super::shown::{MarkKind, Shown};
+use super::shown::{MarkKind, Reading, Shown};
 use super::{Formats, Kept, Shifted, Spot, State};
 use crate::pieces::{PieceKind, Split};
 use near::Near;
@@ -268,8 +270,17 @@ fn word_at(text: &str, split: &Split, caret: u32) -> Option<ByteRange> {
     let around = ByteRange::new(caret.saturating_sub(1), caret + 1);
     let piece = words_in(split, around).next()?;
     let paragraph = Paragraph::of(text, split, piece);
-    let shown = &paragraph.reading.shown;
     let at = paragraph.characters(ByteRange::new(caret, caret)).start;
+    let word = word_in(&paragraph.reading, at)?;
+    let shown = &paragraph.reading.shown[word];
+    let start = paragraph.start + shown.first()?.range.start;
+    let end = paragraph.start + shown.last()?.range.end;
+    Some(ByteRange::new(start as u32, end as u32))
+}
+
+/// The characters of the word around a caret before character `at`, which has letters on both sides.
+pub(super) fn word_in(reading: &Reading<'_>, at: usize) -> Option<Range<usize>> {
+    let shown = &reading.shown;
     let is_letter = |at: usize| shown.get(at).is_some_and(is_in_word);
     // An apostrophe between letters is part of the word.
     let is_apostrophe = |at: usize| {
@@ -279,11 +290,7 @@ fn word_at(text: &str, split: &Split, caret: u32) -> Option<ByteRange> {
     let is_part = |at: &usize| is_letter(*at) || is_apostrophe(*at);
     let first = (0..at).rev().take_while(is_part).last()?;
     let last = (at..shown.len()).take_while(is_part).last()?;
-    let place = |at: usize| (paragraph.start + at) as u32;
-    Some(ByteRange::new(
-        place(shown[first].range.start),
-        place(shown[last].range.end),
-    ))
+    Some(first..last + 1)
 }
 
 /// Whether the character is one that words are made of.

@@ -1,6 +1,8 @@
 //! The commands that format text, on random ranges of random documents.
 
 mod common;
+#[path = "common/words.rs"]
+mod words;
 
 use common::{files, nested};
 use nagira_core::ByteRange;
@@ -8,8 +10,9 @@ use nagira_core::newline::dominant;
 use nagira_markdown::edit::{
     Format, IMAGE, Kept, Reading, Spot, format_state, formats_at, insert, read, set_format,
 };
-use nagira_markdown::{Piece, PieceKind, Split, split};
+use nagira_markdown::{Piece, Split, split};
 use proptest::prelude::*;
+use words::{Look, is_words, looks, place, words};
 
 const FORMATS: [Format; 4] = [
     Format::Strong,
@@ -21,89 +24,10 @@ const FORMATS: [Format; 4] = [
 /// Where inline code is in [`FORMATS`] and in what [`looks`] gives.
 const CODE: usize = 3;
 
-const WORDS: [&str; 26] = [
-    "a",
-    "b c",
-    "*x*",
-    "**x y**",
-    "_x_",
-    "__x y__",
-    "~~x y~~",
-    "~x~",
-    "`x y`",
-    "[x y](u)",
-    "[*x* y](u)",
-    "***x y***",
-    "**a *b***",
-    "*a **b** c*",
-    "**[x](u)**",
-    "**`x`**",
-    "\"x\"",
-    "*\"x\"*",
-    "\\*",
-    "&amp;",
-    "![d](u)",
-    "[x]",
-    "<b>",
-    "<https://a.b>",
-    "1.",
-    "é",
-];
 /// Words beside which a letter can have any format.
 const SIMPLE: [&str; 8] = [
     "a", "b c", "*x*", "**x y**", "~~x y~~", "`x y`", "[x y](u)", "é",
 ];
-const GAPS: [&str; 9] = [" ", " ", " ", "", "", ".", "\n", "  \n", "\\\n"];
-const PREFIXES: [(&str, &str); 5] = [
-    ("", ""),
-    ("# ", ""),
-    ("> ", "> "),
-    ("- ", "  "),
-    ("> 1. ", ">    "),
-];
-
-/// Paragraphs and headings of formatted words.
-fn words() -> impl Strategy<Value = String> {
-    let word = prop::sample::select(WORDS.to_vec());
-    let gap = prop::sample::select(GAPS.to_vec());
-    let block = (
-        prop::sample::select(PREFIXES.to_vec()),
-        prop::collection::vec((word, gap), 1..5),
-    );
-    let ending = prop::sample::select(vec!["\n", "\r\n", "\r"]);
-    let blocks = prop::collection::vec(block, 1..4);
-    (blocks, ending).prop_map(|(blocks, ending)| {
-        let blocks: Vec<String> = blocks
-            .into_iter()
-            .map(|((first, rest), words)| {
-                let words: String = words.iter().flat_map(|(word, gap)| [*word, *gap]).collect();
-                let between = if first == "# " {
-                    " ".to_owned()
-                } else {
-                    format!("\n{rest}")
-                };
-                format!("{first}{}", words.trim().replace('\n', &between))
-            })
-            .collect();
-        (blocks.join("\n\n") + "\n\n[x]: u\n").replace('\n', ending)
-    })
-}
-
-fn is_words(piece: &Piece) -> bool {
-    matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_))
-}
-
-/// Whether each character has bold, italic, struck, code and link.
-fn looks(reading: &Reading<'_>) -> Vec<(String, [bool; 5])> {
-    let shown = reading.shown.iter();
-    shown
-        .map(|shown| {
-            let [strong, emphasis, struck] = shown.formats;
-            let marks = [strong, emphasis, struck, shown.code, shown.link];
-            (shown.text.to_string(), marks.map(|marks| marks.is_some()))
-        })
-        .collect()
-}
 
 /// A selected document before and after a command.
 struct Case<'a> {
@@ -187,12 +111,7 @@ impl Case<'_> {
     }
 
     /// Checks what a block shows, after the format was taken off if `is_on` is set.
-    fn check_looks(
-        &self,
-        old: &Reading<'_>,
-        new: &[(String, [bool; 5])],
-        is_on: bool,
-    ) -> Result<(), String> {
+    fn check_looks(&self, old: &Reading<'_>, new: &[Look], is_on: bool) -> Result<(), String> {
         let was = looks(old);
         if was.len() != new.len() {
             return Err("other text".to_owned());
@@ -225,14 +144,7 @@ impl Case<'_> {
 
 fn check(text: &str, range: (usize, usize), format: usize) -> Result<(), String> {
     let split = split(text);
-    let place = |at: usize| {
-        let mut at = at % (text.len() + 1);
-        while !text.is_char_boundary(at) || nagira_core::replacement::is_inside_crlf(text, at) {
-            at -= 1;
-        }
-        at as u32
-    };
-    let (start, end) = (place(range.0), place(range.1));
+    let (start, end) = (place(text, range.0), place(text, range.1));
     let range = ByteRange::new(start.min(end), start.max(end));
     let case = Case {
         text,
@@ -325,9 +237,8 @@ fn check_typing(text: &str, at: usize, format: usize) -> Result<(), String> {
             "{format:?} at {count}, {what}:\n{text:?}\n{after:?}"
         ))
     };
-    let letters = |looks: &[(String, [bool; 5])]| -> String {
-        looks.iter().map(|(text, _)| text.as_str()).collect()
-    };
+    let letters =
+        |looks: &[Look]| -> String { looks.iter().map(|(text, _)| text.as_str()).collect() };
     if letters(&new) != letters(&wanted) {
         return fail("other text");
     }

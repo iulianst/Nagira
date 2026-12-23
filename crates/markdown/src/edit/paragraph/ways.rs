@@ -24,7 +24,7 @@ enum Fit {
 }
 
 /// The paragraph after an edit, written in some way, and where the caret is in it.
-pub(super) struct Written {
+pub(in crate::edit) struct Written {
     pub source: String,
     pub caret: usize,
 }
@@ -157,7 +157,7 @@ impl Paragraph<'_> {
 
     /// The paragraph without the characters `gone`, and with `text` at `place`. The marks that have
     /// nothing left between them go too, if `with_marks` is set.
-    pub(super) fn plain(
+    pub(in crate::edit) fn plain(
         &self,
         gone: &Range<usize>,
         place: usize,

@@ -4,6 +4,7 @@
 //! A rule takes the text and a place, and gives one replacement of a byte range. It never exchanges
 //! `*` and `_` and never adds a backslash: see the fidelity rule in `docs/round-trip-fidelity.md`.
 
+mod alone;
 mod between;
 mod copy;
 mod delete_between;
@@ -11,6 +12,7 @@ mod enter;
 mod format;
 mod join;
 mod levels;
+mod link;
 mod lists;
 mod marks;
 mod paragraph;
@@ -36,6 +38,7 @@ pub use delete_between::delete_between;
 pub use enter::{enter, hard_break, row_above, row_below};
 pub use format::{Format, format_state, formats_at, set_format};
 pub use join::{backspace_at_start, delete_at_end};
+pub use link::{LinkParts, link_at, set_link};
 pub use lists::{indent, indent_item, leave_item, toggle_task, unindent, unindent_item};
 pub use rows::{backspace_on_row, delete_on_row, enter_on_row};
 pub use shift::{Shifted, indent_between, unindent_between};
