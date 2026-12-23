@@ -801,6 +801,8 @@ fn text_that_enter_split_joins_again_with_its_space() {
         ("**a** |b", "\n⌫", "**a** |b"),
         ("## a |b ##", "\n⌫", "## a |b ##"),
         ("a\n|b", "\n⌫", "a |b"),
+        ("``a`b``\n|`c`", "\n⌫", "``a`b`` |`c`"),
+        ("`` a`b ``\n|`c`", "\n⌫", "`` a`b `` |`c`"),
         // With the space, the line of the star would be an item.
         ("a\n*\n|b", "\n⌫", "a\n*|b"),
         ("> a\n>*\n> |b", "\n⌫", "> a\n>*|b"),

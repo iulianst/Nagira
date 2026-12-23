@@ -114,7 +114,7 @@ impl Press<'_> {
             let below = &text[last..];
             let is_same = after.ends_with(below)
                 || is.len() < was.len()
-                    && after.ends_with(below.trim_start_matches(['\r', '\n', ' ']));
+                    && after.ends_with(below.trim_start_matches(['\r', '\n', ' ', '>']));
             if !after.starts_with(&text[..first]) || !is_same {
                 return problem("bytes outside the block".into());
             }

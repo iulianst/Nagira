@@ -279,25 +279,33 @@ pub(super) fn joined(at: Spot<'_>, text: &str, gap: Option<&Gap>) -> (String, us
     let edited = paragraph.delete(space, &Kept::default());
     let mut joined = edited.made.apply(&source).unwrap_or(source);
     let caret = edited.caret as usize;
-    let before_text = joined.strip_suffix(text).map(str::len);
-    if let Some(at) = before_text
-        && joined[..at].ends_with('`')
-        && text.starts_with('`')
-    {
-        // Two pieces of code with other marks: right beside each other, neither would be code.
-        joined.insert(at, ' ');
-    }
+    // Two pieces of code with other marks: right beside each other, neither would be code.
+    let before_text = joined.strip_suffix(text);
+    let between_code = before_text
+        .filter(|before| before.ends_with('`') && text.starts_with('`'))
+        .map(str::len);
     let Some(Gap { before, after, .. }) = gap.filter(|_| !is_marker_alone(own)) else {
+        if let Some(at) = between_code {
+            joined.insert(at, ' ');
+        }
         return (joined, caret);
     };
     // Marks that are still there would stop working with a space inside them.
     let is_mark = |c: char| matches!(c, '*' | '_' | '~' | '`');
-    if joined[..caret].ends_with(is_mark) || joined[caret..].starts_with(is_mark) {
+    let is_beside_mark = joined[..caret].ends_with(is_mark) || joined[caret..].starts_with(is_mark);
+    if between_code.is_some() || is_beside_mark || has_other_code(own, text) {
         let spaced = [own, before, after, text].concat();
         return (spaced, own.len() + before.len());
     }
     joined.insert_str(caret, &[before.as_str(), after].concat());
     (joined, caret + before.len())
+}
+
+/// Whether code ends `before` and starts `after` with other marks, so that they were never one piece.
+fn has_other_code(before: &str, after: &str) -> bool {
+    let closing = before.len() - before.trim_end_matches('`').len();
+    let opening = after.len() - after.trim_start_matches('`').len();
+    closing > 0 && opening > 0 && closing != opening
 }
 
 /// Whether the last line of `text` would be the marker of an item or heading if a space came after it.
