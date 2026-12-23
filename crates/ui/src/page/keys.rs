@@ -6,8 +6,8 @@ use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_markdown::PieceKind;
 use nagira_markdown::edit::{
     Above, Edited, Kept, Spot, backspace_at_start, backspace_on_row, delete, delete_at_end,
-    delete_on_row, enter, enter_on_row, hard_break, indent, indent_item, leave_item, row_below,
-    unindent, unindent_item,
+    delete_on_row, enter, enter_on_row, hard_break, indent, indent_item, leave_item, unindent,
+    unindent_item,
 };
 use nagira_render::{Field, UnitKind};
 use rune::text::Affinity;
@@ -24,7 +24,7 @@ const TRIES: u32 = 4;
 
 /// A key that has a rule in Markdown.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Press {
+pub(super) enum Press {
     Enter,
     HardBreak,
     Backspace,
@@ -247,9 +247,15 @@ impl Page {
                 return;
             }
         }
-        let edited = self.pressed(doc.text(), doc.ending(), press);
-        if edited.is_some() {
-            self.make(doc, edited);
+        if self.press_on_new_row(doc, press) {
+            return;
+        }
+        match self.pressed(doc.text(), doc.ending(), press) {
+            Some(edited) if edited.kept.is_row => {
+                self.open_row(doc.text(), edited.made, edited.caret);
+            }
+            Some(edited) => self.make(doc, Some(edited)),
+            None => {}
         }
     }
 
@@ -279,7 +285,8 @@ impl Page {
         }
     }
 
-    fn pressed(&self, text: &str, ending: LineEnding, press: Press) -> Option<Edited> {
+    /// The edit of a key where the caret is.
+    pub(super) fn pressed(&self, text: &str, ending: LineEnding, press: Press) -> Option<Edited> {
         let caret = self.caret();
         let piece = match self.active.place {
             Where::Row => {
@@ -290,6 +297,7 @@ impl Page {
                     _ => None,
                 };
             }
+            Where::New(_) => return None,
             Where::End => self.split.pieces.len().checked_sub(1)?,
             Where::Piece(piece)
             | Where::Language(piece)
@@ -323,7 +331,7 @@ impl Page {
     fn pressed_in(&self, at: Spot<'_>, press: Press) -> Option<Edited> {
         let (text, caret) = (at.text, self.caret());
         match (self.active.place, press) {
-            (Where::End, Press::Enter) => Some(row_below(at)),
+            (Where::End, Press::Enter) | (Where::End | Where::Language(_), Press::Delete) => None,
             (_, Press::Enter) => enter(at, caret),
             (Where::End | Where::Below(_), Press::Backspace) => self.backspace_below(at),
             (Where::After(_) | Where::Language(_), Press::Backspace) => {
@@ -332,7 +340,6 @@ impl Page {
                 Some(delete(at, range, &Kept::default()))
             }
             (_, Press::Backspace) => backspace_at_start(at, self.left.gap.as_ref()),
-            (Where::End | Where::Language(_), Press::Delete) => None,
             (_, Press::Delete) => delete_at_end(at, self.left.gap.as_ref()),
             (Where::Piece(_), Press::HardBreak) => hard_break(at, caret),
             (Where::Piece(_), Press::Indent) => indent(at, caret),
@@ -399,7 +406,7 @@ impl Page {
     }
 
     /// Goes to the start of a block, or to its end.
-    fn go_into(&mut self, text: &str, piece: usize, at_start: bool) {
+    pub(super) fn go_into(&mut self, text: &str, piece: usize, at_start: bool) {
         let content = self.split.pieces[piece].content;
         let caret = if at_start { content.start } else { content.end };
         self.set_caret(text, self.caret_in(text, piece, caret));
@@ -409,7 +416,7 @@ impl Page {
     }
 
     /// The nearest block after or before the caret that the caret can be in.
-    fn beside(&self, text: &str, forward: bool) -> Option<usize> {
+    pub(super) fn beside(&self, text: &str, forward: bool) -> Option<usize> {
         let count = self.split.pieces.len();
         let row = self.row_index(text);
         let (before, after) = match self.active.place {
@@ -461,4 +468,4 @@ fn is_right_to_left(text: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

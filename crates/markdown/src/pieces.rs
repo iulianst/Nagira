@@ -192,6 +192,13 @@ impl Piece {
         walk.levels(self.levels.iter().copied(), self.has_marker())
     }
 
+    /// How deep in quotes the piece is.
+    #[must_use]
+    pub fn quotes(&self) -> usize {
+        let is_quote = |level: &&Level| matches!(level, Level::Quote);
+        self.levels.iter().filter(is_quote).count()
+    }
+
     /// Whether an item starts in the piece, so that its first line has a marker. A first line without
     /// one can also lack the indent of its items, as any later line of a paragraph.
     pub(crate) fn has_marker(&self) -> bool {

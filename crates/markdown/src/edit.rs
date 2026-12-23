@@ -21,7 +21,7 @@ use crate::pieces::{Piece, PieceKind, Split, line_end, line_start, trim_break};
 use paragraph::Paragraph;
 
 pub use copy::source;
-pub use enter::{enter, hard_break, row_below};
+pub use enter::{enter, hard_break, row_above, row_below};
 pub use join::{backspace_at_start, delete_at_end};
 pub use lists::{indent, indent_item, leave_item, toggle_task, unindent, unindent_item};
 pub use rows::{backspace_on_row, delete_on_row, enter_on_row};
@@ -71,6 +71,8 @@ pub struct Kept {
     /// The blank line that the edit put above an item because it has no text. It goes when the item gets
     /// text, or comes out of the item it is in.
     pub blank: Option<ByteRange>,
+    /// Set when the edit does nothing but make an empty row between blocks.
+    pub is_row: bool,
     /// Set when Enter split text and the spaces there went.
     pub gap: Option<Gap>,
 }
@@ -173,7 +175,18 @@ impl<'a> Spot<'a> {
 #[must_use]
 pub fn insert(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option<Edited> {
     let edited = insert_text(at, range, new, kept)?;
-    Some(edited.without_blank(at.text, kept))
+    // The blank line is for the first line of the item, not for text further down in it.
+    let is_right_below = kept.blank.is_some_and(|blank| {
+        let between = at
+            .text
+            .get(blank.end as usize..edited.made.range.start as usize);
+        between.is_some_and(|between| !between.contains(['\r', '\n']))
+    });
+    Some(if is_right_below {
+        edited.without_blank(at.text, kept)
+    } else {
+        edited
+    })
 }
 
 fn insert_text(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option<Edited> {

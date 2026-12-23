@@ -6,6 +6,7 @@ mod input;
 mod keys;
 mod left;
 mod reading;
+mod row;
 
 use draw::Target;
 use left::Left;
@@ -15,6 +16,7 @@ use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_markdown::edit::{Kept, Spot};
 use nagira_markdown::{Piece, PieceKind, Place, Split, split};
 use nagira_render::{Field, Unit, UnitKind, field, image_text};
+use row::NewRow;
 use rune::TextEdit;
 
 pub(crate) use input::Waiting;
@@ -32,6 +34,8 @@ pub(crate) struct Page {
     kept: Kept,
     /// What edits left for when the caret comes back.
     left: Left,
+    /// The row with the caret in [`Where::New`].
+    row: Option<NewRow>,
     /// Where the last click aimed at, until the caret goes there.
     aim: Option<u32>,
     /// Where across the page Up and Down go, in points, while one follows the other.
@@ -67,6 +71,8 @@ pub(crate) enum Where {
     After(usize),
     /// A piece without a field. The caret is in a row below it, and text starts a paragraph there.
     Below(usize),
+    /// The row of [`Page::row`], which is this row of the page. Nothing is written for it yet.
+    New(usize),
     /// A row in blank lines.
     Row,
     /// The row after the last block, where nothing is written yet.
@@ -102,6 +108,7 @@ impl Page {
             },
             kept: Kept::default(),
             left: Left::default(),
+            row: None,
             aim: None,
             column: None,
             revision: 0,
@@ -117,6 +124,7 @@ impl Page {
         self.kept = Kept::default();
         self.aim_moved(made);
         self.left.update(made);
+        self.row = None;
         let change = self.split.update(text, made);
         let mut gone = self.ids[change.removed.clone()].to_vec();
         gone.reverse();
@@ -256,6 +264,7 @@ impl Page {
     /// A move of the caret, which changes no id.
     fn go_to(&mut self, text: &str, place: Where, caret: u32) {
         self.column = None;
+        self.row = None;
         let piece = place.field_piece();
         self.kept = Kept {
             blank: piece.and_then(|piece| self.left.blank_above(text, &self.split, piece)),
@@ -374,15 +383,16 @@ impl Page {
         match self.active.place {
             Where::Piece(_) | Where::Language(_) => None,
             Where::After(piece) | Where::Below(piece) => Some(piece + 1),
+            Where::New(row) => Some(row),
             Where::End => Some(self.split.pieces.len()),
             Where::Row => {
                 let caret = self.active.caret;
                 let after = |piece: &Piece| piece.range.start <= caret;
                 let count = self.split.pieces.partition_point(after);
-                // Blank lines at the start are in the first piece.
-                let first = self.spot(text, 0);
-                let is_above = first.is_some_and(|at| (caret as usize) < at.block_start());
-                Some(if is_above { 0 } else { count })
+                // Blank lines at the start of the text or of a quote are in the piece below them.
+                let last = count.checked_sub(1).and_then(|last| self.spot(text, last));
+                let is_above = last.is_some_and(|at| (caret as usize) < at.block_start());
+                Some(count - usize::from(is_above))
             }
         }
     }
@@ -394,6 +404,7 @@ impl Page {
                 return self.split.pieces[piece].levels.len();
             }
             Where::Row => {}
+            Where::New(_) => return self.row.as_ref().map_or(0, |row| row.depth),
             _ => return 0,
         }
         let before = &text[..self.active.caret as usize];
@@ -428,7 +439,7 @@ impl Where {
     fn field_piece(self) -> Option<usize> {
         match self {
             Self::Piece(piece) | Self::Language(piece) => Some(piece),
-            Self::After(_) | Self::Below(_) | Self::Row | Self::End => None,
+            Self::After(_) | Self::Below(_) | Self::New(_) | Self::Row | Self::End => None,
         }
     }
 }

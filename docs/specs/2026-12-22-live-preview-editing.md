@@ -98,8 +98,13 @@ are drawn as space, and the field's copy leaves them out. The arrow keys go past
 goes to the nearest block.
 
 Markdown has no empty paragraph, so a caret in blank lines has no block to be in. While it is there, that line is
-drawn as an empty row with a field of its own. This happens after Enter, and in a document that is empty or has
-only blank lines. Typing there makes a block. When the caret leaves, the row goes and the text stays as it is.
+drawn as an empty row with a field of its own. This happens after Enter on an empty item, which goes out of the list,
+and in a document that is empty or has only blank lines. Typing there makes a block. When the caret leaves, the row
+goes and the text stays as it is.
+
+Enter at the start or the end of a block opens such a row above or below it, on the page only. **The document does not
+change until text is typed there**, and then gets the text and the blank lines around it in one edit. When the caret
+leaves first, or on Backspace, the row goes, and nothing has changed. A save in between writes nothing for it.
 
 When the document ends in a table, a rule, an image, raw HTML or closed code, Down at its end, or a click below it,
 puts the caret in such a row after it. Nothing is written until text is typed. After open code there is no such row,
@@ -181,11 +186,13 @@ Markdown reads `**x.**b` as plain text with four stars, so showing it as bold wo
   `selectable`: Rune would draw them as plain text, without tables and images.
 - **Enter** by place:
   - In a paragraph or heading it writes two line breaks. What follows the caret becomes a paragraph.
+  - At the start or the end of one it opens an empty row above or below it, with the caret in it. Another Enter does
+    nothing there, except that in a quote it moves the row out one level.
   - Inside bold, italic or strikethrough it closes the marks before the break and opens them again after it.
   - In a list it starts the next item with the same marker, or the next number, and an empty box in a task list.
     Later items keep their numbers. A list with blank lines between its items gets one here too.
   - In a second paragraph of an item it starts the next item too, so that paragraph cannot be split in place.
-  - In a quote it starts a new paragraph in the quote.
+  - In a quote it starts a new paragraph in the quote, or opens a row in it.
   - On an empty item or an empty row in a quote it goes out one level. What is nested in the item goes out with it. On
     any other empty row it does nothing.
   - In a code block, raw HTML and source it adds one line. On the line of an opening fence it goes to the code.

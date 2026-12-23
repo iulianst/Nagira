@@ -133,7 +133,7 @@ proptest! {
             assert_focused(&rt, &format!("{act:?} in {before:?}"));
             if let Act::Press(Key::Text(new), _) = &act {
                 check_typed(&before, near, text(&rt), new, &act)?;
-                if matches!(place, Where::Below(_) | Where::End) && new == "a" {
+                if matches!(place, Where::Below(_) | Where::New(_) | Where::End) && new == "a" {
                     let page = page(&rt);
                     let piece = page.active.place.field_piece().expect("a block with the letter");
                     let ByteRange { start, end } = page.split.pieces[piece].content;

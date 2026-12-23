@@ -4,7 +4,7 @@ use std::fmt;
 
 use nagira_core::newline::{LineEnding, normalize};
 use nagira_core::{ByteRange, Replacement};
-use nagira_markdown::edit::{Edited, Kept, Spot, delete, insert, insert_on_row, row_below, source};
+use nagira_markdown::edit::{Edited, Kept, Spot, delete, insert, insert_on_row, source};
 use rune::{ClipboardContent, El, Key, KeyEvent, Mods, Tx};
 
 use super::keys::page_key;
@@ -180,14 +180,7 @@ impl Page {
         };
         match self.active.place {
             Where::Row | Where::End => on_row(text, self.active.caret),
-            Where::Below(piece) => {
-                let row = row_below(at(piece));
-                let written = on_row(&row.made.apply(text)?, row.caret)?;
-                Some(Edited {
-                    made: row.made.then(&written.made)?,
-                    ..written
-                })
-            }
+            Where::Below(_) | Where::New(_) => self.first_text(text, ending, new),
             Where::Piece(piece) | Where::Language(piece) | Where::After(piece) => {
                 if new.is_empty() {
                     Some(delete(at(piece), range, &self.kept))

@@ -105,8 +105,8 @@ fn enter_splits_a_paragraph_or_heading() {
     presses(Enter, "a|b\n===", "a\n===\n\n|b");
     presses(Enter, "# a|b ##", "# a ##\n\n|b");
     presses(Enter, "# a|\nb", "# a\n\n|\n\nb");
-    presses(Enter, "|# a".replace("|# ", "# |").as_str(), "\n\n# |a");
-    presses(Enter, "|a", "\n\n|a");
+    presses(Enter, "|# a".replace("|# ", "# |").as_str(), "|\n\n# a");
+    presses(Enter, "|a", "|\n\na");
     presses(Enter, "a| b", "a\n\n|b");
     presses(Enter, "a|\nb", "a\n\n|b");
     presses(Enter, "a|", "a\n\n|");
@@ -598,4 +598,41 @@ fn an_item_with_a_wide_gap_works_without_text() {
     presses(Backspace, "-   |", "|");
     let typed = |page: &mut Page| assert!(page.type_letter('x'));
     check("-   |\n  - b", typed, "-   x|\n  - b");
+}
+
+#[test]
+fn text_further_down_in_an_item_leaves_its_blank_line() {
+    let text = "- a\n\n  -\n    b";
+    let split = split(text);
+    let kept = Kept {
+        blank: Some(ByteRange::new(4, 5)),
+        ..Kept::default()
+    };
+    let caret = text.len() as u32;
+    let at = Spot::find(text, LineEnding::Lf, &split, caret).expect("a piece");
+    let edited = insert(at, ByteRange::new(caret, caret), "c", &kept).expect("an edit");
+    assert_eq!(
+        edited.made.apply(text).as_deref(),
+        Some("- a\n\n  -\n    bc")
+    );
+}
+
+#[test]
+fn a_row_above_is_only_outside_of_a_quote() {
+    let above = |text: &str, levels| {
+        let split = split(text);
+        let at = Spot {
+            text,
+            ending: LineEnding::Lf,
+            split: &split,
+            piece: split.pieces.len() - 1,
+        };
+        row_above(at, levels)?.made.apply(text)
+    };
+    assert_eq!(above("> > a", 0).as_deref(), Some("\n\n> > a"));
+    assert_eq!(above("> > a", 1).as_deref(), Some("> \n>\n> > a"));
+    assert_eq!(above("> > a", 2), None);
+    assert_eq!(above("a", 1), None);
+    assert_eq!(above("> a\n>\n> b", 0), None, "the quote goes on above");
+    assert_eq!(above("- a", 0), None);
 }

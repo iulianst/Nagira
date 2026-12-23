@@ -7,7 +7,7 @@ use super::lists::{leave_item, leave_quote, outdent};
 use super::paragraph::{Cut, Paragraph};
 use super::{Above, Edited, Gap, Kept, Spot, is_blank};
 use crate::inline::{InlineKind, inlines};
-use crate::pieces::{Level, Piece, PieceKind, line_end, line_start};
+use crate::pieces::{Level, Piece, PieceKind, Place, line_end, line_start, trim_break};
 
 /// How many pieces on each side are searched for a hard line break to copy.
 const NEAR: usize = 32;
@@ -63,6 +63,26 @@ pub fn row_below(at: Spot<'_>) -> Edited {
     at.changed(end..end, &row, caret)
 }
 
+/// Puts an empty row for a paragraph above the block, in its first `levels` levels. `None` if it does not
+/// have more than those, or if a quote or item around it goes on above the row.
+#[must_use]
+pub fn row_above(at: Spot<'_>, levels: usize) -> Option<Edited> {
+    let start = at.block_start();
+    let quotes = |line: &str| {
+        let marks = line.trim_start_matches([' ', '\t', '>']);
+        line[..line.len() - marks.len()].matches('>').count()
+    };
+    let above = &at.text[line_start(at.text, trim_break(at.text, start))..start];
+    let is_quote = |level: &Level| *level == Level::Quote;
+    let own = &at.piece().levels;
+    if levels >= own.len() || !own.iter().all(is_quote) || quotes(above) > levels {
+        return None;
+    }
+    let prefix = at.piece().level_prefix(at.text, levels);
+    let row = [&prefix, &at.blank_line(levels), at.ending.as_str()].concat();
+    Some(as_row(at.changed(start..start, &row, prefix.len())))
+}
+
 /// Goes from the line of the opening fence to the code, which gets a line if it has none.
 fn enter_code(at: Spot<'_>, caret: usize) -> Edited {
     let piece = at.piece();
@@ -88,7 +108,12 @@ fn enter_code(at: Spot<'_>, caret: usize) -> Edited {
 /// Puts an empty row for a paragraph after byte `end`, the end of a line.
 fn new_row(at: Spot<'_>, end: usize) -> Edited {
     let (row, caret) = row_after(at, end, at.piece().levels.len());
-    at.changed(end..end, &row, caret)
+    as_row(at.changed(end..end, &row, caret))
+}
+
+fn as_row(mut edited: Edited) -> Edited {
+    edited.kept.is_row = true;
+    edited
 }
 
 /// An empty row in the first `levels` levels for after byte `end`, and where the caret is in it.
@@ -139,8 +164,9 @@ fn split_at(at: Spot<'_>, mut cut: Cut) -> Option<Edited> {
     let mut tail = content.end as usize..at.block_end();
     // The bytes from the cut to the text after it.
     let mut marker = 0;
-    if cut.is_at_start && !cut.is_at_end && matches!(at.piece().kind, PieceKind::Heading(_)) {
-        // All of the heading comes after the new row.
+    let is_above = cut.is_at_start && !cut.is_at_end;
+    if is_above {
+        // All of the block comes after the new row.
         let start = heading_start(at);
         marker = content.start as usize - start;
         cut.range = start..start;
@@ -154,7 +180,9 @@ fn split_at(at: Spot<'_>, mut cut: Cut) -> Option<Edited> {
     if cut.is_at_end {
         let (row, caret) = row_after(at, tail.end, at.piece().levels.len());
         let new = [&at.text[tail.clone()], &row].concat();
-        return Some(at.changed(cut.range.start..tail.end, &new, tail.len() + caret));
+        let edited = at.changed(cut.range.start..tail.end, &new, tail.len() + caret);
+        let is_whole = matches!(at.piece().place, Place::Only | Place::Last);
+        return Some(if is_whole { as_row(edited) } else { edited });
     }
     let mut new = [
         &cut.close,
@@ -163,6 +191,9 @@ fn split_at(at: Spot<'_>, mut cut: Cut) -> Option<Edited> {
         &cut.open,
     ]
     .concat();
+    if is_above && matches!(at.piece().place, Place::Only | Place::First) {
+        return Some(as_row(at.changed(cut.range, &new, 0)));
+    }
     let caret = new.len() + marker;
     if tail.is_empty() {
         return Some(at.changed(cut.range, &new, caret));
