@@ -44,6 +44,16 @@ impl Marker<'_> {
         self.write().len()
     }
 
+    /// The marker right after another one on the same line. Spaces before it would be the gap of that one,
+    /// so they come after it, unless that would make code of the text or `is_code` is set.
+    pub fn after_marker(mut self, is_code: bool) -> Self {
+        if !is_code && self.indent + self.gap <= TAB {
+            self.gap += self.indent;
+        }
+        self.indent = 0;
+        self
+    }
+
     /// The marker of the first item of a list inside another.
     pub fn first(mut self) -> Self {
         self.indent = 0;

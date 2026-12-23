@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 33
+Next number: 34
 
 Entry format:
 
@@ -355,3 +355,16 @@ Entry format:
   and with four spaces before it as code. Its bytes stay as they are, and typing in the empty item brings it back.
 - **Reproduce:** open the lines `123.`, `     a`, an empty one and `     > b` in Edit mode and delete the `a`.
 - **Suggested fix:** take the line of the text out too, and keep it in `Above` as the blank line below is.
+
+## 33. In Edit mode, text in a nested item can become code when all before that item in the outer one is deleted
+
+- **Where:** `Marker::after_marker` in `crates/markdown/src/edit/levels.rs`
+- **Severity:** low
+- **Found:** 2026-12-23
+- **Problem:** the nested item then starts on the line of the outer marker, and the spaces before its marker come
+  after it. With more than four there, or before code, they would change what the text is, so they go, and the text of
+  the item starts further left. A paragraph below in that item with some more indent of its own is then far enough to
+  the right to be code.
+- **Reproduce:** a nested item with three spaces before its marker and two after it, and a second paragraph with two
+  more spaces than it needs; select from the start of the outer item to the start of the nested one and delete.
+- **Suggested fix:** take the same number of columns from the other lines of the nested item.

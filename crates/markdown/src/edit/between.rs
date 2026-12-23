@@ -131,7 +131,7 @@ fn shows_before(at: Spot<'_>, start: usize) -> bool {
     }
     let reading = read(at.text, piece, &at.split.definitions);
     let first = reading.shown.first();
-    first.is_some_and(|shown| shown.range.start < start)
+    first.is_some_and(|shown| shown.range.end <= start)
 }
 
 fn is_words_or_plain(piece: &Piece) -> bool {
@@ -144,7 +144,7 @@ fn clip(range: ByteRange, content: ByteRange) -> ByteRange {
 }
 
 /// The first piece of the block that a piece was cut from.
-fn first_of_block(split: &Split, piece: usize) -> usize {
+pub(super) fn first_of_block(split: &Split, piece: usize) -> usize {
     let is_first = |piece: &usize| {
         let place = split.pieces[*piece].place;
         matches!(place, Place::Only | Place::First)
@@ -174,7 +174,7 @@ fn within(at: Spot<'_>, last: usize, range: ByteRange) -> String {
 }
 
 /// How many of the first `shared` levels of `first` are also around `piece`.
-fn shared_with(first: &Piece, piece: &Piece, shared: usize) -> usize {
+pub(super) fn shared_with(first: &Piece, piece: &Piece, shared: usize) -> usize {
     let levels = first.levels[..shared].iter().zip(&piece.levels);
     let is_same = |(first, level): &(&Level, &Level)| match (first, level) {
         (Level::Quote, Level::Quote) => true,
@@ -274,7 +274,7 @@ fn close(at: Spot<'_>, out: &mut String) {
 }
 
 /// The line with the opening fence of the block of the piece, without its levels, and the closing fence.
-fn fence(at: Spot<'_>) -> Option<(String, String)> {
+pub(super) fn fence(at: Spot<'_>) -> Option<(String, String)> {
     if !matches!(at.piece().kind, PieceKind::Code(Some(_))) {
         return None;
     }

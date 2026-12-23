@@ -6,6 +6,7 @@
 
 mod between;
 mod copy;
+mod delete_between;
 mod enter;
 mod join;
 mod levels;
@@ -25,6 +26,7 @@ use paragraph::Paragraph;
 
 pub use between::source_between;
 pub use copy::source;
+pub use delete_between::delete_between;
 pub use enter::{enter, hard_break, row_above, row_below};
 pub use join::{backspace_at_start, delete_at_end};
 pub use lists::{indent, indent_item, leave_item, toggle_task, unindent, unindent_item};
