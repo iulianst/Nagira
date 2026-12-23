@@ -377,6 +377,10 @@ impl<'a> Splitter<'a> {
         // Without a closing fence, the lines after the code can have only the markers of containers.
         let lines = if closed {
             first..last
+        } else if code_end.is_none() && self.is_out_of_quote(first) {
+            // The code has no line, so its content is on the line of the fence.
+            let fence_end = trim_break(self.text, first);
+            fence_end..fence_end
         } else {
             first..code_end.map_or(first, |at| self.end_of_lines(at))
         };
@@ -384,6 +388,14 @@ impl<'a> Splitter<'a> {
         if !closed {
             self.extend_open();
         }
+    }
+
+    /// Whether the line at byte `line` is blank and ends a quote around the open block.
+    fn is_out_of_quote(&self, line: usize) -> bool {
+        let source = &self.text[line..line_end(self.text, line)];
+        let is_quoted = self.open.iter().any(|open| open.level == Level::Quote);
+        let is_inside = Walk::new(source).levels(self.open.iter().map(|open| open.level), false);
+        is_quoted && !is_inside && !source.is_empty() && source.trim().is_empty()
     }
 
     /// Adds the last line of the text to the content of the last piece, a block that is still open,
@@ -394,10 +406,8 @@ impl<'a> Splitter<'a> {
         };
         let mut last = piece.content.end as usize;
         if self.text[last..].starts_with(['\r', '\n']) {
-            let is_whole_line = line_start(self.text, last) == last;
-            let is_quoted = self.open.iter().any(|open| open.level == Level::Quote);
-            // A line without its marker ends the quote, and the block with it.
-            if is_whole_line && is_quoted {
+            // Such a line ends the block too.
+            if line_start(self.text, last) == last && self.is_out_of_quote(last) {
                 return;
             }
             last = line_end(self.text, last);

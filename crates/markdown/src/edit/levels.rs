@@ -164,16 +164,18 @@ impl<'a> Spot<'a> {
         self.blank_line(below.levels.len().min(self.piece().levels.len()))
     }
 
-    /// Whether an item starts in the piece and would start with the block right below it, if the piece had
-    /// no text. A `#` heading stays without text.
+    /// Whether an item starts in the piece and would start with the block below it, if the piece had no
+    /// text. A `#` heading stays without text.
     pub(super) fn is_above_block(self) -> bool {
         let levels = 0..self.piece().levels.len();
         let Some(level) = levels.rev().find(|&level| starts(self.piece(), level)) else {
             return false;
         };
+        // A blank line below a marker ends the item, but not if the item starts with a quote.
+        let is_quoted = self.piece().levels[level..].contains(&Level::Quote);
         !self.has_heading_marker()
             && self.item_pieces(level).end > self.piece + 1
-            && self.has_text_below(self.block_end())
+            && (self.has_text_below(self.block_end()) || is_quoted)
     }
 
     /// Whether an item starts in the piece, with its text on the line below its marker.

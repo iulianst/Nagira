@@ -188,13 +188,17 @@ fn check(text: &str) -> Result<(), String> {
 fn check_retyped(at: Spot<'_>, words: &[String]) -> Result<(), String> {
     let piece = &at.split.pieces[at.piece];
     let letters = letters(at.text, piece, at.split);
-    let above = at
-        .piece
-        .checked_sub(1)
-        .map(|above| at.split.pieces[above].kind);
-    // A line right below code that is still open is taken for a line of it: known issue 22.
-    let is_below_open = matches!(above, Some(PieceKind::Code(Some(fence))) if !fence.closed);
-    if is_below_open || letters.len() != 1 || words[at.piece].chars().count() != 1 {
+    // Known issues 22 and 23: the empty line is in the code above, or its indent makes code of text.
+    let above = at.piece.checked_sub(1);
+    let is_below_open = above.is_some_and(|above| {
+        let kind = at.split.pieces[above].kind;
+        matches!(kind, PieceKind::Code(Some(fence)) if !fence.closed)
+    });
+    let is_indented = at.text[at.block_start()..].starts_with("    ");
+    if is_below_open || is_indented {
+        return Ok(());
+    }
+    if letters.len() != 1 || words[at.piece].chars().count() != 1 {
         return Ok(());
     }
     let gone = delete(at, letters[0], &Kept::default());

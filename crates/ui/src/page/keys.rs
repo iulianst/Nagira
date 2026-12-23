@@ -284,6 +284,12 @@ impl Page {
             (Where::End, Press::Enter) => Some(row_below(at)),
             (_, Press::Enter) => enter(at, caret),
             (Where::End | Where::Below(_), Press::Backspace) => self.backspace_below(at),
+            // What is before the caret is the marker of the item, or belongs to the block below.
+            (Where::After(_) | Where::Language(_), Press::Backspace)
+                if self.kept.above.is_some() =>
+            {
+                None
+            }
             (Where::After(_) | Where::Language(_), Press::Backspace) => {
                 let last = text[..caret as usize].chars().next_back()?;
                 let range = ByteRange::new(caret - last.len_utf8() as u32, caret);

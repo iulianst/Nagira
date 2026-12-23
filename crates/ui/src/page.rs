@@ -188,7 +188,8 @@ impl Page {
         let piece = &self.split.pieces[last];
         match piece.kind {
             PieceKind::Code(Some(fence)) => fence.closed,
-            PieceKind::Html => !piece.is_open_html(text),
+            // The end of a quote or item ends the HTML in it.
+            PieceKind::Html => !piece.levels.is_empty() || !self.split.is_open_html(text, last),
             PieceKind::Table | PieceKind::Rule => true,
             _ => !self.has_field(text, last),
         }

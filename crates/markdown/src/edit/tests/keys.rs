@@ -481,3 +481,55 @@ fn a_heading_emptied_in_a_quote_keeps_the_blank_line_below() {
     deletes("> a|\n> ===\n>\n> b", "a", "> |\n>\n> b");
     deletes("- a|\n  ---\n\n  b", "a", "- |\n\n  b");
 }
+
+#[test]
+fn a_selection_from_before_the_first_line_of_code_keeps_its_prefix() {
+    for (before, gone, after, typed) in [
+        (
+            "> ```\n> ab\n> c\n> ```\n> z",
+            6..10,
+            "> ```\n> |\n> c\n> ```\n> z",
+            "> ```\n> x|\n> c\n> ```\n> z",
+        ),
+        (
+            "- ```\n  ab\n  ```",
+            6..9,
+            "- ```\n  |b\n  ```",
+            "- ```\n  x|b\n  ```",
+        ),
+        ("      ab\n    d", 0..7, "    |b\n    d", "    x|b\n    d"),
+        ("> <div>\n> ab", 8..11, "> <div>\n> |b", "> <div>\n> x|b"),
+    ] {
+        let split = split(before);
+        let range = ByteRange::new(gone.start, gone.end);
+        let at = Spot::find(before, LineEnding::Lf, &split, range.end).expect("in the code");
+        let kept = Kept::default();
+        let deleted = delete(at, range, &kept);
+        let put = insert(at, range, "x", &kept).expect("it is written");
+        for (edited, after) in [(deleted, after), (put, typed)] {
+            let mut shown = edited.made.apply(before).expect("the range fits");
+            shown.insert(edited.caret as usize, '|');
+            assert_eq!(shown, after, "{before:?}");
+        }
+    }
+}
+
+#[test]
+fn lines_put_in_an_empty_block_do_not_join_the_line_below() {
+    let paste = |page: &mut Page| assert!(page.put("x\ny"));
+    check("- |\na", paste, "- x\n  y|\n\na");
+    check("> |\na", paste, "> x\n> y|\n\na");
+}
+
+#[test]
+fn what_follows_a_tight_list_does_not_make_it_loose() {
+    presses(Enter, "- a\n- b|\n\nc", "- a\n- b\n- |\n\nc");
+    presses(Enter, "- a|\n\n# c", "- a\n- |\n\n# c");
+    presses(
+        Enter,
+        "> 1. a\n> 2. b|\n>\n> c",
+        "> 1. a\n> 2. b\n> 3. |\n>\n> c",
+    );
+    presses(Enter, "- a\n  - b|\n\nc", "- a\n  - b\n  - |\n\nc");
+    presses(Enter, "- a|\n\n- b\n\nc", "- a\n\n- |\n\n- b\n\nc");
+}

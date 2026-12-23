@@ -560,6 +560,9 @@ fn text_typed_again_at_the_start_of_an_item_stays_there() {
         ("- a|\n  ***\n", "- x|\n  ***\n"),
         ("1. > **a|**\n   > # b", "1. > **x|**\n   > # b"),
         ("- a|\n- b", "- x|\n- b"),
+        ("- > a|\n  >\n  > b", "- > x|\n  >\n  > b"),
+        ("- > a|\n  > ===\n  >\n  > b", "- > x|\n  >\n  > b"),
+        ("> ```\na|\n> ```", "> ```\n\nx|\n\n> ```"),
         ("-\n  a|", "-\n  x|"),
         ("-\n  a| ", "-\n  x|"),
         ("> -\n>   a|\n>\n>   b", "> -\n>   x|\n>\n>   b"),
@@ -591,5 +594,29 @@ fn text_below_html_that_is_open_goes_on_in_it() {
         types(&mut rt, "x");
         let source = source.trim_end();
         assert_eq!(shown(&rt), format!("{source}\n\nx|"));
+    }
+}
+
+#[test]
+fn text_below_long_or_nested_open_html_goes_where_it_can() {
+    let long = format!("<pre>\n{}b", "a\n".repeat(80));
+    let mut rt = open_at(&long, 0);
+    rt.update(|s, _| {
+        s.on_page(|page, doc| page.set_caret_at_end(doc.text()));
+    });
+    settle(&mut rt);
+    types(&mut rt, "x");
+    assert_eq!(shown(&rt), format!("{long}x|"));
+    for source in ["> <!-- a", "- <pre>\n  a"] {
+        for enter in [false, true] {
+            let mut rt = open_at(source, 0);
+            click_at(&mut rt, 500.0, 1200.0);
+            assert_eq!(page(&rt).active.place, Where::End, "{source:?}");
+            if enter {
+                key(&mut rt, Key::Enter);
+            }
+            types(&mut rt, "x");
+            assert_eq!(shown(&rt), format!("{source}\n\nx|"));
+        }
     }
 }

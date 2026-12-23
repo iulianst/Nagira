@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::levels::Relevel;
+use super::levels::{Relevel, starts};
 use super::lists::{leave_item, leave_quote, outdent};
 use super::paragraph::{Cut, Paragraph};
 use super::{Edited, Kept, Spot, is_blank};
@@ -40,10 +40,18 @@ pub fn enter(at: Spot<'_>, caret: u32) -> Option<Edited> {
     }
 }
 
-/// Puts an empty row for a paragraph below the block. In an item, the paragraph is in it too.
+/// Puts an empty row for a paragraph below the block. In an item, the paragraph is in it too, unless
+/// only the end of the item ends the block.
 #[must_use]
 pub fn row_below(at: Spot<'_>) -> Edited {
-    new_row(at, at.block_end())
+    let levels = if at.split.is_open_html(at.text, at.piece) {
+        0
+    } else {
+        at.piece().levels.len()
+    };
+    let end = at.block_end();
+    let (row, caret) = row_after(at, end, levels);
+    at.changed(end..end, &row, caret)
 }
 
 /// Goes from the line of the opening fence to the code, which gets a line if it has none.
@@ -70,23 +78,22 @@ fn enter_code(at: Spot<'_>, caret: usize) -> Edited {
 
 /// Puts an empty row for a paragraph after byte `end`, the end of a line.
 fn new_row(at: Spot<'_>, end: usize) -> Edited {
-    let (row, caret) = row_after(at, end);
+    let (row, caret) = row_after(at, end, at.piece().levels.len());
     at.changed(end..end, &row, caret)
 }
 
-/// An empty row for after byte `end`, and where the caret is in it.
-fn row_after(at: Spot<'_>, end: usize) -> (String, usize) {
-    let mut row = paragraph_break(at);
+/// An empty row in the first `levels` levels for after byte `end`, and where the caret is in it.
+fn row_after(at: Spot<'_>, end: usize, levels: usize) -> (String, usize) {
+    let mut row = paragraph_break(at, levels);
     let caret = row.len();
     if at.has_text_below(end) {
-        row.push_str(&at.blank_line(at.piece().levels.len()));
+        row.push_str(&at.blank_line(levels));
     }
     (row, caret)
 }
 
 /// A blank line, and the start of the line after it.
-fn paragraph_break(at: Spot<'_>) -> String {
-    let levels = at.piece().levels.len();
+fn paragraph_break(at: Spot<'_>, levels: usize) -> String {
     let prefix = at.piece().level_prefix(at.text, levels);
     [&at.blank_line(levels), at.ending.as_str(), &prefix].concat()
 }
@@ -120,14 +127,14 @@ fn split_text(at: Spot<'_>, caret: usize) -> Option<Edited> {
         return Some(Edited { caret, ..edited });
     }
     if cut.is_at_end {
-        let (row, caret) = row_after(at, tail.end);
+        let (row, caret) = row_after(at, tail.end, at.piece().levels.len());
         let new = [&at.text[tail.clone()], &row].concat();
         return Some(at.changed(cut.range.start..tail.end, &new, tail.len() + caret));
     }
     let mut new = [
         &cut.close,
         &at.text[tail.clone()],
-        &paragraph_break(at),
+        &paragraph_break(at, at.piece().levels.len()),
         &cut.open,
     ]
     .concat();
@@ -210,8 +217,10 @@ fn is_loose(at: Spot<'_>, level: usize, pieces: &Range<usize>) -> bool {
         .pieces
         .get(pieces.end)
         .map(|_| at.at_piece(pieces.end));
-    let after = after.filter(|after| after.item_before(level).is_some());
-    if first.item_before(level).is_some() || after.is_some_and(|after| after.item().is_some()) {
+    let is_next =
+        |after: &Spot<'_>| starts(after.piece(), level) && after.item_before(level).is_some();
+    let after = after.filter(is_next);
+    if first.item_before(level).is_some() || after.is_some() {
         let is_apart = first.item_before(level).is_some() && first.is_apart();
         return is_apart || after.is_some_and(Spot::is_apart);
     }

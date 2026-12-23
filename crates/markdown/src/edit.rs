@@ -167,6 +167,7 @@ pub fn delete(at: Spot<'_>, range: ByteRange, kept: &Kept) -> Edited {
             edited
         };
     }
+    let range = without_prefix(at, range);
     let (start, end) = (range.start as usize, range.end as usize);
     let whole = with_next_prefix(at, range);
     if whole.end > range.end && !at.missing_prefix(start).is_empty() {
@@ -203,7 +204,7 @@ fn emptied(at: Spot<'_>, edited: Edited) -> Edited {
         let is_heading = matches!(at.piece().kind, PieceKind::Heading(_));
         let levels = at.piece().levels.len();
         // The underline kept the text of a heading apart from the block.
-        let end = if is_heading && is_above {
+        let end = if is_heading && is_above && at.has_text_below(at.block_end()) {
             at.blank_line(levels)
         } else {
             String::new()
@@ -214,6 +215,12 @@ fn emptied(at: Spot<'_>, edited: Edited) -> Edited {
         });
     }
     edited
+}
+
+/// `range` in code, HTML or source, without the prefix of its first line, which stays.
+fn without_prefix(at: Spot<'_>, range: ByteRange) -> ByteRange {
+    let start = at.after_prefix(range.start as usize) as u32;
+    ByteRange::new(start.min(range.end), range.end)
 }
 
 /// `range` with the prefix of the next line if it ends with a line break: that line comes up to where the
@@ -302,7 +309,7 @@ fn insert_plain(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Edite
         let place = at.after_prefix(range.start as usize) as u32;
         ByteRange::new(place, place)
     } else {
-        with_next_prefix(at, range)
+        with_next_prefix(at, without_prefix(at, range))
     };
     let missing = if has_no_line || new.starts_with(['\r', '\n']) {
         String::new()
@@ -361,7 +368,11 @@ fn insert_first(at: Spot<'_>, caret: u32, new: &str, kept: &Kept) -> Option<Edit
         return None;
     }
     if is_space || new.contains(['\r', '\n']) {
-        return Some(insert_plain(at, range, new, kept));
+        let mut edited = insert_plain(at, range, new, kept);
+        if !is_space {
+            edited.made.text.push_str(&at.line_before_text());
+        }
+        return Some(edited);
     }
     let formats = kept.formats.unwrap_or_default();
     let written = formats.wrap(new);

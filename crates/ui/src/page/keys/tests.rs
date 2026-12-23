@@ -608,3 +608,38 @@ proptest::proptest! {
         check_walk(&source);
     }
 }
+
+#[test]
+fn code_without_a_line_does_not_take_the_next_quote() {
+    for (before, after) in [
+        ("> ```|\n\n> b", "> ```\n> x|\n\n> b"),
+        ("> ```ru|st\n\n> b", "> ```rust\n> x|\n\n> b"),
+        ("- > ```|\n\n  > b", "- > ```\n  > x|\n\n  > b"),
+        ("- ```|\n\n  b", "- ```\n  x|\n  b"),
+    ] {
+        let mut rt = open(before);
+        press(&mut rt, Key::Enter);
+        press(&mut rt, Key::Text("x".into()));
+        assert_eq!(shown(&rt), after, "{before:?}");
+    }
+    for key in [Key::Down, Key::Right] {
+        let mut rt = open("> ```|\n\n> b");
+        press(&mut rt, key);
+        assert_eq!(page(&rt).active.place, Where::Piece(1), "in the paragraph");
+    }
+}
+
+#[test]
+fn backspace_in_an_emptied_item_deletes_no_syntax() {
+    for (before, after) in [
+        ("- a|\n  ```\n  b\n  ```", "- x|\n  ```\n  b\n  ```"),
+        ("- a|\n  ***", "- x|\n  ***"),
+    ] {
+        let mut rt = open(before);
+        for _ in 0..4 {
+            press(&mut rt, Key::Backspace);
+        }
+        press(&mut rt, Key::Text("x".into()));
+        assert_eq!(shown(&rt), after, "{before:?}");
+    }
+}

@@ -235,13 +235,24 @@ Entry format:
 - **Suggested fix:** give the fields a label with a translated name. In Edit mode each block is a field, so the
   label should not be read again for each one.
 
-## 22. In Edit mode, text typed right below code that is still open goes into the code
+## 22. In Edit mode, text typed again right below open code in an item goes into the code
 
 - **Where:** `Page::place_of` in `crates/ui/src/page.rs`
 - **Severity:** low
 - **Found:** 2026-12-23
-- **Problem:** a fence without code and without an end, in a quote or an item, can have a line outside of it
-  right below. When all the text of that line is deleted, what is typed next becomes code.
-- **Reproduce:** open the lines `` > ``` ``, `a` and `` > ``` `` in Edit mode, delete the `a` and type `b`: the
-  `b` is in the first block of code.
-- **Suggested fix:** tell the end of the fence's line from the start of the empty line after it.
+- **Problem:** code in an item without a closing fence can have a line outside of the item right below. When all
+  the text of that line is deleted, the empty line is part of the code, and so is what is typed there.
+- **Reproduce:** open the lines `` - ``` ``, `  a` and `b` in Edit mode, delete the `b` and type `c`: the `c` is
+  in the code.
+- **Suggested fix:** remember that the line was outside of the code until the caret moves, as `Kept` does for
+  the first text of an item, and put a blank line without the indent before the text.
+
+## 23. In Edit mode, text typed again on a line with four spaces before it becomes code
+
+- **Where:** `insert_on_row` in `crates/markdown/src/edit.rs`
+- **Severity:** low
+- **Found:** 2026-12-23
+- **Problem:** a paragraph can start with four spaces right below a table in a list. Its text, typed again after
+  all of it was deleted, gets a blank line above it, and then four spaces make it code.
+- **Reproduce:** put `    b` right below a table in an item of an item, delete the `b` in Edit mode and type `c`.
+- **Suggested fix:** leave out the indent of the row when it has four spaces or more.
