@@ -295,15 +295,26 @@ Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a
 
 ### Undo and redo
 
-One history for the document, shared with Source Edit: one undo takes back the last edit wherever it was, and
-moves the caret there. The history is in `nagira-core`, as replacements of byte ranges. In Source Edit each
-replacement is read from the field after the edit. The undo and redo keys and menu items go to this history in
-both modes, never to the one Rune keeps in a field.
+One history for each document, shared with Source Edit: one undo takes back the last edit wherever it was, and
+moves the caret there. The history is in `nagira-core`, as the bytes that went and the bytes that came. After an
+edit the text is compared with the copy last recorded, and the difference is the step. Undo puts back exact bytes,
+also between a `\r` and a `\n`. The undo and redo keys and menu items go to this history in both modes, never to the
+one Rune keeps in a field.
+
+In Edit mode a step also restores what the caret was in, such as the row below a rule, so that typing after an undo
+does what it did before. An empty row that is not written yet is closed by the first undo; the next one takes back
+the last edit. Text being composed is written first and then undone, so redo brings it back.
 
 A drop-down beside Undo and Redo lists the recent steps by name ("Typing", "Paste", "Bold"), newest first;
-picking one undoes or redoes everything up to it. A run of typing is one step. A new edit drops the redo steps.
-The history is kept in memory and cleared when the document is closed or reloaded from disk. A save keeps it. It
-holds at most 1,000 steps and 16 MB of text, and drops the oldest first. The last step is always kept.
+picking one undoes or redoes everything up to it. A run of typing or of deletion is one step. It ends when the
+caret goes elsewhere, after 2 seconds without an edit, and on a save or a change of mode. A new edit drops the redo
+steps.
+
+The history is kept in memory and belongs to its document: nothing in it is shared between files. It is cleared when
+the document is closed or reloaded from disk. A save keeps it. For now showing another file clears it too, because
+the app holds one document at a time. Once it holds several, each keeps its own history, and a limit for all of them
+together is decided then. A history holds at most 1,000 steps and 16 MB of text, redo steps included, and drops the
+oldest first. The last step is always kept.
 
 ### Parts
 
