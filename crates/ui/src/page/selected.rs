@@ -1,0 +1,219 @@
+//! What is selected from one block to another. Inside one block the selection is the one of its field.
+
+use nagira_core::ByteRange;
+use nagira_markdown::{Piece, PieceKind};
+
+use super::Page;
+use super::keys::is_right_to_left;
+
+/// A selection over several blocks, as places in the document.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Selected {
+    /// Where it was started. It stays there while the selection grows or shrinks.
+    pub(crate) anchor: u32,
+    pub(crate) caret: u32,
+}
+
+impl Selected {
+    pub(crate) fn range(self) -> ByteRange {
+        ByteRange::new(self.anchor.min(self.caret), self.anchor.max(self.caret))
+    }
+}
+
+impl Page {
+    /// Selects, and leaves the caret in the block that has it. So no row opens or closes, and nothing
+    /// moves under the pointer.
+    pub(super) fn select(&mut self, selected: Selected) {
+        self.has_moved = true;
+        let active = &mut self.active;
+        let (start, len) = (active.start, active.field.text.len());
+        let has_field = active.place.field_piece().is_some();
+        let place = |at: u32| {
+            let at = at.checked_sub(start).map(|at| at as usize);
+            at.filter(|at| has_field && *at <= len)
+        };
+        let caret = place(selected.caret);
+        let own = place(selected.anchor).zip(caret);
+        let stays = caret.unwrap_or(active.edit.focus);
+        let (from, to) = own.unwrap_or((stays, stays));
+        active.edit.set_selection(from, to);
+        (active.from, active.placed) = active.edit.range();
+        active.is_backward = from > to;
+        if own.is_some() {
+            active.caret = selected.range().end;
+        } else if caret.is_some() {
+            active.caret = selected.caret;
+        }
+        self.selected = own.is_none().then_some(selected);
+    }
+
+    /// Gives the caret to the block where the selection ends, or to the nearest one in it that has text.
+    pub(super) fn settle(&mut self, text: &str) {
+        let Some(selected) = self.selected else {
+            return;
+        };
+        let range = selected.range();
+        let is_backward = selected.caret < selected.anchor;
+        let pieces = &self.split.pieces;
+        let first = pieces.partition_point(|piece| piece.range.end <= range.start);
+        let after = pieces.partition_point(|piece| piece.range.start <= range.end);
+        let mut inside = first..after;
+        let has_field = |piece: &usize| self.has_field(text, *piece);
+        let piece = if is_backward {
+            inside.find(has_field)
+        } else {
+            inside.rfind(has_field)
+        };
+        let Some(piece) = piece else {
+            return;
+        };
+        let content = self.split.pieces[piece].content;
+        let caret = selected.caret.clamp(content.start, content.end);
+        self.set_caret(text, self.caret_in(text, piece, caret));
+        if !range.is_empty() {
+            self.select(selected);
+        }
+    }
+
+    /// Where the selection was started and where the caret is, which are the same without one.
+    pub(super) fn ends(&self) -> Selected {
+        self.selected.unwrap_or_else(|| {
+            let active = &self.active;
+            let caret = self.caret();
+            let (from, to) = active.edit.range();
+            if from == to || active.place.field_piece().is_none() {
+                return Selected {
+                    anchor: caret,
+                    caret,
+                };
+            }
+            let (anchor, caret) = (active.edit.anchor, active.edit.focus);
+            Selected {
+                anchor: self.place_in_field(anchor),
+                caret: self.place_in_field(caret),
+            }
+        })
+    }
+
+    /// Selects all of the page. The caret stays in its block, so that the page does not scroll.
+    pub(super) fn select_all(&mut self, text: &str) {
+        let (anchor, caret) = (self.far_end(text, false), self.far_end(text, true));
+        self.select(Selected { anchor, caret });
+    }
+
+    /// Where the text of the page ends, or starts.
+    fn far_end(&self, text: &str, is_last: bool) -> u32 {
+        let count = self.split.pieces.len();
+        let piece = if is_last { count.saturating_sub(1) } else { 0 };
+        let Some(bounds) = self.bounds(text, piece) else {
+            return 0;
+        };
+        let range = if self.has_field(text, piece) {
+            self.split.pieces[piece].content
+        } else {
+            bounds
+        };
+        if is_last { range.end } else { range.start }
+    }
+
+    /// Ends the selection and leaves the caret where it is. Returns whether there was one.
+    pub(super) fn unselect(&mut self) -> bool {
+        let Selected { anchor, caret } = self.ends();
+        if self.selected.take().is_none() && anchor != caret {
+            self.select(Selected {
+                anchor: caret,
+                caret,
+            });
+        }
+        anchor != caret
+    }
+
+    /// Ends the selection with the caret at its start or its end.
+    pub(super) fn leave_selection(&mut self, text: &str, to_end: bool) {
+        let range = self.ends().range();
+        self.set_caret(text, if to_end { range.end } else { range.start });
+    }
+
+    /// Whether the selection ends at a block without text, which the caret is not in.
+    pub(super) fn is_beyond(&self) -> bool {
+        self.selected.is_some_and(|selected| {
+            let start = self.active.start;
+            let end = start + self.active.field.text.len() as u32;
+            selected.caret < start || end < selected.caret
+        })
+    }
+
+    /// The nearest block with text after or before the end of the selection.
+    pub(super) fn next_text(&self, text: &str, forward: bool) -> Option<usize> {
+        let Some(selected) = self.selected.filter(|_| self.is_beyond()) else {
+            return self.beside(text, forward);
+        };
+        let pieces = &self.split.pieces;
+        let after = pieces.partition_point(|piece| piece.range.start <= selected.caret);
+        let has_field = |piece: &usize| self.has_field(text, *piece);
+        if forward {
+            (after..pieces.len()).find(has_field)
+        } else {
+            (0..after).rev().find(has_field)
+        }
+    }
+
+    /// Takes the end of the selection into the next block, or into the one before. Returns whether the
+    /// caret was at the end of its own.
+    pub(super) fn extend_sideways(&mut self, text: &str, right: bool) -> bool {
+        let forward = right != is_right_to_left(&self.active.field.text);
+        if !self.is_beyond() && !self.is_at_edge(forward) {
+            return false;
+        }
+        let anchor = self.ends().anchor;
+        match self.next_text(text, forward) {
+            Some(piece) => {
+                self.go_into(text, piece, forward);
+                let caret = self.caret();
+                self.select(Selected { anchor, caret });
+            }
+            None => self.extend_far(text, forward),
+        }
+        true
+    }
+
+    /// Takes the end of the selection to the end of the page, or to its start.
+    pub(super) fn extend_far(&mut self, text: &str, to_end: bool) {
+        let anchor = self.ends().anchor;
+        let caret = self.far_end(text, to_end);
+        self.select(Selected { anchor, caret });
+        self.settle(text);
+    }
+
+    /// What is selected of a field with `len` bytes that starts at `start` in the document.
+    pub(super) fn selected_in(&self, start: u32, len: usize) -> Option<std::ops::Range<usize>> {
+        let range = self.selected?.range();
+        let from = range.start.max(start);
+        let to = range.end.min(start + len as u32);
+        (from < to).then(|| (from - start) as usize..(to - start) as usize)
+    }
+
+    /// Whether all of a piece is selected that has no text to show it on: a table, a rule or an empty
+    /// block.
+    pub(super) fn is_whole_selected(&self, text: &str, piece: usize) -> bool {
+        let Some(range) = self.selected.map(Selected::range) else {
+            return false;
+        };
+        let Piece { kind, content, .. } = self.split.pieces[piece];
+        let covered = match kind {
+            PieceKind::Table | PieceKind::Rule => self.bounds(text, piece),
+            _ => content.is_empty().then_some(content),
+        };
+        covered.is_some_and(|block| range.start <= block.start && block.end <= range.end)
+    }
+
+    /// Where a block starts and ends, with its syntax and without the blank lines around it.
+    pub(super) fn bounds(&self, text: &str, piece: usize) -> Option<ByteRange> {
+        let spot = self.spot(text, piece)?;
+        let (start, end) = (spot.block_start(), spot.block_end());
+        Some(ByteRange::new(start as u32, end.max(start) as u32))
+    }
+}
+
+#[cfg(test)]
+mod tests;

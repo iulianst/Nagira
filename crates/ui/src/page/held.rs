@@ -125,6 +125,8 @@ impl Page {
         let caret = made.moved(self.caret());
         let place = self.active.place;
         let row = self.row.clone();
+        // The mark in the box keeps its length, so what is selected stays where it was.
+        let selected = self.ends();
         self.update(doc.text(), &made, caret);
         // In a row below a block, text goes on in a paragraph of its own.
         match place {
@@ -136,6 +138,9 @@ impl Page {
                 self.row = row;
             }
             _ => {}
+        }
+        if !selected.range().is_empty() {
+            self.select(selected);
         }
     }
 }

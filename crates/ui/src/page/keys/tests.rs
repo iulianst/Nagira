@@ -8,7 +8,7 @@ use crate::page::tests::{
 };
 use crate::tests::helpers::settle;
 
-fn press_with(rt: &mut Runtime<State>, key: Key, mods: Mods) {
+pub(in crate::page) fn press_with(rt: &mut Runtime<State>, key: Key, mods: Mods) {
     rt.key(KeyEvent { key, mods });
     settle(rt);
 }
@@ -17,7 +17,7 @@ pub(in crate::page) fn press(rt: &mut Runtime<State>, key: Key) {
     press_with(rt, key, Mods::default());
 }
 
-fn shift() -> Mods {
+pub(in crate::page) fn shift() -> Mods {
     Mods {
         shift: true,
         ..Mods::default()

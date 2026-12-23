@@ -1,0 +1,169 @@
+//! The keys that go up and down. They keep their place across the page, which only what is drawn can tell.
+
+use nagira_core::BlockId;
+use rune::text::Affinity;
+use rune::{Key, KeyEvent, TextLine, Tx};
+
+use super::Where;
+use super::draw::{PAGE_KEY, Target, field_key};
+use super::selected::Selected;
+use crate::State;
+
+/// How often a block that is not built yet is looked for again. It is built in a frame after the page
+/// scrolled to it.
+const TRIES: u32 = 4;
+
+/// How much of what is in view Page Up and Page Down scroll.
+const PAGE_PART: f32 = 0.9;
+
+/// Where the caret goes across the page, and what it takes along.
+#[derive(Clone, Copy, Debug)]
+struct Column {
+    x: f32,
+    /// Where the selection was started, if the caret takes its end along.
+    anchor: Option<u32>,
+}
+
+/// Goes to the line above or below, at the place across the page where the first of these keys was
+/// pressed.
+pub(super) fn go_vertically(s: &mut State, tx: &mut Tx, arrow: KeyEvent) -> bool {
+    let down = arrow.key == Key::Down;
+    let is_extending = arrow.mods.shift;
+    let (Some(page), Some(doc)) = (&mut s.page, &s.doc) else {
+        return false;
+    };
+    let key = field_key(page.active.id);
+    let is_edge = tx.input_at_visual_edge(&key, !down);
+    let (Some([x, y, _, height]), Some(is_edge)) = (tx.input_caret(&key), is_edge) else {
+        find_caret(tx, page.active.id, arrow);
+        return true;
+    };
+    let anchor = is_extending.then(|| page.ends().anchor);
+    let column = Column {
+        x: *page.column.get_or_insert(x),
+        anchor,
+    };
+    if is_edge || page.is_beyond() {
+        match page.next_text(doc.text(), down) {
+            Some(piece) => {
+                // Such code has no field of its own while the caret is on the line of its fence.
+                let is_hidden = page.active.place == Where::Language(piece)
+                    && page.split.pieces[piece].content.is_empty();
+                if is_hidden {
+                    page.go_into(doc.text(), piece, true);
+                } else {
+                    find_line(tx, page.target(piece), column, down, TRIES);
+                }
+            }
+            None if is_extending => page.extend_far(doc.text(), down),
+            None if down => page.go_after_last(doc.text(), Some(column.x)),
+            None => {}
+        }
+        return true;
+    }
+    // The field keeps the column itself, unless the caret came from another block to a shorter line.
+    if (column.x - x).abs() < 1.0 {
+        return false;
+    }
+    let id = page.active.id;
+    let y = y + if down { height * 1.5 } else { height * -0.5 };
+    tx.text_at_in(key, column.x, y, true, move |s: &mut State, hit, _| {
+        if let Some(hit) = hit {
+            let [left, _, width, _] = hit.rect();
+            let is_line_end = column.x > left + width / 2.0;
+            go_to_column(s, Target::active(id), hit.offset(), column, is_line_end);
+        }
+    });
+    true
+}
+
+/// Scrolls by a page, and takes the end of the selection along.
+pub(super) fn extend_by_page(s: &mut State, tx: &mut Tx, down: KeyEvent) {
+    let (Some(page), Some(doc)) = (&mut s.page, &s.doc) else {
+        return;
+    };
+    let is_down = down.key == Key::PageDown;
+    let Some([x, y, _, height]) = tx.input_caret(&page.active_key()) else {
+        find_caret(tx, page.active.id, down);
+        return;
+    };
+    let far = s.viewport_h * PAGE_PART;
+    let left = if is_down {
+        s.scroll_max_y - s.scroll_y
+    } else {
+        s.scroll_y
+    };
+    let scrolled = far.min(left.max(0.0));
+    if scrolled < 1.0 {
+        page.extend_far(doc.text(), is_down);
+        return;
+    }
+    let column = Column {
+        x: page.column.unwrap_or(x),
+        anchor: Some(page.ends().anchor),
+    };
+    let sign = if is_down { 1.0 } else { -1.0 };
+    tx.scroll_by_f64("doc", None, Some(f64::from(sign * scrolled)));
+    let y = y + height / 2.0 + sign * (far - scrolled);
+    // The rows that come into view are built in the next frame.
+    tx.text_at_in(PAGE_KEY, x, y, true, move |_: &mut State, _, tx| {
+        tx.text_at_in(PAGE_KEY, column.x, y, true, move |s: &mut State, hit, _| {
+            let hit = hit.and_then(|hit| Some((Target::of_key(hit.key()?)?, hit.offset())));
+            if let Some((target, offset)) = hit {
+                go_to_column(s, target, offset, column, is_down);
+            }
+        });
+    });
+}
+
+/// Scrolls to the block with the caret, which is out of view, and presses the key again there.
+pub(super) fn find_caret(tx: &mut Tx, id: BlockId, pressed: KeyEvent) {
+    try_caret(tx, id, pressed, TRIES);
+}
+
+fn try_caret(tx: &mut Tx, id: BlockId, pressed: KeyEvent, tries: u32) {
+    let found = move |s: &mut State, line: Option<TextLine>, tx: &mut Tx| {
+        if line.is_some() {
+            tx.send_key(pressed);
+        } else if tries > 0 {
+            tx.scroll_into_view(s.page_row_key(id));
+            try_caret(tx, id, pressed, tries - 1);
+        }
+    };
+    tx.text_line(field_key(id), 0, found);
+}
+
+/// Puts the caret on the first or last line of a block. One out of view is not built, so the page
+/// scrolls to it first.
+fn find_line(tx: &mut Tx, target: Target, column: Column, down: bool, tries: u32) {
+    let found = move |s: &mut State, offset: Option<usize>, tx: &mut Tx| match offset {
+        Some(offset) => go_to_column(s, target, offset, column, down),
+        None if tries > 0 => {
+            tx.scroll_into_view(s.page_row_key(target.id));
+            find_line(tx, target, column, down, tries - 1);
+        }
+        None => {}
+    };
+    tx.text_offset_on_edge_line(target.key(), down, column.x, found);
+}
+
+/// Puts the caret at byte `offset` of a field. Where a line wraps, it is at the end of the line above
+/// the break or at the start of the one below.
+fn go_to_column(s: &mut State, target: Target, offset: usize, column: Column, is_line_end: bool) {
+    s.on_page(|page, doc| {
+        let Some(caret) = page.caret_at(doc.text(), target, offset) else {
+            return;
+        };
+        page.set_caret(doc.text(), caret);
+        page.active.edit.affinity = if is_line_end {
+            Affinity::Upstream
+        } else {
+            Affinity::Downstream
+        };
+        if let Some(anchor) = column.anchor {
+            page.select(Selected { anchor, caret });
+        }
+        page.column = Some(column.x);
+        page.take_focus();
+    });
+}

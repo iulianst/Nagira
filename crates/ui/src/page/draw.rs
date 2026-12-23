@@ -7,10 +7,11 @@ use nagira_markdown::{Level, Piece, PieceKind, Place};
 use nagira_render::{Field, Role, Row, Style, field, item_marker, table_of};
 use rune::tok::{self, TextStyle};
 use rune::{
-    El, GrowthSpec, InputPress, TextEdit, Tx, col, edit_access_opt, el, row, text, text_input,
+    El, GrowthSpec, TextEdit, TextHighlight, col, edit_access_opt, el, row, text, text_input,
 };
 
 use super::input::with_input;
+use super::mouse::Under;
 use super::{Page, Slot, Where, edit_of};
 use crate::State;
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill};
@@ -53,7 +54,7 @@ pub(crate) fn page_el(s: &State, page: &Page, t: &tok::Theme, link: rune::Color,
         .w_full()
         .grow(1.0)
         .min_h(PAGE_PAD_Y)
-        .on_background_press(press_below);
+        .data(Under::End);
     col()
         .key(PAGE_KEY)
         .w_full()
@@ -103,7 +104,7 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
                 id,
                 look,
             };
-            el().w_full().pb(gap).child(drawn.piece_el())
+            el().w_full().pb(gap).child(drawn.selectable_el())
         }
         Slot::Row => {
             let depth = page.row_depth(text);
@@ -126,11 +127,21 @@ pub(crate) struct Target {
 
 impl Target {
     /// The field with the caret.
-    pub(crate) fn active(id: BlockId) -> Self {
+    pub(super) fn active(id: BlockId) -> Self {
         Self {
             id,
             is_below_fence: false,
         }
+    }
+
+    /// The field with this key.
+    pub(super) fn of_key(key: &str) -> Option<Self> {
+        let (kind, id) = key.split_once('-')?;
+        let is_below_fence = kind == "code";
+        (is_below_fence || kind == "field").then_some(Self {
+            id: id.parse().ok()?,
+            is_below_fence,
+        })
     }
 
     pub(crate) fn key(self) -> String {
@@ -186,6 +197,32 @@ impl Drawn<'_> {
         }
     }
 
+    /// The piece, with a tint over it if it is selected and has no text to show that on. The tint has
+    /// its place in any case, so that the field stays the same one.
+    fn selectable_el(&self) -> El {
+        let has_no_text = matches!(self.piece.kind, PieceKind::Table | PieceKind::Rule);
+        let is_selected = self.page.is_whole_selected(self.text, self.index);
+        let edge = Some(0.0);
+        let tint = el().fill(selection_fill(&self.look.t));
+        let tint = match (is_selected, has_no_text) {
+            (false, _) => el(),
+            (true, true) => tint.pin(edge, edge, edge, edge),
+            // Without anything in it, a block shows a mark about as wide as a letter.
+            (true, false) => {
+                let left = self.piece.levels.len() as f32 * INDENT;
+                tint.absolute(left, 0.0)
+                    .w(self.font().size / 2.0)
+                    .h(self.font().size * LINE_HEIGHT)
+            }
+        };
+        let block = el().w_full().child(self.piece_el()).child(tint);
+        if has_no_text {
+            block.data(Under::Block(self.id))
+        } else {
+            block
+        }
+    }
+
     fn font(&self) -> TextStyle {
         let scale = self.look.scale;
         match self.piece.kind {
@@ -225,11 +262,7 @@ impl Drawn<'_> {
             .pr(style.size * SPACE_WIDTH);
         let id = self.id;
         Some(if is_task {
-            marker.key(format!("box-{id}")).on_background_press(
-                move |s: &mut State, tx: &mut Tx| {
-                    press_box(s, tx, id);
-                },
-            )
+            marker.key(format!("box-{id}")).data(Under::Box(id))
         } else {
             marker
         })
@@ -241,16 +274,15 @@ impl Drawn<'_> {
             return active_el(self.page, style, self.look);
         }
         let field = field(self.text, self.piece, &self.page.split.definitions);
+        let start = self.piece.content.start;
+        let selected = self.page.selected_in(start, field.text.len());
         let target = self.page.target(self.index);
         field_el(&edit_of(&field), &field, style, self.look)
+            .text_highlights(selected.map(|range| highlight(range, self.look)))
             .key(target.key())
             .read_only(true)
             // Without this, Rune passes over a field that is bound to no state.
             .focusable(true)
-            .on_input_press(move |s: &mut State, press: &InputPress, tx: &mut Tx| {
-                press_field(s, tx, target, press.offset().unwrap_or_default());
-                true
-            })
     }
 
     /// Code in its card. A block that was cut has one card over its pieces.
@@ -269,15 +301,21 @@ impl Drawn<'_> {
 
     /// A table, which has no field. The caret goes below it.
     fn table(&self, table: El) -> El {
-        let target = self.page.target(self.index);
         el().w_full()
-            .key(target.key())
-            .on_background_press(move |s: &mut State, tx: &mut Tx| {
-                press_field(s, tx, target, 0);
-            })
+            .key(self.page.target(self.index).key())
             .child(table.inert())
     }
 }
+
+/// The background of selected text.
+fn highlight(range: std::ops::Range<usize>, look: &Look) -> TextHighlight {
+    TextHighlight::new(range, selection_fill(&look.t))
+        .pad(0.0)
+        .radius(0.0)
+}
+
+/// The height of a line, as a part of the font size.
+const LINE_HEIGHT: f32 = 1.4;
 
 /// The width of a space, as a part of the font size.
 const SPACE_WIDTH: f32 = 0.27;
@@ -320,7 +358,9 @@ fn card(place: Place, t: &tok::Theme) -> El {
 fn active_el(page: &Page, style: TextStyle, look: &Look) -> El {
     let active = &page.active;
     let id = active.id;
+    let selected = page.selected_in(active.start, active.field.text.len());
     with_input(field_el(&active.edit, &active.field, style, look))
+        .text_highlights(selected.map(|range| highlight(range, look)))
         .key(field_key(id))
         .on_edit_opt(edit_access_opt(move |s: &mut State| {
             s.page.as_mut().and_then(|page| page.edit_mut(id))
@@ -340,73 +380,4 @@ fn field_el(edit: &TextEdit, field: &Field, style: TextStyle, look: &Look) -> El
         .spans(spans)
         .text_decorations(rune_decorations(&field.spans))
         .selection_color(selection_fill(&look.t))
-}
-
-/// Puts the caret at byte `offset` of the field that was clicked.
-fn press_field(s: &mut State, tx: &mut Tx, target: Target, offset: usize) {
-    // Text that is written first moves the place.
-    s.on_page(|page, doc| page.aim = page.caret_at(doc.text(), target, offset));
-    s.when_written(tx, |s, _| {
-        s.on_page(|page, doc| {
-            if let Some(aim) = page.aim.take() {
-                page.set_caret(doc.text(), aim);
-            }
-            page.take_focus();
-        });
-    });
-}
-
-/// A click between two blocks, or beside them, goes to the nearest text.
-pub(crate) fn press_between(_: &mut State, tx: &mut Tx) {
-    let Some(press) = tx.press_point() else {
-        return;
-    };
-    let (x, y) = (press.window_x, press.window_y);
-    tx.text_at_in(PAGE_KEY, x, y, true, move |_: &mut State, hit, tx| {
-        let Some([_, top, _, height]) = hit.map(|hit| hit.rect()) else {
-            return;
-        };
-        // Beside the text and not above or below it, where the answer is its start or its end.
-        let y = y.clamp(top + 1.0, (top + height - 1.0).max(top + 1.0));
-        tx.text_at_in(PAGE_KEY, x, y, true, |s: &mut State, hit, tx| {
-            if let Some(hit) = hit {
-                press_text(s, tx, hit.key(), hit.offset());
-            }
-        });
-    });
-}
-
-/// Puts the caret at byte `offset` of the field with this key.
-fn press_text(s: &mut State, tx: &mut Tx, key: Option<&str>, offset: usize) {
-    let target = s.page.as_ref().and_then(|page| {
-        let fields = (0..page.ids.len()).map(|piece| page.target(piece));
-        let active = std::iter::once(Target::active(page.active.id));
-        let mut fields = active.chain(fields);
-        fields.find(|target| key == Some(target.key().as_str()))
-    });
-    if let Some(target) = target {
-        press_field(s, tx, target, offset);
-    } else if let Some(page) = &mut s.page {
-        page.take_focus();
-    }
-}
-
-/// A click below the last block.
-fn press_below(s: &mut State, tx: &mut Tx) {
-    s.when_written(tx, |s, _| {
-        s.on_page(|page, doc| {
-            page.set_caret_at_end(doc.text());
-            page.take_focus();
-        });
-    });
-}
-
-/// Checks the box of a task, or clears it. The caret stays.
-fn press_box(s: &mut State, tx: &mut Tx, id: BlockId) {
-    s.when_written(tx, move |s, _| {
-        s.on_page(|page, doc| {
-            page.toggle_box(doc, id);
-            page.take_focus();
-        });
-    });
 }

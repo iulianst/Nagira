@@ -1,0 +1,234 @@
+use rune::{Key, KeyEvent, Mods, PhysicalInput, Runtime};
+
+use super::super::tests::{click_at, field_rect, open, open_at, page, put_caret, shown, text};
+use super::super::{Selected, Where};
+use crate::State;
+use crate::tests::helpers::settle;
+
+/// A place in the text of a field: this many points from its start, on its first line.
+fn at(rt: &Runtime<State>, piece: usize, x: f32) -> (f32, f32) {
+    let [left, top, ..] = field_rect(rt, piece);
+    (left + x, top + 10.0)
+}
+
+fn down(rt: &mut Runtime<State>, (x, y): (f32, f32)) {
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+}
+
+fn drag(rt: &mut Runtime<State>, from: (f32, f32), to: (f32, f32)) {
+    down(rt, from);
+    rt.pointer_move(to.0, to.1);
+    rt.frame(0.016);
+    rt.pointer_up(to.0, to.1);
+    settle(rt);
+}
+
+/// What is selected, with `[` where it was started and `|` at the caret.
+pub(in crate::page) fn selected(rt: &Runtime<State>) -> String {
+    let Selected { anchor, caret } = page(rt).ends();
+    let mut shown = text(rt).to_owned();
+    let (first, last) = if anchor < caret {
+        ((anchor, '['), (caret, '|'))
+    } else {
+        ((caret, '|'), (anchor, '['))
+    };
+    shown.insert(last.0 as usize, last.1);
+    shown.insert(first.0 as usize, first.1);
+    shown
+}
+
+const FAR: f32 = 500.0;
+
+#[test]
+fn a_drag_selects_over_blocks_in_both_directions() {
+    let mut rt = open("|one\n\ntwo\n\nthree\n");
+    let (start, end) = (at(&rt, 0, 0.0), at(&rt, 2, FAR));
+    drag(&mut rt, start, end);
+    assert_eq!(selected(&rt), "[one\n\ntwo\n\nthree|\n");
+    assert_eq!(page(&rt).active.place, Where::Piece(2));
+    let (start, end) = (at(&rt, 1, FAR), at(&rt, 0, 0.0));
+    rt.frame(2.0);
+    drag(&mut rt, start, end);
+    assert_eq!(selected(&rt), "|one\n\ntwo[\n\nthree\n");
+    assert_eq!(page(&rt).active.place, Where::Piece(0));
+}
+
+#[test]
+fn a_drag_inside_a_block_is_the_fields_own() {
+    let mut rt = open("one\n\ntwo|\n");
+    let (start, end) = (at(&rt, 0, 0.0), at(&rt, 0, FAR));
+    drag(&mut rt, start, end);
+    assert_eq!(page(&rt).selected, None);
+    assert_eq!(page(&rt).active.edit.selected(), "one");
+    assert_eq!(selected(&rt), "[one|\n\ntwo\n");
+}
+
+#[test]
+fn the_caret_stays_in_its_block_until_the_release() {
+    let mut rt = open("|one\n\ntwo\n\nthree\n");
+    let (start, end) = (at(&rt, 1, 0.0), at(&rt, 2, FAR));
+    down(&mut rt, start);
+    rt.pointer_move(end.0, end.1);
+    rt.frame(0.016);
+    assert_eq!(page(&rt).active.place, Where::Piece(1));
+    assert_eq!(selected(&rt), "one\n\n[two\n\nthree|\n");
+    // Back into the block it began in.
+    rt.pointer_move(start.0 + FAR, start.1);
+    rt.frame(0.016);
+    assert_eq!(selected(&rt), "one\n\n[two|\n\nthree\n");
+    assert_eq!(page(&rt).selected, None);
+}
+
+#[test]
+fn a_table_a_rule_and_the_space_below_are_selected_whole() {
+    let source = "one\n\n| a |\n|---|\n| b |\n\ntwo\n\n---\n\nend\n";
+    let mut rt = open_at(source, 0);
+    let table = field_rect(&rt, 1);
+    let middle = (table[0] + 20.0, table[1] + table[3] / 2.0);
+    let start = at(&rt, 0, 0.0);
+    down(&mut rt, start);
+    rt.pointer_move(middle.0, middle.1);
+    rt.frame(0.016);
+    assert_eq!(
+        selected(&rt),
+        "[one\n\n| a |\n|---|\n| b ||\n\ntwo\n\n---\n\nend\n"
+    );
+    rt.pointer_move(400.0, 1300.0);
+    rt.frame(0.016);
+    rt.pointer_up(400.0, 1300.0);
+    settle(&mut rt);
+    assert_eq!(selected(&rt), format!("[{}|\n", source.trim_end()));
+    rt.frame(2.0);
+    // From the table up, all of it is selected too.
+    let start = at(&rt, 0, 0.0);
+    drag(&mut rt, middle, start);
+    assert_eq!(
+        selected(&rt),
+        "|one\n\n| a |\n|---|\n| b |[\n\ntwo\n\n---\n\nend\n"
+    );
+}
+
+#[test]
+fn a_table_alone_opens_no_row() {
+    let source = "one\n\n| a |\n|---|\n| b |\n\ntwo\n";
+    let mut rt = open_at(source, 0);
+    let [x, y, w, h] = field_rect(&rt, 1);
+    drag(&mut rt, (x + 5.0, y + 5.0), (x + w / 2.0, y + h - 5.0));
+    assert_eq!(selected(&rt), "one\n\n[| a |\n|---|\n| b ||\n\ntwo\n");
+    assert_eq!(page(&rt).active.place, Where::Piece(0));
+    rt.frame(2.0);
+    click_at(&mut rt, x + 5.0, y + 5.0);
+    assert_eq!(page(&rt).active.place, Where::Below(1));
+    assert_eq!(page(&rt).selected, None);
+}
+
+#[test]
+fn a_drag_goes_on_outside_the_window() {
+    let source = "some words\n\n".repeat(300);
+    let mut rt = open_at(&source, 0);
+    let start = at(&rt, 0, 0.0);
+    down(&mut rt, start);
+    rt.pointer_move(start.0 + FAR, 1700.0);
+    for _ in 0..120 {
+        rt.frame(0.016);
+    }
+    let key = super::super::field_key(page(&rt).ids[0]);
+    let is_built = rt.elements().iter().any(|e| e.key.as_deref() == Some(&key));
+    assert!(!is_built, "the first block is scrolled away");
+    rt.pointer_up(start.0 + FAR, 1700.0);
+    settle(&mut rt);
+    let held = page(&rt).selected.expect("a selection");
+    assert_eq!(held.anchor, 0);
+    assert!(held.caret > 1000, "{held:?}");
+    assert!(matches!(page(&rt).active.place, Where::Piece(piece) if piece > 80));
+    // Nothing goes on by itself.
+    rt.pointer_move(start.0, 500.0);
+    settle(&mut rt);
+    assert_eq!(page(&rt).selected, Some(held));
+}
+
+fn clicks(rt: &mut Runtime<State>, (x, y): (f32, f32), count: usize) {
+    for _ in 0..count {
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.02);
+    }
+    settle(rt);
+}
+
+#[test]
+fn two_clicks_select_a_word_and_three_a_block() {
+    let mut rt = open("|one\n\nsome **bold** words\n\nend\n");
+    let point = at(&rt, 1, 3.0);
+    clicks(&mut rt, point, 2);
+    assert_eq!(selected(&rt), "one\n\n[some| **bold** words\n\nend\n");
+    rt.frame(2.0);
+    clicks(&mut rt, point, 3);
+    assert_eq!(selected(&rt), "one\n\n[some **bold** words|\n\nend\n");
+}
+
+#[test]
+fn a_drag_after_two_clicks_goes_by_words() {
+    let mut rt = open("|first line\n\nsecond line\n");
+    let (start, end) = (at(&rt, 0, FAR), at(&rt, 1, 3.0));
+    let start = (start.0 - FAR + 55.0, start.1);
+    rt.pointer_move(start.0, start.1);
+    rt.pointer_down(start.0, start.1);
+    rt.pointer_up(start.0, start.1);
+    rt.frame(0.02);
+    drag(&mut rt, start, end);
+    assert_eq!(selected(&rt), "first [line\n\nsecond| line\n");
+}
+
+#[test]
+fn shift_and_a_click_move_the_end() {
+    let mut rt = open("one\n\ntwo|\n\nthree\n");
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    for (piece, x, expected) in [
+        (2, FAR, "one\n\ntwo[\n\nthree|\n"),
+        (0, 0.0, "|one\n\ntwo[\n\nthree\n"),
+    ] {
+        let (x, y) = at(&rt, piece, x);
+        rt.physical_input(PhysicalInput::Modifiers(shift));
+        click_at(&mut rt, x, y);
+        assert_eq!(selected(&rt), expected);
+        rt.frame(2.0);
+    }
+    rt.physical_input(PhysicalInput::Modifiers(Mods::default()));
+    let (x, y) = at(&rt, 1, FAR);
+    click_at(&mut rt, x, y);
+    assert_eq!(shown(&rt), "one\n\ntwo|\n\nthree\n");
+    assert_eq!(page(&rt).selected, None);
+}
+
+#[test]
+fn a_drag_from_an_open_row_closes_it() {
+    let mut rt = open("- one|\n\nend\n");
+    let enter = KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    };
+    rt.key(enter);
+    settle(&mut rt);
+    let end = page(&rt).split.pieces.len() - 1;
+    let (start, end) = (at(&rt, 0, 0.0), at(&rt, end, FAR));
+    drag(&mut rt, start, end);
+    assert!(matches!(page(&rt).active.place, Where::Piece(_)));
+    assert!(page(&rt).row.is_none());
+}
+
+#[test]
+fn an_edit_and_a_caret_move_end_the_selection() {
+    let mut rt = open("|one\n\ntwo\n");
+    let (start, end) = (at(&rt, 0, 0.0), at(&rt, 1, FAR));
+    drag(&mut rt, start, end);
+    assert!(page(&rt).selected.is_some());
+    put_caret(&mut rt, 1);
+    assert_eq!(page(&rt).selected, None);
+}

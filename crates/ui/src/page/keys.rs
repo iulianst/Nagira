@@ -11,17 +11,13 @@ use nagira_markdown::edit::{
     unindent_item,
 };
 use nagira_render::{Field, UnitKind};
-use rune::text::Affinity;
-use rune::{Key, KeyEvent, KeyPlatform, Mods, TextLine, Tx};
+use rune::{Chord, Key, KeyEvent, KeyPlatform, Tx};
 
-use super::draw::{Target, field_key};
+use super::draw::field_key;
+use super::vertical::{extend_by_page, find_caret, go_vertically};
 use super::{Page, Where};
 use crate::State;
 use crate::document::Document;
-
-/// How often a block that is not built yet is looked for again. It is built in a frame after the page
-/// scrolled to it.
-const TRIES: u32 = 4;
 
 /// A key that has a rule in Markdown.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -92,7 +88,8 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let mods = ev.mods;
     let is_plain = !mods.cmd && !mods.ctrl && !mods.alt;
     let is_vertical = matches!(ev.key, Key::Up | Key::Down);
-    if !is_vertical || !is_plain || mods.shift {
+    let is_page = matches!(ev.key, Key::PageUp | Key::PageDown);
+    if !(is_vertical && is_plain || is_page) {
         page.column = None;
     }
     // On a Mac, Command with an arrow goes to the end of the line or of the document.
@@ -100,6 +97,24 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let is_far = match ev.key {
         Key::Home | Key::End => mods.cmd || mods.ctrl,
         _ => is_vertical && is_mac_end,
+    };
+    let is_all = Chord::parse("mod+a").is_ok_and(|chord| chord.matches_tx(ev, tx));
+    if is_all {
+        return s.on_page(|page, doc| page.select_all(doc.text())).is_some();
+    }
+    if ev.key == Key::Escape {
+        return page.unselect();
+    }
+    let is_motion =
+        is_vertical || is_page || matches!(ev.key, Key::Left | Key::Right | Key::Home | Key::End);
+    if mods.shift && is_motion {
+        return extend(s, ev, tx, is_far, is_mac_end);
+    }
+    if page.selected.is_some() && leave_selection(s, ev, tx, is_mac_end) {
+        return true;
+    }
+    let Some(page) = &s.page else {
+        return false;
     };
     let has_selection = page.selection().start < page.selection().end;
     let press = match ev.key {
@@ -124,7 +139,7 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 .on_page(|page, doc| page.go_sideways(doc.text(), ev.key == Key::Right))
                 .unwrap_or(false);
         }
-        _ if is_vertical => return go_vertically(s, tx, ev.key == Key::Down),
+        _ if is_vertical => return go_vertically(s, tx, ev.clone()),
         _ => return false,
     };
     s.on_page(|page, doc| {
@@ -136,104 +151,49 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     .is_some()
 }
 
-/// Goes to the line above or below, at the place across the page where the first of these keys was
-/// pressed.
-fn go_vertically(s: &mut State, tx: &mut Tx, down: bool) -> bool {
-    let (Some(page), Some(doc)) = (&mut s.page, &s.doc) else {
-        return false;
-    };
-    let key = field_key(page.active.id);
-    let is_edge = tx.input_at_visual_edge(&key, !down);
-    let (Some([x, y, _, height]), Some(is_edge)) = (tx.input_caret(&key), is_edge) else {
-        let arrow = KeyEvent {
-            key: if down { Key::Down } else { Key::Up },
-            mods: Mods::default(),
-        };
-        find_caret(tx, page.active.id, arrow, TRIES);
-        return true;
-    };
-    let column = *page.column.get_or_insert(x);
-    if is_edge {
-        match page.beside(doc.text(), down) {
-            Some(piece) => {
-                // Such code has no field of its own while the caret is on the line of its fence.
-                let is_hidden = page.active.place == Where::Language(piece)
-                    && page.split.pieces[piece].content.is_empty();
-                if is_hidden {
-                    page.go_into(doc.text(), piece, true);
-                } else {
-                    find_line(tx, page.target(piece), column, down, TRIES);
-                }
-            }
-            None if down => page.go_after_last(doc.text(), Some(column)),
-            None => {}
+/// Handles a key that takes the end of the selection along. The field does so inside its text.
+fn extend(s: &mut State, ev: &KeyEvent, tx: &mut Tx, is_far: bool, is_mac_end: bool) -> bool {
+    let is_forward = matches!(ev.key, Key::Right | Key::Down | Key::End);
+    match ev.key {
+        _ if is_far => s
+            .on_page(|page, doc| page.extend_far(doc.text(), is_forward))
+            .is_some(),
+        Key::Left | Key::Right if !is_mac_end => s
+            .on_page(|page, doc| page.extend_sideways(doc.text(), is_forward))
+            .unwrap_or(false),
+        Key::Up | Key::Down if !ev.mods.alt => go_vertically(s, tx, ev.clone()),
+        Key::PageUp | Key::PageDown => {
+            extend_by_page(s, tx, ev.clone());
+            true
         }
-        return true;
+        _ => false,
     }
-    // The field keeps the column itself, unless the caret came from another block to a shorter line.
-    if (column - x).abs() < 1.0 {
+}
+
+/// Handles a key that ends a selection over several blocks: the caret goes on from one of its ends.
+/// Returns whether nothing is left to do.
+fn leave_selection(s: &mut State, ev: &KeyEvent, tx: &mut Tx, is_mac_end: bool) -> bool {
+    let to_end = matches!(ev.key, Key::Right | Key::Down);
+    let is_arrow = matches!(ev.key, Key::Left | Key::Right | Key::Up | Key::Down);
+    let is_end = matches!(ev.key, Key::Home | Key::End);
+    if !is_arrow && !is_end {
         return false;
     }
-    let id = page.active.id;
-    let y = y + if down { height * 1.5 } else { height * -0.5 };
-    tx.text_at_in(key, column, y, true, move |s: &mut State, hit, _| {
-        if let Some(hit) = hit {
-            let [left, _, width, _] = hit.rect();
-            go_to_column(
-                s,
-                Target::active(id),
-                hit.offset(),
-                column,
-                column > left + width / 2.0,
-            );
-        }
-    });
-    true
-}
-
-/// Scrolls to the block with the caret, which is out of view, and presses the key again there.
-fn find_caret(tx: &mut Tx, id: BlockId, arrow: KeyEvent, tries: u32) {
-    let found = move |s: &mut State, line: Option<TextLine>, tx: &mut Tx| {
-        if line.is_some() {
-            tx.send_key(arrow);
-        } else if tries > 0 {
-            tx.scroll_into_view(s.page_row_key(id));
-            find_caret(tx, id, arrow, tries - 1);
-        }
-    };
-    tx.text_line(field_key(id), 0, found);
-}
-
-/// Puts the caret on the first or last line of a block. One out of view is not built, so the page
-/// scrolls to it first.
-fn find_line(tx: &mut Tx, target: Target, column: f32, down: bool, tries: u32) {
-    let found = move |s: &mut State, offset: Option<usize>, tx: &mut Tx| match offset {
-        Some(offset) => go_to_column(s, target, offset, column, down),
-        None if tries > 0 => {
-            tx.scroll_into_view(s.page_row_key(target.id));
-            find_line(tx, target, column, down, tries - 1);
-        }
-        None => {}
-    };
-    tx.text_offset_on_edge_line(target.key(), down, column, found);
-}
-
-/// Puts the caret at byte `offset` of a field. Where a line wraps, it is at the end of the line above
-/// the break or at the start of the one below.
-fn go_to_column(s: &mut State, target: Target, offset: usize, column: f32, is_line_end: bool) {
+    let has_mods = ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || is_mac_end;
     s.on_page(|page, doc| {
-        let Some(caret) = page.caret_at(doc.text(), target, offset) else {
-            return;
-        };
-        page.set_caret(doc.text(), caret);
-        page.column = Some(column);
-        page.active.edit.affinity = if is_line_end {
-            Affinity::Upstream
+        if is_end || has_mods {
+            page.unselect();
         } else {
-            Affinity::Downstream
-        };
-        page.take_focus();
+            page.leave_selection(doc.text(), to_end);
+        }
     });
+    if is_end || has_mods {
+        return false;
+    }
+    if let (Key::Up | Key::Down, Some(page)) = (&ev.key, &s.page) {
+        find_caret(tx, page.active.id, ev.clone());
+    }
+    true
 }
 
 /// A key in an item without text, with a block of the same item right below. The caret is on the line of
@@ -390,9 +350,9 @@ impl Page {
     }
 
     /// Whether nothing shows in the field before the caret, or after it.
-    fn is_at_edge(&self, forward: bool) -> bool {
+    pub(super) fn is_at_edge(&self, forward: bool) -> bool {
         let field = &self.active.field;
-        let caret = self.active.edit.range().1 as u32;
+        let caret = self.active.edit.focus as u32;
         let range = if forward {
             ByteRange::new(caret, field.text.len() as u32)
         } else {
@@ -461,7 +421,7 @@ impl Page {
     }
 
     /// Goes to the row after the last block, if there is one and the caret is before it.
-    fn go_after_last(&mut self, text: &str, column: Option<f32>) {
+    pub(super) fn go_after_last(&mut self, text: &str, column: Option<f32>) {
         let is_there = self.row_index(text) == Some(self.split.pieces.len());
         if !is_there && self.has_row_after(text) {
             self.set_caret_at_end(text);
@@ -484,7 +444,7 @@ fn shows(field: &Field, range: ByteRange) -> bool {
 
 /// Whether a text runs from right to left, by its first letter: Hebrew, Arabic and the scripts
 /// beside them.
-fn is_right_to_left(text: &str) -> bool {
+pub(super) fn is_right_to_left(text: &str) -> bool {
     let first = text.chars().find(|c| c.is_alphabetic());
     first.is_some_and(
         |c| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}'),

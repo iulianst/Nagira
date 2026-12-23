@@ -6,11 +6,15 @@ mod held;
 mod input;
 mod keys;
 mod left;
+pub(crate) mod mouse;
 mod reading;
 mod row;
+mod selected;
+mod vertical;
 
 use draw::{Target, field_key};
 use left::Left;
+use mouse::Mouse;
 use nagira_core::newline::LineEnding;
 use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{BlockId, ByteRange, Replacement};
@@ -19,6 +23,7 @@ use nagira_markdown::{Piece, PieceKind, Place, Split, split};
 use nagira_render::{Field, Unit, UnitKind, field, image_text};
 use row::NewRow;
 use rune::TextEdit;
+use selected::Selected;
 
 pub(crate) use held::Held;
 
@@ -37,8 +42,9 @@ pub(crate) struct Page {
     left: Left,
     /// The row with the caret in [`Where::New`].
     row: Option<NewRow>,
-    /// Where the last click aimed at, until the caret goes there.
-    aim: Option<u32>,
+    /// What is selected, if it is not all in the field with the caret.
+    selected: Option<Selected>,
+    mouse: Mouse,
     /// Where across the page Up and Down go, in points, while one follows the other.
     column: Option<f32>,
     /// Counts the changes of what the rows are, so that Rune asks for their keys again.
@@ -118,7 +124,8 @@ impl Page {
             kept: Kept::default(),
             left: Left::default(),
             row: None,
-            aim: None,
+            selected: None,
+            mouse: Mouse::default(),
             column: None,
             revision: 0,
             has_moved: false,
@@ -132,7 +139,8 @@ impl Page {
     /// field with the caret stays the one with the caret.
     pub(crate) fn update(&mut self, text: &str, made: &Replacement, caret: u32) {
         self.kept = Kept::default();
-        self.aim_moved(made);
+        self.selected = None;
+        self.mouse.follow(made);
         self.left.update(made);
         self.row = None;
         let change = self.split.update(text, made);
@@ -224,8 +232,6 @@ impl Page {
         let Active {
             caret,
             placed,
-            start,
-            field,
             edit,
             ..
         } = &self.active;
@@ -233,12 +239,18 @@ impl Page {
         if self.active.place.field_piece().is_none() || shown == *placed {
             *caret
         } else {
-            // The caret can be drawn before the hidden rest of what stands for one character.
-            let place = shown as u32;
-            let inside = |unit: &&Unit| unit.range.start < place && place < unit.range.end;
-            let unit = field.units.iter().find(inside);
-            start + unit.map_or(place, |unit| unit.range.end)
+            self.place_in_field(shown)
         }
+    }
+
+    /// The place in the document of byte `at` of the field with the caret. The caret can be drawn before the
+    /// hidden rest of what stands for one character.
+    fn place_in_field(&self, at: usize) -> u32 {
+        let Active { start, field, .. } = &self.active;
+        let place = at as u32;
+        let inside = |unit: &&Unit| unit.range.start < place && place < unit.range.end;
+        let unit = field.units.iter().find(inside);
+        start + unit.map_or(place, |unit| unit.range.end)
     }
 
     /// The key of the field with the caret.
@@ -279,6 +291,7 @@ impl Page {
     /// A move of the caret, which changes no id.
     fn go_to(&mut self, text: &str, place: Where, caret: u32) {
         self.has_moved = true;
+        self.selected = None;
         self.column = None;
         self.row = None;
         let piece = place.field_piece();
@@ -532,3 +545,6 @@ mod whole_tests;
 
 #[cfg(test)]
 mod undo_tests;
+
+#[cfg(test)]
+mod extend_tests;

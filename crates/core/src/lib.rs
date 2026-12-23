@@ -86,6 +86,14 @@ impl BlockId {
     }
 }
 
+impl std::str::FromStr for BlockId {
+    type Err = std::num::ParseIntError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        text.parse().map(Self)
+    }
+}
+
 impl std::fmt::Display for BlockId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
@@ -196,6 +204,13 @@ impl Source {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_block_id_is_read_back_from_its_text() {
+        let id = BlockId::default().next().next();
+        assert_eq!(id.to_string().parse(), Ok(id));
+        assert!("x".parse::<BlockId>().is_err());
+    }
 
     fn temp_file(name: &str, bytes: &[u8]) -> PathBuf {
         let dir = std::env::temp_dir().join("nagira-core-tests");

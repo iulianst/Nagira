@@ -27,8 +27,8 @@ the whole drag.
 
 ## Found on the way
 
-- What is asked for in the answer to a question (`text_at_in` in `element_at_in`) comes a frame later. The first moves of
-  a drag are lost then. Both must be asked for in the handler itself.
+- What is asked for in the answer to a question (`text_at_in` in `element_at_in`) comes a frame later. The first moves
+  of a drag are lost then. Both must be asked for in the handler itself.
 - A word and a block are not selected by the layer: Rune gives the count of the clicks, and Nagira has to do the rest.
 
 ## By hand on Windows

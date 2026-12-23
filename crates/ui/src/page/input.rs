@@ -8,6 +8,7 @@ use rune::{ClipboardContent, El, Key, KeyEvent, Mods, Tx};
 
 use super::keys::page_key;
 use super::reading::{edit_of, whole_units};
+use super::selected::Selected;
 use super::{Active, Page, Where};
 use crate::composing::{focus_changed, window_key};
 use crate::document::Document;
@@ -191,6 +192,22 @@ impl Page {
         if is_edited || self.active.edit.is_composing() {
             return false;
         }
+        if let Some(selected) = self.selected {
+            let edit = &self.active.edit;
+            if edit.anchor != edit.focus {
+                // Shift and a key took the end of the selection along.
+                self.kept = Kept::default();
+                self.select(Selected {
+                    caret: self.place_in_field(edit.focus),
+                    ..selected
+                });
+                return true;
+            }
+            if self.caret() == self.active.caret {
+                return false;
+            }
+            self.selected = None;
+        }
         let caret = self.caret();
         let has_moved = caret != self.active.caret;
         self.active.from = self.active.edit.range().0;
@@ -232,11 +249,6 @@ impl Page {
             }
             _ => text[range.start as usize..range.end as usize].to_owned(),
         }
-    }
-
-    /// Where a click aimed at, moved with the edits since.
-    pub(super) fn aim_moved(&mut self, made: &Replacement) {
-        self.aim = self.aim.map(|aim| made.moved(aim));
     }
 }
 
