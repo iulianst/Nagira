@@ -38,6 +38,7 @@ fn main() {
     .with_state(state)
     .on_key_capture(nagira_ui::key)
     .on_quit_request(nagira_ui::quit_request)
+    .on_popup_menu(nagira_ui::open_menu)
     .run();
 }
 

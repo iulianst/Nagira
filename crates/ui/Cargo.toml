@@ -14,8 +14,13 @@ notify = { workspace = true }
 rune = { workspace = true, features = ["native-file-dialog"] }
 tracing = { workspace = true }
 
+# Draws the pop-up menus on Linux, where Rune has no native ones. The tests draw them on every system.
+[target.'cfg(target_os = "linux")'.dependencies]
+rune-kit = { workspace = true }
+
 [dev-dependencies]
 proptest = { workspace = true }
+rune-kit = { workspace = true }
 
 [features]
 # Makes Edit mode available while it is being built.

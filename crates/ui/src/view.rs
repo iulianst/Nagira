@@ -17,7 +17,7 @@ use crate::view::options::settings_scrim;
 use crate::view::panel::{ICON_OPEN, panel_col, panel_fill, toggle_col};
 use crate::zoom::{magnify_zoom, scroll_track, track_scroll, wheel_zoom};
 use crate::{State, open_settings};
-use crate::{dialog, mode, page, picker, source, undo};
+use crate::{dialog, mode, page, picker, popup, source, undo};
 use nagira_i18n::Message;
 use rune::tok::{self, type_};
 use rune::{
@@ -27,7 +27,7 @@ use rune::{
 
 /// The app view: the toolbar across the top, then the toggle, the optional file panel on the left
 /// and the document area filling the rest, with its own toolbar over a centered page column. A
-/// dialog, when open, covers the window.
+/// dialog, when open, covers the window. A pop-up menu that the window draws is over them all.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let system_accent = cx.accent();
     let dark = is_dark(s.settings.theme, cx.system_dark());
@@ -68,7 +68,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         None => {}
     }
-    root
+    root.children(popup::layer(s, &t, dark, cx.system_text_scale()))
 }
 
 /// The app toolbar across the top of the window. Its icons sit at the right, settings first.

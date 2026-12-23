@@ -290,7 +290,7 @@ Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a
   - Cut and Copy are greyed without a selection, Paste when the clipboard has no text, and Undo and Redo without a
     step. The system says what kind of content the clipboard has without reading it, and the menu opens after that.
 - **Linux** has no native menus, so there the mode menu, the drop-downs and the context menu are drawn in the
-  window with `App::on_popup_menu` ([known issue 20](../known-issues.md)).
+  window with `App::on_popup_menu` and `rune-kit`.
 - A button or menu item is marked when the caret is in what it makes, and greyed when it cannot apply.
 - A text command wraps the selection, or the word at the caret, and removes the marks when they are already
   there. Across blocks it marks the text of each block.
@@ -406,7 +406,7 @@ done, so nobody meets it without undo, input methods, a selection across blocks 
    inside a block, Enter, Backspace, Tab, arrows from block to block, save.
    [Done](../plans/2026-12-22-live-preview-writing.md), behind the feature `edit-mode`.
 3. **Undo and redo** across the document, shared with Source Edit, with their buttons and step list.
-   [Done](../plans/2026-12-23-undo-redo.md). The step lists wait for the menus of stage 4 on Linux.
+   [Done](../plans/2026-12-23-undo-redo.md).
 4. **Selection across blocks** and everything that acts on it, input methods included. Menus on Linux. The check
    by hand with a real input method on Windows. [In progress](../plans/2026-12-23-selection.md).
 5. **Commands:** formatting from the toolbar, the context menu and the shortcuts, the two numbering commands, and the
@@ -441,6 +441,7 @@ done, so nobody meets it without undo, input methods, a selection across blocks 
 - **Input methods over a selection Nagira holds.** It works headless
   ([the trial](../spikes/2026-12-22-live-preview-trial.md)). It is still to be checked with a real input method, in
   stage 4. If that fails, how text is composed has to change late.
-- **The context menu.** The menus drawn in the window on Linux have not been tried.
+- **The context menu.** The menus drawn in the window on Linux were tried by hand on X11, in a virtual screen and
+  under WSL. They have not been tried on Wayland.
 - **Rune surface.** The trials use fields Rune documents for its own tests, on a pinned commit. An upgrade can
   break them; the headless tests would show it.

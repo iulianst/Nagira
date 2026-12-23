@@ -24,6 +24,7 @@ pub mod measure;
 mod mode;
 mod page;
 mod picker;
+mod popup;
 mod preferences;
 mod source;
 mod style;
@@ -50,12 +51,13 @@ use nagira_markdown::parse;
 use nagira_render::Item;
 use page::Page;
 use preferences::use_language;
-use rune::{KeyEvent, Live, Tx};
+use rune::{KeyEvent, Live, PopupMenuRequest, Tx};
 use style::{CHOICE_GAP, choice, code_font, icon_button, scrim, selection_fill};
 use watch::Watch;
 
 pub use changes::{poll, setup};
 pub use edits::quit_request;
+pub use popup::open_menu;
 pub use view::view;
 
 /// The settings file, in the config folder.
@@ -157,6 +159,8 @@ pub struct State {
     after_save: AfterSave,
     /// Set on a phone: files are opened with the system's picker, and there is no file panel.
     phone: Option<Phone>,
+    /// The last pop-up menu Rune asked the window to draw, on a system without native ones.
+    popup: Option<PopupMenuRequest>,
 }
 
 impl Default for State {
@@ -195,6 +199,7 @@ impl Default for State {
             load_number: 0,
             after_save: AfterSave::default(),
             phone: None,
+            popup: None,
         }
     }
 }
@@ -361,10 +366,10 @@ fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
 }
 
 /// Handles the window's shortcuts before any focused element sees the key: Ctrl+S saves the shown
-/// document, and the mode shortcuts choose a mode. A dialog open over the window takes the keys
-/// instead.
+/// document, and the mode shortcuts choose a mode. A dialog or a menu open over the window takes the
+/// keys instead.
 pub fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.dialog.is_some() {
+    if s.dialog.is_some() || popup::open_request(s).is_some() {
         return false;
     }
     if s.mode == Mode::Source && source::editor_key(s, ev, tx) {

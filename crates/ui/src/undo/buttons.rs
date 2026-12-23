@@ -27,7 +27,7 @@ pub(crate) fn buttons(s: &State, t: &tok::Theme) -> El {
         .children([Way::Undo, Way::Redo].map(|way| pair(s, t, way)))
 }
 
-/// The button that goes one step, and the one that lists the steps. Pop-up menus do not open on Linux.
+/// The button that goes one step, and the one that lists the steps.
 fn pair(s: &State, t: &tok::Theme, way: Way) -> El {
     let (key, glyph, name, list_key, list_name) = match way {
         Way::Undo => (
@@ -51,9 +51,6 @@ fn pair(s: &State, t: &tok::Theme, way: Way) -> El {
         can_go(s, way),
         move |s, tx| s.on_return(tx, move |s, tx| go(s, tx, way)),
     );
-    if cfg!(target_os = "linux") {
-        return button;
-    }
     let list = icon_button(list_key, &ICON_LIST, s.localizer.text(list_name), t)
         .size(LIST_BUTTON_WIDTH, ICON_BUTTON);
     let list = usable(list, has_step, move |s, tx| open_list(s, tx, way, list_key));

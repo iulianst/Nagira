@@ -141,8 +141,6 @@ fn a_press_takes_back_the_text_being_composed_with_the_typing() {
     assert_focused(&rt, "after Redo");
 }
 
-/// Pop-up menus do not open on Linux, so there are no lists.
-#[cfg(not(target_os = "linux"))]
 mod lists {
     use rune::PopupEntry;
 
