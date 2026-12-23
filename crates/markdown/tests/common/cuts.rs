@@ -190,7 +190,7 @@ fn has_wide_marker(piece: &Piece) -> bool {
     })
 }
 
-/// Known issue 40: a block that is code once an item around it is only as wide as its marker and one space, or
+/// Known issue 41: a block that is code once an item around it is only as wide as its marker and one space, or
 /// an item that is and has more spaces there.
 fn is_far_in_item(text: &str, piece: &Piece) -> bool {
     if piece.kind == PieceKind::Empty {

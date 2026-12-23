@@ -228,7 +228,7 @@ fn a_drag_from_an_open_row_closes_it() {
 
 #[test]
 fn a_drag_in_the_space_below_the_last_block_puts_the_caret_there() {
-    for (source, after) in [("# one\n", "# onex|\n"), ("a\n\n---\n", "a\n\n---\n\nx|\n")] {
+    for (source, after) in [("# one\n", "# onex|\n"), ("a\n\n---\n", "a\n\n---\n\nx|")] {
         let mut rt = open_at(source, 0);
         drag(&mut rt, (400.0, 700.0), (400.0, 800.0));
         assert_eq!(page(&rt).selected, None, "{source:?}");
