@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 30
+Next number: 32
 
 Entry format:
 
@@ -322,3 +322,25 @@ Entry format:
 - **Reproduce:** in Edit mode, in a headless test, send those two keys and a `Preedit` to a code block of 40 lines
   without a frame between them.
 - **Suggested fix:** report it to Rune, and take the fix with the next update of the pinned commit.
+
+## 30. Two key bindings of Source Edit on macOS are probably never used
+
+- **Where:** `editor_key` in `crates/ui/src/source.rs`, the cases `o` and `y`
+- **Severity:** low
+- **Found:** 2026-12-23
+- **Problem:** `control_binding_on` in the pinned Rune answers for `a b e f p n d h k` only, so the code for Ctrl+O
+  (open a line) and Ctrl+Y (put back killed text) does not run. The keys then reach Rune's own field, which drops the
+  `\r` of killed text with a CRLF. Read in the source, not tried on a Mac.
+- **Suggested fix:** on a Mac, see what the two keys do in a CRLF file; then read the keys here directly, or remove the
+  two cases.
+
+## 31. Text typed after an HTML comment that is never closed, in a quote at the end, joins the comment
+
+- **Where:** `Page::has_row_after` in `crates/ui/src/page.rs`, and `insert_on_row` for `Where::End`
+- **Severity:** low: no text is lost, and an undo takes it back
+- **Found:** 2026-12-23
+- **Problem:** the row after the last block is offered because the end of the quote ends the HTML in it. But when the
+  file ends with a `> ` line, the text is written on that line, which is still in the quote and so in the comment.
+- **Reproduce:** in Edit mode, open `> <!-- a\n> `, click below the last block and type `a`. The random test
+  `random_keys_and_clicks_keep_the_page_and_the_document_together` finds it about once in some hundred cases.
+- **Suggested fix:** write that text as `row_below` does, which goes out of the quote for such HTML.
