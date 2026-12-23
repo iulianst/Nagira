@@ -6,6 +6,8 @@ use crate::document::undo::Way;
 use crate::mode::Mode;
 use crate::{State, source};
 
+pub(crate) mod buttons;
+
 /// The shortcuts, and which way they go.
 const CHORDS: [(&str, Way); 3] = [
     ("mod+z", Way::Undo),

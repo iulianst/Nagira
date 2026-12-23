@@ -25,7 +25,7 @@ pub(crate) use held::Held;
 /// The pieces of the shown document, and where the caret is.
 #[derive(Clone, Debug)]
 pub(crate) struct Page {
-    split: Split,
+    pub(crate) split: Split,
     /// The id of each piece.
     ids: Vec<BlockId>,
     /// The id made last.

@@ -4,10 +4,7 @@ use StepKind::{Deletion, LineBreak, Move, Other, Paste, Typing};
 impl Document {
     /// The kinds of the steps that way, the nearest first.
     pub(crate) fn steps(&self, way: Way) -> Vec<StepKind> {
-        match way {
-            Way::Undo => self.past.history.undo_kinds().collect(),
-            Way::Redo => self.past.history.redo_kinds().collect(),
-        }
+        self.recent(way, usize::MAX)
     }
 
     /// Undoes one step.

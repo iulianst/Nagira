@@ -303,7 +303,8 @@ one Rune keeps in a field.
 
 In Edit mode a step also restores what the caret was in, such as the row below a rule, so that typing after an undo
 does what it did before. An empty row that is not written yet is closed by the first undo; the next one takes back
-the last edit. Text being composed is written first and then undone, so redo brings it back.
+the last edit. Text being composed is written first and then undone, so redo brings it back. The keys take back
+only that text; the Undo button takes back the typing before it too, because any press of the mouse writes it.
 
 A drop-down beside Undo and Redo lists the recent steps by name ("Typing", "Paste", "Bold"), newest first;
 picking one undoes or redoes everything up to it. A run of typing or of deletion is one step. It ends when the

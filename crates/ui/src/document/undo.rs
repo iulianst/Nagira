@@ -146,6 +146,14 @@ impl Document {
         self.past.revision = self.edit.content_revision();
     }
 
+    /// The kinds of the next `count` steps that way, the nearest first.
+    pub fn recent(&self, way: Way, count: usize) -> Vec<StepKind> {
+        match way {
+            Way::Undo => self.past.history.undo_kinds().take(count).collect(),
+            Way::Redo => self.past.history.redo_kinds().take(count).collect(),
+        }
+    }
+
     /// Makes the next edit a step of its own.
     pub fn end_run(&mut self) {
         self.past.history.end_run();
