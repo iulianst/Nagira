@@ -276,5 +276,6 @@ Entry format:
 - **Found:** 2026-12-23
 - **Problem:** the underline of a heading keeps its text apart from the line below. When all the text is deleted the
   underline goes too, and a numbered line right below the quote that does not start with 1 then joins what is typed.
+  An empty item written as only `-` there makes what is typed a heading again.
 - **Reproduce:** open the lines `> a`, `> > b`, `> > ---` and `123. c` in Edit mode, delete the `b` and type `d`.
 - **Suggested fix:** put a blank line below the emptied heading, as is done for a heading in an item.
