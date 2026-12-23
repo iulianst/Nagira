@@ -3,9 +3,8 @@
 use std::ops::Range;
 
 use super::super::{Spot, is_blank};
-use super::starts;
 use crate::indent::{TAB, Walk};
-use crate::pieces::{Level, Piece, line_end, line_start};
+use crate::pieces::{Level, Piece, line_end, line_start, starts_item};
 
 /// A change of the levels around a piece: `drop` of them, from the one at `at`, go. The line that an
 /// item starts on gets `first` in their place, and the other lines get `rest`. When none go, these are a new
@@ -40,7 +39,8 @@ impl Spot<'_> {
                 let source = &self.text[line..next];
                 let written = out.len();
                 if line == line_start(self.text, line) {
-                    out.push_str(&spot.relevel_line(source, &change, line == start));
+                    let levels = &spot.piece().levels;
+                    out.push_str(&spot.relevel_line(source, levels, &change, line == start));
                 } else {
                     out.push_str(source);
                 }
@@ -54,26 +54,27 @@ impl Spot<'_> {
         (out, place)
     }
 
-    /// `line` of the piece with its levels changed. `is_first` is set for the first line of its block.
+    /// `line` of the piece with its levels changed, which are `levels` before that. `is_first` is set for the first
+    /// line of its block.
     pub(in crate::edit) fn relevel_line(
         self,
         line: &str,
+        levels: &[Level],
         change: &Relevel,
         is_first: bool,
     ) -> String {
         if change.drop == 0 && !change.first.is_empty() {
-            self.with_level(line, change, is_first)
+            self.with_level(line, levels, change, is_first)
         } else {
-            relevel_line(line, self.piece(), change, is_first)
+            relevel_line(line, levels, change, is_first)
         }
     }
 
     /// `line` of the piece in the new level of `change`.
-    fn with_level(self, line: &str, change: &Relevel, is_first: bool) -> String {
-        let piece = self.piece();
-        let outer = &piece.levels[..change.at];
+    fn with_level(self, line: &str, levels: &[Level], change: &Relevel, is_first: bool) -> String {
+        let (outer, inner) = levels.split_at(change.at);
         let mut walk = Walk::new(line);
-        let has_marker = is_first && piece.has_marker();
+        let has_marker = is_first && starts_item(levels);
         let has_outer = walk.levels(outer.iter().copied(), has_marker);
         let own = if has_outer {
             walk.rest(line)
@@ -94,7 +95,7 @@ impl Spot<'_> {
         let mut before = if has_outer {
             walk.taken(line)
         } else {
-            piece.level_prefix(self.text, change.at)
+            self.piece().level_prefix(self.text, change.at)
         };
         if is_empty && before.ends_with('>') {
             before.push(' ');
@@ -110,10 +111,7 @@ impl Spot<'_> {
         column.go_to(before.len());
         let is_shifted = (column.column() + new.len()) % TAB != walk.column() % TAB;
         let own = if has_outer && is_shifted {
-            walk.rest_in_spaces(
-                line,
-                text_column(walk, &piece.levels[change.at..], has_marker),
-            )
+            walk.rest_in_spaces(line, text_column(walk, inner, has_marker))
         } else {
             own
         };
@@ -127,13 +125,13 @@ fn text_column(mut walk: Walk<'_>, levels: &[Level], has_marker: bool) -> usize 
     walk.column()
 }
 
-/// `line` of `piece` with its levels changed. `is_first` is set for the line that items start on.
-fn relevel_line(line: &str, piece: &Piece, change: &Relevel, is_first: bool) -> String {
-    let (outer, inner) = piece.levels.split_at(change.at.min(piece.levels.len()));
+/// `line` in `levels` with those changed. `is_first` is set for the line that items start on.
+fn relevel_line(line: &str, levels: &[Level], change: &Relevel, is_first: bool) -> String {
+    let (outer, inner) = levels.split_at(change.at.min(levels.len()));
     let gone = &inner[..change.drop.min(inner.len())];
     let mut walk = Walk::new(line);
     // A line of a paragraph can be without the levels, and stays so.
-    let has_marker = is_first && piece.has_marker();
+    let has_marker = is_first && starts_item(levels);
     if !walk.levels(outer.iter().copied(), has_marker) {
         return line.to_owned();
     }
@@ -166,8 +164,7 @@ fn relevel_line(line: &str, piece: &Piece, change: &Relevel, is_first: bool) -> 
     if !has_all && !has_marker {
         return line.to_owned();
     }
-    let levels = change.at..change.at + gone.len();
-    let is_marker = has_marker && levels.into_iter().any(|level| starts(piece, level));
+    let is_marker = has_marker && starts_item(gone);
     let new = if is_marker {
         &change.first
     } else {

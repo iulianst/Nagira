@@ -202,9 +202,14 @@ impl Piece {
     /// Whether an item starts in the piece, so that its first line has a marker. A first line without
     /// one can also lack the indent of its items, as any later line of a paragraph.
     pub(crate) fn has_marker(&self) -> bool {
-        let mut levels = self.levels.iter();
-        levels.any(|level| matches!(level, Level::Item(item) if item.starts))
+        starts_item(&self.levels)
     }
+}
+
+/// Whether one of `levels` is an item that starts.
+pub(crate) fn starts_item(levels: &[Level]) -> bool {
+    let is_start = |level: &Level| matches!(level, Level::Item(item) if item.starts);
+    levels.iter().any(is_start)
 }
 
 /// What a piece is.

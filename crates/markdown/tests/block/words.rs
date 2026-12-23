@@ -262,3 +262,9 @@ fn an_empty_row_gets_the_marker() {
         assert_eq!(set(Heading(2), &in_code), None);
     }
 }
+
+#[test]
+fn nested_items_lose_their_markers_together() {
+    makes(Paragraph, "-\n  123. [ ] «é b»\n", "-\n  «é b»\n");
+    makes(Paragraph, "- «a\n  1. é\tb»\n", "«a\n\né\tb»\n");
+}

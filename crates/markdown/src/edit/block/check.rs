@@ -238,21 +238,7 @@ fn becomes(piece: usize, around: &[&Step]) -> Becomes {
 fn levels_after(was: &Piece, piece: usize, around: &[&Step]) -> Vec<Level> {
     let mut levels = was.levels.clone();
     for step in around.iter().rev() {
-        let Some(change) = &step.level else {
-            continue;
-        };
-        let gone = change.lines.at..change.lines.at + change.lines.drop;
-        let is_start = |level: &Level| matches!(level, Level::Item(item) if item.starts);
-        let starts = if gone.is_empty() {
-            piece == step.pieces.start
-        } else {
-            levels[gone.clone()].iter().any(is_start)
-        };
-        let into = change.into.map(|level| match level {
-            Level::Quote => Level::Quote,
-            Level::Item(item) => Level::Item(Item { starts, ..item }),
-        });
-        levels.splice(gone, into);
+        step.change_levels(&mut levels, piece);
     }
     levels
 }

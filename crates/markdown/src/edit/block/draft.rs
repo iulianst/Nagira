@@ -11,7 +11,7 @@ use super::super::between::shared_with;
 use super::super::levels::{Relevel, starts};
 use super::super::{Edited, Kept, Shifted, Spot, edited};
 use super::check::check;
-use crate::pieces::{Level, PieceKind, line_end};
+use crate::pieces::{Item, Level, PieceKind, line_end, starts_item};
 
 /// How often the text is written again without the changes that did harm. Each time at least one goes. Changes
 /// that hide each other's harm need one round each, which no real document has many of.
@@ -72,6 +72,24 @@ pub(in crate::edit) struct Step {
 }
 
 impl Step {
+    /// Makes of `levels`, those around one of its pieces, what they are after the step.
+    pub(super) fn change_levels(&self, levels: &mut Vec<Level>, piece: usize) {
+        let Some(change) = &self.level else {
+            return;
+        };
+        let gone = change.lines.at..change.lines.at + change.lines.drop;
+        let starts = if gone.is_empty() {
+            piece == self.pieces.start
+        } else {
+            starts_item(&levels[gone.clone()])
+        };
+        let into = change.into.map(|level| match level {
+            Level::Quote => Level::Quote,
+            Level::Item(item) => Level::Item(Item { starts, ..item }),
+        });
+        levels.splice(gone, into);
+    }
+
     fn level_at(&self) -> usize {
         self.level
             .as_ref()
@@ -208,19 +226,25 @@ impl<'a> Draft<'a> {
             let is_in = |step: &Step, change: &Change, line: usize| {
                 change.lines.drop > 0 || piece + 1 < step.pieces.end || line < block_end
             };
+            // The inner levels change first, since where they are is read from the outer ones.
+            let mut levels = at.piece().levels.clone();
+            let mut changes = Vec::new();
+            for step in sweep.open.iter().rev().map(|&step| &self.steps[step]) {
+                if let Some(change) = &step.level {
+                    changes.push((step, change, levels.clone()));
+                    step.change_levels(&mut levels, piece);
+                }
+            }
             let start = at.block_start();
             let mut line = start;
             while line < at.piece().range.end as usize {
                 let next = line_end(at.text, line);
                 let source = &at.text[line..next];
                 let mut new = None;
-                // The inner levels change first, since where they are is read from the outer ones.
-                for step in sweep.open.iter().rev().map(|&step| &self.steps[step]) {
-                    if let Some(change) = step.level.as_ref()
-                        && is_in(step, change, line)
-                    {
+                for (step, change, levels) in &changes {
+                    if is_in(step, change, line) {
                         let old = new.as_deref().unwrap_or(source);
-                        new = Some(at.relevel_line(old, &change.lines, line == start));
+                        new = Some(at.relevel_line(old, levels, &change.lines, line == start));
                     }
                 }
                 parts.extend(new.and_then(|new| difference(source, line, &new)));
