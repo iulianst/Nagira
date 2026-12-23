@@ -57,6 +57,8 @@ fn the_undo_button_works_with_the_caret_out_of_view() {
     settle(&mut rt);
     assert_eq!(first(&rt), "a\n\na\n\n");
     assert!(rt.state.scroll_y < 200.0);
+    types(&mut rt, "y");
+    assert_eq!(first(&rt), "ay\n\na\n");
 }
 
 #[test]

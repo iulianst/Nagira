@@ -77,6 +77,10 @@ impl State {
             if line.is_none() {
                 s.on_page(|page, _| page.finish_composition());
                 focus_changed(s, false, tx);
+                // The blur comes after what was done, and takes the focus that it asked for.
+                if let Some(page) = &s.page {
+                    tx.focus(page.active_key(), false);
+                }
             }
         });
     }
