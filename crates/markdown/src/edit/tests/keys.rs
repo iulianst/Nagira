@@ -114,6 +114,20 @@ fn enter_splits_a_paragraph_or_heading() {
 }
 
 #[test]
+fn the_text_after_enter_in_a_heading_does_not_join_the_line_below() {
+    presses(Enter, "# a|b\nc", "# a\n\n|b\n\nc");
+    presses(Enter, "# a|b\n---", "# a\n\n|b\n\n---");
+    presses(Enter, "# a|b\n***", "# a\n\n|b\n***");
+    presses(Enter, "# a|b\n# c", "# a\n\n|b\n# c");
+    presses(Enter, "a|b\n===\nc", "a\n===\n\n|b\n\nc");
+    presses(Enter, "# |ab\nc", "|\n\n# ab\nc");
+    presses(Enter, "> # a|b\n> c", "> # a\n>\n> |b\n>\n> c");
+    presses(Enter, "- # a|b\n  c", "- # a\n- |b\n\n  c");
+    presses(Enter, "9. # a|b\n   c", "9. # a\n10. |b\n\n    c");
+    presses(Enter, "- a|b\n  ---\n  c", "- a\n  ---\n- |b\n\n  c");
+}
+
+#[test]
 fn enter_starts_the_marks_again() {
     presses(Enter, "**a|b**", "**a**\n\n**|b**");
     presses(Enter, "**a| b**", "**a**\n\n**|b**");

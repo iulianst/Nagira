@@ -188,7 +188,9 @@ impl<'a> Spot<'a> {
                 matches!(self.piece().levels.get(level), Some(Level::Item(_)))
                     || !next.runs_on_at(level)
             }
-            (_, PieceKind::Code(Some(_)) | PieceKind::Rule | PieceKind::Empty) => true,
+            // `---` right below text makes a heading of it.
+            (_, PieceKind::Rule) => !self.text[below.content.start as usize..].starts_with('-'),
+            (_, PieceKind::Code(Some(_)) | PieceKind::Empty) => true,
             (_, PieceKind::Heading(_)) => next.has_heading_marker(),
             _ => below.has_marker(),
         };

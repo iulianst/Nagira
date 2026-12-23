@@ -195,11 +195,22 @@ fn split_at(at: Spot<'_>, mut cut: Cut) -> Option<Edited> {
         return Some(as_row(at.changed(cut.range, &new, 0)));
     }
     let caret = new.len() + marker;
-    if tail.is_empty() {
+    let blank = line_below_split(at, &cut);
+    if tail.is_empty() && blank.is_empty() {
         return Some(at.changed(cut.range, &new, caret));
     }
     new.push_str(&at.text[cut.range.end..tail.start]);
+    new.push_str(&blank);
     Some(at.changed(cut.range.start..tail.end, &new, caret))
+}
+
+/// The blank line that the text after a cut needs below it. A heading needs none, but that text is plain.
+fn line_below_split(at: Spot<'_>, cut: &Cut) -> String {
+    let is_heading = matches!(at.piece().kind, PieceKind::Heading(_));
+    if !is_heading || cut.is_at_start || cut.is_at_end {
+        return String::new();
+    }
+    at.line_before_next()
 }
 
 /// Where the marker of a heading starts, or its text if it is underlined.
@@ -248,10 +259,12 @@ fn next_item(at: Spot<'_>, level: usize, cut: &Cut, tail: Range<usize>) -> Optio
         }
         at.relevel(from, at.piece..pieces.end, from, change).0
     };
-    if tail.is_empty() {
+    let blank = line_below_split(at, cut);
+    if tail.is_empty() && blank.is_empty() {
         new.push_str(&write(cut.range.end));
     } else {
         new.push_str(&at.text[cut.range.end..tail.start]);
+        new.push_str(&blank);
         new.push_str(&write(tail.end));
     }
     let end = at.split.pieces[pieces.end - 1].range.end as usize;
