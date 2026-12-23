@@ -7,6 +7,7 @@ use nagira_core::history::{Change, History, Step, StepKind};
 use nagira_core::{ByteRange, Replacement};
 
 use super::Document;
+use crate::page::Held;
 
 /// Which way to go in the history.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -22,6 +23,17 @@ pub enum Way {
 pub(crate) struct Stop {
     /// The selection: where it was started, and the caret.
     pub selection: (usize, usize),
+    /// What it was in, in Edit mode.
+    pub held: Option<Held>,
+}
+
+impl Stop {
+    const fn at(selection: (usize, usize)) -> Self {
+        Self {
+            selection,
+            held: None,
+        }
+    }
 }
 
 /// The history, and what the text was when it last got a step.
@@ -60,11 +72,15 @@ impl Document {
     /// when that is recorded.
     pub fn see_selection(&mut self) {
         if self.edit.content_revision() == self.past.revision {
-            self.past.seen = (self.edit.anchor, self.edit.focus);
+            self.past.seen = self.selection();
             if self.past.seen != self.past.left {
                 self.end_run();
             }
         }
+    }
+
+    fn selection(&self) -> (usize, usize) {
+        (self.edit.anchor, self.edit.focus)
     }
 
     /// The text before the edit that is not recorded yet.
@@ -75,13 +91,9 @@ impl Document {
     /// Records what was edited in the source editor since the last time, as one step. Nothing, if the
     /// text is the same.
     pub fn record(&mut self, kind: StepKind) {
-        let before = Stop {
-            selection: self.past.seen,
-        };
-        let after = Stop {
-            selection: (self.edit.anchor, self.edit.focus),
-        };
-        self.record_between(kind, before, after);
+        let before = Stop::at(self.past.seen);
+        self.record_between(kind, before, Stop::at(self.selection()));
+        self.past.seen = self.selection();
     }
 
     /// As [`Document::record`], with where the caret was before the edit and is after it.
@@ -102,18 +114,22 @@ impl Document {
     }
 
     /// Records an edit in several places, if `changes` are what was edited.
-    pub(super) fn record_changes(&mut self, kind: StepKind, changes: Vec<Change>, before: Stop) {
+    pub(super) fn record_changes(
+        &mut self,
+        kind: StepKind,
+        changes: Vec<Change>,
+        before: (usize, usize),
+    ) {
         let mut text = self.past.text.clone();
         let fits = changes.iter().all(|change| change.apply(&mut text)) && text == self.edit.text;
+        self.past.seen = before;
         if !fits || text == self.past.text {
             self.record(kind);
             return;
         }
         self.past.text = text;
-        let after = Stop {
-            selection: (self.edit.anchor, self.edit.focus),
-        };
-        self.add(kind, changes, before, after);
+        self.past.seen = self.selection();
+        self.add(kind, changes, Stop::at(before), Stop::at(self.past.seen));
     }
 
     fn add(&mut self, kind: StepKind, changes: Vec<Change>, before: Stop, after: Stop) {
@@ -128,7 +144,6 @@ impl Document {
     fn settle(&mut self) {
         self.edit.clear_history();
         self.past.revision = self.edit.content_revision();
-        self.see_selection();
     }
 
     /// Makes the next edit a step of its own.
@@ -158,6 +173,7 @@ impl Document {
         self.edit.amend_text(text.clone());
         self.edit.set_selection(anchor, caret);
         self.settle();
+        self.past.seen = self.selection();
         Some((made, stop))
     }
 }

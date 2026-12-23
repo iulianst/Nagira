@@ -6,7 +6,7 @@ use nagira_core::newline::{self, LineEnding};
 use nagira_core::{ByteRange, Replacement};
 use rune::TextEdit;
 use rune::edit::LastEdit;
-use undo::{Past, Stop};
+use undo::Past;
 
 pub(crate) mod undo;
 
@@ -225,9 +225,7 @@ impl Document {
         // Undoing shows the text before the drop, with the dragged text selected.
         self.edit.undo();
         let source = self.edit.range();
-        let before = Stop {
-            selection: (self.edit.anchor, self.edit.focus),
-        };
+        let before = (self.edit.anchor, self.edit.focus);
         let original = self.edit.text[source.0..source.1].to_owned();
         let within = original.replace("\r\n", "\n") == dropped;
         let moved = within && self.edit.text.len() == after_len + original.len() - dropped.len();

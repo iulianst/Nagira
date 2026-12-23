@@ -2,13 +2,14 @@
 //! Only the piece with the caret is writable. The text itself is the document's.
 
 pub(crate) mod draw;
+mod held;
 mod input;
 mod keys;
 mod left;
 mod reading;
 mod row;
 
-use draw::Target;
+use draw::{Target, field_key};
 use left::Left;
 use nagira_core::newline::LineEnding;
 use nagira_core::replacement::is_inside_crlf;
@@ -19,6 +20,7 @@ use nagira_render::{Field, Unit, UnitKind, field, image_text};
 use row::NewRow;
 use rune::TextEdit;
 
+pub(crate) use held::Held;
 pub(crate) use input::Waiting;
 
 /// The pieces of the shown document, and where the caret is.
@@ -53,6 +55,8 @@ struct Active {
     caret: u32,
     /// The caret of the field when `caret` was set. Rune moves the one of the field by itself.
     placed: usize,
+    /// Where the selection of the field starts, as `placed` is where it ends.
+    from: usize,
     /// Where in the document the text of the field starts.
     start: u32,
     field: Field,
@@ -102,6 +106,7 @@ impl Page {
                 place: Where::Row,
                 caret: 0,
                 placed: 0,
+                from: 0,
                 start: 0,
                 field: empty_field(),
                 edit: TextEdit::new(""),
@@ -231,6 +236,11 @@ impl Page {
         }
     }
 
+    /// The key of the field with the caret.
+    pub(crate) fn active_key(&self) -> String {
+        field_key(self.active.id)
+    }
+
     /// Gives the keyboard to the field with the caret.
     pub(crate) fn take_focus(&mut self) {
         self.active.edit.focused = true;
@@ -299,6 +309,7 @@ impl Page {
             place,
             caret,
             placed: edit.range().1,
+            from: edit.range().0,
             start,
             field,
             edit,
@@ -440,6 +451,17 @@ impl Where {
         match self {
             Self::Piece(piece) | Self::Language(piece) => Some(piece),
             Self::After(_) | Self::Below(_) | Self::New(_) | Self::Row | Self::End => None,
+        }
+    }
+
+    /// The piece that the caret is in or below.
+    fn piece(self) -> Option<usize> {
+        match self {
+            Self::Piece(piece)
+            | Self::Language(piece)
+            | Self::After(piece)
+            | Self::Below(piece) => Some(piece),
+            Self::New(_) | Self::Row | Self::End => None,
         }
     }
 }

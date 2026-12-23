@@ -16,7 +16,14 @@ const CHORDS: [(&str, Way); 3] = [
 /// Whether the document's text has the keyboard. Its field then takes the shortcuts itself, because Rune
 /// scrolls to the caret only after a key that a field took.
 pub(crate) fn has_focus(s: &State, tx: &Tx) -> bool {
-    s.mode == Mode::Source && tx.focused() == Some(source::EDITOR_KEY)
+    match s.mode {
+        Mode::Read => false,
+        Mode::Source => tx.focused() == Some(source::EDITOR_KEY),
+        Mode::Edit => s
+            .page
+            .as_ref()
+            .is_some_and(|page| tx.focused() == Some(page.active_key().as_str())),
+    }
 }
 
 /// Handles the shortcuts of undo and redo. Returns whether `ev` is one.
@@ -26,15 +33,44 @@ pub(crate) fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some((_, way)) = pressed.filter(|_| s.mode != Mode::Read) else {
         return false;
     };
-    travel(s, tx, way, 1);
+    go(s, tx, way);
     true
 }
 
+/// Goes one step in the history. In a row that is not written yet, an undo only closes it.
+pub(crate) fn go(s: &mut State, tx: &mut Tx, way: Way) {
+    s.when_written(tx, move |s, tx| {
+        let is_closed = way == Way::Undo
+            && s.on_page(|page, doc| page.close_row(doc.text()))
+                .unwrap_or(false);
+        if is_closed {
+            show_caret(s, tx);
+        } else {
+            travel(s, tx, way, 1);
+        }
+    });
+}
+
 /// Goes up to `steps` steps in the history, and shows where the text changed.
-pub(crate) fn travel(s: &mut State, tx: &mut Tx, way: Way, steps: usize) {
-    let Some(doc) = s.doc.as_mut().filter(|_| s.mode == Mode::Source) else {
+fn travel(s: &mut State, tx: &mut Tx, way: Way, steps: usize) {
+    let Some(doc) = &mut s.doc else {
         return;
     };
-    doc.travel(way, steps);
-    tx.focus(source::EDITOR_KEY, false);
+    if let Some((made, stop)) = doc.travel(way, steps)
+        && let Some(page) = &mut s.page
+    {
+        page.restore(doc.text(), &made, stop);
+    }
+    show_caret(s, tx);
+}
+
+/// Gives the keyboard to the text, and scrolls to the caret.
+fn show_caret(s: &mut State, tx: &mut Tx) {
+    if let Some(page) = &mut s.page {
+        page.take_focus();
+        // The field takes its key along to another block, so that key does not tell where it is now.
+        tx.scroll_into_view(s.caret_row_key());
+    } else {
+        tx.focus(source::EDITOR_KEY, false);
+    }
 }

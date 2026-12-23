@@ -304,17 +304,6 @@ fn paste_takes_the_documents_line_breaks() {
 }
 
 #[test]
-fn undo_does_nothing() {
-    let mut rt = open("a|");
-    types(&mut rt, "xy");
-    for shortcut in ['z', 'y'] {
-        rt.key(primary(shortcut));
-        settle(&mut rt);
-    }
-    assert_eq!(shown(&rt), "axy|");
-}
-
-#[test]
 fn text_dragged_in_a_field_stays() {
     let mut rt = open("|word and more words\n");
     select(&mut rt, 0, 4);

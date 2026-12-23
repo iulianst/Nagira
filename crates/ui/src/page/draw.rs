@@ -3,7 +3,6 @@
 use std::borrow::Cow;
 
 use nagira_core::BlockId;
-use nagira_markdown::edit::toggle_task;
 use nagira_markdown::{Level, Piece, PieceKind, Place};
 use nagira_render::{Field, Role, Row, Style, field, item_marker, table_of};
 use rune::tok::{self, TextStyle};
@@ -406,20 +405,7 @@ fn press_below(s: &mut State, tx: &mut Tx) {
 fn press_box(s: &mut State, tx: &mut Tx, id: BlockId) {
     s.when_written(tx, move |s, _| {
         s.on_page(|page, doc| {
-            let piece = page.ids.iter().position(|other| *other == id);
-            let spot = piece.and_then(|piece| page.spot(doc.text(), piece));
-            let made = spot.and_then(toggle_task);
-            if let Some(made) = made.and_then(|made| doc.replace(made)) {
-                let caret = made.moved(page.caret());
-                let place = page.active.place;
-                page.update(doc.text(), &made, caret);
-                // In a row below a block, text goes on in a paragraph of its own.
-                match place {
-                    Where::Below(_) => page.set_caret(doc.text(), caret),
-                    Where::End => page.set_caret_at_end(doc.text()),
-                    _ => {}
-                }
-            }
+            page.toggle_box(doc, id);
             page.take_focus();
         });
     });

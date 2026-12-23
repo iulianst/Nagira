@@ -1,6 +1,7 @@
 //! The keys that go from one block to another, or change what a block is. The field with the caret does
 //! the others.
 
+use nagira_core::history::StepKind;
 use nagira_core::newline::LineEnding;
 use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_markdown::PieceKind;
@@ -33,6 +34,17 @@ pub(super) enum Press {
     Unindent,
 }
 
+impl Press {
+    /// The step of the history that the key makes.
+    const fn step(self) -> StepKind {
+        match self {
+            Self::Enter | Self::HardBreak => StepKind::LineBreak,
+            Self::Backspace | Self::Delete => StepKind::Deletion,
+            Self::Indent | Self::Unindent => StepKind::Indent,
+        }
+    }
+}
+
 /// Handles a key before the field with the caret does. Returns whether it was taken.
 pub(super) fn page_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let active = |s: &State| s.page.as_ref().map(|page| page.active.id);
@@ -55,6 +67,12 @@ fn reveal(tx: &mut Tx, id: BlockId) {
 }
 
 impl State {
+    /// The key of the row with the caret.
+    pub(crate) fn caret_row_key(&self) -> String {
+        let id = self.page.as_ref().map(|page| page.active.id);
+        self.page_row_key(id.unwrap_or_default())
+    }
+
     /// Scrolls to the block with the caret.
     pub(crate) fn reveal_page_caret(&self, tx: &mut Tx) {
         if let Some(page) = &self.page {
@@ -109,7 +127,13 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ if is_vertical => return go_vertically(s, tx, ev.key == Key::Down),
         _ => return false,
     };
-    s.on_page(|page, doc| page.press(doc, press)).is_some()
+    s.on_page(|page, doc| {
+        page.recorded(doc, press.step(), |page, doc| page.press(doc, press));
+        if page.has_open_row() {
+            doc.end_run();
+        }
+    })
+    .is_some()
 }
 
 /// Goes to the line above or below, at the place across the page where the first of these keys was

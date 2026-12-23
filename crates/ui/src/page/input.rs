@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use nagira_core::history::StepKind;
 use nagira_core::newline::{LineEnding, normalize};
 use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::edit::{Edited, Kept, Spot, delete, insert, insert_on_row, source};
@@ -10,8 +11,9 @@ use rune::{ClipboardContent, El, Key, KeyEvent, Mods, Tx};
 use super::keys::page_key;
 use super::reading::{edit_of, whole_units};
 use super::{Active, Page, Where};
-use crate::State;
 use crate::document::Document;
+use crate::source::step_of;
+use crate::{State, undo};
 
 /// What waits until the text being composed is written.
 #[derive(Default)]
@@ -62,16 +64,19 @@ pub(super) fn with_input(field: El) -> El {
     field
         .return_inserts_newline(true)
         .reveal_caret_on_focus(true)
-        .on_input_key(page_key)
+        .on_input_key(|s: &mut State, ev, tx| undo::take_key(s, ev, tx) || page_key(s, ev, tx))
         .drag_selection(false)
         .accepts_text_drop(false)
-        .on_input_change(|s: &mut State, _: &mut Tx| {
-            s.on_page(Page::take_edit);
+        .on_input_change(|s: &mut State, tx: &mut Tx| {
+            let kind = step_of(tx.input_cause());
+            s.on_page(|page, doc| page.recorded(doc, kind, Page::take_edit));
         })
         .on_input_selection(|s: &mut State, _: &mut Tx| {
-            if let Some(page) = &mut s.page {
-                page.follow_caret();
-            }
+            s.on_page(|page, doc| {
+                if page.follow_caret() {
+                    doc.end_run();
+                }
+            });
         })
         .on_input_paste(paste)
         .on_input_copy(|s: &mut State, _, _: &mut Tx| {
@@ -87,8 +92,10 @@ fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bool {
         return false;
     }
     let written = s.on_page(|page, doc| {
-        let range = page.selection();
-        page.write(doc, range, content.text());
+        page.recorded(doc, StepKind::Paste, |page, doc| {
+            let range = page.selection();
+            page.write(doc, range, content.text());
+        });
     });
     written.is_some()
 }
@@ -98,7 +105,7 @@ fn focus_changed(s: &mut State, has_focus: bool, tx: &mut Tx) {
     if has_focus || s.waiting.0.is_empty() {
         return;
     }
-    s.on_page(Page::take_edit);
+    s.on_page(|page, doc| page.recorded(doc, StepKind::Typing, Page::take_edit));
     if let Some(page) = &mut s.page {
         page.take_focus();
     }
@@ -215,18 +222,21 @@ impl Page {
         self.kept = kept;
     }
 
-    /// Follows the caret that Rune moved in the field.
-    fn follow_caret(&mut self) {
+    /// Follows the caret that Rune moved in the field. Returns whether it moved.
+    fn follow_caret(&mut self) -> bool {
         let is_edited = self.active.edit.text != self.active.field.text;
         if is_edited || self.active.edit.is_composing() {
-            return;
+            return false;
         }
         let caret = self.caret();
-        if caret != self.active.caret {
+        let has_moved = caret != self.active.caret;
+        self.active.from = self.active.edit.range().0;
+        if has_moved {
             self.active.caret = caret;
             self.active.placed = self.active.edit.range().1;
             self.kept = Kept::default();
         }
+        has_moved
     }
 
     /// What is selected in the field, or the caret.

@@ -1,0 +1,125 @@
+//! What the caret was in before and after each edit, for the undo history. A place in the text does not
+//! say it: below a rule, or in a row that is not written yet, text typed next goes elsewhere.
+
+use nagira_core::history::StepKind;
+use nagira_core::{BlockId, Replacement};
+use nagira_markdown::edit::{Kept, toggle_task};
+
+use super::left::Left;
+use super::row::NewRow;
+use super::{Page, Where};
+use crate::document::Document;
+use crate::document::undo::Stop;
+
+/// What the caret is in, and what edits left for the text typed next. It holds for the text it was taken
+/// with, and an undo gives back exactly that text.
+#[derive(Clone, Debug)]
+pub(crate) struct Held {
+    place: Where,
+    caret: u32,
+    /// What is selected in the field.
+    selected: (usize, usize),
+    kept: Kept,
+    left: Left,
+    row: Option<NewRow>,
+}
+
+impl Page {
+    /// Where the caret is, as it was before an edit that is not taken into the document yet.
+    fn stop(&self) -> Stop {
+        let active = &self.active;
+        let caret = active.caret as usize;
+        let anchor = if active.from == active.placed {
+            caret
+        } else {
+            active.start as usize + active.from
+        };
+        Stop {
+            selection: (anchor, caret),
+            held: Some(Held {
+                place: active.place,
+                caret: active.caret,
+                selected: (active.from, active.placed),
+                kept: self.kept.clone(),
+                left: self.left.clone(),
+                row: self.row.clone(),
+            }),
+        }
+    }
+
+    /// Makes an edit, and records what it changed as one step.
+    pub(super) fn recorded<T>(
+        &mut self,
+        doc: &mut Document,
+        kind: StepKind,
+        edit: impl FnOnce(&mut Self, &mut Document) -> T,
+    ) -> T {
+        let before = self.stop();
+        let made = edit(self, doc);
+        doc.record_between(kind, before, self.stop());
+        made
+    }
+
+    /// Takes over an undo or redo, which made `made` in the document, and puts the caret back in what it
+    /// was in.
+    pub(crate) fn restore(&mut self, text: &str, made: &Replacement, stop: Stop) {
+        let (_, caret) = stop.selection;
+        self.update(text, made, caret as u32);
+        let count = self.split.pieces.len();
+        let is_there = |held: &Held| held.place.piece().is_none_or(|piece| piece < count);
+        let Some(held) = stop.held.filter(is_there) else {
+            self.set_caret(text, caret as u32);
+            return;
+        };
+        self.go_to(text, held.place, held.caret);
+        self.kept = held.kept;
+        self.left = held.left;
+        self.row = held.row;
+        let (from, to) = held.selected;
+        self.active.edit.set_selection(from, to);
+        (self.active.from, self.active.placed) = self.active.edit.range();
+    }
+
+    /// Closes the row with the caret if it is not in the document. Returns whether it was open.
+    pub(crate) fn close_row(&mut self, text: &str) -> bool {
+        let is_open = self.has_open_row();
+        if is_open {
+            self.set_caret(text, self.active.caret);
+        }
+        is_open
+    }
+
+    /// Whether the caret is in a row that is not in the document and that an undo closes.
+    pub(crate) fn has_open_row(&self) -> bool {
+        matches!(self.active.place, Where::New(_))
+    }
+
+    /// Checks the box of the task with this id, or clears it. The caret stays. Undone, it goes to the
+    /// task.
+    pub(super) fn toggle_box(&mut self, doc: &mut Document, id: BlockId) {
+        let piece = self.ids.iter().position(|other| *other == id);
+        let spot = piece.and_then(|piece| self.spot(doc.text(), piece));
+        let made = spot.and_then(toggle_task);
+        let Some(made) = made.and_then(|made| doc.replace(made)) else {
+            return;
+        };
+        let at = made.range.start as usize;
+        let stop = Stop {
+            selection: (at, at),
+            held: None,
+        };
+        doc.record_between(StepKind::TaskBox, stop.clone(), stop);
+        let caret = made.moved(self.caret());
+        let place = self.active.place;
+        self.update(doc.text(), &made, caret);
+        // In a row below a block, text goes on in a paragraph of its own.
+        match place {
+            Where::Below(_) => self.set_caret(doc.text(), caret),
+            Where::End => self.set_caret_at_end(doc.text()),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
