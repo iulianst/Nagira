@@ -4,9 +4,11 @@
 pub(crate) mod draw;
 mod input;
 mod keys;
+mod left;
 mod reading;
 
 use draw::Target;
+use left::Left;
 use nagira_core::newline::LineEnding;
 use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{BlockId, ByteRange, Replacement};
@@ -28,6 +30,8 @@ pub(crate) struct Page {
     active: Active,
     /// What the last edit left for the text typed next, until the caret moves.
     kept: Kept,
+    /// What edits left for when the caret comes back.
+    left: Left,
     /// Where the last click aimed at, until the caret goes there.
     aim: Option<u32>,
     /// Where across the page Up and Down go, in points, while one follows the other.
@@ -97,6 +101,7 @@ impl Page {
                 edit: TextEdit::new(""),
             },
             kept: Kept::default(),
+            left: Left::default(),
             aim: None,
             column: None,
             revision: 0,
@@ -111,6 +116,7 @@ impl Page {
     pub(crate) fn update(&mut self, text: &str, made: &Replacement, caret: u32) {
         self.kept = Kept::default();
         self.aim_moved(made);
+        self.left.update(made);
         let change = self.split.update(text, made);
         let mut gone = self.ids[change.removed.clone()].to_vec();
         gone.reverse();
@@ -250,7 +256,11 @@ impl Page {
     /// A move of the caret, which changes no id.
     fn go_to(&mut self, text: &str, place: Where, caret: u32) {
         self.column = None;
-        self.kept = Kept::default();
+        let piece = place.field_piece();
+        self.kept = Kept {
+            blank: piece.and_then(|piece| self.left.blank_above(text, &self.split, piece)),
+            ..Kept::default()
+        };
         let id = match place.field_piece() {
             Some(piece) => self.ids[piece],
             None if self.active.place.field_piece().is_none() => self.active.id,

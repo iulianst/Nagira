@@ -71,6 +71,19 @@ pub struct Kept {
     /// The blank line that the edit put above an item because it has no text. It goes when the item gets
     /// text, or comes out of the item it is in.
     pub blank: Option<ByteRange>,
+    /// Set when Enter split text and the spaces there went.
+    pub gap: Option<Gap>,
+}
+
+/// The spaces that went where text was split. They come back when it is joined again.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Gap {
+    /// Where the text after the split starts.
+    pub at: u32,
+    /// The spaces before the caret.
+    pub before: String,
+    /// The spaces after it.
+    pub after: String,
 }
 
 impl Edited {

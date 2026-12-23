@@ -5,7 +5,7 @@ use std::ops::Range;
 use super::levels::{Relevel, starts};
 use super::lists::{leave_item, leave_quote, outdent};
 use super::paragraph::{Cut, Paragraph};
-use super::{Above, Edited, Kept, Spot, is_blank};
+use super::{Above, Edited, Gap, Kept, Spot, is_blank};
 use crate::inline::{InlineKind, inlines};
 use crate::pieces::{Level, Piece, PieceKind, line_end, line_start};
 
@@ -118,7 +118,22 @@ fn leave(at: Spot<'_>) -> Option<Edited> {
 
 /// Splits a paragraph or heading.
 fn split_text(at: Spot<'_>, caret: usize) -> Option<Edited> {
-    let mut cut = Paragraph::new(at).cut(caret);
+    let cut = Paragraph::new(at).cut(caret);
+    let (before, after) = cut.spaces.clone();
+    let is_inside = !cut.is_at_start && !cut.is_at_end;
+    let open = cut.open.len() as u32;
+    let mut edited = split_at(at, cut)?;
+    if is_inside && !(before.is_empty() && after.is_empty()) {
+        edited.kept.gap = Some(Gap {
+            at: edited.caret - open,
+            before,
+            after,
+        });
+    }
+    Some(edited)
+}
+
+fn split_at(at: Spot<'_>, mut cut: Cut) -> Option<Edited> {
     let content = at.piece().content;
     // An underline and closing `#`s stay with a heading.
     let mut tail = content.end as usize..at.block_end();

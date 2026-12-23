@@ -331,9 +331,9 @@ impl Page {
                 let range = ByteRange::new(caret - last.len_utf8() as u32, caret);
                 Some(delete(at, range, &Kept::default()))
             }
-            (_, Press::Backspace) => backspace_at_start(at),
+            (_, Press::Backspace) => backspace_at_start(at, self.left.gap.as_ref()),
             (Where::End | Where::Language(_), Press::Delete) => None,
-            (_, Press::Delete) => delete_at_end(at),
+            (_, Press::Delete) => delete_at_end(at, self.left.gap.as_ref()),
             (Where::Piece(_), Press::HardBreak) => hard_break(at, caret),
             (Where::Piece(_), Press::Indent) => indent(at, caret),
             (Where::Piece(_), Press::Unindent) => unindent(at, caret),

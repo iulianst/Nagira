@@ -169,6 +169,7 @@ fn check(text: &str) -> Result<(), String> {
                 let place = ByteRange::new(caret, caret);
                 press("type").check(insert(spot, place, "é", &Kept::default()))?;
                 press("enter").check(enter(spot, caret))?;
+                check_rejoined(spot, caret)?;
                 press("shift+enter").check(hard_break(spot, caret))?;
             }
         }
@@ -178,11 +179,86 @@ fn check(text: &str) -> Result<(), String> {
             }
             check_retyped(spot, &words)?;
             check_entered(spot, &words)?;
-            press("backspace").check(backspace_at_start(spot))?;
-            press("delete").check(delete_at_end(spot))?;
+            press("backspace").check(backspace_at_start(spot, None))?;
+            press("delete").check(delete_at_end(spot, None))?;
         }
     }
     check_rows(text, &split, &words)
+}
+
+/// Splits text and joins it again, which has to show the same text, with the spaces that went.
+fn check_rejoined(at: Spot<'_>, caret: u32) -> Result<(), String> {
+    let Some((parted, gap)) = enter(at, caret).and_then(|edited| {
+        let gap = edited.kept.gap?;
+        Some((edited.made.apply(at.text)?, gap))
+    }) else {
+        return Ok(());
+    };
+    let shown = |text: &str, split: &Split, piece: usize| -> String {
+        let shown = read(text, &split.pieces[piece], &split.definitions).shown;
+        let shown = shown.iter().map(|shown| shown.text.as_ref());
+        shown.collect::<String>().replace('\n', " ")
+    };
+    let split = split(&parted);
+    let below = Spot {
+        text: &parted,
+        split: &split,
+        piece: at.piece,
+        ..at
+    };
+    // A part can be read as something else on its own, such as a row of a table.
+    let is_text = |piece: usize| {
+        let piece = split.pieces.get(piece);
+        piece
+            .is_some_and(|piece| matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_)))
+    };
+    let was = shown(at.text, at.split, at.piece);
+    if !is_text(at.piece) || !is_text(at.piece + 1) {
+        return Ok(());
+    }
+    let parts = [
+        &shown(&parted, &split, at.piece),
+        &gap.before,
+        &gap.after,
+        &shown(&parted, &split, at.piece + 1),
+    ];
+    if parts.map(String::as_str).concat() != was {
+        return Ok(());
+    }
+    let Some(edited) = delete_at_end(below, Some(&gap)) else {
+        return Ok(());
+    };
+    let joined = edited.made.apply(&parted).ok_or("the range does not fit")?;
+    let after = nagira_markdown::split(&joined);
+    let is = shown(&joined, &after, at.piece);
+    // Lines that are indented differently can be read as something else, with the spaces or without.
+    let plain = delete_at_end(below, None).and_then(|edited| edited.made.apply(&parted));
+    let plain = plain.ok_or("the parts join only with the spaces")?;
+    let is_text =
+        |piece: &Piece| matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_));
+    let after_plain = nagira_markdown::split(&plain);
+    if !is_text(&after_plain.pieces[at.piece])
+        || shown(&plain, &after_plain, at.piece).replace(' ', "") != was.replace(' ', "")
+    {
+        return Ok(());
+    }
+    // A space would make a list or heading of a line that has only its marker.
+    let start = joined[..edited.caret as usize].trim_end();
+    if start.ends_with(['*', '-', '+', '#', '.', ')']) {
+        let words = |text: &str| text.replace(' ', "");
+        return if words(&is) == words(&was) {
+            Ok(())
+        } else {
+            Err(format!("a marker: {parted:?} {joined:?}"))
+        };
+    }
+    if was != is {
+        return Err(format!(
+            "split at {caret} and joined: {was:?} {is:?}\n{:?}\n{parted:?}\n{joined:?}",
+            at.text
+        ));
+    }
+    Ok(())
 }
 
 /// Deletes the only letter of a block and types another, which has to be where that one was.

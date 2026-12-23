@@ -744,3 +744,102 @@ fn a_list_gets_no_blank_lines_from_items_that_were_empty() {
         assert_eq!(shown(&rt), after, "{before:?} and {keys:?}");
     }
 }
+
+fn go_to(rt: &mut Runtime<State>, caret: u32) {
+    rt.update(|s, _| {
+        s.on_page(|page, doc| page.set_caret(doc.text(), caret));
+    });
+    settle(rt);
+}
+
+/// Goes to the block above and back, which ends at the same place.
+fn move_away_and_back(rt: &mut Runtime<State>) {
+    let caret = page(rt).caret();
+    press(rt, Key::Up);
+    assert_ne!(page(rt).caret(), caret, "it went away");
+    go_to(rt, caret);
+}
+
+#[test]
+fn an_empty_item_that_the_caret_left_gets_no_blank_line_when_it_gets_text() {
+    let mut rt = open("1. a|\n2. b");
+    press_all(&mut rt, "\n→");
+    assert_eq!(shown(&rt), "1. a\n\n   1. |\n2. b");
+    move_away_and_back(&mut rt);
+    press_all(&mut rt, "x\n→");
+    move_away_and_back(&mut rt);
+    press_all(&mut rt, "←y");
+    assert_eq!(shown(&rt), "1. a\n   1. x\n   2. y|\n2. b");
+
+    // Also when text above or below it changed in between.
+    for other in [0, 14] {
+        let mut rt = open("a\n\n- b|\n- c\n\nd");
+        press_all(&mut rt, "\n→");
+        let caret = page(&rt).caret();
+        let other = if other == 0 {
+            0
+        } else {
+            text(&rt).len() as u32
+        };
+        go_to(&mut rt, other);
+        press_all(&mut rt, "x");
+        let caret = caret + u32::from(other == 0);
+        go_to(&mut rt, caret);
+        press_all(&mut rt, "y");
+        assert!(text(&rt).contains("- b\n  - y\n- c"), "{:?}", text(&rt));
+    }
+}
+
+#[test]
+fn text_that_enter_split_joins_again_with_its_space() {
+    for (before, keys, after) in [
+        ("## a |b", "\n⌫", "## a |b"),
+        ("## a| b", "\n⌫", "## a| b"),
+        ("a |b", "\n⌫", "a |b"),
+        ("a|b", "\n⌫", "a|b"),
+        ("a  |b", "\n⌫", "a  |b"),
+        ("> a |b", "\n⌫", "> a |b"),
+        ("- a |b", "\n⌫⌫", "- a |b"),
+        ("**a |b**", "\n⌫", "**a |b**"),
+        ("a |b", "\nx⌫⌫", "a |b"),
+        ("a |**b**", "\n⌫", "a |**b**"),
+        ("**a** |b", "\n⌫", "**a** |b"),
+        ("## a |b ##", "\n⌫", "## a |b ##"),
+        ("a\n|b", "\n⌫", "a |b"),
+        // With the space, the line of the star would be an item.
+        ("a\n*\n|b", "\n⌫", "a\n*|b"),
+        // Caps Lock gives capitals without Shift.
+        ("a |b", "\nWX⌫⌫⌫", "a |b"),
+    ] {
+        let mut rt = open(before);
+        press_all(&mut rt, keys);
+        assert_eq!(shown(&rt), after, "{before:?} and {keys:?}");
+    }
+    let mut rt = open("## a |b");
+    press(&mut rt, Key::Enter);
+    move_away_and_back(&mut rt);
+    press(&mut rt, Key::Backspace);
+    assert_eq!(shown(&rt), "## a |b");
+    let mut rt = open("a |b");
+    press(&mut rt, Key::Enter);
+    press(&mut rt, Key::Left);
+    press(&mut rt, Key::Delete);
+    assert_eq!(text(&rt), "a b");
+}
+
+#[test]
+fn a_blank_line_that_the_item_needs_stays() {
+    // The numbers other than 1 do not start a list right below a paragraph.
+    let mut rt = open("1. a\n   1. x|");
+    press_all(&mut rt, "\n");
+    assert_eq!(shown(&rt), "1. a\n   1. x\n   2. |");
+    move_away_and_back(&mut rt);
+    press_all(&mut rt, "y");
+    assert_eq!(shown(&rt), "1. a\n   1. x\n   2. y|");
+    // One that was in the document before is not an edit's to delete.
+    let mut rt = open("- a\n\n  - |");
+    press_all(&mut rt, "x");
+    move_away_and_back(&mut rt);
+    press_all(&mut rt, "y");
+    assert_eq!(shown(&rt), "- a\n\n  - xy|");
+}

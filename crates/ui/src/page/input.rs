@@ -218,6 +218,7 @@ impl Page {
             return;
         };
         self.update(doc.text(), &made, caret);
+        self.left.add(&kept);
         self.kept = kept;
     }
 

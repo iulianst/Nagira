@@ -30,9 +30,9 @@ impl Page {
             (Some(at), Untab) => unindent(at, caret),
             (Some(at), Backspace) => match before(at, caret) {
                 Some(range) => Some(delete(at, range, &self.kept)),
-                None => backspace_at_start(at),
+                None => backspace_at_start(at, None),
             },
-            (Some(at), Delete) => delete_at_end(at),
+            (Some(at), Delete) => delete_at_end(at, None),
         };
         let Some(edited) = edited else {
             return false;

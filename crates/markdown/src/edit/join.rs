@@ -7,14 +7,14 @@ use super::enter::heading_start;
 use super::levels::{Relevel, runs_on, starts};
 use super::lists::{leave_item, leave_quote};
 use super::paragraph::Paragraph;
-use super::{Edited, Kept, Spot, is_blank};
+use super::{Edited, Gap, Kept, Spot, is_blank};
 use crate::indent::Walk;
 use crate::pieces::{Level, Piece, PieceKind, Place, line_end, line_start, trim_break};
 
 /// Deletes what is before the text of the piece: its marker, a level around it, or the line breaks up to
-/// the block above.
+/// the block above. `gap` is what the last split of text left.
 #[must_use]
-pub fn backspace_at_start(at: Spot<'_>) -> Option<Edited> {
+pub fn backspace_at_start(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
     let piece = at.piece();
     match piece.kind {
         PieceKind::Table | PieceKind::Rule => return None,
@@ -46,13 +46,14 @@ pub fn backspace_at_start(at: Spot<'_>) -> Option<Edited> {
         PieceKind::Code(_) | PieceKind::Html | PieceKind::Source => {
             Some(Edited::moved(above.piece().content.end as usize))
         }
-        PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty => join(above, at),
+        PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty => join(above, at, gap),
     }
 }
 
-/// Joins the text of the next piece to the end of this one, without its marker.
+/// Joins the text of the next piece to the end of this one, without its marker. `gap` is what the last
+/// split of text left.
 #[must_use]
-pub fn delete_at_end(at: Spot<'_>) -> Option<Edited> {
+pub fn delete_at_end(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
     let next = at.piece + 1;
     let after = at.at_piece(next);
     let next = at.split.pieces.get(next)?;
@@ -72,7 +73,7 @@ pub fn delete_at_end(at: Spot<'_>) -> Option<Edited> {
             let edited = delete_lines(after, after.block_start());
             Some(Edited { caret, ..edited })
         }
-        _ if has_text(at.piece()) && has_text(next) => join(at, after),
+        _ if has_text(at.piece()) && has_text(next) => join(at, after, gap),
         _ => {
             let start = next.content.start as usize;
             Some(Edited::moved(start + next.line_prefix(at.text, start)))
@@ -200,7 +201,7 @@ fn delete_lines(at: Spot<'_>, start: usize) -> Edited {
 
 /// Joins the text of `after` to the end of `before`, as if the characters between had been deleted.
 /// What is nested in an item that goes this way comes out with it.
-fn join(before: Spot<'_>, after: Spot<'_>) -> Option<Edited> {
+fn join(before: Spot<'_>, after: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
     let (piece, next) = (before.piece(), after.piece());
     let first = (0..next.levels.len()).find(|&level| starts(next, level));
     let pieces = first.map_or(after.piece..after.piece + 1, |level| {
@@ -210,7 +211,10 @@ fn join(before: Spot<'_>, after: Spot<'_>) -> Option<Edited> {
         return None;
     }
     let start = piece.range.start as usize;
-    let (mut new, caret) = joined(before, &lines_of(before, after));
+    let (mut new, caret) = {
+        let gap = gap.filter(|gap| gap.at == next.content.start);
+        joined(before, &lines_of(before, after), gap)
+    };
     new.push_str(&before.text[piece.content.end as usize..before.block_end()]);
     let from = after.block_end();
     let end = after.split.pieces[pieces.end - 1].range.end as usize;
@@ -244,8 +248,8 @@ fn join(before: Spot<'_>, after: Spot<'_>) -> Option<Edited> {
 }
 
 /// The lines of the piece up to the end of its text, with `text` after that. Also gives where the two
-/// meet.
-fn joined(at: Spot<'_>, text: &str) -> (String, usize) {
+/// meet, or where the caret was in the spaces of `gap`.
+fn joined(at: Spot<'_>, text: &str, gap: Option<&Gap>) -> (String, usize) {
     let piece = at.piece();
     let start = piece.range.start;
     let own = &at.text[start as usize..piece.content.end as usize];
@@ -266,8 +270,37 @@ fn joined(at: Spot<'_>, text: &str) -> (String, usize) {
     let paragraph = Paragraph::from_source(&source, whole, &at.split.definitions);
     let space = ByteRange::new(own.len() as u32, own.len() as u32 + 1);
     let edited = paragraph.delete(space, &Kept::default());
-    let joined = edited.made.apply(&source).unwrap_or(source);
-    (joined, edited.caret as usize)
+    let mut joined = edited.made.apply(&source).unwrap_or(source);
+    let caret = edited.caret as usize;
+    let Some(Gap { before, after, .. }) = gap.filter(|_| !is_marker_alone(own)) else {
+        return (joined, caret);
+    };
+    // Marks that are still there would stop working with a space inside them.
+    let is_mark = |c: char| matches!(c, '*' | '_' | '~' | '`');
+    if joined[..caret].ends_with(is_mark) || joined[caret..].starts_with(is_mark) {
+        let spaced = [own, before, after, text].concat();
+        return (spaced, own.len() + before.len());
+    }
+    joined.insert_str(caret, &[before.as_str(), after].concat());
+    (joined, caret + before.len())
+}
+
+/// Whether the last line of `text` would be the marker of an item or heading if a space came after it.
+fn is_marker_alone(text: &str) -> bool {
+    let line = text[line_start(text, text.len())..].trim_end_matches([' ', '\t']);
+    let word = line.rsplit([' ', '\t']).next().unwrap_or(line);
+    let is_number = |word: &str| {
+        let number = word.strip_suffix(['.', ')']);
+        number.is_some_and(|number| {
+            !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+        })
+    };
+    let is_marker = matches!(word, "*" | "+" | "-")
+        || (!word.is_empty() && word.bytes().all(|byte| byte == b'#'))
+        || is_number(word);
+    let before = &line[..line.len() - word.len()];
+    let mut words = before.split([' ', '\t']).filter(|word| !word.is_empty());
+    is_marker && words.all(|word| matches!(word, "*" | "+" | "-" | ">") || is_number(word))
 }
 
 /// The text of `after` as it is written in `before`. A heading is one line, unless it is underlined.

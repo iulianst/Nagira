@@ -52,6 +52,8 @@ pub(super) struct Cut {
     pub close: String,
     /// The same marks, to start again after it.
     pub open: String,
+    /// The spaces that go, before the caret and after it.
+    pub spaces: (String, String),
     /// Whether nothing shows before it.
     pub is_at_start: bool,
     /// Whether nothing shows after it.
@@ -384,6 +386,7 @@ impl<'a> Paragraph<'a> {
             shown[at].code.is_none() && matches!(shown[at].text.as_ref(), "" | " " | "\n")
         };
         let mut gone = self.characters(ByteRange::new(caret as u32, caret as u32));
+        let at = gone.clone();
         while gone.start > 0 && is_gap(gone.start - 1) {
             gone.start -= 1;
         }
@@ -410,7 +413,12 @@ impl<'a> Paragraph<'a> {
             })
         });
         let (close, open) = self.marks_across(&gone);
+        let spaces = |range: Range<usize>| {
+            let texts = shown[range].iter().filter(|shown| !shown.text.is_empty());
+            " ".repeat(texts.count())
+        };
         Cut {
+            spaces: (spaces(gone.start..at.start), spaces(at.end..gone.end)),
             range: self.start + start..self.start + end,
             close,
             open,
