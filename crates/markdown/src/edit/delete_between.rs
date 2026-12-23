@@ -24,7 +24,8 @@ use own::{Own, applied};
 /// Deletes what is selected in `range`, which is from one block to another. What is left of two texts
 /// joins, in a block of the type of the first. A first block that is selected whole goes, unless nothing
 /// is left of the last one either. Blocks below keep their type, their text and, where the list or quote
-/// around them is still there, their level. `None` if no block is in `range`.
+/// around them is still there, their level. Of a whole document, its last line break stays. `None` if no
+/// block is in `range`.
 #[must_use]
 pub fn delete_between(
     text: &str,
@@ -53,7 +54,8 @@ pub fn delete_between(
     let is_last_gone = is_gone(last, range);
     let is_all = first.piece == 0 && last.piece + 1 == split.pieces.len();
     if is_all && goes && is_last_gone && first.piece != last.piece {
-        return Some(changed(text, 0, "", 0));
+        let end = trim_break(text, text.len());
+        return Some(changed(&text[..end], 0, "", 0));
     }
     let cut = Cut { first, last };
     if goes && !is_last_gone && !is_alike(first.piece(), last.piece()) {

@@ -54,6 +54,15 @@ fn text_joins_and_the_first_block_keeps_its_type() {
 }
 
 #[test]
+fn of_a_whole_document_only_its_last_line_break_stays() {
+    check(&[
+        ("«one\n\ntwo»\n", "|\n"),
+        ("\n# «one\n\n- two»\n\n\n", "|\n"),
+        ("«one\n\n---»", "|"),
+    ]);
+}
+
+#[test]
 fn a_first_block_that_is_selected_whole_goes() {
     check(&[
         ("# «One\n\nt»wo\n", "|wo\n"),
@@ -170,7 +179,7 @@ fn code_keeps_what_is_left_of_it() {
 #[test]
 fn everything_selected_leaves_nothing_or_an_empty_block() {
     check(&[
-        ("# «One\n\n- two\n\nthree»\n", "|"),
+        ("# «One\n\n- two\n\nthree»\n", "|\n"),
         ("# «One\n\ntwo»\n\nthree\n", "# |\n\nthree\n"),
         ("zero\n\n- «one\n- two»\n", "zero\n\n- |\n"),
         ("-     «a\n\nb»\n\n  two\n", "- |\n  two\n"),
