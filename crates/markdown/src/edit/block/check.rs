@@ -3,13 +3,15 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
+use super::super::levels::starts;
 use super::super::shown::read;
 use super::super::{Spot, is_blank};
 use super::draft::{Becomes, Draft, Step, Sweep, Written};
 use super::{block_around, own_start};
 use crate::indent::Walk;
 use crate::pieces::{
-    Definitions, Item, Level, Piece, PieceKind, Split, line_end, line_start, trim_break,
+    Definitions, Item, Level, Piece, PieceKind, Split, line_end, line_start, starts_item,
+    trim_break,
 };
 
 /// What is wrong in a text with steps made.
@@ -99,7 +101,7 @@ impl<'a> Comparison<'a> {
         match becomes(block.start, &own) {
             Becomes::Same => (self.is_same_block(block, &own, None), block.end),
             Becomes::Words(kind) => (self.is_same_block(block, &own, Some(kind)), block.end),
-            Becomes::Markdown => (self.is_markdown(block), block.end),
+            Becomes::Markdown => (self.is_markdown(block, &own), block.end),
             Becomes::Source { end, levels } => {
                 let is_right = self.is_source(block.start..end, &own, levels);
                 (is_right, end)
@@ -108,7 +110,7 @@ impl<'a> Comparison<'a> {
     }
 
     /// Whether the text of the block, which is read as Markdown now, is apart from the blocks around it.
-    fn is_markdown(&mut self, block: &Range<usize>) -> bool {
+    fn is_markdown(&mut self, block: &Range<usize>, own: &[&Step]) -> bool {
         let at = self.draft.at;
         let (was, last) = (at.at_piece(block.start), at.at_piece(block.end - 1));
         let end = self.written.place(last.piece().range.end as usize);
@@ -122,7 +124,7 @@ impl<'a> Comparison<'a> {
             && let (_, Some(is)) = self.piece_at(first + blank)
             && is.block_start() < line_start(text, self.written.place(was.block_start()))
         {
-            self.note_joined(was);
+            self.note_joined(was, own);
             return false;
         }
         let new = &pieces[self.next.min(end)..end];
@@ -193,7 +195,7 @@ impl<'a> Comparison<'a> {
             self.gone = Some(line);
             // A marker right under text is a part of that when nothing is after it.
             if !is_blank(&text[line..line_end(text, line)]) {
-                self.note_joined(was);
+                self.note_joined(was, own);
             }
             return can_go && !shows;
         };
@@ -201,7 +203,7 @@ impl<'a> Comparison<'a> {
         // The marker of an item can be on a line above its text.
         let is_joined = is.block_start() < gone.unwrap_or(line);
         if is_joined {
-            self.note_joined(was);
+            self.note_joined(was, own);
         }
         let is_own = !is_joined && is.block_start() <= line_start(text, anchor);
         let mut levels = levels_after(was.piece(), block.start, own);
@@ -244,8 +246,16 @@ impl<'a> Comparison<'a> {
     }
 
     /// Notes that the block needs a blank line above it, if there is none.
-    fn note_joined(&mut self, was: Spot<'_>) {
-        if was.piece > 0 && !was.is_apart() {
+    fn note_joined(&mut self, was: Spot<'_>, own: &[&Step]) {
+        // An item below another one of its list is apart once that one is.
+        let level = (0..was.piece().levels.len()).find(|&level| starts(was.piece(), level));
+        let is_below_item = level.is_some_and(|level| {
+            let before = was.item_before(level);
+            let levels = levels_after(was.piece(), was.piece, own);
+            before.is_some_and(|before| self.found.joined.contains(&before))
+                && levels.get(..=level).is_some_and(starts_item)
+        });
+        if was.piece > 0 && !was.is_apart() && !is_below_item {
             self.found.joined.insert(was.piece);
         }
     }

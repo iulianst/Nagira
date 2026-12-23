@@ -1,4 +1,5 @@
-//! The commands on all of the 20k-line stress document: `cargo bench -p nagira-markdown --bench commands`.
+//! The commands on all of the 20k-line stress document, and in long lists: `cargo bench -p nagira-markdown --bench
+//! commands`.
 
 use std::hint::black_box;
 
@@ -8,7 +9,9 @@ use nagira_core::newline::LineEnding;
 use nagira_markdown::edit::BlockType::{
     BulletList, Code, Heading, NumberedList, Paragraph, Quote, TaskList,
 };
-use nagira_markdown::edit::{block_state, set_block};
+use nagira_markdown::edit::{
+    block_state, can_continue, can_restart, continue_numbers, restart_numbers, set_block,
+};
 use nagira_markdown::{Piece, PieceKind, split};
 
 const STRESS: &str = include_str!("../../../tests/fixtures/stress/stress-20k.md");
@@ -45,5 +48,38 @@ fn commands(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, commands);
+/// The numbering commands in one list of 20k items: in the last one of a list that is right, and in one that starts
+/// with another number and comes after a list.
+fn numbers(c: &mut Criterion) {
+    let list = |first: usize| -> String {
+        let items = first..first + 20_000;
+        items.fold(String::new(), |text, number| {
+            text + &number.to_string() + ". a\n"
+        })
+    };
+    let mut group = c.benchmark_group("list-20k");
+    group.sample_size(10);
+    for (text, name) in [
+        (list(1), "right"),
+        (["1. a\n\nb\n\n", &list(7)].concat(), "to number"),
+    ] {
+        let split = split(&text);
+        let caret = text.len() as u32 - 1;
+        group.bench_function(format!("restart, {name}"), |b| {
+            b.iter(|| restart_numbers(black_box(&text), LineEnding::Lf, &split, caret));
+        });
+        group.bench_function(format!("continue, {name}"), |b| {
+            b.iter(|| continue_numbers(black_box(&text), LineEnding::Lf, &split, caret));
+        });
+        group.bench_function(format!("can restart, {name}"), |b| {
+            b.iter(|| can_restart(black_box(&text), &split, caret));
+        });
+        group.bench_function(format!("can continue, {name}"), |b| {
+            b.iter(|| can_continue(black_box(&text), &split, caret));
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, commands, numbers);
 criterion_main!(benches);

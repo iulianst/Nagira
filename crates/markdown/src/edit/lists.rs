@@ -252,7 +252,7 @@ fn look(text: &str, piece: &Piece, split: &Split) -> (PieceKind, Vec<(String, [b
 }
 
 /// The lines of code, HTML or source without their prefix. A blank one has no spaces.
-pub(super) fn lines<'a>(text: &'a str, piece: &Piece) -> impl Iterator<Item = &'a str> {
+fn lines<'a>(text: &'a str, piece: &Piece) -> impl Iterator<Item = &'a str> {
     let content = piece.content.end as usize;
     let mut line = piece.content.start as usize;
     std::iter::from_fn(move || {

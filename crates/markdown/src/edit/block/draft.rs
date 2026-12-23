@@ -140,6 +140,8 @@ pub(in crate::edit) struct Draft<'a> {
     pub(super) steps: Vec<Step>,
     /// The pieces that get a blank line above them.
     blanks: BTreeSet<usize>,
+    /// Set when no step can be left out.
+    is_whole: bool,
 }
 
 impl<'a> Draft<'a> {
@@ -149,6 +151,15 @@ impl<'a> Draft<'a> {
             at,
             steps,
             blanks: BTreeSet::new(),
+            is_whole: false,
+        }
+    }
+
+    /// Steps that are made all or not at all.
+    pub fn whole(at: Spot<'a>, steps: Vec<Step>) -> Self {
+        Self {
+            is_whole: true,
+            ..Self::new(at, steps)
         }
     }
 
@@ -167,6 +178,9 @@ impl<'a> Draft<'a> {
             let blanks = self.blanks.len();
             self.blanks.extend(found.joined);
             if self.blanks.len() == blanks {
+                if self.is_whole {
+                    return None;
+                }
                 self.leave_out(&found.harmful);
             }
         }

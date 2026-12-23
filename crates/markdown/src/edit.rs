@@ -16,6 +16,7 @@ mod levels;
 mod link;
 mod lists;
 mod marks;
+mod numbers;
 mod paragraph;
 mod rows;
 mod shift;
@@ -42,6 +43,7 @@ pub use format::{Format, format_state, formats_at, has_word_at, set_format};
 pub use join::{backspace_at_start, delete_at_end};
 pub use link::{LinkParts, link_at, set_link};
 pub use lists::{indent, indent_item, leave_item, toggle_task, unindent, unindent_item};
+pub use numbers::{can_continue, can_restart, continue_numbers, restart_numbers};
 pub use rows::{backspace_on_row, delete_on_row, enter_on_row};
 pub use shift::{Shifted, indent_between, unindent_between};
 #[doc(hidden)]

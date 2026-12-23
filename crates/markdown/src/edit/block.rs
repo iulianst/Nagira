@@ -1,8 +1,8 @@
 //! The commands that change the type of blocks.
 
 mod check;
-mod draft;
-mod items;
+pub(super) mod draft;
+pub(super) mod items;
 mod words;
 mod wrap;
 

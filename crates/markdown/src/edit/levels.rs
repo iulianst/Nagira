@@ -366,6 +366,9 @@ impl<'a> Spot<'a> {
         let levels = &self.piece().levels;
         let count = above.piece().levels.len().min(levels.len());
         let mut shared = shared_with(above.piece(), self.piece(), count);
+        if !levels[..shared].contains(&Level::Quote) {
+            return shared;
+        }
         let mut line = line_end(self.text, above.block_end());
         let end = self.block_start();
         while line < end && levels[..shared].contains(&Level::Quote) {

@@ -7,6 +7,7 @@ mod shown;
 
 mod command;
 mod lists;
+mod numbers;
 mod random;
 mod words;
 mod wrapped;

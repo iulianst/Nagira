@@ -53,6 +53,35 @@ pub(super) fn without_marker(at: Spot<'_>, level: usize) -> Step {
     }
 }
 
+/// Gives the item at `level`, which starts in the piece, another number. `None` for an item without one.
+pub(in crate::edit) fn numbered(at: Spot<'_>, level: usize, number: u64) -> Option<Step> {
+    let Level::Item(was) = *at.piece().levels.get(level)? else {
+        return None;
+    };
+    let token = token(Some(number), at.marker(level)?.sign);
+    let (first, width) = OwnMarker::of(at, level)?.with(&token, was.width);
+    let into = Item {
+        number: Some(number),
+        width,
+        ..was
+    };
+    Some(Step {
+        pieces: at.item_pieces(level),
+        level: Some(Change {
+            lines: Relevel {
+                at: level,
+                drop: 1,
+                first,
+                rest: " ".repeat(width),
+            },
+            into: Some(Level::Item(into)),
+            is_same: false,
+        }),
+        parts: Vec::new(),
+        becomes: Becomes::Same,
+    })
+}
+
 /// Takes the box of a task that starts in the piece out.
 fn without_box(at: Spot<'_>) -> Option<Part> {
     at.starting_task()?;
