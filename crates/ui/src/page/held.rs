@@ -124,11 +124,17 @@ impl Page {
         doc.record_between(StepKind::TaskBox, stop.clone(), stop);
         let caret = made.moved(self.caret());
         let place = self.active.place;
+        let row = self.row.clone();
         self.update(doc.text(), &made, caret);
         // In a row below a block, text goes on in a paragraph of its own.
         match place {
             Where::Below(_) => self.set_caret(doc.text(), caret),
             Where::End => self.set_caret_at_end(doc.text()),
+            // The mark in the box is one byte before and after, so the row is still where it was.
+            Where::New(_) => {
+                self.go_to(doc.text(), place, caret);
+                self.row = row;
+            }
             _ => {}
         }
     }

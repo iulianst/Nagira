@@ -10,7 +10,7 @@ use super::tests::{assert_focused, click_at, open_at, page, text};
 use crate::document::undo::Way;
 use crate::documents::{files, nested};
 use crate::mode::Mode;
-use crate::tests::helpers::{env, opened, primary, settle};
+use crate::tests::helpers::{click, env, opened, primary, settle};
 use crate::{State, show_mode, view};
 
 /// Something a person does.
@@ -207,10 +207,17 @@ fn steps(rt: &Runtime<State>, way: Way) -> usize {
     doc.steps(way).len()
 }
 
-/// Presses the shortcut that goes one step in the history.
-fn go(rt: &mut Runtime<State>, way: Way) {
-    let shortcut = if way == Way::Undo { 'z' } else { 'y' };
-    rt.key(primary(shortcut));
+/// Goes one step in the history, with the shortcut or the button.
+fn go(rt: &mut Runtime<State>, way: Way, has_button: bool) {
+    let (shortcut, button) = match way {
+        Way::Undo => ('z', "undo"),
+        Way::Redo => ('y', "redo"),
+    };
+    if has_button {
+        click(rt, button);
+    } else {
+        rt.key(primary(shortcut));
+    }
     settle(rt);
 }
 
@@ -220,10 +227,10 @@ proptest! {
     #[test]
     fn every_edit_is_undone_and_made_again(
         source in nested(),
-        acts in prop::collection::vec((act(), prop::bool::weighted(0.05)), 20),
+        acts in prop::collection::vec((act(), prop::bool::weighted(0.05), any::<bool>()), 20),
     ) {
         let mut rt = open_at(&source, 0);
-        for (act, changes_mode) in acts {
+        for (act, changes_mode, has_button) in acts {
             if changes_mode {
                 rt.update(|s, tx| show_mode(s, tx, Mode::Source));
                 settle(&mut rt);
@@ -251,20 +258,20 @@ proptest! {
             let is = place(&rt);
             let row = matches!(is.2, Where::New(_));
             if row {
-                go(&mut rt, Way::Undo);
+                go(&mut rt, Way::Undo, false);
             }
             for _ in 0..2 {
-                go(&mut rt, Way::Undo);
+                go(&mut rt, Way::Undo, has_button);
                 prop_assert_eq!(&place(&rt), &was, "undo of {:?}", ev);
                 check(&rt)?;
-                go(&mut rt, Way::Redo);
+                go(&mut rt, Way::Redo, has_button);
                 prop_assert_eq!(&place(&rt), &is, "redo of {:?} in {:?}", ev, was);
                 check(&rt)?;
                 if row {
-                    go(&mut rt, Way::Undo);
+                    go(&mut rt, Way::Undo, false);
                 }
             }
-            go(&mut rt, Way::Undo);
+            go(&mut rt, Way::Undo, false);
             rt.key(ev.clone());
             settle(&mut rt);
             prop_assert_eq!(&place(&rt), &is, "{:?} again in {:?}", ev, was);
@@ -272,14 +279,14 @@ proptest! {
         let edited = text(&rt).to_owned();
         let mut count = 0;
         while steps(&rt, Way::Undo) > 0 {
-            go(&mut rt, Way::Undo);
+            go(&mut rt, Way::Undo, false);
             count += 1;
             prop_assert!(count < 100, "the history does not end");
         }
         prop_assert_eq!(text(&rt), source);
         check(&rt)?;
         while steps(&rt, Way::Redo) > 0 {
-            go(&mut rt, Way::Redo);
+            go(&mut rt, Way::Redo, false);
         }
         prop_assert_eq!(text(&rt), edited);
         check(&rt)?;

@@ -188,6 +188,21 @@ fn an_undo_takes_back_only_the_text_being_composed() {
 }
 
 #[test]
+fn an_undo_while_the_same_text_is_composed_again_keeps_the_step_before() {
+    let path = scratch_file("undo-reconvert", "日本".as_bytes());
+    let mut rt = editing(&path, Some(6));
+    hit(&mut rt, typed("x"));
+    rt.ime(Ime::Select(0..6));
+    compose(&mut rt, "日本");
+    hit(&mut rt, primary('z'));
+    settle(&mut rt);
+    assert!(!is_composing(&rt));
+    assert_eq!(text_of(&rt), "日本x");
+    hit(&mut rt, primary('z'));
+    assert_eq!(text_of(&rt), "日本");
+}
+
+#[test]
 fn an_undo_in_an_empty_row_takes_back_the_text_being_composed() {
     let mut rt = open("a|");
     hit(&mut rt, enter());

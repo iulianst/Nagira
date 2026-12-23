@@ -83,8 +83,8 @@ impl Document {
         (self.edit.anchor, self.edit.focus)
     }
 
-    /// The text before the edit that is not recorded yet.
-    pub(super) fn earlier(&self) -> &str {
+    /// The text as last recorded: without an edit that is not, or text that is being composed.
+    pub(crate) fn earlier(&self) -> &str {
         &self.past.text
     }
 

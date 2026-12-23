@@ -66,7 +66,19 @@ impl State {
         then: impl FnOnce(&mut State, &mut Tx) + Send + 'static,
     ) {
         self.waiting.0.push(Box::new(then));
-        tx.blur();
+        let Some(page) = &self.page else {
+            tx.blur();
+            return;
+        };
+        // A field scrolled out of view is not built. Then nobody hears that it lost the focus, and what
+        // waits would be done after a later edit.
+        tx.text_line(page.active_key(), 0, |s: &mut Self, line, tx| {
+            tx.blur();
+            if line.is_none() {
+                s.on_page(|page, _| page.finish_composition());
+                focus_changed(s, false, tx);
+            }
+        });
     }
 }
 

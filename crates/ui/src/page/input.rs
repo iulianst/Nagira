@@ -73,6 +73,11 @@ impl Page {
         self.active.edit.is_composing()
     }
 
+    /// Makes the text being composed part of the field, for one that is not built: Rune cannot reach it.
+    pub(crate) fn finish_composition(&mut self) {
+        self.active.edit.finish_composition();
+    }
+
     /// Takes what was edited in the field into the document. Text being composed is not edited yet.
     pub(crate) fn take_edit(&mut self, doc: &mut Document) {
         let active = &self.active;

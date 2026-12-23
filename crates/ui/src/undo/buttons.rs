@@ -51,7 +51,9 @@ fn pair(s: &State, t: &tok::Theme, way: Way) -> El {
         .as_ref()
         .is_some_and(|doc| !doc.recent(way, 1).is_empty());
     let has_open_row = s.page.as_ref().is_some_and(Page::has_open_row);
-    let can_go = has_step || way == Way::Undo && (has_open_row || s.is_composing());
+    // A press writes the text being composed first.
+    let has_step = has_step || way == Way::Undo && s.is_composing();
+    let can_go = has_step || way == Way::Undo && has_open_row;
     let button = usable(
         icon_button(key, glyph, s.localizer.text(name), t),
         can_go,
@@ -90,6 +92,10 @@ fn open_list(s: &mut State, tx: &mut Tx, way: Way, key: &'static str) {
         return;
     };
     let kinds = doc.recent(way, LISTED);
+    // The press wrote text that was being composed, which leaves nothing to redo.
+    if kinds.is_empty() {
+        return;
+    }
     let menu = kinds
         .iter()
         .enumerate()

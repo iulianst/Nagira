@@ -2,6 +2,7 @@
 
 use rune::{Chord, KeyEvent, Tx};
 
+use crate::document::Document;
 use crate::document::undo::Way;
 use crate::mode::Mode;
 use crate::{State, source};
@@ -42,10 +43,18 @@ pub(crate) fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// Goes one step in the history. In a row that is not written yet, an undo only closes it.
 pub(crate) fn go(s: &mut State, tx: &mut Tx, way: Way) {
     // Text being composed is a step of its own, which this one takes back.
+    let is_composing = s.is_composing();
+    let mut before = None;
     if let Some(doc) = s.doc.as_mut() {
         doc.end_run();
+        before = (is_composing && way == Way::Undo).then(|| doc.earlier().to_owned());
     }
     s.when_written(tx, move |s, tx| {
+        // It can be what was there already. Then ending it is all there is to take back.
+        if before.is_some() && before.as_deref() == s.doc.as_ref().map(Document::earlier) {
+            show_caret(s, tx);
+            return;
+        }
         let is_closed = way == Way::Undo
             && s.on_page(|page, doc| page.close_row(doc.text()))
                 .unwrap_or(false);
@@ -68,6 +77,8 @@ pub(crate) fn travel(s: &mut State, tx: &mut Tx, way: Way, steps: usize) {
         page.restore(doc.text(), &made, stop);
     }
     show_caret(s, tx);
+    // Text typed is there at once, and so is text that comes back or goes.
+    tx.instant();
 }
 
 /// Gives the keyboard to the text, and scrolls to the caret.

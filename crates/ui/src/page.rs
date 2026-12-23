@@ -529,3 +529,6 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod whole_tests;
+
+#[cfg(test)]
+mod undo_tests;
