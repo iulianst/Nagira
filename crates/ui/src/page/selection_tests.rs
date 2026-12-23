@@ -79,7 +79,7 @@ impl Before {
         let letters = |text: &str, range| reading::letters(text, &split(text), range);
         let selected = letters(&self.text, self.range);
         if act.keeps() {
-            // Known issue 36: Tab in one block of code is for the line with the caret.
+            // Known issue 37: Tab in one block of code is for the line with the caret.
             let is_line =
                 act.is_tab() && !self.is_across && matches!(self.kind, Some(PieceKind::Code(_)));
             if !self.range.is_empty() && !is_line {
@@ -122,18 +122,18 @@ impl Before {
                         Some(PieceKind::Heading(_)) => above.ends_with('#'),
                         _ => false,
                     };
-                // Known issue 37: only the first pasted line stays in a heading, but not what ends its text.
+                // Known issue 38: only the first pasted line stays in a heading, but not what ends its text.
                 let is_heading = |piece: &Piece| {
                     let is_touched =
                         piece.range.start <= self.range.end && self.range.start < piece.range.end;
                     is_touched && matches!(piece.kind, PieceKind::Heading(_))
                 };
                 let has_lines = act.new_text().contains('\n');
-                // Known issue 38: a line break pasted right before marks that end keeps them from it.
+                // Known issue 39: a line break pasted right before marks that end keeps them from it.
                 let below = &text(rt)[page(rt).caret() as usize..];
                 let is_before_marks =
                     act.new_text().ends_with('\n') && below.starts_with(['*', '~', '_']);
-                // Known issue 39: text in place of the end of code by indent, from an empty line, is not code.
+                // Known issue 40: text in place of the end of code by indent, from an empty line, is not code.
                 let is_empty_line = above.is_empty() || above.ends_with(['\r', '\n']);
                 let is_end_of_code =
                     self.is_across && is_empty_line && self.first == Some(PieceKind::Code(None));

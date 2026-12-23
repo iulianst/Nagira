@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 37
+Next number: 42
 
 Entry format:
 
@@ -341,6 +341,8 @@ Entry format:
 - **Problem:** an item can have its text on the line below its marker. Without that text the line is blank, and a
   blank line below a bare marker ends the item. What comes after it in the item is then read as a block of its own,
   and with four spaces before it as code. Its bytes stay as they are, and typing in the empty item brings it back.
+  Enter at the end of the first text of an item does the same to what is below a blank line in it: that goes with the
+  new item, which is empty.
 - **Reproduce:** open the lines `123.`, `     a`, an empty one and `     > b` in Edit mode and delete the `a`.
 - **Suggested fix:** take the line of the text out too, and keep it in `Above` as the blank line below is.
 
@@ -390,3 +392,57 @@ Entry format:
 - **Reproduce:** in Read mode, double-click the box of a task.
 - **Suggested fix:** draw the box as an element of its own beside the text, as Edit mode does, if it can stay part of
   what is copied.
+
+## 37. In Edit mode, Tab over several selected lines of one code block indents only one of them
+
+- **Where:** `Page::press` in `crates/ui/src/page/keys.rs`, `indent_code` in `crates/markdown/src/edit/lists.rs`
+- **Severity:** low: an undo takes it back
+- **Found:** 2026-12-23
+- **Problem:** with a selection inside one code block, Tab and Shift+Tab change only the line with the caret, and the
+  selection ends. In a list, all that is selected moves and stays selected.
+- **Reproduce:** open a code block with the lines `a` and `b` in Edit mode, select both and press Tab.
+- **Suggested fix:** indent every line that the selection touches as one edit, and move the selection with it.
+
+## 38. In Edit mode, lines pasted into a heading take its closing `#`s and marks along
+
+- **Where:** `Paragraph::insert_lines` in `crates/markdown/src/edit/paragraph.rs`
+- **Severity:** low: no text is lost, and an undo takes it back
+- **Found:** 2026-12-23
+- **Problem:** only the first pasted line stays in the heading. The closing `#`s come after the last one, where they are
+  text and show. The marks around the place also end there, so bold text or a link is cut in two and its marks show.
+- **Reproduce:** open `## a ##` or `# **a** b` in Edit mode, put the caret after the `a` and paste two lines.
+- **Suggested fix:** end the marks and the heading after the first line and start the marks again, as Enter does.
+
+## 39. In Edit mode, a line break pasted at the end of bold text keeps the marks from ending there
+
+- **Where:** `Paragraph::plain` in `crates/markdown/src/edit/paragraph/ways.rs`
+- **Severity:** low: no text is lost, and an undo takes it back
+- **Found:** 2026-12-23
+- **Problem:** pasted text that ends with a line break goes in before the closing marks, and marks right after a line
+  break cannot close anything. They show as text then, also those of italic and struck text.
+- **Reproduce:** open `**a** b` in Edit mode, put the caret after the `a` and paste a word with a line break after it.
+- **Suggested fix:** put a line break at the end of the pasted text after the closing marks, as Shift+Enter does.
+
+## 40. In Edit mode, text typed over a selection from an empty line of indented code goes out of the code
+
+- **Where:** `Own::of` in `crates/markdown/src/edit/delete_between/own.rs`, `insert_on_row` in
+  `crates/markdown/src/edit.rs`
+- **Severity:** low: no text is lost, and an undo takes it back
+- **Found:** 2026-12-24
+- **Problem:** when all below an empty line of indented code goes, that line is in no block, and the edit does not say
+  that it was in the code. The text typed there is a paragraph without an indent. In an item it ends the item, and with
+  a wide marker what was below in the item can be read as code.
+- **Reproduce:** open `-     code`, an empty line, `      more`, an empty line and `  c` in Edit mode, select from the
+  empty line of the code to the end of the `c` and type a letter.
+- **Suggested fix:** keep `Kept::is_in_block` for such a line, and give the line its indent when it gets text.
+
+## 41. In Edit mode, text in an item with a wide marker can become code when its first text is deleted
+
+- **Where:** `emptied` in `crates/markdown/src/edit.rs`
+- **Severity:** low: no text is lost, and typing in the empty item brings it back
+- **Found:** 2026-12-24
+- **Problem:** the text of an item starts after all the spaces behind its marker, but without that text only one of them
+  counts. What is below in the item is then further in than it was, and with one to three more spaces than it needs that
+  can be enough for code.
+- **Reproduce:** open the lines `-   a`, an empty one and `       b` in Edit mode, select the `a` and press Delete.
+- **Suggested fix:** take the spaces that do not count out of the lines below too, and keep them in `Above`.

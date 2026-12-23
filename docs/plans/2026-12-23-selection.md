@@ -127,7 +127,7 @@ Windows with `in_window_popup_menus`, and in a window under WSL.
 
 ## Task 11: the whole
 
-- Random edits with selections in `whole_tests.rs`, with a byte check of their own.
+- Random edits with selections in `selection_tests.rs`, with a byte check of their own.
 - Measure at 20k lines: Select All, a frame of a drag, copy and delete all. A frame of a drag fits in 16 ms.
 - By hand on Windows with an input method: at the start of a block, in an empty row, over a selection, and a save
   during a composition.
