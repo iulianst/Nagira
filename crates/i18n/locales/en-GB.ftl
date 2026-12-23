@@ -58,6 +58,7 @@ close = Close
 minimize = Minimise
 maximize = Maximise
 restore = Restore
+context-menu = Context menu
 
 language = Language
 language-system = System default

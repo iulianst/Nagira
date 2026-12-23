@@ -64,6 +64,7 @@ pub enum Message {
     Minimize,
     Maximize,
     Restore,
+    ContextMenu,
     SaveFailed,
     OpenFailed,
     OwnFilesFailed,
@@ -72,7 +73,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 59] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -127,6 +128,7 @@ impl Message {
         Self::Minimize,
         Self::Maximize,
         Self::Restore,
+        Self::ContextMenu,
         Self::SaveFailed,
         Self::OpenFailed,
         Self::OwnFilesFailed,
@@ -191,6 +193,7 @@ impl Message {
             Self::Minimize => "minimize",
             Self::Maximize => "maximize",
             Self::Restore => "restore",
+            Self::ContextMenu => "context-menu",
             Self::SaveFailed => "save-failed",
             Self::OpenFailed => "open-failed",
             Self::OwnFilesFailed => "own-files-failed",

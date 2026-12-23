@@ -28,6 +28,7 @@ fn rune_label(localizer: &Localizer, label: Label<'_>) -> Option<String> {
         Label::Minimize => Message::Minimize,
         Label::Maximize => Message::Maximize,
         Label::Restore => Message::Restore,
+        Label::ContextMenu => Message::ContextMenu,
         _ => return None,
     };
     Some(localizer.text(message))
@@ -77,6 +78,11 @@ mod tests {
             Some("Select All")
         );
         assert_eq!(rune_label(&english, Label::Close).as_deref(), Some("Close"));
+        let french = Localizer::for_locale(Some("fr-FR"));
+        assert_eq!(
+            rune_label(&french, Label::ContextMenu).as_deref(),
+            Some("Menu contextuel")
+        );
     }
 
     #[test]

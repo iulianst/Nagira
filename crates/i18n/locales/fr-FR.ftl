@@ -58,6 +58,7 @@ close = Fermer
 minimize = Réduire
 maximize = Agrandir
 restore = Restaurer
+context-menu = Menu contextuel
 
 language = Langue
 language-system = Par défaut du système
