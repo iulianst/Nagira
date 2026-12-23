@@ -259,7 +259,9 @@ impl Drawn<'_> {
         let marker = text(shown)
             .font(style)
             .color(self.look.t.text)
-            .pr(style.size * SPACE_WIDTH);
+            .pr(style.size * SPACE_WIDTH)
+            // So the mouse finds the text of the item there.
+            .unselectable();
         let id = self.id;
         Some(if is_task {
             marker.key(format!("box-{id}")).data(Under::Box(id))

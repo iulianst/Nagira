@@ -232,3 +232,24 @@ fn an_edit_and_a_caret_move_end_the_selection() {
     put_caret(&mut rt, 1);
     assert_eq!(page(&rt).selected, None);
 }
+
+#[test]
+fn the_mouse_on_a_bullet_or_number_is_at_the_start_of_its_item() {
+    for source in ["one|\n\n- two\n- three\n", "one|\n\n1. two\n2. three\n"] {
+        let mut rt = open(source);
+        let bullet = at(&rt, 2, -10.0);
+        clicks(&mut rt, bullet, 1);
+        let before = source.replacen('|', "", 1);
+        let item = before.replace("three", "|three");
+        assert_eq!(shown(&rt), item);
+        rt.frame(2.0);
+        let end = at(&rt, 1, FAR);
+        drag(&mut rt, bullet, end);
+        let up = before.replace("two", "two|").replace("three", "[three");
+        assert_eq!(selected(&rt), up);
+        rt.frame(2.0);
+        let above = at(&rt, 0, 0.0);
+        drag(&mut rt, above, bullet);
+        assert_eq!(selected(&rt), format!("[{item}"));
+    }
+}

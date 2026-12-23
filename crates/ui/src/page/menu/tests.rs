@@ -200,7 +200,7 @@ fn a_right_click_on_a_task_box_does_not_check_it() {
         .find(|e| e.key.as_deref() == Some(&key));
     right_click(&mut rt, centre(boxed.expect("the box").rect));
     close(&mut rt);
-    assert_eq!(shown(&rt), "one|\n\n- [ ] task\n");
+    assert_eq!(shown(&rt), "one\n\n- [ ] |task\n");
 }
 
 #[test]
@@ -393,4 +393,33 @@ fn what_the_keys_selected_is_kept() {
     let point = at(&rt, 1, 1.0);
     right_click(&mut rt, point);
     assert_eq!(selected(&rt), before);
+}
+
+#[test]
+fn shift_f10_opens_the_menu_and_keeps_the_selection() {
+    for source in ["one [two| three\n", "o[ne\n\ntw|o\n", "o|ne\n\ntw[o\n"] {
+        let (mut rt, _board) = open_selected(source, "");
+        press_with(&mut rt, Key::Function(10), shift());
+        assert_eq!(usable(&rt), ["cut", "copy", "paste", "select-all"]);
+        close(&mut rt);
+        assert_eq!(selected(&rt), source);
+        assert_focused(&rt, source);
+    }
+}
+
+#[test]
+fn a_right_click_on_a_bullet_opens_the_menu_of_its_item() {
+    let (mut rt, _board) = open_with("one|\n\n- two\n- three\n", "");
+    let point = at(&rt, 2, -10.0);
+    right_click(&mut rt, point);
+    assert_eq!(usable(&rt), ["paste", "select-all"]);
+    close(&mut rt);
+    assert_eq!(shown(&rt), "one\n\n- two\n- |three\n");
+    assert_focused(&rt, "after the menu");
+    // Over the selection it keeps that.
+    let (mut rt, _board) = open_selected("o[ne\n\n- two\n- three|\n", "");
+    let point = at(&rt, 1, -10.0);
+    right_click(&mut rt, point);
+    assert!(usable(&rt).contains(&"cut"));
+    assert_eq!(selected(&rt), "o[ne\n\n- two\n- three|\n");
 }
