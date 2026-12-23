@@ -96,7 +96,7 @@ pub fn restyle(text: &str, inserted: ByteRange, replaced: &str, ending: LineEndi
 
 /// Adds `part` to `out`, which comes after `before`. A line feed at its start that would join a
 /// `\r` becomes a CRLF.
-pub(crate) fn push_break_safe(out: &mut String, before: &str, part: &str) {
+pub fn push_break_safe(out: &mut String, before: &str, part: &str) {
     let before = if out.is_empty() { before } else { out.as_str() };
     if part.starts_with('\n') && before.ends_with('\r') {
         out.push('\r');

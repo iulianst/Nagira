@@ -13,6 +13,10 @@ criterion = { workspace = true }
 proptest = { workspace = true }
 
 [[bench]]
+name = "commands"
+harness = false
+
+[[bench]]
 name = "parse"
 harness = false
 

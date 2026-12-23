@@ -17,6 +17,8 @@ use crate::document::undo::Way;
 use crate::documents::{nested, nested_with};
 
 mod acts;
+#[path = "../../../markdown/tests/common/bare.rs"]
+mod bare;
 #[path = "../../../markdown/tests/common/cuts.rs"]
 mod cuts;
 #[path = "../../../markdown/tests/common/shown.rs"]

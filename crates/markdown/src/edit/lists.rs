@@ -247,20 +247,26 @@ fn look(text: &str, piece: &Piece, split: &Split) -> (PieceKind, Vec<(String, [b
         });
         return (kind, look.collect());
     }
+    let lines = lines(text, piece).map(|line| (line.to_owned(), [false; 5]));
+    (kind, lines.collect())
+}
+
+/// The lines of code, HTML or source without their prefix. A blank one has no spaces.
+pub(super) fn lines<'a>(text: &'a str, piece: &Piece) -> impl Iterator<Item = &'a str> {
     let content = piece.content.end as usize;
     let mut line = piece.content.start as usize;
-    let mut out = Vec::new();
-    while line < content {
+    std::iter::from_fn(move || {
+        if line >= content {
+            return None;
+        }
         let end = line_end(text, line).min(content);
         let start = (line + piece.line_prefix(text, line)).min(end);
+        line = end;
         let source = &text[start..end];
-        let source = if is_blank(source) {
+        Some(if is_blank(source) {
             source.trim_start_matches([' ', '\t'])
         } else {
             source
-        };
-        out.push((source.to_owned(), [false; 5]));
-        line = end;
-    }
-    (kind, out)
+        })
+    })
 }

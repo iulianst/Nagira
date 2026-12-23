@@ -123,7 +123,8 @@ pub(super) fn text_start(at: Spot<'_>) -> usize {
         Some((_, item)) if item.starts && item.task.is_some() => "[ ] ".len(),
         _ => 0,
     };
-    start + walk.bytes() + task
+    // Without text, nothing has to come after the box.
+    (start + walk.bytes() + task).min(line_end(at.text, start))
 }
 
 /// Makes a paragraph of a heading.

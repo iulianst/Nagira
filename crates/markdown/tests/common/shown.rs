@@ -2,7 +2,7 @@
 
 use nagira_core::ByteRange;
 use nagira_markdown::edit::read;
-use nagira_markdown::{Level, Piece, PieceKind, Split};
+use nagira_markdown::{Piece, PieceKind, Split};
 
 /// The text that a piece shows.
 pub fn shown(text: &str, split: &Split, piece: &Piece) -> String {
@@ -60,34 +60,4 @@ pub fn letters(text: &str, split: &Split, range: ByteRange) -> String {
 /// `text` with one space between its words.
 pub fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// Whether a line of the piece is without some of the markers and indent around it. What it is then depends
-/// on the line before it.
-pub fn has_bare_line(text: &str, piece: &Piece) -> bool {
-    let quotes = piece
-        .levels
-        .iter()
-        .filter(|level| matches!(level, Level::Quote))
-        .count();
-    let widths = piece.levels.iter().map(|level| match level {
-        Level::Quote => 1,
-        Level::Item(item) => item.width,
-    });
-    let width: usize = widths.sum();
-    let lines = &text[piece.range.start as usize..piece.range.end as usize];
-    let mut lines = lines
-        .split(['\r', '\n'])
-        .skip(1)
-        .filter(|line| !line.trim().is_empty());
-    lines.any(|line| {
-        let around = line
-            .chars()
-            .take_while(|char| matches!(char, ' ' | '\t' | '>'));
-        let column = around.clone().fold(0, |column, char| match char {
-            '\t' => (column / 4 + 1) * 4,
-            _ => column + 1,
-        });
-        column < width || around.filter(|char| *char == '>').count() < quotes
-    })
 }

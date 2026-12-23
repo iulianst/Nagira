@@ -303,12 +303,13 @@ Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a
 - A block command changes only the markers of the blocks it applies to. Mostly these are at the starts of lines.
   The others are:
   - A heading underlined with `===` or `---` keeps that form for levels 1 and 2. For any other type the underline
-    goes. The closing `#`s of a heading change with its level.
+    goes. The closing `#`s of a heading change with its level, if there are as many as its level.
   - A paragraph of several lines becomes a level 1 or 2 heading by adding an underline. Levels 3 to 6 have no such
     form, so its line breaks become spaces.
   - A code block gets two fence lines, longer than any fence in its text. Turning an indented code block into
     text removes its indent.
   - A blank line is added where a block would otherwise run into its neighbour.
+  - A block stays as it is where the change would alter another block or a link, or hide some of its text.
 - The numbering commands are in the context menu and the drop-down of block commands, for a numbered list. Nothing
   else renumbers a list: one cut in two by a paragraph keeps its numbers. Both change only the numbers of the
   items at the level of the caret, from the first item of the list to its last, counting up by one, and the indent of

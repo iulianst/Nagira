@@ -6,6 +6,7 @@
 
 mod alone;
 mod between;
+mod block;
 mod copy;
 mod delete_between;
 mod enter;
@@ -33,6 +34,7 @@ use marks::code_marks;
 use paragraph::{Paragraph, blank_lines};
 
 pub use between::source_between;
+pub use block::{BlockType, block_state, block_type, set_block, set_block_on_row};
 pub use copy::source;
 pub use delete_between::delete_between;
 pub use enter::{enter, hard_break, row_above, row_below};

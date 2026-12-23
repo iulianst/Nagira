@@ -1,16 +1,19 @@
 //! Copying what is selected over several blocks.
 
+#[path = "common/bare.rs"]
+mod bare;
 mod common;
 #[path = "common/shown.rs"]
 mod reading;
 
+use bare::has_bare_line;
 use common::{files, nested, nested_with};
 use nagira_core::ByteRange;
 use nagira_core::newline::{LineEnding, dominant};
 use nagira_markdown::edit::{read, source_between};
 use nagira_markdown::{Level, Piece, PieceKind, Split, split};
 use proptest::prelude::*;
-use reading::{has_bare_line, letters, shown, words};
+use reading::{letters, shown, words};
 
 /// What is copied of the text between `«` and `»`.
 fn copied(marked: &str) -> String {

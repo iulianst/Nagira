@@ -1,5 +1,7 @@
 //! Deleting what is selected over several blocks.
 
+#[path = "common/bare.rs"]
+mod bare;
 mod common;
 #[path = "common/cuts.rs"]
 mod cuts;
