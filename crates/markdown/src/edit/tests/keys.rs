@@ -465,6 +465,17 @@ fn a_line_in_an_item_right_after_a_quote_marker_has_the_whole_indent() {
 }
 
 #[test]
+fn text_in_an_empty_block_does_not_join_the_line_below() {
+    types("- |\na", "x", "- x|\n\na");
+    types("> > |\n> a", "x", "> > x|\n>\n> a");
+    types("- |\na\n===", "x", "- x|\n\na\n===");
+    types("- |\n# a", "x", "- x|\n# a");
+    types("- |\n- a", "x", "- x|\n- a");
+    types("# |\na", "x", "# x|\na");
+    types("- |\n\na", "x", "- x|\n\na");
+}
+
+#[test]
 fn a_heading_emptied_in_a_quote_keeps_the_blank_line_below() {
     deletes("> # a|\n>\n> b", "a", "> # |\n>\n> b");
     deletes("> a|\n> ===\n>\n> b", "a", "> |\n>\n> b");

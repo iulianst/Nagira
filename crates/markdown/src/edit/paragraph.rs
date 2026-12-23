@@ -163,6 +163,7 @@ impl<'a> Paragraph<'a> {
             formats,
             before: source(settled.start..gone.start),
             after: source(gone.end..settled.end),
+            above: None,
         };
         let before = self.wanted(0..settled.start);
         let after = self.wanted(settled.end..shown.len());
@@ -179,9 +180,9 @@ impl<'a> Paragraph<'a> {
         self.edited(&self.best(&change, None, "", 0), kept)
     }
 
-    /// Whether all characters shown are in `range`.
+    /// Whether nothing shows without the characters in `range`: spaces alone cannot stay.
     pub fn is_all_in(&self, range: ByteRange) -> bool {
-        self.characters(range).len() == self.reading.shown.len()
+        self.settle(self.characters(range)).len() == self.reading.shown.len()
     }
 
     /// Puts text with line breaks in place of `range`, as it is. At a blank line in it, the marks

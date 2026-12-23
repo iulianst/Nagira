@@ -62,6 +62,18 @@ pub struct Kept {
     pub before: String,
     /// As `before`, for after the text.
     pub after: String,
+    /// Set when the first text of an item was deleted and Markdown has no place left for the text typed
+    /// next: more of the item is right below and is its first block now, or the marker is on the line above.
+    pub above: Option<Above>,
+}
+
+/// Where the first text of an item goes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Above {
+    /// Where the text before it was.
+    pub at: u32,
+    /// What comes after the text, so that it does not join the block.
+    pub end: String,
 }
 
 /// The marks of bold, italic and struck text, such as `**` or `__`.
@@ -124,6 +136,9 @@ impl<'a> Spot<'a> {
 pub fn insert(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option<Edited> {
     let piece = at.piece();
     let has_break = new.contains(['\r', '\n']);
+    if let Some(above) = kept.above.as_ref().filter(|_| range.is_empty()) {
+        return insert_above(above, at.ending, &piece.prefix(at.text), new, kept);
+    }
     if !is_in_words(piece, range) {
         return Some(insert_plain(at, range, new, kept));
     }
@@ -146,17 +161,10 @@ pub fn delete(at: Spot<'_>, range: ByteRange, kept: &Kept) -> Edited {
     if is_in_words(piece, range) && !range.is_empty() {
         let paragraph = Paragraph::new(at);
         let edited = paragraph.delete(range, kept);
-        let above = at.line_above_empty();
-        if above.is_empty() || !paragraph.is_all_in(range) {
-            return edited;
-        }
-        let (start, made) = (at.block_start(), &edited.made);
-        let own = &at.text[start..made.range.start as usize];
-        let new = [&above, own, &made.text].concat();
-        let caret = above.len() + edited.caret as usize - start;
-        return Edited {
-            kept: edited.kept,
-            ..at.changed(start..made.range.end as usize, &new, caret)
+        return if paragraph.is_all_in(range) {
+            emptied(at, edited)
+        } else {
+            edited
         };
     }
     let (start, end) = (range.start as usize, range.end as usize);
@@ -173,6 +181,39 @@ pub fn delete(at: Spot<'_>, range: ByteRange, kept: &Kept) -> Edited {
         return Edited { caret, ..made };
     }
     edited(whole, String::new(), Kept::default())
+}
+
+/// The deletion of all the text of a paragraph or heading, with what its item needs then.
+fn emptied(at: Spot<'_>, edited: Edited) -> Edited {
+    let line = at.line_above_empty();
+    let mut edited = if line.is_empty() {
+        edited
+    } else {
+        let (start, made) = (at.block_start(), &edited.made);
+        let own = &at.text[start..made.range.start as usize];
+        let new = [&line, own, &made.text].concat();
+        let caret = line.len() + edited.caret as usize - start;
+        Edited {
+            kept: edited.kept,
+            ..at.changed(start..made.range.end as usize, &new, caret)
+        }
+    };
+    let is_above = at.is_above_block();
+    if is_above || at.is_below_marker() {
+        let is_heading = matches!(at.piece().kind, PieceKind::Heading(_));
+        let levels = at.piece().levels.len();
+        // The underline kept the text of a heading apart from the block.
+        let end = if is_heading && is_above {
+            at.blank_line(levels)
+        } else {
+            String::new()
+        };
+        edited.kept.above = Some(Above {
+            at: edited.caret,
+            end,
+        });
+    }
+    edited
 }
 
 /// `range` with the prefix of the next line if it ends with a line break: that line comes up to where the
@@ -205,6 +246,9 @@ pub fn insert_on_row(
     let line = line_start(text, at);
     let is_row = is_blank(&text[line..at]);
     let prefix = if is_row { &text[line..at] } else { "" };
+    if let Some(above) = &kept.above {
+        return insert_above(above, ending, prefix, new, kept);
+    }
     let above = &text[..line];
     let above = &above[line_start(above, trim_break(above, line))..];
     let joins_above = !is_row || !(is_blank(above) || ends_in_hard_break(above));
@@ -283,6 +327,31 @@ fn insert_plain(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Edite
     }
 }
 
+/// Writes the first text of an item where the one before it was.
+fn insert_above(
+    above: &Above,
+    ending: LineEnding,
+    prefix: &str,
+    new: &str,
+    kept: &Kept,
+) -> Option<Edited> {
+    if new.trim_matches(' ').is_empty() {
+        return None;
+    }
+    let formats = kept.formats.unwrap_or_default();
+    let new = with_prefix(new, ending, prefix);
+    let written = formats.wrap(&new);
+    let marks = (written.len() - new.len()) / 2;
+    Some(Edited {
+        caret: above.at + (marks + new.len()) as u32,
+        ..edited(
+            ByteRange::new(above.at, above.at),
+            written + &above.end,
+            typed(formats),
+        )
+    })
+}
+
 /// Writes the first text of a heading or item. A space completes a marker that has none.
 fn insert_first(at: Spot<'_>, caret: u32, new: &str, kept: &Kept) -> Option<Edited> {
     let range = ByteRange::new(caret, caret);
@@ -299,7 +368,7 @@ fn insert_first(at: Spot<'_>, caret: u32, new: &str, kept: &Kept) -> Option<Edit
     let marks = (written.len() - new.len()) / 2;
     Some(Edited {
         caret: caret + (marks + new.len()) as u32,
-        ..edited(range, written, typed(formats))
+        ..edited(range, written + &at.line_before_text(), typed(formats))
     })
 }
 

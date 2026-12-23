@@ -176,11 +176,53 @@ fn check(text: &str) -> Result<(), String> {
             for range in letters(text, piece, &split) {
                 press("delete a letter").check(Some(delete(spot, range, &Kept::default())))?;
             }
+            check_retyped(spot, &words)?;
             press("backspace").check(backspace_at_start(spot))?;
             press("delete").check(delete_at_end(spot))?;
         }
     }
     check_rows(text, &split, &words)
+}
+
+/// Deletes the only letter of a block and types another, which has to be where that one was.
+fn check_retyped(at: Spot<'_>, words: &[String]) -> Result<(), String> {
+    let piece = &at.split.pieces[at.piece];
+    let letters = letters(at.text, piece, at.split);
+    let above = at
+        .piece
+        .checked_sub(1)
+        .map(|above| at.split.pieces[above].kind);
+    // A line right below code that is still open is taken for a line of it: known issue 22.
+    let is_below_open = matches!(above, Some(PieceKind::Code(Some(fence))) if !fence.closed);
+    if is_below_open || letters.len() != 1 || words[at.piece].chars().count() != 1 {
+        return Ok(());
+    }
+    let gone = delete(at, letters[0], &Kept::default());
+    let text = gone.made.apply(at.text).ok_or("the range does not fit")?;
+    let split = split(&text);
+    // Without the block, what is around it can be read as something else.
+    let others = |mut words: Vec<String>| {
+        words.retain(|words| !words.is_empty());
+        words
+    };
+    let mut rest = words.to_vec();
+    rest[at.piece].clear();
+    if others(rest) != others(self::words(&text, &split)) {
+        return Ok(());
+    }
+    let typed = match Spot::find(&text, at.ending, &split, gone.caret) {
+        Some(at) => insert(at, ByteRange::new(gone.caret, gone.caret), "é", &gone.kept),
+        None => insert_on_row(&text, at.ending, gone.caret, "é", &gone.kept),
+    };
+    let typed = typed.ok_or("the letter was not written")?;
+    let after = typed.made.apply(&text).ok_or("the range does not fit")?;
+    let mut wanted = words.to_vec();
+    "é".clone_into(&mut wanted[at.piece]);
+    let is = self::words(&after, &nagira_markdown::split(&after));
+    if others(is) != others(wanted) || !after[..typed.caret as usize].ends_with('é') {
+        return Err(format!("typed again: {:?}\n{text:?}\n{after:?}", at.text));
+    }
+    Ok(())
 }
 
 /// Presses the keys on each empty row.

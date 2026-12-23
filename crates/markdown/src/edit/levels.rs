@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use super::enter::heading_start;
 use super::{Edited, Spot, changed, is_blank};
 use crate::indent::Walk;
 use crate::pieces::{Item, Level, Piece, PieceKind, line_end, line_start, split, trim_break};
@@ -143,6 +144,48 @@ impl<'a> Spot<'a> {
             }
             _ => String::new(),
         }
+    }
+
+    /// The blank line that text in an empty item or quote needs below it, where the line right below would
+    /// go on with that text. Empty if it needs none.
+    pub(super) fn line_before_text(self) -> String {
+        let below = self.split.pieces.get(self.piece + 1);
+        let Some(below) = below.filter(|_| self.has_text_below(self.block_end())) else {
+            return String::new();
+        };
+        let is_apart = match below.kind {
+            PieceKind::Code(Some(_)) | PieceKind::Rule | PieceKind::Empty => true,
+            PieceKind::Heading(_) => self.at_piece(self.piece + 1).has_heading_marker(),
+            _ => false,
+        };
+        if self.piece().kind != PieceKind::Empty || below.has_marker() || is_apart {
+            return String::new();
+        }
+        self.blank_line(below.levels.len().min(self.piece().levels.len()))
+    }
+
+    /// Whether an item starts in the piece and would start with the block right below it, if the piece had
+    /// no text. A `#` heading stays without text.
+    pub(super) fn is_above_block(self) -> bool {
+        let levels = 0..self.piece().levels.len();
+        let Some(level) = levels.rev().find(|&level| starts(self.piece(), level)) else {
+            return false;
+        };
+        !self.has_heading_marker()
+            && self.item_pieces(level).end > self.piece + 1
+            && self.has_text_below(self.block_end())
+    }
+
+    /// Whether an item starts in the piece, with its text on the line below its marker.
+    pub(super) fn is_below_marker(self) -> bool {
+        let content = self.piece().content.start as usize;
+        self.piece().has_marker()
+            && !self.has_heading_marker()
+            && self.block_start() < line_start(self.text, content)
+    }
+
+    fn has_heading_marker(self) -> bool {
+        heading_start(self) < self.piece().content.start as usize
     }
 
     /// Whether the piece is code without any line: its fence, or what is after the code, comes next.
