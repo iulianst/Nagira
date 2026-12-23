@@ -152,6 +152,34 @@ pub enum StepKind {
     TaskBox,
     /// Text was dragged to its place.
     Move,
+    /// Text became bold, or stopped being so.
+    Bold,
+    /// The same for italic.
+    Italic,
+    /// The same for struck text.
+    Strikethrough,
+    /// The same for inline code.
+    InlineCode,
+    /// A link was made, changed or taken off.
+    Link,
+    /// Blocks became paragraphs.
+    Paragraph,
+    /// Blocks became headings, or headings of another level.
+    Heading,
+    /// Blocks became items with a bullet, or stopped being so.
+    BulletedList,
+    /// The same for a number.
+    NumberedList,
+    /// The same for a box.
+    TaskList,
+    /// Blocks went into a quote, or out of one.
+    Quote,
+    /// Blocks became code, or code became text.
+    CodeBlock,
+    /// The items of a list got other numbers.
+    Numbering,
+    /// The language of a code block changed.
+    CodeLanguage,
     /// Any other edit, such as one of an assistive tool.
     Other,
 }
