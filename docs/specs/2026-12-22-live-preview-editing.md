@@ -240,17 +240,32 @@ field that stays gets the focus back. `TextEdit::finish_composition` is not used
 input method is not told and can write it a second time.
 
 With a selection across blocks, a composition first deletes the selection and then starts at the caret that is
-left. The block where the selection was last extended stays the writable one and has the focus, so the
+left. The block where the selection was last extended is the writable one and has the focus, so the
 composition reaches it. The selection is deleted when that field starts to compose, and what is left of the
-two end blocks becomes that block. Deleting and committing are one undo step.
+two end blocks becomes that block. Deleting and committing are one undo step. When the composition is cancelled, the
+deletion is a step alone.
 
 ### Selection
 
 - A selection is two byte offsets in the document. Inside one block it is the field's own; when it leaves the
   block, Nagira holds it and paints it in each block it covers.
-- It grows by dragging, Shift with a click or with the movement keys, and Select All.
-- Copy and cut take the source of the range. Typing, paste and delete replace the range. Each is one edit.
-- Dragging past the top or bottom of the page scrolls it.
+- It grows by dragging, Shift with a click or with the movement keys, and Select All. Two clicks select a word and three
+  a block. Page Up and Page Down move the caret too.
+- Tables, images, rules and empty items in it are marked whole. It opens no empty row, so nothing on the page moves.
+- Left goes to its start and Right to its end. Esc ends it and leaves the caret.
+- Copy and cut take the source of the range, as Markdown that reads the same when pasted. A block selected whole comes
+  with its marker, marks are closed at a cut, the quotes and indent around the first block are taken off every line, and
+  code that is cut gets its fences.
+- Typing, paste, Enter and delete replace the range. Each is one edit.
+  - When both ends are in running text (a paragraph, heading, item or quote), what is left of the last block joins the
+    first, which keeps its type. If all the text of the first was selected, the last one keeps its own type.
+  - Code, HTML, tables and source never join other text. What is left of them stays as it was, with its fences.
+  - The blocks after the last one touched keep their type, level and text. Outside the range only this can change:
+    marks that close or open again, a heading's underline, a blank line, a quote mark or an indent.
+- Tab and Shift+Tab move each selected item one level. A nested item goes with the one around it, an item that cannot
+  move stays, and other blocks are left alone.
+- A change of mode keeps the selection.
+- Dragging past the top or bottom of the page scrolls it, outside the window too.
 
 ### Commands
 
@@ -269,7 +284,7 @@ Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a
   groups; the block commands other than the lists and quote sit in one drop-down that names the current type.
   Source Edit has the history group only.
 - **Context menu:** right-click on the page in Edit mode gives the clipboard items, then the history, text and
-  block commands. A click inside a selection keeps it.
+  block commands. Stage 4 brings the clipboard and history items. A click inside a selection keeps it.
 - **Linux** has no native menus, so there the mode menu, the drop-downs and the context menu are drawn in the
   window with `App::on_popup_menu` ([known issue 20](../known-issues.md)).
 - A button or menu item is marked when the caret is in what it makes, and greyed when it cannot apply.
@@ -370,8 +385,8 @@ never between the `\r` and `\n` of a line break. Unknown or broken syntax shows 
 
 ## Stages
 
-Each has its own plan. Stages 1 to 6 end with a working, tested app. Edit mode stays greyed out until stage 4 is
-done, so nobody meets it without undo, input methods or a selection across blocks.
+Each has its own plan. Stages 1 to 6 end with a working, tested app. Edit mode stays greyed out until stage 5 is
+done, so nobody meets it without undo, input methods, a selection across blocks or the formatting commands.
 
 0. **Trial**, throwaway code, for what the earlier trials did not cover:
    - a wrapped paragraph shown with spaces for its line breaks
@@ -389,9 +404,9 @@ done, so nobody meets it without undo, input methods or a selection across block
 3. **Undo and redo** across the document, shared with Source Edit, with their buttons and step list.
    [Done](../plans/2026-12-23-undo-redo.md). The step lists wait for the menus of stage 4 on Linux.
 4. **Selection across blocks** and everything that acts on it, input methods included. Menus on Linux. The check
-   by hand with a real input method on Windows. Then Edit mode can be chosen.
+   by hand with a real input method on Windows. [In progress](../plans/2026-12-23-selection.md).
 5. **Commands:** formatting from the toolbar, the context menu and the shortcuts, the two numbering commands, and the
-   link form.
+   link form. Then Edit mode can be chosen.
 6. **Finishing:** the budgets at 20k lines, the gaps found on the way.
 
 ## Acceptance
