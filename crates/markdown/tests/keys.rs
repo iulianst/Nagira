@@ -110,7 +110,12 @@ impl Press<'_> {
         }
         if self.name == "delete a letter" {
             let (first, last) = (self.spot().block_start(), self.spot().block_end());
-            if !after.starts_with(&text[..first]) || !after.ends_with(&text[last..]) {
+            // Below an item without text, more of it comes without a blank line.
+            let below = &text[last..];
+            let is_same = after.ends_with(below)
+                || is.len() < was.len()
+                    && after.ends_with(below.trim_start_matches(['\r', '\n', ' ']));
+            if !after.starts_with(&text[..first]) || !is_same {
                 return problem("bytes outside the block".into());
             }
         }

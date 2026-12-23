@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 32
+Next number: 33
 
 Entry format:
 
@@ -344,3 +344,14 @@ Entry format:
 - **Reproduce:** in Edit mode, open `> <!-- a\n> `, click below the last block and type `a`. The random test
   `random_keys_and_clicks_keep_the_page_and_the_document_together` finds it about once in some hundred cases.
 - **Suggested fix:** write that text as `row_below` does, which goes out of the quote for such HTML.
+
+## 32. In Edit mode, more of an item becomes code when the text on the line below its marker is deleted
+
+- **Where:** `emptied` in `crates/markdown/src/edit.rs`
+- **Severity:** low
+- **Found:** 2026-12-23
+- **Problem:** an item can have its text on the line below its marker. Without that text the line is blank, and a
+  blank line below a bare marker ends the item. What comes after it in the item is then read as a block of its own,
+  and with four spaces before it as code. Its bytes stay as they are, and typing in the empty item brings it back.
+- **Reproduce:** open the lines `123.`, `     a`, an empty one and `     > b` in Edit mode and delete the `a`.
+- **Suggested fix:** take the line of the text out too, and keep it in `Above` as the blank line below is.

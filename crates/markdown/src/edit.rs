@@ -15,6 +15,8 @@ mod paragraph;
 mod rows;
 mod shown;
 
+use std::ops::Range;
+
 use nagira_core::newline::LineEnding;
 use nagira_core::{ByteRange, Replacement};
 
@@ -265,7 +267,16 @@ pub fn delete(at: Spot<'_>, range: ByteRange, kept: &Kept) -> Edited {
         );
         return Edited { caret, ..made };
     }
-    edited(whole, String::new(), Kept::default())
+    let indent = if whole.is_empty() {
+        String::new()
+    } else {
+        at.indent_in_tab(start)
+    };
+    let caret = range.start + indent.len() as u32;
+    Edited {
+        caret,
+        ..edited(whole, indent, Kept::default())
+    }
 }
 
 /// The deletion of all the text of a paragraph or heading, with what its item needs then.
@@ -287,6 +298,14 @@ fn emptied(at: Spot<'_>, edited: Edited) -> Edited {
             ..at.changed(start..made.range.end as usize, &new, caret)
         }
     };
+    let gap = at.gap_in_item();
+    if !gap.is_empty() {
+        let end = at.text[gap.clone()].to_owned();
+        let mut edited = without_gap(at, edited, gap);
+        let at = edited.caret;
+        edited.kept.above = Some(Above { at, end });
+        return edited;
+    }
     let is_above = at.is_above_block();
     if is_above || at.is_below_marker() {
         let is_heading = matches!(at.piece().kind, PieceKind::Heading(_));
@@ -303,6 +322,20 @@ fn emptied(at: Spot<'_>, edited: Edited) -> Edited {
         });
     }
     edited
+}
+
+/// The edit, which also deletes the blank lines in `gap`, at the end of the piece.
+fn without_gap(at: Spot<'_>, edited: Edited, gap: Range<usize>) -> Edited {
+    let (made, end) = (&edited.made, at.piece().range.end as usize);
+    let start = made.range.start as usize;
+    let mut new = [&made.text, &at.text[made.range.end as usize..end]].concat();
+    let after = new.len() - (end - gap.end);
+    new.replace_range(after - gap.len()..after, "");
+    let caret = edited.caret as usize - start;
+    Edited {
+        kept: edited.kept,
+        ..at.changed(start..end, &new, caret)
+    }
 }
 
 /// `range` in code, HTML or source, without the prefix of its first line, which stays.

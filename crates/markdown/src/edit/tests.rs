@@ -412,3 +412,48 @@ fn an_edit_in_a_file_of_mixed_endings_keeps_the_others() {
     page.put("y");
     assert_eq!(page.shown(), "> **a\r\n> y|\n> c** d\r> e");
 }
+
+#[test]
+fn what_is_below_an_emptied_item_stays_in_it() {
+    let text = "- a\n\n  b\n\n  c\n";
+    let split = split(text);
+    let at = Spot {
+        text,
+        ending: LineEnding::Lf,
+        split: &split,
+        piece: 0,
+    };
+    let edited = delete(at, ByteRange::new(2, 3), &Kept::default());
+    let empty = edited.made.apply(text).expect("a place in the text");
+    assert_eq!((empty.as_str(), edited.caret), ("- \n  b\n\n  c\n", 2));
+    // Typed there, text is the first block of the item again.
+    let split = crate::split(&empty);
+    let at = Spot {
+        text: &empty,
+        split: &split,
+        ..at
+    };
+    let typed = insert(at, ByteRange::new(2, 2), "x", &edited.kept).expect("an edit");
+    let after = typed.made.apply(&empty).expect("a place in the text");
+    assert_eq!(after, text.replacen('a', "x", 1));
+}
+
+#[test]
+fn code_keeps_its_indent_when_a_tab_goes() {
+    for (text, after) in [("-\t\tco\n", "-\t  co\n"), (">\t\tco\n", ">\t  co\n")] {
+        let split = split(text);
+        let at = Spot {
+            text,
+            ending: LineEnding::Lf,
+            split: &split,
+            piece: 0,
+        };
+        assert!(matches!(split.pieces[0].kind, PieceKind::Code(None)));
+        let end = text.find('c').expect("the code") as u32;
+        let range = ByteRange::new(split.pieces[0].content.start, end);
+        let edited = delete(at, range, &Kept::default());
+        let made = edited.made.apply(text).expect("a place in the text");
+        assert_eq!(made, after);
+        assert_eq!(&made[edited.caret as usize..], "co\n");
+    }
+}

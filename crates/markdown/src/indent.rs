@@ -3,7 +3,7 @@
 use crate::pieces::Level;
 
 /// The columns between two tab stops.
-const TAB: usize = 4;
+pub(crate) const TAB: usize = 4;
 
 /// The columns of indent that make a line code, so one more than a marker can have before it.
 pub(crate) const CODE_INDENT: usize = 4;

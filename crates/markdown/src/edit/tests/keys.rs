@@ -217,6 +217,7 @@ fn backspace_joins_blocks() {
     presses(Backspace, "a\n===\n\n|b\nc", "a|b\nc\n===");
     presses(Backspace, "# a #\n\n|b", "# a|b #");
     presses(Backspace, "**a**\n\n**|b**", "**a|b**");
+    presses(Backspace, "`a`\n\n`` |b`c ``", "`a|` `` b`c ``");
     presses(Backspace, "> a\n>\n> |b", "> a|b");
     presses(Backspace, "> a\n\n|b\nc", "> a|b\n> c");
     presses(Backspace, "a\n\n|b\n\nc", "a|b\n\nc");
@@ -264,6 +265,9 @@ fn delete_joins_the_next_block() {
     presses(Delete, "a|\n\n1. b\n2. c", "a|b\n\n2. c");
     presses(Delete, "a|\n\n- b\n  - c", "a|b\n- c");
     presses(Delete, "- a|\n- b\n- c", "- a|b\n- c");
+    presses(Delete, "1. a|\n2. b\n3. c", "1. a|b\n3. c");
+    presses(Delete, "1. a|\n2. b\n   1. c\n3. d", "1. a|b\n1. c\n3. d");
+    presses(Delete, "> 1. a|\n> 2. b\n> 3. c", "> 1. a|b\n> 3. c");
     presses(Delete, "a|\n\n# b #", "a|b");
     presses(Delete, "a|\n\n---\n\nb", "a|\n\nb");
     presses(Delete, "a|\n\n```\nb\n```", "a\n\n```\n|b\n```");
@@ -479,7 +483,7 @@ fn text_in_an_empty_block_does_not_join_the_line_below() {
 fn a_heading_emptied_in_a_quote_keeps_the_blank_line_below() {
     deletes("> # a|\n>\n> b", "a", "> # |\n>\n> b");
     deletes("> a|\n> ===\n>\n> b", "a", "> |\n>\n> b");
-    deletes("- a|\n  ---\n\n  b", "a", "- |\n\n  b");
+    deletes("- a|\n  ---\n\n  b", "a", "- |\n  b");
 }
 
 #[test]

@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use super::enter::heading_start;
 use super::{Edited, Spot, changed, is_blank};
-use crate::indent::Walk;
+use crate::indent::{TAB, Walk};
 use crate::pieces::{Item, Level, Piece, PieceKind, line_end, line_start, split, trim_break};
 
 /// A change of the levels around a piece: `drop` of them, from the one at `at`, go. The line that an
@@ -195,6 +195,22 @@ impl<'a> Spot<'a> {
             && (self.has_text_below(self.block_end()) || is_quoted)
     }
 
+    /// The blank lines between an item without text and more of it: below a bare marker they would end the
+    /// item. Empty if there are none.
+    pub(super) fn gap_in_item(self) -> Range<usize> {
+        let end = self.block_end();
+        let levels = 0..self.piece().levels.len();
+        let level = levels.rev().find(|&level| starts(self.piece(), level));
+        let is_ended = level.is_some_and(|level| {
+            let is_quoted = self.piece().levels[level..].contains(&Level::Quote);
+            !is_quoted && self.item_pieces(level).end > self.piece + 1
+        });
+        if !is_ended || self.has_heading_marker() || self.has_text_below(end) {
+            return end..end;
+        }
+        end..trim_break(self.text, self.piece().range.end as usize).max(end)
+    }
+
     /// Whether the first line of the piece is right below text and would go on with that text, if it was
     /// not in an item at `level`.
     pub(super) fn runs_on_at(self, level: usize) -> bool {
@@ -266,6 +282,24 @@ impl<'a> Spot<'a> {
         let mut walk = Walk::new(own);
         walk.go_to(own.len());
         " ".repeat(prefix.len().saturating_sub(walk.column()))
+    }
+
+    /// The indent that code still needs before byte `at` when what comes after it goes: a tab there is partly
+    /// that indent and partly in the code.
+    pub(super) fn indent_in_tab(self, at: usize) -> String {
+        let piece = self.piece();
+        let start = line_start(self.text, at);
+        let line = &self.text[start..line_end(self.text, start)];
+        let mut walk = Walk::new(line);
+        let is_first = start < piece.content.start as usize;
+        let has_levels = walk.levels(piece.levels.iter().copied(), is_first && piece.has_marker());
+        walk.indent(piece.code_indent());
+        if piece.kind != PieceKind::Code(None) || !has_levels || start + walk.bytes() != at {
+            return String::new();
+        }
+        let mut own = Walk::new(line);
+        own.go_to(at - start);
+        " ".repeat(walk.column() - own.column())
     }
 
     /// The space that a bare `>` before byte `at` lacks. Markdown takes the first space after it for a
@@ -439,12 +473,26 @@ fn relevel_line(line: &str, piece: &Piece, change: &Relevel, is_first: bool) -> 
     }
     let before = walk.taken(line);
     let has_all = walk.levels(gone.iter().copied(), has_marker);
-    let rest = walk.rest(line);
+    let written = if is_first {
+        &change.first
+    } else {
+        &change.rest
+    };
+    let mut column = Walk::new(&before);
+    column.go_to(before.len());
+    let is_shifted = (column.column() + written.len()) % TAB != walk.column() % TAB;
+    // A tab in the indent is as wide as its place on the line says.
+    let rest = if is_shifted {
+        walk.rest_in_spaces(line, walk.column())
+    } else {
+        walk.rest(line)
+    };
     let is_empty = rest.trim_matches([' ', '\t', '\r', '\n']).is_empty();
     if !has_marker && is_empty {
         let is_quote = gone.contains(&Level::Quote) && has_all;
         return if is_quote {
-            before + &rest
+            // A quote that comes in its place goes on through a blank line.
+            before + change.rest.trim_end() + &rest
         } else {
             line.to_owned()
         };

@@ -115,7 +115,7 @@ fn join_lines(at: Spot<'_>) -> Edited {
 }
 
 /// Where the text of the first line of the piece starts, after its levels.
-fn text_start(at: Spot<'_>) -> usize {
+pub(super) fn text_start(at: Spot<'_>) -> usize {
     let start = at.block_start();
     let mut walk = Walk::new(&at.text[start..line_end(at.text, start)]);
     walk.levels(at.piece().levels.iter().copied(), at.piece().has_marker());
@@ -218,15 +218,22 @@ fn join(before: Spot<'_>, after: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> 
     new.push_str(&before.text[piece.content.end as usize..before.block_end()]);
     let from = after.block_end();
     let end = after.split.pieces[pieces.end - 1].range.end as usize;
-    let (rest, _) = after.relevel(from, pieces, from, |piece| {
+    let gone = |piece: &Piece| {
         let at = first.unwrap_or(piece.levels.len());
-        let gone = (at..next.levels.len().min(piece.levels.len()))
-            .take_while(|&level| !starts(piece, level));
-        Relevel {
-            at,
-            drop: gone.count(),
-            ..Relevel::default()
-        }
+        let levels = at..next.levels.len().min(piece.levels.len());
+        levels.take_while(|&level| !starts(piece, level)).count()
+    };
+    let below = after.split.pieces.get(after.piece + 1);
+    // The next item of the list that the text is in needs no blank line, whatever its number is.
+    let is_next_item = below.is_some_and(|below| {
+        let level = (0..below.levels.len()).find(|&level| starts(below, level));
+        let level = level.map(|level| level - gone(below).min(level));
+        level.is_some_and(|level| matches!(piece.levels.get(level), Some(Level::Item(_))))
+    });
+    let (rest, _) = after.relevel(from, pieces, from, |piece| Relevel {
+        at: first.unwrap_or(piece.levels.len()),
+        drop: gone(piece),
+        ..Relevel::default()
     });
     let shared = piece.levels.iter().zip(&next.levels);
     let shared = shared
@@ -240,7 +247,7 @@ fn join(before: Spot<'_>, after: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> 
     };
     let mut walk = Walk::new(below);
     walk.levels(piece.levels[..shared].iter().copied(), false);
-    if runs_on(&walk.rest(below)) {
+    if !is_next_item && runs_on(&walk.rest(below)) {
         new.push_str(&before.blank_line(shared));
     }
     new.push_str(&rest);
@@ -249,7 +256,7 @@ fn join(before: Spot<'_>, after: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> 
 
 /// The lines of the piece up to the end of its text, with `text` after that. Also gives where the two
 /// meet, or where the caret was in the spaces of `gap`.
-fn joined(at: Spot<'_>, text: &str, gap: Option<&Gap>) -> (String, usize) {
+pub(super) fn joined(at: Spot<'_>, text: &str, gap: Option<&Gap>) -> (String, usize) {
     let piece = at.piece();
     let start = piece.range.start;
     let own = &at.text[start as usize..piece.content.end as usize];
@@ -272,6 +279,14 @@ fn joined(at: Spot<'_>, text: &str, gap: Option<&Gap>) -> (String, usize) {
     let edited = paragraph.delete(space, &Kept::default());
     let mut joined = edited.made.apply(&source).unwrap_or(source);
     let caret = edited.caret as usize;
+    let before_text = joined.strip_suffix(text).map(str::len);
+    if let Some(at) = before_text
+        && joined[..at].ends_with('`')
+        && text.starts_with('`')
+    {
+        // Two pieces of code with other marks: right beside each other, neither would be code.
+        joined.insert(at, ' ');
+    }
     let Some(Gap { before, after, .. }) = gap.filter(|_| !is_marker_alone(own)) else {
         return (joined, caret);
     };
@@ -306,7 +321,7 @@ fn is_marker_alone(text: &str) -> bool {
 }
 
 /// The text of `after` as it is written in `before`. A heading is one line, unless it is underlined.
-fn lines_of(before: Spot<'_>, after: Spot<'_>) -> String {
+pub(super) fn lines_of(before: Spot<'_>, after: Spot<'_>) -> String {
     let piece = after.piece();
     let is_line = matches!(before.piece().kind, PieceKind::Heading(_))
         && heading_start(before) < before.piece().content.start as usize;
