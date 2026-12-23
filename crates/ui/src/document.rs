@@ -1,10 +1,14 @@
 //! The shown document as the editor holds it: its text, what the file holds as last saved, and the
 //! file's BOM and line-ending style, so a save writes the bytes back exactly.
 
+use nagira_core::history::{Change, StepKind};
 use nagira_core::newline::{self, LineEnding};
 use nagira_core::{ByteRange, Replacement};
 use rune::TextEdit;
 use rune::edit::LastEdit;
+use undo::{Past, Stop};
+
+pub(crate) mod undo;
 
 /// What a save writes, and what it expects the file to hold.
 #[derive(Debug)]
@@ -39,6 +43,8 @@ pub struct Document {
     saves: u64,
     /// The style of the file's line breaks: a new break takes it.
     ending: LineEnding,
+    /// The steps that led to the text.
+    past: Past,
 }
 
 impl Document {
@@ -47,6 +53,7 @@ impl Document {
         let mut edit = TextEdit::new(text);
         edit.set_caret(0);
         Self {
+            past: Past::new(text, edit.content_revision()),
             edit,
             saved: text.to_owned(),
             has_bom,
@@ -68,7 +75,7 @@ impl Document {
         {
             caret -= 1;
         }
-        self.edit.set_caret(caret);
+        self.set_caret(caret);
     }
 
     /// Whether any of the document's line breaks is CRLF.
@@ -129,6 +136,7 @@ impl Document {
     /// What to write now. The document is saving until [`Document::saved`] or
     /// [`Document::not_saved`].
     pub fn start_save(&mut self) -> Write {
+        self.end_run();
         self.saving = Some(self.edit.text.clone());
         self.saves += 1;
         Write {
@@ -151,8 +159,8 @@ impl Document {
         self.saving = None;
     }
 
-    /// Writes the line breaks of the text just inserted in the document's style, within the same
-    /// undo step. Only that text changes.
+    /// Writes the line breaks of the text just inserted in the document's style. Only that text
+    /// changes.
     pub fn restyle_inserted(&mut self) {
         if let Some(last) = self.latest_edit() {
             self.restyle(inserted_range(last), "");
@@ -165,17 +173,15 @@ impl Document {
         let Some(last) = self.latest_edit() else {
             return;
         };
-        let after_len = self.edit.text.len();
-        self.edit.undo();
         let (at, removed) = (last.at as usize, last.removed as usize);
-        // A step that holds more than this edit does not tell what was replaced.
-        let one_edit = self.edit.text.len() + last.inserted as usize == after_len + removed;
+        let earlier = self.earlier();
+        // Text that more than this edit changed does not tell what was replaced.
+        let one_edit = earlier.len() + last.inserted as usize == self.edit.text.len() + removed;
         let replaced = one_edit
-            .then(|| self.edit.text.get(at..at + removed))
+            .then(|| earlier.get(at..at + removed))
             .flatten()
             .unwrap_or_default()
             .to_owned();
-        self.edit.redo();
         self.restyle(inserted_range(last), &replaced);
     }
 
@@ -205,58 +211,63 @@ impl Document {
     }
 
     /// Puts right the line breaks of a drop Rune has just made, which leaves the dropped text
-    /// selected and without its `\r`s. Text moved or copied within the document gets its own
-    /// bytes back, even in a file of mixed endings; text from elsewhere takes the document's
-    /// style. The drop stays one undo step.
+    /// selected and without its `\r`s, and records it. Text moved or copied within the document gets
+    /// its own bytes back, even in a file of mixed endings; text from elsewhere takes the document's
+    /// style.
     pub fn repair_drop(&mut self) {
         let (start, end) = self.edit.range();
         if start == end {
+            self.record(StepKind::Other);
             return;
         }
         let dropped = self.edit.text[start..end].to_owned();
         let after_len = self.edit.text.len();
         // Undoing shows the text before the drop, with the dragged text selected.
         self.edit.undo();
-        let before = self.edit.text.clone();
         let source = self.edit.range();
+        let before = Stop {
+            selection: (self.edit.anchor, self.edit.focus),
+        };
         let original = self.edit.text[source.0..source.1].to_owned();
         let within = original.replace("\r\n", "\n") == dropped;
         let moved = within && self.edit.text.len() == after_len + original.len() - dropped.len();
         let restored = if within {
-            original
+            original.clone()
         } else {
             newline::normalize(&dropped, self.ending)
         };
         // The text around the drop can still join one of its line breaks.
-        let mut whole = before.clone();
+        let mut whole = self.edit.text.clone();
+        let mut changes = Vec::new();
         if moved {
             whole.replace_range(source.0..source.1, "");
+            changes.push(Change {
+                at: source.0,
+                old: original,
+                new: String::new(),
+            });
         }
         whole.insert_str(start, &restored);
         let inserted = ByteRange::new(start as u32, (start + restored.len()) as u32);
-        let restored = newline::restyle(&whole, inserted, &restored, self.ending);
-        if restored == dropped {
-            self.edit.redo();
+        let new = newline::restyle(&whole, inserted, &restored, self.ending);
+        whole.replace_range(start..start + restored.len(), &new);
+        self.edit.amend_text(whole);
+        self.edit.set_selection(start, start + new.len());
+        changes.push(Change {
+            at: start,
+            old: String::new(),
+            new,
+        });
+        let kind = if moved {
+            StepKind::Move
         } else {
-            self.edit.undo_group(|edit| {
-                if moved {
-                    edit.set_selection(source.0, source.1);
-                    edit.insert("");
-                }
-                edit.set_caret(start);
-                edit.insert(&restored);
-            });
-            // The text was moved to where it was. Redo would still bring back Rune's own drop.
-            if self.edit.text == before {
-                self.edit.redo();
-                self.edit.amend_text(before);
-            }
-        }
-        self.edit.set_selection(start, start + restored.len());
+            StepKind::Paste
+        };
+        self.record_changes(kind, changes, before);
     }
 
-    /// Makes one replacement, kept [apart](Replacement::apart), as one undo step. Returns it as it was
-    /// made. Nothing else is changed in the text.
+    /// Makes one replacement, kept [apart](Replacement::apart). Returns it as it was made. Nothing else is
+    /// changed in the text. The caller records it.
     pub fn replace(&mut self, replacement: Replacement) -> Option<Replacement> {
         self.replace_at(replacement, 0).map(|(made, _)| made)
     }
@@ -286,13 +297,33 @@ impl Document {
     /// Inserts a line break at the caret, in the document's line-ending style, replacing the
     /// selection.
     pub fn insert_line_break(&mut self) {
-        self.insert_text("\n");
+        self.insert("\n");
+        self.record(StepKind::LineBreak);
+    }
+
+    /// Inserts a line break after the caret, replacing the selection.
+    pub fn open_line(&mut self) {
+        let (start, _) = self.edit.range();
+        self.insert("\n");
+        self.edit.set_caret(start);
+        self.record(StepKind::LineBreak);
     }
 
     /// Inserts pasted text at the caret, replacing the selection, with its line breaks in the
     /// document's style.
-    pub fn insert_text(&mut self, text: &str) {
-        // Right from the start, so that undo and redo know the caret's place after a line break.
+    pub fn paste(&mut self, text: &str) {
+        self.insert(text);
+        self.record(StepKind::Paste);
+    }
+
+    /// Types a tab at the caret, replacing the selection.
+    pub fn insert_tab(&mut self) {
+        self.edit.insert("\t");
+        self.record(StepKind::Typing);
+    }
+
+    fn insert(&mut self, text: &str) {
+        // Right from the start: Rune can leave the caret inside a line break put right later.
         let (start, end) = self.edit.range();
         let whole = [&self.edit.text[..start], text, &self.edit.text[end..]].concat();
         let inserted = ByteRange::new(start as u32, (start + text.len()) as u32);

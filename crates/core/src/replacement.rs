@@ -4,7 +4,7 @@ use crate::ByteRange;
 use crate::newline::push_break_safe;
 
 /// A byte range of a text, and what takes its place. Every edit of the formatted page is one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Replacement {
     /// The bytes that go.
     pub range: ByteRange,

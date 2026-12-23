@@ -110,7 +110,7 @@ impl State {
     pub(crate) fn reload_shown(&mut self, loaded: Loaded) {
         let mut earlier = self.doc.take();
         if let (Some(page), Some(earlier)) = (&self.page, &mut earlier) {
-            earlier.edit.set_caret(page.caret() as usize);
+            earlier.set_caret(page.caret() as usize);
         }
         self.show_loaded(loaded);
         if let (Some(doc), Some(earlier)) = (self.doc.as_mut(), earlier) {

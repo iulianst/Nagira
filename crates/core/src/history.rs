@@ -290,6 +290,12 @@ impl<P: Clone> History<P> {
         *self = Self::default();
     }
 
+    /// How many bytes of text the steps hold.
+    #[must_use]
+    pub const fn bytes(&self) -> usize {
+        self.bytes
+    }
+
     /// The kinds of the steps that can be undone, the last one first.
     pub fn undo_kinds(&self) -> impl Iterator<Item = StepKind> {
         self.undo.iter().rev().map(|step| step.kind)

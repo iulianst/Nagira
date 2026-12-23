@@ -26,6 +26,7 @@ mod picker;
 mod preferences;
 mod source;
 mod style;
+mod undo;
 mod view;
 mod watch;
 mod zoom;
@@ -330,8 +331,12 @@ fn set_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
 /// Goes to a mode. Read gets the edits of the others: its page is built again from the text. The caret
 /// goes with the document from one kind of editing to the other.
 fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
-    if let (Some(page), Some(doc)) = (s.page.take(), &mut s.doc) {
-        doc.edit.set_caret(page.caret() as usize);
+    let page = s.page.take();
+    if let Some(doc) = &mut s.doc {
+        if let Some(page) = page {
+            doc.set_caret(page.caret() as usize);
+        }
+        doc.end_run();
     }
     if mode == Mode::Read
         && let Some(doc) = &s.doc
@@ -362,6 +367,9 @@ pub fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if edits::is_save_key(ev, tx) {
         edits::save(s, tx);
+        return true;
+    }
+    if !undo::has_focus(s, tx) && undo::take_key(s, ev, tx) {
         return true;
     }
     match mode::from_key(ev, tx) {

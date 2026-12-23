@@ -346,8 +346,8 @@ mod tests {
         };
         let mut doc = Document::from_text("text", false);
         if dirty {
-            doc.edit.set_caret(4);
-            doc.insert_text("!");
+            doc.set_caret(4);
+            doc.paste("!");
         }
         s.doc = Some(doc);
         s

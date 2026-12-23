@@ -2,13 +2,14 @@
 //! Enter and paste write line breaks in the document's own style, and the edits Rune would write
 //! as bare line feeds are turned off.
 
+use nagira_core::history::StepKind;
 use rune::tok;
 use rune::{
     ClipboardContent, El, InputCause, Key, KeyEvent, KeyPlatform, Tx, edit_access_opt, text_input,
 };
 
 use crate::document::Document;
-use crate::{State, code_font, selection_fill};
+use crate::{State, code_font, selection_fill, undo};
 
 /// The key of the editor, which takes the keyboard focus when Source Edit is chosen.
 pub const EDITOR_KEY: &str = "source";
@@ -25,14 +26,19 @@ pub fn editor(doc: &Document, t: &tok::Theme, scale: f32) -> El {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.doc.as_mut().map(|doc| &mut doc.edit)
         }))
-        .on_input_key(enter_key)
+        .on_input_key(|s: &mut State, ev, tx| undo::take_key(s, ev, tx) || enter_key(s, ev))
         .on_input_paste(paste)
-        .on_input_change(repair_breaks)
+        .on_input_change(take_edit)
+        .on_input_selection(|s: &mut State, _: &mut Tx| {
+            if let Some(doc) = &mut s.doc {
+                doc.see_selection();
+            }
+        })
 }
 
 /// Enter inserts a line break in the document's style. Ctrl+Enter is left to the field, and an
 /// input method's composition keeps Enter for itself.
-fn enter_key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
+fn enter_key(s: &mut State, ev: &KeyEvent) -> bool {
     let Some(doc) = s.doc.as_mut() else {
         return false;
     };
@@ -43,23 +49,40 @@ fn enter_key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
     true
 }
 
-/// Puts the line breaks of an edit Rune made by itself into the document's style. Rune drops the
+/// Records an edit Rune made by itself, with its line breaks in the document's style. Rune drops the
 /// `\r` of every break in dropped text, and writes a bare line feed for one typed by an input method
 /// or by a key binding of the system's. Text an assistive tool sets loses the `\r`s of the whole
 /// document.
-fn repair_breaks(s: &mut State, tx: &mut Tx) {
+fn take_edit(s: &mut State, tx: &mut Tx) {
     let Some(doc) = s.doc.as_mut() else {
         return;
     };
-    match tx.input_cause() {
-        Some(InputCause::Drop) => doc.repair_drop(),
+    let cause = tx.input_cause();
+    match cause {
+        Some(InputCause::Drop) => {
+            doc.repair_drop();
+            return;
+        }
         Some(
             InputCause::Typed | InputCause::LineBreak | InputCause::ImeCommit | InputCause::Paste,
         ) => doc.restyle_inserted(),
-        // Undo, redo and deletion bring back or keep the file's own bytes.
+        // Deletion keeps the file's own bytes. Rune's own history is empty.
         Some(InputCause::Undo | InputCause::Redo | InputCause::Delete | InputCause::Cut) => {}
         // Text set by an assistive tool, a spelling suggestion, and anything Rune adds later.
         _ => doc.restyle_replaced(),
+    }
+    doc.record(step_of(cause));
+}
+
+/// The step that an edit Rune made by itself is.
+pub(crate) const fn step_of(cause: Option<InputCause>) -> StepKind {
+    match cause {
+        Some(InputCause::Typed | InputCause::ImeCommit) => StepKind::Typing,
+        Some(InputCause::LineBreak) => StepKind::LineBreak,
+        Some(InputCause::Delete) => StepKind::Deletion,
+        Some(InputCause::Cut) => StepKind::Cut,
+        Some(InputCause::Paste) => StepKind::Paste,
+        _ => StepKind::Other,
     }
 }
 
@@ -77,15 +100,13 @@ pub fn editor_key(s: &mut State, ev: &KeyEvent, tx: &Tx) -> bool {
         return false;
     }
     if ev.key == Key::Tab && ev.mods == rune::Mods::default() {
-        doc.edit.insert("\t");
+        doc.insert_tab();
         return true;
     }
     match control_binding(ev, tx.key_platform()) {
         // Ctrl+O opens a line: the break goes after the caret.
         Some('o') => {
-            let (start, _) = doc.edit.range();
-            doc.insert_line_break();
-            doc.edit.set_caret(start);
+            doc.open_line();
             true
         }
         // Ctrl+Y puts back killed text, which Rune strips of its `\r`, so a file with CRLF goes
@@ -111,7 +132,7 @@ fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bool {
     if !content.has_plain() {
         return false;
     }
-    doc.insert_text(content.text());
+    doc.paste(content.text());
     true
 }
 

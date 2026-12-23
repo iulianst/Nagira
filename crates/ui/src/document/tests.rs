@@ -15,7 +15,7 @@ fn scratch(name: &str, bytes: &[u8]) -> PathBuf {
 
 fn with_caret(text: &str, caret: usize) -> Document {
     let mut doc = Document::from_text(text, false);
-    doc.edit.set_caret(caret);
+    doc.set_caret(caret);
     doc
 }
 
@@ -36,7 +36,7 @@ fn a_line_break_in_an_lf_document_is_lf() {
 #[test]
 fn pasted_line_breaks_take_the_document_style_and_the_rest_is_kept() {
     let mut doc = with_caret("a\r\nb", 1);
-    doc.insert_text("x\ny\r\nz");
+    doc.paste("x\ny\r\nz");
     assert_eq!(doc.text(), "ax\r\ny\r\nz\r\nb");
 }
 
@@ -54,9 +54,9 @@ fn moved_lines_keep_their_own_endings_and_undo_in_one_step() {
     let text = "a\r\nb\nc\r\n";
     let mut doc = dragged(text, (0, 5), text.len(), false);
     assert_eq!(doc.text(), "c\r\na\r\nb\n");
-    doc.edit.undo();
+    doc.undo();
     assert_eq!(doc.text(), text);
-    doc.edit.redo();
+    doc.redo();
     assert_eq!(doc.text(), "c\r\na\r\nb\n");
 }
 
@@ -81,7 +81,7 @@ fn a_kept_caret_does_not_land_inside_a_crlf() {
 fn a_paste_replaces_the_selection() {
     let mut doc = Document::from_text("hello world", false);
     doc.edit.set_selection(6, 11);
-    doc.insert_text("there");
+    doc.paste("there");
     assert_eq!(doc.text(), "hello there");
 }
 
@@ -89,9 +89,9 @@ fn a_paste_replaces_the_selection() {
 fn undo_gives_back_the_original_bytes() {
     let mut doc = with_caret("a\r\nb\r\n", 1);
     doc.insert_line_break();
-    doc.insert_text("x\ny");
-    doc.edit.undo();
-    doc.edit.undo();
+    doc.paste("x\ny");
+    doc.undo();
+    doc.undo();
     assert_eq!(doc.text(), "a\r\nb\r\n");
     assert!(!doc.is_dirty());
 }
@@ -107,8 +107,8 @@ fn save_to(doc: &mut Document, path: &Path) {
 fn a_document_is_dirty_until_its_text_is_saved() {
     let path = scratch("dirty", b"a");
     let mut doc = Document::from_text("a", false);
-    doc.edit.set_caret(1);
-    doc.insert_text("b");
+    doc.set_caret(1);
+    doc.paste("b");
     assert!(doc.is_dirty());
     save_to(&mut doc, &path);
     assert!(!doc.is_dirty());
@@ -134,11 +134,11 @@ fn edits_undone_before_a_save_save_the_original_bytes() {
     let path = scratch("undone", bytes);
     let source = Source::load(&path).expect("loads");
     let mut doc = Document::from_text(source.text(), source.has_bom());
-    doc.edit.set_caret(3);
+    doc.set_caret(3);
     doc.insert_line_break();
-    doc.insert_text("again");
-    doc.edit.undo();
-    doc.edit.undo();
+    doc.paste("again");
+    doc.undo();
+    doc.undo();
     save_to(&mut doc, &path);
     assert_eq!(fs::read(&path).expect("reads"), bytes);
 }
@@ -214,7 +214,7 @@ mod properties {
                 let before = doc.text().to_owned();
                 let (a, b) = (offset(&before, from), offset(&before, to));
                 let (start, end) = (a.min(b), a.max(b));
-                doc.edit.break_history_group();
+                doc.end_run();
                 doc.edit.set_selection(start, end);
                 match edit {
                     Edit::Save => {
@@ -229,10 +229,11 @@ mod properties {
                         doc.edit.insert(&text);
                         if doc.edit.content_revision() != revision {
                             doc.restyle_replaced();
+                            doc.record(StepKind::Other);
                         }
                     }
                     Edit::LineBreak => doc.insert_line_break(),
-                    Edit::Paste(pasted) => doc.insert_text(&pasted),
+                    Edit::Paste(pasted) => doc.paste(&pasted),
                     Edit::Drag { to, copy } => {
                         let dst = offset(&before, to);
                         doc.edit.drag_selection_to(dst, copy);
@@ -272,11 +273,11 @@ mod properties {
             }
             let edited = doc.text().to_owned();
             for _ in 0..history.len() * 2 {
-                doc.edit.undo();
+                doc.undo();
             }
             prop_assert_eq!(doc.text(), original);
             for _ in 0..history.len() * 2 {
-                doc.edit.redo();
+                doc.redo();
                 let (caret, _) = doc.edit.range();
                 prop_assert!(joined || caret == offset_at(doc.text(), caret), "inside a CRLF");
             }
@@ -327,7 +328,7 @@ fn a_replacement_marks_the_document_unsaved() {
 }
 
 #[test]
-fn a_replacement_is_one_undo_step_in_source_edit() {
+fn a_replacement_is_one_undo_step() {
     let mut doc = Document::from_text("one\r\ntwo", false);
     for (start, end, text) in [(3, 5, "\r\n\r\n"), (0, 1, "O")] {
         let range = ByteRange::new(start, end);
@@ -335,10 +336,11 @@ fn a_replacement_is_one_undo_step_in_source_edit() {
             range,
             text: text.to_owned(),
         });
+        doc.record(StepKind::Other);
     }
     assert_eq!(doc.text(), "One\r\n\r\ntwo");
-    doc.edit.undo();
+    doc.undo();
     assert_eq!(doc.text(), "one\r\n\r\ntwo");
-    doc.edit.undo();
+    doc.undo();
     assert_eq!(doc.text(), "one\r\ntwo");
 }

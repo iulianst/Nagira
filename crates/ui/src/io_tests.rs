@@ -39,8 +39,8 @@ fn run_jobs(rt: &mut Runtime<State>) {
 fn append(rt: &mut Runtime<State>, text: &str) {
     rt.update(|s, _| {
         let doc = s.doc.as_mut().expect("a document");
-        doc.edit.set_caret(doc.text().len());
-        doc.insert_text(text);
+        doc.set_caret(doc.text().len());
+        doc.paste(text);
     });
 }
 
@@ -202,7 +202,7 @@ fn undoing_during_a_save_leaves_edits_to_ask_about() {
     let mut rt = held(&a);
     append(&mut rt, "1");
     save(&mut rt);
-    rt.update(|s, _| s.doc.as_mut().expect("a document").edit.undo());
+    rt.update(|s, _| s.doc.as_mut().expect("a document").undo());
     assert_eq!(text_of(&rt), "a");
     assert_eq!(ask_to_quit(&mut rt), QuitResponse::Defer);
     assert_eq!(rt.state.dialog, Some(unsaved(Next::Quit)));

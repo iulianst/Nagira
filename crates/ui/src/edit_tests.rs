@@ -6,6 +6,8 @@ use super::*;
 use crate::changes::*;
 use crate::dialog::Next;
 use crate::dialog::{Answer, Prompt};
+use crate::document::undo::Way;
+use nagira_core::history::StepKind;
 use nagira_core::open_files;
 use nagira_i18n::Message;
 use std::fs;
@@ -62,7 +64,7 @@ fn editing(path: &Path, caret: Option<usize>) -> Runtime<State> {
     press(&mut rt, primary_shift('2'));
     settle(&mut rt);
     if let Some(caret) = caret {
-        doc_mut(&mut rt).edit.set_caret(caret);
+        doc_mut(&mut rt).set_caret(caret);
     }
     rt
 }
@@ -205,7 +207,7 @@ fn ctrl_z_undoes_an_edit_back_to_the_saved_text() {
     let mut rt = editing(&file, Some(3));
     rt.key(typed("x"));
     rt.frame(0.0);
-    rt.key(primary('z'));
+    hit(&mut rt, primary('z'));
     rt.frame(0.0);
     assert_eq!(text_of(&rt), "one\r\n");
     assert!(!doc(&rt).is_dirty());
@@ -379,7 +381,7 @@ fn dragging_a_selection_moves_it_with_its_crlf_line_breaks() {
     rt.pointer_up(x + 12.0, y + h * 0.925);
     settle(&mut rt);
     assert_eq!(text_of(&rt), "third\r\nfirst\r\nsecond\r\n");
-    rt.update(|s, _| s.doc.as_mut().expect("a document").edit.undo());
+    rt.update(|s, _| s.doc.as_mut().expect("a document").undo());
     assert_eq!(text_of(&rt), text);
 }
 
@@ -392,7 +394,7 @@ fn text_dropped_from_elsewhere_takes_the_documents_line_breaks() {
     rt.drop_text("new\nline\r\n", Some((x + 1.0, y + h / 8.0)));
     settle(&mut rt);
     assert_eq!(text_of(&rt), format!("new\r\nline\r\n{text}"));
-    rt.update(|s, _| s.doc.as_mut().expect("a document").edit.undo());
+    rt.update(|s, _| s.doc.as_mut().expect("a document").undo());
     assert_eq!(text_of(&rt), text);
 }
 
@@ -413,7 +415,7 @@ fn source_edit_opens_at_the_top_and_a_reload_keeps_the_caret() {
     let path = scratch_file("caret", b"one\ntwo\n");
     let mut rt = editing(&path, None);
     assert_eq!(doc(&rt).edit.range(), (0, 0));
-    doc_mut(&mut rt).edit.set_caret(5);
+    doc_mut(&mut rt).set_caret(5);
     fs::write(&path, "one\ntwo\nthree\n").expect("write");
     rt.state
         .changes
@@ -444,7 +446,7 @@ fn discard_keeps_the_edits_when_the_next_file_cannot_be_opened() {
     let bad = path.with_file_name("bad.md");
     fs::write(&bad, [0xFF, 0xFE]).expect("write");
     let mut rt = editing(&path, Some(4));
-    rt.update(|s, _| s.doc.as_mut().expect("a document").insert_text("!"));
+    rt.update(|s, _| s.doc.as_mut().expect("a document").paste("!"));
     rt.update(move |s, tx| {
         edits::leave_or_run(s, tx, Next::Open(bad.clone()));
         edits::answer(s, tx, Answer::Discard);
@@ -457,7 +459,7 @@ fn discard_keeps_the_edits_when_the_next_file_cannot_be_opened() {
 fn a_pending_leave_survives_the_file_changing_before_the_save() {
     let path = scratch_file("pending", b"mine");
     let mut rt = editing(&path, Some(4));
-    rt.update(|s, _| s.doc.as_mut().expect("a document").insert_text("!"));
+    rt.update(|s, _| s.doc.as_mut().expect("a document").paste("!"));
     fs::write(&path, "theirs").expect("write");
     let next = Next::Close(rt.state.files[0].file.path.clone());
     rt.update(move |s, tx| {
@@ -477,7 +479,7 @@ fn a_pending_leave_survives_the_file_changing_before_the_save() {
 fn undoing_every_edit_does_not_hide_that_the_file_changed() {
     let path = scratch_file("stale", b"mine");
     let mut rt = editing(&path, Some(4));
-    rt.update(|s, _| s.doc.as_mut().expect("a document").insert_text("!"));
+    rt.update(|s, _| s.doc.as_mut().expect("a document").paste("!"));
     fs::write(&path, "theirs").expect("write");
     rt.state
         .changes
@@ -487,7 +489,7 @@ fn undoing_every_edit_does_not_hide_that_the_file_changed() {
     poll_changes(&mut rt);
     rt.update(|s, tx| {
         edits::answer(s, tx, Answer::Cancel);
-        s.doc.as_mut().expect("a document").edit.undo();
+        s.doc.as_mut().expect("a document").undo();
     });
     assert!(doc(&rt).is_dirty());
     rt.update(|s, tx| {
@@ -500,7 +502,7 @@ fn undoing_every_edit_does_not_hide_that_the_file_changed() {
 fn a_failed_save_is_shown_and_keeps_the_prompt_behind_it() {
     let path = scratch_file("save-fails", b"mine");
     let mut rt = editing(&path, Some(4));
-    rt.update(|s, _| s.doc.as_mut().expect("a document").insert_text("!"));
+    rt.update(|s, _| s.doc.as_mut().expect("a document").paste("!"));
     let mut permissions = fs::metadata(&path).expect("metadata").permissions();
     permissions.set_readonly(true);
     fs::set_permissions(&path, permissions).expect("protect");
@@ -597,10 +599,148 @@ fn undo_after_a_save_gives_back_the_files_own_line_ending() {
     delete(&mut rt, (3, 5));
     save(&mut rt);
     assert_eq!(fs::read(&path).expect("reads"), b"a\r\nc\r\n");
-    rt.key(primary('z'));
+    hit(&mut rt, primary('z'));
     rt.frame(0.0);
     save(&mut rt);
     assert_eq!(fs::read(&path).expect("reads"), original);
+}
+
+fn key_of(key: Key) -> KeyEvent {
+    let mods = Mods::default();
+    KeyEvent { key, mods }
+}
+
+/// Presses a key in the editor, which handles it in the next frame.
+fn hit(rt: &mut Runtime<State>, ev: KeyEvent) {
+    rt.key(ev);
+    rt.frame(0.0);
+}
+
+fn steps(rt: &Runtime<State>) -> Vec<StepKind> {
+    doc(rt).steps(Way::Undo)
+}
+
+#[test]
+fn each_edit_in_source_edit_is_one_step() {
+    use StepKind::{Deletion, LineBreak, Other, Paste, Typing};
+    let original = "one\r\ntwo\nthree\r";
+    let path = scratch_file("steps", original.as_bytes());
+    let mut rt = editing(&path, Some(3));
+    let mut expected = Vec::new();
+    let mut texts = vec![original.to_owned()];
+    let mut done = |rt: &mut Runtime<State>, kind| {
+        rt.frame(0.0);
+        expected.insert(0, kind);
+        assert_eq!(steps(rt), expected);
+        texts.push(text_of(rt));
+    };
+    hit(&mut rt, typed("x"));
+    hit(&mut rt, typed("y"));
+    done(&mut rt, Typing);
+    hit(&mut rt, enter());
+    done(&mut rt, LineBreak);
+    rt.paste("p\nq");
+    done(&mut rt, Paste);
+    press(&mut rt, key_of(Key::Tab));
+    done(&mut rt, Typing);
+    hit(&mut rt, key_of(Key::Backspace));
+    hit(&mut rt, key_of(Key::Backspace));
+    done(&mut rt, Deletion);
+    hit(&mut rt, key_of(Key::Left));
+    hit(&mut rt, key_of(Key::Right));
+    hit(&mut rt, key_of(Key::Delete));
+    done(&mut rt, Deletion);
+    rt.ime(Ime::Commit("日本".into()));
+    done(&mut rt, Typing);
+    assist(&mut rt, Action::ReplaceSelectedText, "z\nz");
+    done(&mut rt, Other);
+    for text in texts.iter().rev().skip(1) {
+        hit(&mut rt, primary('z'));
+        assert_eq!(&text_of(&rt), text);
+    }
+    for (index, text) in texts.iter().enumerate().skip(1) {
+        hit(
+            &mut rt,
+            if index % 2 == 0 {
+                primary('y')
+            } else {
+                primary_shift('z')
+            },
+        );
+        assert_eq!(&text_of(&rt), text);
+    }
+}
+
+#[test]
+fn a_caret_moved_with_the_keys_or_the_mouse_starts_a_new_step() {
+    let path = scratch_file("steps-caret", b"one two");
+    let mut rt = editing(&path, Some(7));
+    hit(&mut rt, typed("x"));
+    hit(&mut rt, key_of(Key::Left));
+    hit(&mut rt, typed("y"));
+    assert_eq!(steps(&rt).len(), 2);
+    let [x, y, ..] = editor_rect(&rt);
+    rt.pointer_down(x + 1.0, y + 5.0);
+    rt.pointer_up(x + 1.0, y + 5.0);
+    rt.frame(0.0);
+    hit(&mut rt, typed("z"));
+    assert_eq!(text_of(&rt), "zone twoyx");
+    assert_eq!(steps(&rt).len(), 3);
+    hit(&mut rt, primary('z'));
+    assert_eq!(doc(&rt).edit.range(), (0, 0));
+    hit(&mut rt, primary('z'));
+    assert_eq!(doc(&rt).edit.range(), (7, 7));
+}
+
+#[test]
+fn an_undo_shows_where_the_text_changed() {
+    let text = "line\r\n".repeat(400);
+    let path = scratch_file("undo-scroll", text.as_bytes());
+    let mut rt = editing(&path, Some(4));
+    hit(&mut rt, typed("x"));
+    let mods = primary('z').mods;
+    hit(
+        &mut rt,
+        KeyEvent {
+            key: Key::End,
+            mods,
+        },
+    );
+    settle(&mut rt);
+    let far = rt.state.scroll_y;
+    assert!(far > 1_000.0, "at the end: {far}");
+    hit(&mut rt, primary('z'));
+    settle(&mut rt);
+    assert_eq!(text_of(&rt), text);
+    assert!(rt.state.scroll_y < 100.0, "{}", rt.state.scroll_y);
+}
+
+#[test]
+fn read_mode_undoes_nothing() {
+    let path = scratch_file("undo-read", b"a");
+    let mut rt = editing(&path, Some(1));
+    hit(&mut rt, typed("b"));
+    press(&mut rt, primary_shift('1'));
+    press(&mut rt, primary('z'));
+    assert_eq!(text_of(&rt), "ab");
+    press(&mut rt, primary_shift('2'));
+    settle(&mut rt);
+    hit(&mut rt, primary('z'));
+    assert_eq!(text_of(&rt), "a");
+}
+
+#[test]
+fn undo_works_while_a_button_has_the_focus() {
+    let path = scratch_file("undo-button-focus", b"a");
+    let mut rt = editing(&path, Some(1));
+    hit(&mut rt, typed("b"));
+    rt.update(|_, tx| tx.focus("mode-button", false));
+    settle(&mut rt);
+    press(&mut rt, primary('z'));
+    assert_eq!(text_of(&rt), "a");
+    settle(&mut rt);
+    hit(&mut rt, typed("c"));
+    assert_eq!(text_of(&rt), "ac", "the text has the focus again");
 }
 
 #[test]
@@ -610,7 +750,7 @@ fn text_set_by_an_assistive_tool_keeps_the_line_endings() {
     let mut rt = editing(&path, None);
     assist(&mut rt, Action::SetValue, "a\nX\nc\nd\n");
     assert_eq!(text_of(&rt), "a\r\nX\r\nc\nd\r\n");
-    rt.key(primary('z'));
+    hit(&mut rt, primary('z'));
     rt.frame(0.0);
     assert_eq!(text_of(&rt), original);
 }
@@ -656,9 +796,9 @@ fn redo_leaves_the_caret_after_a_new_line_break() {
     let path = scratch_file("redo-caret", b"a\rb\rc\nd\r");
     let mut rt = editing(&path, Some(5));
     rt.key(enter());
-    rt.key(primary('z'));
+    hit(&mut rt, primary('z'));
     rt.frame(0.0);
-    doc_mut(&mut rt).edit.redo();
+    doc_mut(&mut rt).redo();
     rt.key(typed("x"));
     rt.frame(0.0);
     assert_eq!(text_of(&rt), "a\rb\rc\r\nx\nd\r");
@@ -675,7 +815,7 @@ fn text_set_by_an_assistive_tool_changes_only_what_it_edits() {
         let mut rt = editing(&path, None);
         assist(&mut rt, Action::SetValue, set);
         assert_eq!(text_of(&rt), expected);
-        rt.key(primary('z'));
+        hit(&mut rt, primary('z'));
         rt.frame(0.0);
         assert_eq!(text_of(&rt), original);
     }
@@ -687,20 +827,20 @@ fn putting_in_the_same_text_leaves_the_edit_before_it_alone() {
     let path = scratch_file("same-text", original.as_bytes());
     let mut rt = editing(&path, None);
     delete(&mut rt, (6, 8));
-    rt.key(primary('z'));
+    hit(&mut rt, primary('z'));
     rt.frame(0.0);
     doc_mut(&mut rt).edit.set_selection(0, 4);
     rt.paste("word");
     rt.frame(0.0);
     assert_eq!(text_of(&rt), original);
-    doc_mut(&mut rt).edit.redo();
+    doc_mut(&mut rt).redo();
     assert_eq!(text_of(&rt), "word\r\nc\r\n");
 }
 
 #[test]
 fn text_dropped_after_a_lone_cr_starts_its_own_line() {
     let mut doc = Document::from_text("a\rb\nc\n", false);
-    doc.edit.set_caret(2);
+    doc.set_caret(2);
     doc.edit.insert("\nq");
     // As Rune leaves a drop: the dropped text is selected.
     doc.edit.set_selection(2, 4);
@@ -717,22 +857,23 @@ fn redo_after_a_drop_that_moved_nothing_changes_nothing() {
     doc.edit.drag_selection_to(1, false);
     doc.repair_drop();
     assert_eq!(doc.text(), original);
-    doc.edit.redo();
+    doc.redo();
     assert_eq!(doc.text(), original);
 }
 
 #[test]
 fn a_save_writes_the_text_as_it_is() {
     let mut doc = Document::from_text("a\r\nb\r\n", false);
-    doc.edit.set_caret(1);
+    doc.set_caret(1);
     doc.edit.insert("\nx");
+    doc.record(StepKind::Typing);
     let (text, caret) = (doc.text().to_owned(), doc.edit.range());
-    let steps = doc.edit.history_len();
+    let steps = doc.steps(Way::Undo);
     let write = doc.start_save();
     assert_eq!(write.text, text);
     assert_eq!(doc.text(), text);
     assert_eq!(doc.edit.range(), caret);
-    assert_eq!(doc.edit.history_len(), steps);
+    assert_eq!(doc.steps(Way::Undo), steps);
 }
 
 #[test]
@@ -742,7 +883,7 @@ fn line_breaks_from_an_input_method_take_the_documents_style() {
     rt.ime(Ime::Commit("x\ny".into()));
     rt.frame(0.0);
     assert_eq!(text_of(&rt), "onex\r\ny\r\ntwo\r\n");
-    rt.key(primary('z'));
+    hit(&mut rt, primary('z'));
     rt.frame(0.0);
     assert_eq!(text_of(&rt), "one\r\ntwo\r\n", "one undo takes it all back");
 }
