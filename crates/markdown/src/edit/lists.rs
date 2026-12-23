@@ -194,7 +194,7 @@ fn unindent_code(at: Spot<'_>, caret: usize) -> Option<Edited> {
 }
 
 /// Whether the document shows the same text in the same formats after `edited`.
-fn shows_the_same(at: Spot<'_>, edited: &Edited) -> bool {
+pub(super) fn shows_the_same(at: Spot<'_>, edited: &Edited) -> bool {
     compare(at, edited, look)
 }
 

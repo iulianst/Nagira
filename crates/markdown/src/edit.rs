@@ -32,6 +32,7 @@ pub use enter::{enter, hard_break, row_above, row_below};
 pub use join::{backspace_at_start, delete_at_end};
 pub use lists::{indent, indent_item, leave_item, toggle_task, unindent, unindent_item};
 pub use rows::{backspace_on_row, delete_on_row, enter_on_row};
+pub use shift::{Shifted, indent_between, unindent_between};
 #[doc(hidden)]
 pub use shown::{IMAGE, MarkKind, Marks, Reading, Shown, read};
 

@@ -99,7 +99,7 @@ pub fn source_between(text: &str, ending: LineEnding, split: &Split, range: Byte
 }
 
 /// Whether something that shows in the piece is in `range`.
-fn is_touched(at: Spot<'_>, range: ByteRange) -> bool {
+pub(super) fn is_touched(at: Spot<'_>, range: ByteRange) -> bool {
     let piece = at.piece();
     if matches!(piece.kind, PieceKind::Table | PieceKind::Rule) {
         let (start, end) = (range.start as usize, range.end as usize);

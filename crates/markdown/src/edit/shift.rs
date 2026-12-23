@@ -3,10 +3,13 @@
 use std::ops::Range;
 
 use nagira_core::ByteRange;
+use nagira_core::newline::LineEnding;
 
+use super::between::is_touched;
 use super::levels::Relevel;
-use super::{Edited, Spot};
-use crate::pieces::Level;
+use super::lists::shows_the_same;
+use super::{Edited, Kept, Spot, edited};
+use crate::pieces::{Level, Split};
 
 /// What moving items makes of the text.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -23,6 +26,134 @@ struct Part {
     above: String,
     pieces: Range<usize>,
     change: Relevel,
+}
+
+/// Items of one list, one after the other, that are selected.
+struct Siblings {
+    level: usize,
+    /// The piece that each of them starts in.
+    items: Vec<usize>,
+}
+
+/// Nests each item that `range` touches under the item above it, as Tab does. An item is touched when some of
+/// its text is, or its place if it has none. What is nested in it goes with it, selected or not. Items next to
+/// each other in a list stay so: when the first of them has no item above it, none of them moves. Blocks
+/// outside of items stay. `None` if nothing moves.
+#[must_use]
+pub fn indent_between(
+    text: &str,
+    ending: LineEnding,
+    split: &Split,
+    range: ByteRange,
+) -> Option<Shifted> {
+    shift_between(text, ending, split, range, nest)
+}
+
+/// Takes each item that `range` touches out of the item it is in, as Shift+Tab does. Which items those are is
+/// as in [`indent_between`]. `None` if nothing moves.
+#[must_use]
+pub fn unindent_between(
+    text: &str,
+    ending: LineEnding,
+    split: &Split,
+    range: ByteRange,
+) -> Option<Shifted> {
+    shift_between(text, ending, split, range, raise)
+}
+
+/// Makes `shift` of each list that `range` touches, from the top. Where an item comes to depends on the ones
+/// above it, so each list is moved in the text that the ones before it left.
+fn shift_between(
+    text: &str,
+    ending: LineEnding,
+    split: &Split,
+    range: ByteRange,
+    shift: impl Fn(Spot<'_>, usize, &[usize], ByteRange) -> Option<Shifted>,
+) -> Option<Shifted> {
+    let mut new = text.to_owned();
+    let mut pieces = split.clone();
+    let mut range = range;
+    let mut blank = None;
+    // The bytes before and after what changes.
+    let mut same: Option<(usize, usize)> = None;
+    let whole = Spot {
+        text,
+        ending,
+        split,
+        piece: 0,
+    };
+    for Siblings { level, items } in selected(whole, range) {
+        // Moving items keeps the number of pieces, so `items` are the same ones in the new text.
+        let at = Spot {
+            text: &new,
+            split: &pieces,
+            piece: items[0],
+            ..whole
+        };
+        let shifted = shift(at, level, &items, range);
+        let Some(shifted) = shifted.filter(|shifted| shows_the_same(at, &shifted.edited)) else {
+            continue;
+        };
+        let made = shifted.edited.made;
+        let Some(next) = made.apply(&new) else {
+            continue;
+        };
+        let (before, after) = same.unwrap_or((usize::MAX, usize::MAX));
+        same = Some((
+            before.min(made.range.start as usize),
+            after.min(new.len() - made.range.end as usize),
+        ));
+        pieces.update(&next, &made);
+        new = next;
+        range = shifted.range;
+        blank = blank.or(shifted.edited.kept.blank);
+    }
+    let (before, after) = same?;
+    let changed = ByteRange::new(before as u32, (text.len() - after) as u32);
+    let kept = Kept {
+        blank,
+        ..Kept::default()
+    };
+    Some(Shifted {
+        edited: Edited {
+            caret: range.end,
+            ..edited(changed, new[before..new.len() - after].to_owned(), kept)
+        },
+        range,
+    })
+}
+
+/// The items that `range` touches, without the ones nested in another of them.
+fn selected(at: Spot<'_>, range: ByteRange) -> Vec<Siblings> {
+    let pieces = &at.split.pieces;
+    let before = pieces.partition_point(|piece| piece.range.end <= range.start);
+    let after = pieces.partition_point(|piece| piece.range.start < range.end);
+    let mut items: Vec<(usize, Range<usize>)> = Vec::new();
+    for here in (before..after).map(|piece| at.at_piece(piece)) {
+        let is_inside = items.last().is_some_and(|(_, last)| here.piece < last.end);
+        if is_inside || !is_touched(here, range) {
+            continue;
+        }
+        let is_item = |level: &Level| matches!(level, Level::Item(_));
+        let Some(level) = here.piece().levels.iter().rposition(is_item) else {
+            continue;
+        };
+        let item = here.item_pieces(level);
+        // Text further down in an item can come after one that is nested in it.
+        while items.pop_if(|(_, last)| last.start >= item.start).is_some() {}
+        items.push((level, item));
+    }
+    let is_next = |(level, above): &(usize, Range<usize>),
+                   (other, item): &(usize, Range<usize>)| {
+        level == other && at.at_piece(item.start).item_before(*level) == Some(above.start)
+    };
+    let lists = items.chunk_by(is_next);
+    lists
+        .map(|list| Siblings {
+            level: list[0].0,
+            items: list.iter().map(|(_, item)| item.start).collect(),
+        })
+        .collect()
 }
 
 /// Nests the items at `level` that start in the pieces `items` under the item above them. They follow each
@@ -110,31 +241,34 @@ pub(super) fn raise(
             },
         });
     }
-    // What follows in the outer item goes on in the last one.
     if end < around.end {
-        let runs_on = at.at_piece(end).runs_on_at(level);
-        let change = Relevel {
-            at: outer,
-            drop: 1,
-            first: " ".repeat(width),
-            rest: " ".repeat(width),
-        };
+        let has_moved = width != parent.width;
         parts.push(Part {
-            above: if runs_on {
+            above: if at.at_piece(end).runs_on_at(level) {
                 at.line_above(outer)
             } else {
                 String::new()
             },
             pieces: end..around.end,
-            // With the same indent it stays as it is.
-            change: if width == parent.width {
-                Relevel::default()
+            change: if has_moved {
+                goes_on(outer, width)
             } else {
-                change
+                Relevel::default()
             },
         });
     }
     Some(write(at, &parts, selected))
+}
+
+/// The change of what follows in the item at `outer`, which goes on in an item of `width` that came out of it.
+fn goes_on(outer: usize, width: usize) -> Relevel {
+    let indent = " ".repeat(width);
+    Relevel {
+        at: outer,
+        drop: 1,
+        first: indent.clone(),
+        rest: indent,
+    }
 }
 
 /// The change that writes `parts`, which follow each other.
