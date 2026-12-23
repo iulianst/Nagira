@@ -147,6 +147,7 @@ impl Page {
     pub(crate) fn update(&mut self, text: &str, made: &Replacement, caret: u32) {
         self.kept = Kept::default();
         self.selected = None;
+        self.column = None;
         self.mouse.follow(made);
         self.left.update(made);
         self.row = None;
@@ -281,13 +282,17 @@ impl Page {
     /// The place in the document of byte `offset` of a field.
     fn caret_at(&self, text: &str, target: Target, offset: usize) -> Option<u32> {
         let piece = self.ids.iter().position(|other| *other == target.id)?;
-        let is_active = self.active.place.field_piece() == Some(piece) && !target.is_below_fence;
-        Some(if is_active {
+        Some(if self.has_active_field(piece, target) {
             self.active.start + offset as u32
         } else {
             let start = self.split.pieces[piece].content.start;
             self.caret_in(text, piece, start + offset as u32)
         })
+    }
+
+    /// Whether `target`, which is in `piece`, is the field with the caret.
+    fn has_active_field(&self, piece: usize, target: Target) -> bool {
+        self.active.place.field_piece() == Some(piece) && !target.is_below_fence
     }
 
     /// The field with the caret, which Rune edits.

@@ -12,6 +12,7 @@ impl Page {
     /// called when it asks for the field.
     pub(super) fn follow_composition(&mut self, doc: &mut Document) {
         if self.is_composing() {
+            self.mouse.follow_composition();
             if self.selected.is_some() {
                 self.delete_for_composition(doc);
             }

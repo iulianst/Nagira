@@ -322,3 +322,13 @@ fn an_undo_shows_the_selection_of_an_edit_in_the_source() {
     assert_eq!(selected(&rt), "o[ne\n\nt|wo\n");
     assert!(page(&rt).selected.is_some());
 }
+
+#[test]
+fn a_blank_line_that_goes_with_shift_tab_moves_only_what_is_below_it() {
+    let mut rt = open("- aé\n- |\n- b\n");
+    press(&mut rt, Key::Tab);
+    assert_eq!(shown(&rt), "- aé\n\n  - |\n- b\n");
+    press_with(&mut rt, Key::Left, shift());
+    press_with(&mut rt, Key::Tab, shift());
+    assert_eq!(selected(&rt), "- aé|\n- [\n- b\n");
+}

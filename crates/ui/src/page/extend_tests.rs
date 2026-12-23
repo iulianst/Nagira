@@ -1,6 +1,6 @@
 //! Headless tests of the keys that select over blocks.
 
-use rune::{Key, Mods, Runtime};
+use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::Where;
 use super::keys::tests::{press, press_with, shift};
@@ -178,4 +178,23 @@ fn shift_and_backspace_still_join_blocks() {
     let mut rt = open("one\n\n|two\n");
     press_with(&mut rt, Key::Backspace, shift());
     assert_eq!(shown(&rt), "one|two\n");
+}
+
+#[test]
+fn a_place_found_after_an_edit_selects_nothing() {
+    let source = "some words\n\n".repeat(300);
+    let mut rt = open_at(&source, 0);
+    for _ in 0..2 {
+        press_with(&mut rt, Key::PageDown, shift());
+    }
+    rt.key(KeyEvent {
+        key: Key::PageDown,
+        mods: shift(),
+    });
+    press(&mut rt, Key::Backspace);
+    let after = text(&rt).len();
+    assert!(after < source.len(), "deleted");
+    assert_eq!(page(&rt).selected, None);
+    press(&mut rt, Key::Text("x".to_owned()));
+    assert_eq!(text(&rt).len(), after + 1);
 }

@@ -88,8 +88,10 @@ impl Page {
         } else {
             edited
         };
-        let deleted = end - edited.caret;
-        let range = ByteRange::new(range.start - deleted, range.end - deleted);
+        let (deleted, blank) = (end - edited.caret, edited.made.range.start);
+        // An end of the selection can be above the blank line that goes.
+        let moved = |at: u32| if at > blank { at - deleted } else { at };
+        let range = ByteRange::new(moved(range.start), moved(range.end));
         // The caret stays in its block, so that the page does not scroll. No block comes or goes.
         let piece = self.active.place.field_piece();
         self.make(doc, Some(edited));

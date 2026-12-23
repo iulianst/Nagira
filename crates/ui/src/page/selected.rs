@@ -1,7 +1,7 @@
 //! What is selected from one block to another. Inside one block the selection is the one of its field.
 
 use nagira_core::ByteRange;
-use nagira_markdown::{Piece, PieceKind};
+use nagira_markdown::{Piece, PieceKind, Place};
 
 use super::keys::is_right_to_left;
 use super::{Page, Where};
@@ -44,7 +44,8 @@ impl Page {
         } else if caret.is_some() {
             active.caret = selected.caret;
         }
-        self.selected = own.is_none().then_some(selected);
+        let is_empty = selected.anchor == selected.caret;
+        self.selected = (own.is_none() && !is_empty).then_some(selected);
     }
 
     /// Gives the caret to the block where the selection ends, or to the nearest one in it that has text.
@@ -70,9 +71,7 @@ impl Page {
         let content = self.split.pieces[piece].content;
         let caret = selected.caret.clamp(content.start, content.end);
         self.set_caret(text, self.caret_in(text, piece, caret));
-        if !range.is_empty() {
-            self.select(selected);
-        }
+        self.select(selected);
     }
 
     /// Where the selection was started and where the caret is, which are the same without one.
@@ -208,6 +207,10 @@ impl Page {
     pub(super) fn extend_far(&mut self, text: &str, to_end: bool) {
         let anchor = self.ends().anchor;
         let caret = self.far_end(text, to_end);
+        if caret == anchor {
+            self.set_caret(text, caret);
+            return;
+        }
         self.select(Selected { anchor, caret });
         self.settle(text);
     }
@@ -218,6 +221,20 @@ impl Page {
         let from = range.start.max(start);
         let to = range.end.min(start + len as u32);
         (from < to).then(|| (from - start) as usize..(to - start) as usize)
+    }
+
+    /// What is selected of the field with the caret. The language of code is, if Delete takes it: with all of
+    /// the code, when the selection goes on in the next block.
+    pub(super) fn selected_in_active(&self) -> Option<std::ops::Range<usize>> {
+        let (start, len) = (self.active.start, self.active.field.text.len());
+        let Where::Language(piece) = self.active.place else {
+            return self.selected_in(start, len);
+        };
+        let range = self.selected?.range();
+        let mut below = self.split.pieces[piece + 1..].iter();
+        let next = below.find(|piece| matches!(piece.place, Place::Only | Place::First))?;
+        let is_taken = range.start <= start + len as u32 && next.content.start <= range.end;
+        (is_taken && len > 0).then_some(0..len)
     }
 
     /// Whether all of a piece is selected that has no text to show it on: a table, a rule or an empty

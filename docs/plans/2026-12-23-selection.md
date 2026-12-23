@@ -50,7 +50,9 @@ Headless, on the pinned Rune commit, unless it says read.
 5. **Copy** gives Markdown that reads the same when pasted. A block selected whole comes with its marker. The quotes and
    indent around the first block are taken off every line, and code that is cut gets its fences.
 6. **Tab** moves each selected item once. A nested item goes with the one around it.
-7. **A composition over a selection** is one step with the deletion. When it is cancelled, the deletion is a step alone.
+7. **The language of code** goes with all of its block. When only some of the code is selected, or the selection ends on
+   that line, it stays, and is not marked as selected.
+8. **A composition over a selection** is one step with the deletion. When it is cancelled, the deletion is a step alone.
 
 ## Task 1: the trial
 

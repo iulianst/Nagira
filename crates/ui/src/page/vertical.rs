@@ -99,7 +99,7 @@ pub(super) fn extend_by_page(s: &mut State, tx: &mut Tx, down: KeyEvent) {
         return;
     }
     let column = Column {
-        x: page.column.unwrap_or(x),
+        x: *page.column.get_or_insert(x),
         anchor: Some(page.ends().anchor),
     };
     let sign = if is_down { 1.0 } else { -1.0 };
@@ -151,6 +151,10 @@ fn find_line(tx: &mut Tx, target: Target, column: Column, down: bool, tries: u32
 /// the break or at the start of the one below.
 fn go_to_column(s: &mut State, target: Target, offset: usize, column: Column, is_line_end: bool) {
     s.on_page(|page, doc| {
+        // An edit or another move came before the answer, whose places are gone.
+        if page.column != Some(column.x) {
+            return;
+        }
         let Some(caret) = page.caret_at(doc.text(), target, offset) else {
             return;
         };

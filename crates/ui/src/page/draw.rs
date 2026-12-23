@@ -360,7 +360,7 @@ fn card(place: Place, t: &tok::Theme) -> El {
 fn active_el(page: &Page, style: TextStyle, look: &Look) -> El {
     let active = &page.active;
     let id = active.id;
-    let selected = page.selected_in(active.start, active.field.text.len());
+    let selected = page.selected_in_active();
     with_input(field_el(&active.edit, &active.field, style, look))
         .text_highlights(selected.map(|range| highlight(range, look)))
         .key(field_key(id))

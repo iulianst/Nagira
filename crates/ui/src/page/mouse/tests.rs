@@ -1,6 +1,9 @@
-use rune::{Key, KeyEvent, Mods, PhysicalInput, Runtime};
+use rune::{Ime, Key, KeyEvent, Mods, PhysicalInput, Runtime};
 
-use super::super::tests::{click_at, field_rect, open, open_at, page, put_caret, shown, text};
+use super::super::keys::tests::press;
+use super::super::tests::{
+    assert_focused, click_at, field_rect, open, open_at, page, put_caret, shown, text,
+};
 use super::super::{Selected, Where};
 use crate::State;
 use crate::tests::helpers::settle;
@@ -252,4 +255,81 @@ fn the_mouse_on_a_bullet_or_number_is_at_the_start_of_its_item() {
         drag(&mut rt, above, bullet);
         assert_eq!(selected(&rt), format!("[{item}"));
     }
+}
+
+#[test]
+fn a_click_on_an_empty_page_gives_it_the_keyboard() {
+    for source in ["|", "|\n", "|\n\n\n", "| \n"] {
+        let mut rt = open(source);
+        rt.update(|_, tx| tx.blur());
+        settle(&mut rt);
+        click_at(&mut rt, 400.0, 900.0);
+        assert_focused(&rt, source);
+        press(&mut rt, Key::Text("x".to_owned()));
+        assert!(text(&rt).starts_with('x'), "{source:?}");
+    }
+}
+
+#[test]
+fn a_click_in_the_block_being_composed_lands_where_it_was_aimed() {
+    for (source, x, after) in [
+        ("abc|def\n", FAR, "abc日本def|\n"),
+        ("a|\n", FAR, "a日本|\n"),
+        ("|a\n", FAR, "日本a|\n"),
+        ("abc|def\n", 0.0, "|abc日本def\n"),
+    ] {
+        let mut rt = open(source);
+        rt.ime(Ime::Preedit("日本".into(), Some((6, 6)), Vec::new()));
+        settle(&mut rt);
+        let point = at(&rt, 0, x);
+        click_at(&mut rt, point.0, point.1);
+        assert_eq!(shown(&rt), after);
+        assert_focused(&rt, source);
+    }
+}
+
+#[test]
+fn a_click_below_the_last_block_that_slips_is_a_click() {
+    for (source, after) in [
+        ("one|\n\n---\n", "one\n\n---\n\nx|\n"),
+        ("one|\n\n| a |\n|---|\n", "one\n\n| a |\n|---|\n\nx|\n"),
+        ("one|\n\ntwo", "one\n\ntwox|"),
+    ] {
+        for (slip, count) in [(4.0, 1), (0.0, 1), (0.0, 2), (0.0, 3)] {
+            let mut rt = open(source);
+            if count > 1 {
+                clicks(&mut rt, (400.0, 900.0), count);
+            } else {
+                drag(&mut rt, (400.0, 900.0), (400.0 + slip, 900.0));
+            }
+            assert_eq!(page(&rt).selected, None, "{source:?}");
+            assert_focused(&rt, source);
+            press(&mut rt, Key::Text("x".to_owned()));
+            let typed = shown(&rt);
+            let same = typed.trim_end() == after.trim_end();
+            assert!(same, "{typed:?} after {count} clicks, slipped by {slip}");
+        }
+    }
+}
+
+#[test]
+fn two_clicks_select_a_word_of_the_language() {
+    let mut rt = open("```ru|st\nabc def\n```\n");
+    let point = at(&rt, 0, 5.0);
+    clicks(&mut rt, point, 2);
+    assert_eq!(selected(&rt), "```[rust|\nabc def\n```\n");
+}
+
+#[test]
+fn a_move_of_the_mouse_draws_nothing_again() {
+    let mut rt = open("one|\n\n- [ ] two\n\nthree\n");
+    rt.check_live_only(false);
+    rt.pointer_move(400.0, 190.0);
+    settle(&mut rt);
+    let before = rt.present_view_commits();
+    for step in 0..20 {
+        rt.pointer_move(400.0, 200.0 + step as f32 * 10.0);
+        rt.frame(0.016);
+    }
+    assert_eq!(rt.present_view_commits(), before);
 }

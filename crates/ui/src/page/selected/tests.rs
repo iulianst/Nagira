@@ -1,8 +1,10 @@
 use nagira_markdown::PieceKind;
-use rune::Runtime;
+use rune::{Key, Runtime};
 
+use super::super::keys::tests::press;
+use super::super::replaced::tests::open_selected;
 use super::super::tests::{SAMPLE, click_box, field_rect, open_at, page, text};
-use super::Selected;
+use super::{Selected, Where};
 use crate::State;
 use crate::tests::helpers::{primary, settle};
 
@@ -140,4 +142,24 @@ fn copy_of_what_has_no_text_keeps_the_clipboard() {
     settle(&mut rt);
     let copied = board.text().as_deref().cloned();
     assert_eq!(copied.as_deref(), Some("on"));
+}
+
+#[test]
+fn the_language_of_code_is_marked_when_delete_takes_it() {
+    for (source, goes) in [
+        ("```ru|st\ncode\n```\n\nne[xt\n", true),
+        ("```|rust\ncode\n```\n\nne[xt\n", true),
+        ("```rust|\ncode\n```\n\n---[\n", true),
+        ("```ru|st\nco[de\n```\n\nnext\n", false),
+        ("```ru|st\ncode[\n```\n", false),
+        ("o[ne\n\n```ru|st\ncode\n```\n", false),
+        ("o[ne\n\n```rust|\ncode\n```\n\nnext\n", false),
+    ] {
+        let (mut rt, _board) = open_selected(source);
+        assert!(matches!(page(&rt).active.place, Where::Language(_)));
+        let marked = page(&rt).selected_in_active();
+        assert_eq!(marked, goes.then_some(0..4), "{source:?}");
+        press(&mut rt, Key::Delete);
+        assert_eq!(!text(&rt).contains("rust"), goes, "{source:?}");
+    }
 }

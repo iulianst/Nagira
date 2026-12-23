@@ -36,6 +36,8 @@ pub(super) struct Mouse {
     under: Option<Under>,
     press: Option<Press>,
     is_down: bool,
+    /// Whether text was composed since the last press.
+    has_composed: bool,
     cursor: Cursor,
 }
 
@@ -47,8 +49,10 @@ struct Press {
     /// What was pressed.
     found: ByteRange,
     grain: Grain,
+    /// Whether it selects, as a drag does, and a press with Shift or of a word.
+    selects: bool,
     /// Where the caret goes, unless something is selected.
-    aim: Option<Aim>,
+    aim: Aim,
 }
 
 /// What a drag selects by.
@@ -69,6 +73,11 @@ enum Aim {
 }
 
 impl Mouse {
+    /// Text is being composed in the field with the caret.
+    pub(super) fn follow_composition(&mut self) {
+        self.has_composed = true;
+    }
+
     /// Follows an edit of the document.
     pub(super) fn follow(&mut self, made: &Replacement) {
         let Some(press) = &mut self.press else {
@@ -78,7 +87,7 @@ impl Mouse {
             let (start, end) = (made.moved(range.start), made.moved(range.end));
             *range = ByteRange::new(start, end.max(start));
         }
-        if let Some(Aim::At(at)) = &mut press.aim {
+        if let Aim::At(at) = &mut press.aim {
             *at = made.moved(*at);
         }
     }
@@ -100,14 +109,18 @@ pub(crate) fn layer(page: &Page) -> El {
 /// The pointer is a hand over the box of a task.
 fn hover(_: &mut State, at: PointerEvent, tx: &mut Tx) {
     let (x, y) = (at.window_x, at.window_y);
-    tx.element_at_in_with(PAGE_KEY, x, y, Pick::new(), |s: &mut State, hit, _| {
+    // A move alone changes nothing that is drawn.
+    tx.live_only();
+    tx.element_at_in_with(PAGE_KEY, x, y, Pick::new(), |s: &mut State, hit, tx| {
         let is_box = matches!(under(hit.as_ref()), Some(Under::Box(_)));
-        if let Some(page) = &mut s.page {
-            page.mouse.cursor = if is_box {
-                Cursor::Pointer
-            } else {
-                Cursor::Text
-            };
+        let cursor = if is_box {
+            Cursor::Pointer
+        } else {
+            Cursor::Text
+        };
+        match &mut s.page {
+            Some(page) if page.mouse.cursor != cursor => page.mouse.cursor = cursor,
+            _ => tx.live_only(),
         }
     });
 }
@@ -168,7 +181,16 @@ fn drag(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
             page.mouse.is_down = true;
         }
         find_pressed(tx, point, move |s, hit, tx| {
-            press(s, hit.as_ref(), grain, has_shift, tx);
+            let mouse = s.page.as_mut().map(|page| &mut page.mouse);
+            if mouse.is_some_and(|mouse| std::mem::take(&mut mouse.has_composed)) {
+                // The press wrote the composed text, which is not drawn yet. The answer to a question asked
+                // now comes after the next frame.
+                find_pressed(tx, point, move |s, hit, tx| {
+                    press(s, hit.as_ref(), grain, has_shift, tx);
+                });
+            } else {
+                press(s, hit.as_ref(), grain, has_shift, tx);
+            }
         });
         return;
     }
@@ -271,7 +293,8 @@ impl Page {
             },
             found,
             grain,
-            aim: is_click.then_some(aim),
+            selects: !is_click,
+            aim,
         });
     }
 
@@ -284,14 +307,15 @@ impl Page {
 
     /// Shows what was pressed. The caret waits for the release if a row opens or closes with it.
     fn show_press(&mut self, text: &str) {
+        self.take_focus();
         let Some(press) = self.mouse.press else {
             return;
         };
         if !self.mouse.is_down {
             self.release(text);
-        } else if let Some(aim) = press.aim {
+        } else if !press.selects {
             let is_piece = |place| matches!(place, Where::Piece(_));
-            if let Aim::At(at) = aim
+            if let Aim::At(at) = press.aim
                 && is_piece(self.active.place)
                 && is_piece(self.place_of(text, at))
             {
@@ -300,7 +324,6 @@ impl Page {
         } else {
             self.extend_to(press.found);
         }
-        self.take_focus();
     }
 
     /// Selects to what is under the pointer.
@@ -316,7 +339,7 @@ impl Page {
         let Some(press) = &mut self.mouse.press else {
             return;
         };
-        press.aim = None;
+        press.selects = true;
         let ByteRange { start, end } = press.anchor;
         let selected = if found.start < start {
             Selected {
@@ -337,11 +360,13 @@ impl Page {
         let Some(press) = self.mouse.press else {
             return;
         };
+        // A drag that came back, or that went nowhere, is a click.
+        let has_selection = press.selects && !self.ends().range().is_empty();
         match press.aim {
-            Some(Aim::At(at)) => self.set_caret(text, at),
-            Some(Aim::End) => self.set_caret_at_end(text),
-            Some(Aim::Stay) => {}
-            None => self.settle(text),
+            _ if has_selection => self.settle(text),
+            Aim::At(at) => self.set_caret(text, at),
+            Aim::End => self.set_caret_at_end(text),
+            Aim::Stay => {}
         }
         self.take_focus();
     }
@@ -355,8 +380,9 @@ impl Page {
                 return Some((block, Aim::At(self.split.pieces[piece].content.start)));
             }
             Some(Under::End) => {
-                let last = self.split.pieces.len().checked_sub(1)?;
-                let end = self.bounds(text, last)?.end;
+                let last = self.split.pieces.len().checked_sub(1);
+                let bounds = last.and_then(|last| self.bounds(text, last));
+                let end = bounds.map_or(self.caret(), |bounds| bounds.end);
                 return Some((ByteRange::new(end, end), Aim::End));
             }
             Some(Under::Box(_)) | None => {}
@@ -372,7 +398,12 @@ impl Page {
         let Some(piece) = piece.filter(|_| grain != Grain::Letter) else {
             return Some((ByteRange::new(at, at), place));
         };
-        let (start, field) = self.field_at(text, Where::Piece(piece));
+        let place_of_field = if self.has_active_field(piece, target) {
+            self.active.place
+        } else {
+            Where::Piece(piece)
+        };
+        let (start, field) = self.field_at(text, place_of_field);
         let mut edit = edit_of(&field);
         if grain == Grain::Word {
             edit.set_caret(hit.offset());
