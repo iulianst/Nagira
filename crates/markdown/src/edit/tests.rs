@@ -3,6 +3,7 @@ use crate::pieces::split;
 use nagira_core::newline::{dominant, normalize};
 
 mod keys;
+mod levels;
 
 const ENDINGS: [LineEnding; 3] = [LineEnding::Lf, LineEnding::Crlf, LineEnding::Cr];
 

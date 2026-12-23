@@ -2,13 +2,14 @@
 
 use std::ops::Range;
 
-use super::super::Spot;
+use super::super::{Spot, is_blank};
 use super::starts;
 use crate::indent::{TAB, Walk};
 use crate::pieces::{Level, Piece, line_end, line_start};
 
 /// A change of the levels around a piece: `drop` of them, from the one at `at`, go. The line that an
-/// item starts on gets `first` in their place, and the other lines get `rest`.
+/// item starts on gets `first` in their place, and the other lines get `rest`. When none go, these are a new
+/// level, and the first line of each piece gets `first`.
 #[derive(Clone, Debug, Default)]
 pub(in crate::edit) struct Relevel {
     pub at: usize,
@@ -39,7 +40,7 @@ impl Spot<'_> {
                 let source = &self.text[line..next];
                 let written = out.len();
                 if line == line_start(self.text, line) {
-                    out.push_str(&relevel_line(source, spot.piece(), &change, line == start));
+                    out.push_str(&spot.relevel_line(source, &change, line == start));
                 } else {
                     out.push_str(source);
                 }
@@ -51,6 +52,68 @@ impl Spot<'_> {
             }
         }
         (out, place)
+    }
+
+    /// `line` of the piece with its levels changed. `is_first` is set for the first line of its block.
+    pub(in crate::edit) fn relevel_line(
+        self,
+        line: &str,
+        change: &Relevel,
+        is_first: bool,
+    ) -> String {
+        if change.drop == 0 && !change.first.is_empty() {
+            self.with_level(line, change, is_first)
+        } else {
+            relevel_line(line, self.piece(), change, is_first)
+        }
+    }
+
+    /// `line` of the piece in the new level of `change`.
+    fn with_level(self, line: &str, change: &Relevel, is_first: bool) -> String {
+        let piece = self.piece();
+        let outer = &piece.levels[..change.at];
+        let mut walk = Walk::new(line);
+        let has_outer = walk.levels(outer.iter().copied(), is_first && piece.has_marker());
+        let own = if has_outer {
+            walk.rest(line)
+        } else {
+            line.trim_start_matches([' ', '\t']).to_owned()
+        };
+        let is_empty = is_blank(&own);
+        let is_quote = change.rest.contains('>');
+        // Only a quote needs its marker on a blank line. A line of a paragraph can be without the levels.
+        let stays = if is_empty && !is_first {
+            !is_quote
+        } else {
+            !has_outer
+        };
+        if stays {
+            return line.to_owned();
+        }
+        let mut before = if has_outer {
+            walk.taken(line)
+        } else {
+            piece.level_prefix(self.text, change.at)
+        };
+        if is_empty && before.ends_with('>') {
+            before.push(' ');
+        }
+        let new = if is_first {
+            &change.first
+        } else if is_empty && !own.starts_with([' ', '\t']) {
+            change.rest.trim_end()
+        } else {
+            &change.rest
+        };
+        let mut column = Walk::new(&before);
+        column.go_to(before.len());
+        let is_shifted = (column.column() + new.len()) % TAB != walk.column() % TAB;
+        let own = if has_outer && is_shifted {
+            walk.rest_in_spaces(line, walk.column())
+        } else {
+            own
+        };
+        [before.as_str(), new, &own].concat()
     }
 }
 
