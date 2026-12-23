@@ -9,6 +9,7 @@ use crate::document::Document;
 use crate::files::Loaded;
 use crate::mode::Mode;
 use crate::page::Where;
+use crate::page::selected::Selected;
 use crate::page::tests::{
     assert_focused, click_at, click_box, field_rect, open, open_at, page, put_caret, shown, text,
 };
@@ -51,6 +52,14 @@ fn select(rt: &mut Runtime<State>, from: usize, to: usize) {
     rt.update(move |s, _| {
         let page = s.page.as_mut().expect("the page");
         page.active.edit.set_selection(from, to);
+    });
+    settle(rt);
+}
+
+/// Selects as the mouse does, from one place in the document to another.
+fn select_in_page(rt: &mut Runtime<State>, anchor: u32, caret: u32) {
+    rt.update(move |s, _| {
+        s.on_page(|page, _| page.select(Selected { anchor, caret }));
     });
     settle(rt);
 }
@@ -189,6 +198,23 @@ fn deleting_takes_what_shows() {
     deleted("a\\*|", Key::Backspace, "a|");
     deleted("a\r\nb|", Key::Backspace, "a|");
     deleted("a👍🏽|", Key::Backspace, "a|");
+}
+
+#[test]
+fn a_letter_typed_over_itself_and_a_hidden_mark_stays() {
+    let mut rt = open("|a`b`");
+    select_in_page(&mut rt, 0, 2);
+    types(&mut rt, "a");
+    assert_eq!(shown(&rt), "a|`b`");
+}
+
+#[test]
+fn cut_of_a_hidden_mark_takes_no_letter() {
+    let mut rt = open("|*ab*");
+    select_in_page(&mut rt, 4, 3);
+    rt.key(primary('x'));
+    settle(&mut rt);
+    assert_eq!(text(&rt), "*ab*");
 }
 
 #[test]

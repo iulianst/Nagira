@@ -115,8 +115,13 @@ impl Page {
             field,
             start,
             placed,
+            from,
             ..
         } = &self.active;
+        // What was selected is meant as it is. Typing over it a letter that it starts with looks like this too.
+        if from != placed {
+            return None;
+        }
         let (from, to) = (made.range.start - start, made.range.end - start);
         let hidden = super::concealed(field)
             .into_iter()
