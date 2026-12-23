@@ -4,7 +4,7 @@ use rune::Runtime;
 use super::super::tests::{SAMPLE, click_box, field_rect, open_at, page, text};
 use super::Selected;
 use crate::State;
-use crate::tests::helpers::settle;
+use crate::tests::helpers::{primary, settle};
 
 fn select(rt: &mut Runtime<State>, anchor: u32, caret: u32) {
     rt.update(move |s: &mut State, _| {
@@ -107,4 +107,37 @@ fn a_task_box_keeps_the_selection() {
         })
     );
     assert!(field_rect(&rt, 1)[2] > 0.0);
+}
+
+#[test]
+fn copy_takes_what_is_selected_in_every_block() {
+    let source = "# Title\n\n> one\n>\n> - two\n\n---\n\nend\n";
+    let mut rt = open_at(source, 0);
+    let board = rune::clipboard::memory();
+    rt.use_clipboard(&board);
+    let place = |part: &str| source.find(part).expect("a part") as u32;
+    select(&mut rt, place("nd\n"), place("ne\n"));
+    rt.key(primary('c'));
+    settle(&mut rt);
+    let copied = board.text().as_deref().cloned();
+    assert_eq!(copied.as_deref(), Some("ne\n\n- two\n\n---\n\ne"));
+    assert_eq!(text(&rt), source, "copying changes nothing");
+    let selected = page(&rt).selected;
+    assert_eq!(selected.map(|selected| selected.caret), Some(place("ne\n")));
+}
+
+#[test]
+fn copy_of_what_has_no_text_keeps_the_clipboard() {
+    let source = "one\n\ntwo\n";
+    let mut rt = open_at(source, 0);
+    let board = rune::clipboard::memory();
+    rt.use_clipboard(&board);
+    select(&mut rt, 0, 2);
+    rt.key(primary('c'));
+    settle(&mut rt);
+    select(&mut rt, 3, 5);
+    rt.key(primary('c'));
+    settle(&mut rt);
+    let copied = board.text().as_deref().cloned();
+    assert_eq!(copied.as_deref(), Some("on"));
 }

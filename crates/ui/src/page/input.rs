@@ -3,7 +3,9 @@
 use nagira_core::history::StepKind;
 use nagira_core::newline::{LineEnding, normalize};
 use nagira_core::{ByteRange, Replacement};
-use nagira_markdown::edit::{Edited, Kept, Spot, delete, insert, insert_on_row, source};
+use nagira_markdown::edit::{
+    Edited, Kept, Spot, delete, insert, insert_on_row, source, source_between,
+};
 use rune::{ClipboardContent, El, Key, KeyEvent, Mods, Tx};
 
 use super::keys::page_key;
@@ -234,9 +236,13 @@ impl Page {
         ByteRange::new(active.start + range.start, active.start + range.end)
     }
 
-    fn selected_source(&self, doc: &Document) -> String {
-        let range = self.selection();
+    /// The Markdown of what is selected.
+    pub(super) fn selected_source(&self, doc: &Document) -> String {
         let text = doc.text();
+        if let Some(selected) = self.selected {
+            return source_between(text, doc.ending(), &self.split, selected.range());
+        }
+        let range = self.selection();
         match self.active.place {
             Where::Piece(piece) => {
                 let at = Spot {

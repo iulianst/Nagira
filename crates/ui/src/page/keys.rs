@@ -105,6 +105,11 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.key == Key::Escape {
         return page.unselect();
     }
+    let is_copy = Chord::parse("mod+c").is_ok_and(|chord| chord.matches_tx(ev, tx));
+    if is_copy && page.selected.is_some() {
+        copy(s, tx);
+        return true;
+    }
     let is_motion =
         is_vertical || is_page || matches!(ev.key, Key::Left | Key::Right | Key::Home | Key::End);
     if mods.shift && is_motion {
@@ -149,6 +154,14 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
     })
     .is_some()
+}
+
+/// Copies what is selected over several blocks. The field has none of it selected, so Rune does not ask.
+fn copy(s: &mut State, tx: &mut Tx) {
+    let text = s.on_page(|page, doc| page.selected_source(doc));
+    if let Some(text) = text.filter(|text| !text.is_empty()) {
+        tx.copy(text);
+    }
 }
 
 /// Handles a key that takes the end of the selection along. The field does so inside its text.
