@@ -17,6 +17,8 @@ pub(super) struct Own {
     pub(super) text: String,
     /// Where its text starts in them.
     pub(super) content: usize,
+    /// Where the selection was. Open code has its last line break after it.
+    pub(super) caret: usize,
     pub(super) kept: Kept,
     pub(super) is_empty: bool,
 }
@@ -42,6 +44,7 @@ impl Own {
             let text = blank + &at.text[from..text_start(at)];
             return Self {
                 content: text.len(),
+                caret: text.len(),
                 text,
                 kept: Kept::default(),
                 is_empty: true,
@@ -75,8 +78,14 @@ impl Own {
             (applied(at, &edited, from..end), edited.kept)
         };
         let content = content.start as usize - from;
+        let caret = if has_words(piece) {
+            text.len()
+        } else {
+            at.after_prefix(start).min(end) - from
+        };
         Self {
             is_empty: text.len() <= content,
+            caret,
             text,
             content,
             kept,

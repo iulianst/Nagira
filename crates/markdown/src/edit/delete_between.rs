@@ -210,8 +210,7 @@ impl Cut<'_> {
             return if has_no_text {
                 self.keep_empty(&own)
             } else {
-                let edited =
-                    self.with_below(own.text.clone() + self.end_of_first(&own), own.text.len());
+                let edited = self.with_below(own.text.clone() + self.end_of_first(&own), own.caret);
                 let kept = own.kept;
                 Edited { kept, ..edited }
             };
@@ -242,7 +241,7 @@ impl Cut<'_> {
         new.push_str(&block);
         Edited {
             kept: own.kept,
-            ..changed(&text[from..last.block_end()], from, &new, own.text.len())
+            ..changed(&text[from..last.block_end()], from, &new, own.caret)
         }
     }
 

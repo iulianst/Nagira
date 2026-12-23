@@ -123,6 +123,20 @@ fn open_code_does_not_take_what_is_below() {
 }
 
 #[test]
+fn the_caret_stays_on_its_line_of_open_code() {
+    check(&[
+        ("- ```\n  a«b\n\nc»d\n", "- ```\n  a|\n\nd\n"),
+        ("- ```\n  a«b\n\nc»\n", "- ```\n  a|\n\n"),
+        ("- ```\n  a«b\n\nc»\n\nd\n", "- ```\n  a|\n\n\nd\n"),
+        ("- ```\n  a\n  «b\n\nc»d\n", "- ```\n  a\n  |\n\nd\n"),
+        (
+            "- ```\n  a«b\n\n```\nc»d\n```\n",
+            "- ```\n  a|\n\n```\nd\n```\n",
+        ),
+    ]);
+}
+
+#[test]
 fn what_is_below_stays_what_it_is() {
     check(&[
         ("- a«x\n- b»y\n\n  c\n", "- a|y\n\n  c\n"),
