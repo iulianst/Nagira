@@ -9,6 +9,7 @@ mod left;
 mod menu;
 pub(crate) mod mouse;
 mod reading;
+mod replaced;
 mod row;
 mod selected;
 mod vertical;

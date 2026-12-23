@@ -7,6 +7,7 @@ use nagira_markdown::edit::{Kept, toggle_task};
 
 use super::left::Left;
 use super::row::NewRow;
+use super::selected::Selected;
 use super::{Page, Where};
 use crate::document::Document;
 use crate::document::undo::Stop;
@@ -19,6 +20,8 @@ pub(crate) struct Held {
     caret: u32,
     /// What is selected in the field: where the selection was started, and the caret.
     selected: (usize, usize),
+    /// What is selected over several blocks.
+    across: Option<Selected>,
     kept: Kept,
     left: Left,
     row: Option<NewRow>,
@@ -41,12 +44,16 @@ impl Page {
                 (start, end)
             }
         };
+        let across = |selected: Selected| (selected.anchor as usize, selected.caret as usize);
         Stop {
-            selection: directed(anchor, caret),
+            selection: self
+                .selected
+                .map_or_else(|| directed(anchor, caret), across),
             held: Some(Held {
                 place: active.place,
                 caret: active.caret,
                 selected: directed(active.from, active.placed),
+                across: self.selected,
                 kept: self.kept.clone(),
                 left: self.left.clone(),
                 row: self.row.clone(),
@@ -75,12 +82,12 @@ impl Page {
     /// Takes over an undo or redo, which made `made` in the document, and puts the caret back in what it
     /// was in.
     pub(crate) fn restore(&mut self, text: &str, made: &Replacement, stop: Stop) {
-        let (_, caret) = stop.selection;
+        let (anchor, caret) = stop.selection;
         self.update(text, made, caret as u32);
         let count = self.split.pieces.len();
         let is_there = |held: &Held| held.place.piece().is_none_or(|piece| piece < count);
         let Some(held) = stop.held.filter(is_there) else {
-            self.set_caret(text, caret as u32);
+            self.select_source(text, anchor, caret);
             return;
         };
         self.go_to(text, held.place, held.caret);
@@ -91,6 +98,7 @@ impl Page {
         self.active.edit.set_selection(from, to);
         (self.active.from, self.active.placed) = self.active.edit.range();
         self.active.is_backward = from > to;
+        self.selected = held.across;
     }
 
     /// Closes the row with the caret if it is not in the document. Returns whether it was open.

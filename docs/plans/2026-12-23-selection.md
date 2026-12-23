@@ -88,12 +88,13 @@ Tests: each kind of block cut at its start, middle and end; pasted, it reads as 
 
 ## Task 6: replacing a selection
 
-`nagira_markdown::edit::replace_between(text, ending, split, range, new)`, from the original text in one step. Delete,
-cut, typing, paste, Enter and Shift+Enter use it. The blank line that Delete adds in `1. a`, `2. b`, `3. c` goes.
+`nagira_markdown::edit::delete_between(text, ending, split, range)`. Delete, cut, typing, paste, Enter and Shift+Enter
+use it. The new text then goes in at the caret by the rules there already are, in the same step of the history. The
+blank line that Delete adds in `1. a`, `2. b`, `3. c` goes.
 
 Tests: every pair of block types, each end at the start, middle and end: the text seen is the old text without the
 selection, later blocks are the same, and other bytes change only as decision 4 says. Everything selected and deleted
-leaves an empty document.
+leaves an empty document, with the last line break of the file if it had one.
 
 ## Task 7: undo, modes and Tab
 

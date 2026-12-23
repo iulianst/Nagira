@@ -3,8 +3,8 @@
 use nagira_core::ByteRange;
 use nagira_markdown::{Piece, PieceKind};
 
-use super::Page;
 use super::keys::is_right_to_left;
+use super::{Page, Where};
 
 /// A selection over several blocks, as places in the document.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -76,7 +76,7 @@ impl Page {
     }
 
     /// Where the selection was started and where the caret is, which are the same without one.
-    pub(super) fn ends(&self) -> Selected {
+    pub(crate) fn ends(&self) -> Selected {
         self.selected.unwrap_or_else(|| {
             let active = &self.active;
             let caret = self.caret();
@@ -99,6 +99,33 @@ impl Page {
     pub(super) fn select_all(&mut self, text: &str) {
         let (anchor, caret) = (self.far_end(text, false), self.far_end(text, true));
         self.select(Selected { anchor, caret });
+    }
+
+    /// Puts the caret at `caret`, and selects what the source editor has selected from `anchor` to there. A
+    /// block without a field is selected whole.
+    pub(crate) fn select_source(&mut self, text: &str, anchor: usize, caret: usize) {
+        let mut near = |at: usize, is_end: bool| {
+            self.set_caret(text, at as u32);
+            let bounds = match self.active.place {
+                Where::Below(piece) => self.bounds(text, piece),
+                _ => None,
+            };
+            match bounds {
+                Some(block) if is_end => block.end,
+                Some(block) => block.start,
+                None => self.caret(),
+            }
+        };
+        let start = near(anchor.min(caret), false);
+        let end = near(anchor.max(caret), true);
+        self.set_caret(text, caret as u32);
+        if anchor != caret && start < end {
+            let is_backward = caret < anchor;
+            self.select(Selected {
+                anchor: if is_backward { end } else { start },
+                caret: if is_backward { start } else { end },
+            });
+        }
     }
 
     /// Where the text of the page ends, or starts.

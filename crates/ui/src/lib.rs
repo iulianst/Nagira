@@ -298,6 +298,9 @@ impl State {
         self.page_count += 1;
         self.page = doc.map(|doc| {
             let mut page = Page::new(doc.text(), doc.edit.range().1 as u32);
+            if doc.edit.anchor != doc.edit.focus {
+                page.select_source(doc.text(), doc.edit.anchor, doc.edit.focus);
+            }
             page.take_focus();
             page
         });
@@ -335,7 +338,8 @@ fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
     let page = s.page.take();
     if let Some(doc) = &mut s.doc {
         if let Some(page) = page {
-            doc.set_caret(page.caret() as usize);
+            let selected = page.ends();
+            doc.set_selection(selected.anchor as usize, selected.caret as usize);
         }
         doc.end_run();
     }

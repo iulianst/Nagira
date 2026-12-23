@@ -79,7 +79,7 @@ fn near(rt: &Runtime<State>) -> Option<ByteRange> {
     let pieces = &page.split.pieces;
     let first = &pieces[piece.saturating_sub(1)];
     let last = &pieces[(piece + 1).min(pieces.len() - 1)];
-    let is_caret = page.active.edit.range().0 == page.active.edit.range().1;
+    let is_caret = page.ends().range().is_empty();
     is_caret.then(|| ByteRange::new(first.range.start, last.range.end))
 }
 
@@ -119,6 +119,7 @@ proptest! {
             let before = text(&rt).to_owned();
             let near = near(&rt);
             let place = page(&rt).active.place;
+            let has_selection = !page(&rt).ends().range().is_empty();
             match &act {
                 Act::Click(x, y) => click_at(&mut rt, *x, *y),
                 Act::Press(key, shift) => {
@@ -133,7 +134,8 @@ proptest! {
             assert_focused(&rt, &format!("{act:?} in {before:?}"));
             if let Act::Press(Key::Text(new), _) = &act {
                 check_typed(&before, near, text(&rt), new, &act)?;
-                if matches!(place, Where::Below(_) | Where::New(_) | Where::End) && new == "a" {
+                let is_apart = matches!(place, Where::Below(_) | Where::New(_) | Where::End);
+                if is_apart && !has_selection && new == "a" {
                     let page = page(&rt);
                     let piece = page.active.place.field_piece().expect("a block with the letter");
                     let ByteRange { start, end } = page.split.pieces[piece].content;

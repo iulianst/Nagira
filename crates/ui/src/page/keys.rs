@@ -14,6 +14,7 @@ use nagira_render::{Field, UnitKind};
 use rune::{Chord, Key, KeyEvent, KeyPlatform, Tx};
 
 use super::draw::field_key;
+use super::replaced::edit_selection;
 use super::vertical::{extend_by_page, find_caret, go_vertically};
 use super::{Page, Where};
 use crate::State;
@@ -105,9 +106,8 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.key == Key::Escape {
         return page.unselect();
     }
-    let is_copy = Chord::parse("mod+c").is_ok_and(|chord| chord.matches_tx(ev, tx));
-    if is_copy && page.selected.is_some() {
-        copy(s, tx);
+    let has_blocks = page.selected.is_some();
+    if has_blocks && edit_selection(s, ev, tx) {
         return true;
     }
     let is_motion =
@@ -115,7 +115,7 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if mods.shift && is_motion {
         return extend(s, ev, tx, is_far, is_mac_end);
     }
-    if page.selected.is_some() && leave_selection(s, ev, tx, is_mac_end) {
+    if has_blocks && leave_selection(s, ev, tx, is_mac_end) {
         return true;
     }
     let Some(page) = &s.page else {
@@ -154,14 +154,6 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
     })
     .is_some()
-}
-
-/// Copies what is selected. For a selection over several blocks, the field has none and Rune does not ask.
-pub(super) fn copy(s: &mut State, tx: &mut Tx) {
-    let text = s.on_page(|page, doc| page.selected_source(doc));
-    if let Some(text) = text.filter(|text| !text.is_empty()) {
-        tx.copy(text);
-    }
 }
 
 /// Handles a key that takes the end of the selection along. The field does so inside its text.
@@ -233,12 +225,17 @@ fn on_empty_item(at: Spot<'_>, above: &Above, press: Press) -> Option<Edited> {
 impl Page {
     /// Makes the edit of a key, if there is one here.
     fn press(&mut self, doc: &mut Document, press: Press) {
-        let selected = self.selection();
-        if press == Press::HardBreak && !self.can_break(doc, selected) {
+        let is_break = matches!(press, Press::Enter | Press::HardBreak);
+        if let Some(selected) = self.selected.filter(|_| !is_break) {
+            self.shift_selected(doc, selected, press);
             return;
         }
-        if matches!(press, Press::Enter | Press::HardBreak) && !selected.is_empty() {
-            self.write(doc, selected, "");
+        let has_selection = !self.ends().range().is_empty();
+        if press == Press::HardBreak && has_selection && !self.can_break(doc) {
+            return;
+        }
+        if is_break && has_selection {
+            self.delete_selected(doc);
             // Enter in an empty item or quote goes out of it, which takes a key of its own.
             if self.is_emptied() {
                 return;
@@ -256,14 +253,11 @@ impl Page {
         }
     }
 
-    /// Whether a line can break in place of `selected`. Otherwise its text stays.
-    fn can_break(&self, doc: &Document, selected: ByteRange) -> bool {
-        if selected.is_empty() {
-            return true;
-        }
+    /// Whether a line can break in place of what is selected. Otherwise its text stays.
+    fn can_break(&self, doc: &Document) -> bool {
         let breaks = || {
             let (text, ending) = (doc.text(), doc.ending());
-            let Edited { made, caret, .. } = self.edited(text, ending, selected, "")?;
+            let Edited { made, caret, .. } = self.deletion(doc)?;
             let (made, caret) = made.apart_at(text, caret);
             let text = made.apply(text)?;
             let mut after = self.clone();

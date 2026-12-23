@@ -6,9 +6,8 @@ use nagira_i18n::Message;
 use rune::{PointerPress, PopupItem, PopupMenu, Shortcut, Tx};
 
 use super::Page;
-use super::keys::copy;
+use super::replaced::copy;
 use crate::State;
-use crate::document::Document;
 use crate::document::undo::Way;
 use crate::undo::{can_go, go, show_caret};
 use crate::view::SELECT_ALL;
@@ -49,8 +48,7 @@ impl Command {
     fn is_usable(self, s: &State, can_paste: bool) -> bool {
         let page = s.page.as_ref();
         match self {
-            Self::Cut => page.is_some_and(Page::can_delete_selected),
-            Self::Copy => page.is_some_and(|page| !page.ends().range().is_empty()),
+            Self::Cut | Self::Copy => page.is_some_and(|page| !page.ends().range().is_empty()),
             Self::Paste => can_paste,
             Self::SelectAll => true,
             Self::Undo => can_go(s, Way::Undo),
@@ -116,20 +114,6 @@ fn cut(s: &mut State, tx: &mut Tx) {
     copy(s, tx);
     s.on_page(|page, doc| page.recorded(doc, StepKind::Cut, Page::delete_selected));
     show_caret(s, tx);
-}
-
-impl Page {
-    /// Whether [`Page::delete_selected`] deletes anything. It does not reach over several blocks.
-    fn can_delete_selected(&self) -> bool {
-        self.selected.is_none() && !self.selection().is_empty()
-    }
-
-    /// Deletes what is selected in the field with the caret.
-    fn delete_selected(&mut self, doc: &mut Document) {
-        if self.can_delete_selected() {
-            self.write(doc, self.selection(), "");
-        }
-    }
 }
 
 #[cfg(test)]

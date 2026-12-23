@@ -235,17 +235,26 @@ fn cut_is_the_same_as_the_key() {
 }
 
 #[test]
-fn several_blocks_are_copied_but_not_cut() {
+fn several_blocks_are_copied_and_cut() {
     let (mut rt, board) = open_selected("o[ne\n\n- two|\n", "");
     let point = at(&rt, 1, 5.0);
     right_click(&mut rt, point);
-    assert_eq!(usable(&rt), ["copy", "paste", "select-all"]);
+    assert_eq!(usable(&rt), ["cut", "copy", "paste", "select-all"]);
     pick(&mut rt, "copy");
     let by_menu = board.text().expect("a copy").to_string();
     rt.key(primary('c'));
     settle(&mut rt);
     assert_eq!(by_menu, "ne\n\n- two");
     assert_eq!(board.text().expect("a copy").to_string(), by_menu);
+    assert_eq!(selected(&rt), "o[ne\n\n- two|\n");
+    board.set_text("");
+    right_click(&mut rt, point);
+    pick(&mut rt, "cut");
+    assert_eq!(board.text().expect("what was cut").to_string(), by_menu);
+    assert_eq!(shown(&rt), "o|\n");
+    assert_focused(&rt, "after the cut");
+    press_menu_key(&mut rt);
+    pick(&mut rt, "undo");
     assert_eq!(selected(&rt), "o[ne\n\n- two|\n");
 }
 
@@ -320,7 +329,7 @@ fn paste_works_with_the_caret_out_of_view() {
     assert!(!is_built(&rt), "the caret is scrolled away");
     let length = text(&rt).len();
     right_click(&mut rt, (400.0, 700.0));
-    assert_eq!(usable(&rt), ["copy", "paste", "select-all"]);
+    assert_eq!(usable(&rt), ["cut", "copy", "paste", "select-all"]);
     pick(&mut rt, "paste");
     assert_ne!(text(&rt).len(), length);
     assert_focused(&rt, "the caret is in view again");

@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 34
+Next number: 36
 
 Entry format:
 
@@ -368,3 +368,25 @@ Entry format:
 - **Reproduce:** a nested item with three spaces before its marker and two after it, and a second paragraph with two
   more spaces than it needs; select from the start of the outer item to the start of the nested one and delete.
 - **Suggested fix:** take the same number of columns from the other lines of the nested item.
+
+## 34. In Edit mode, Tab can take an indented block below a list into the list
+
+- **Where:** `shows_the_same` in `crates/markdown/src/edit/lists.rs`
+- **Severity:** low: the text and its type stay, and an undo takes it back
+- **Found:** 2026-12-23
+- **Problem:** a block below a list can have some spaces before it. When an item above it moves and gets narrower, those
+  spaces can be enough for the block to be in the item. The check after the move compares what the blocks show, not
+  how deep they are.
+- **Reproduce:** open the lines `- - a`, `-   b`, an empty one and two spaces with `p` in Edit mode, and press Tab on
+  the `b`.
+- **Suggested fix:** compare the levels too, for the blocks outside of the items that move, and do not move the item if
+  they change.
+
+## 35. The toolbar, the file panel and the dialogs ignore the text size of the system
+
+- **Where:** `crates/ui/src/style.rs` and the views that use it
+- **Severity:** medium for people who set a larger text
+- **Found:** 2026-12-23
+- **Problem:** the sizes there are fixed, and nothing reads `Cx::system_text_scale`. The document has its own zoom.
+- **Reproduce:** in the settings of Windows, set Accessibility > Text size to 200 % and open the app.
+- **Suggested fix:** multiply the text sizes of the window's own parts by the scale, and let their heights follow.

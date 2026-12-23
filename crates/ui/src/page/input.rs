@@ -66,8 +66,7 @@ fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bool {
     }
     let written = s.on_page(|page, doc| {
         page.recorded(doc, StepKind::Paste, |page, doc| {
-            let range = page.selection();
-            page.write(doc, range, content.text());
+            page.replace_selected(doc, content.text());
         });
     });
     written.is_some()
@@ -96,6 +95,12 @@ impl Page {
         let Some(made) = made else {
             return;
         };
+        // The field has none of a selection over several blocks, so it only put in text at its caret.
+        // Text that an assistive tool put in place of other text goes there.
+        if self.selected.is_some() && (made.range.is_empty() || made.text.is_empty()) {
+            self.replace_selected(doc, &made.text);
+            return;
+        }
         let mut range = made.range;
         // The field cannot say on which side of hidden text its caret is.
         if range.is_empty() && range.start == active.start + active.placed as u32 {

@@ -64,7 +64,12 @@ impl Past {
 impl Document {
     /// Puts the caret at `caret` in the source editor.
     pub fn set_caret(&mut self, caret: usize) {
-        self.edit.set_caret(caret);
+        self.set_selection(caret, caret);
+    }
+
+    /// Selects from `anchor` to `caret` in the source editor.
+    pub fn set_selection(&mut self, anchor: usize, caret: usize) {
+        self.edit.set_selection(anchor, caret);
         self.see_selection();
     }
 
