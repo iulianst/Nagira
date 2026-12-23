@@ -6,6 +6,8 @@
 
 mod file;
 mod gpu;
+#[cfg(windows)]
+mod holders;
 
 pub use file::{carry_over, rename_over};
 pub use gpu::gpu_crashes;

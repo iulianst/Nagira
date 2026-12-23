@@ -37,7 +37,7 @@ pub fn carry_over(old: &Path, new: &File, new_path: &Path) -> io::Result<bool> {
 #[cfg(windows)]
 pub fn carry_over(old: &Path, _new: &File, _new_path: &Path) -> io::Result<bool> {
     // The rest is carried over by `rename_over`.
-    Ok(windows::when_free(|| windows::links(old))? == 1)
+    Ok(windows::when_free(&[old], || windows::links(old))? == 1)
 }
 
 /// Renames `new` over `old`, which exists.
@@ -60,7 +60,7 @@ pub fn rename_over(new: &Path, old: &Path) -> io::Result<()> {
 /// caller checks before discarding `new`.
 #[cfg(windows)]
 pub fn rename_over(new: &Path, old: &Path) -> io::Result<()> {
-    windows::when_free(|| windows::replace(new, old))
+    windows::when_free(&[old, new], || windows::replace(new, old))
 }
 
 /// Extended attributes, which on Linux hold the access control lists too.
@@ -140,34 +140,55 @@ mod windows {
         BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle, ReplaceFileW,
     };
 
+    use crate::holders::describe;
+
     /// The longest path Windows takes without the `\\?\` prefix, leaving room for a file name.
     const SHORT_PATH: usize = 248;
 
     /// How long to wait before each new try of a file that is in use: about a second in all.
     const WAITS: [u64; 7] = [10, 20, 40, 80, 160, 320, 400];
 
-    /// Does `action`, again after a moment when a file is in use. Virus scanners, search tools and other
-    /// editors hold a file for a moment, often just after it was written. These errors leave both
-    /// files as they were; others that `ReplaceFileW` gives do not, and are not tried again.
-    pub(super) fn when_free<T>(action: impl Fn() -> io::Result<T>) -> io::Result<T> {
-        let in_use = [
-            ERROR_ACCESS_DENIED,
-            ERROR_SHARING_VIOLATION,
-            ERROR_UNABLE_TO_REMOVE_REPLACED,
-        ];
-        for wait in WAITS {
+    /// Does `action`, again after a moment when one of `files` is in use, and logs which programs have it
+    /// open. Virus scanners, search tools and other editors hold a file for a moment, often just after it
+    /// was written. These errors leave the files as they were; others that `ReplaceFileW` gives do not,
+    /// and are not tried again.
+    pub(super) fn when_free<T>(
+        files: &[&Path],
+        action: impl Fn() -> io::Result<T>,
+    ) -> io::Result<T> {
+        for (index, wait) in WAITS.into_iter().enumerate() {
             match action() {
-                Err(err)
-                    if err
-                        .raw_os_error()
-                        .is_some_and(|code| in_use.contains(&code.cast_unsigned())) =>
-                {
+                Err(err) if is_in_use(&err) => {
+                    // The first try says who it was, and the last wait who still is.
+                    if index == 0 || index + 1 == WAITS.len() {
+                        log_holders(files, &err);
+                    }
                     std::thread::sleep(Duration::from_millis(wait));
                 }
                 done => return done,
             }
         }
         action()
+    }
+
+    fn is_in_use(err: &io::Error) -> bool {
+        let codes = [
+            ERROR_ACCESS_DENIED,
+            ERROR_SHARING_VIOLATION,
+            ERROR_UNABLE_TO_REMOVE_REPLACED,
+        ];
+        err.raw_os_error()
+            .is_some_and(|code| codes.contains(&code.cast_unsigned()))
+    }
+
+    fn log_holders(files: &[&Path], err: &io::Error) {
+        for file in files {
+            let holders = wide(file).map_or_else(|err| err.to_string(), |path| describe(&[path]));
+            tracing::warn!(
+                "cannot replace yet: {err}; {} is open in {holders}",
+                file.display()
+            );
+        }
     }
 
     /// How many names the file at `path` has.
@@ -205,7 +226,7 @@ mod windows {
     }
 
     /// `path` as Windows takes it: UTF-16, NUL-terminated, and prefixed when it is long.
-    fn wide(path: &Path) -> io::Result<Vec<u16>> {
+    pub(super) fn wide(path: &Path) -> io::Result<Vec<u16>> {
         let full = std::path::absolute(path)?;
         let units: Vec<u16> = full.as_os_str().encode_wide().collect();
         let text = full.to_string_lossy();
@@ -234,6 +255,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{carry_over, rename_over, windows};
+    use crate::holders::describe;
 
     /// `FILE_SHARE_READ | FILE_SHARE_WRITE`: others can read and write the file, but not replace it.
     const NO_DELETE: u32 = 3;
@@ -304,7 +326,7 @@ mod tests {
         // The last two are ERROR_UNABLE_TO_MOVE_REPLACEMENT and ERROR_UNABLE_TO_MOVE_REPLACEMENT_2.
         for (code, tries) in [(5, 3), (32, 3), (1175, 3), (1176, 1), (1177, 1)] {
             let count = Cell::new(0);
-            let done = windows::when_free(|| {
+            let done = windows::when_free(&[], || {
                 count.set(count.get() + 1);
                 if count.get() < 3 {
                     Err(io::Error::from_raw_os_error(code))
@@ -314,6 +336,19 @@ mod tests {
             });
             assert_eq!((count.get(), done.is_ok()), (tries, tries == 3), "{code}");
         }
+    }
+
+    #[test]
+    fn the_program_that_has_a_file_open_is_named() {
+        let files = Files::new("named");
+        let path = windows::wide(&files.old()).expect("the path");
+        let own = format!("(process {})", std::process::id());
+        let held = hold(&files.old(), NO_DELETE);
+        let holders = describe(std::slice::from_ref(&path));
+        assert!(holders.contains(&own), "{holders}");
+        drop(held);
+        let holders = describe(&[path]);
+        assert!(!holders.contains(&own), "{holders}");
     }
 
     #[test]
