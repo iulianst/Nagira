@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use super::layout::{Layout, Links, Span, Wanted, Written, runs};
 use super::near::Near;
-use super::{Format, is_in_word};
+use super::{Format, is_word_part};
 use crate::edit::paragraph::Paragraph;
 use crate::edit::shown::{IMAGE, MarkKind, Marks, Shown};
 
@@ -326,7 +326,7 @@ impl<'a> Restyle<'a> {
         let is_whole_word = |at: usize| {
             wanted[at].is_some_and(|mark| mark.starts_with('_'))
                 && self.shown()[at].code.is_none()
-                && is_in_word(&self.shown()[at])
+                && is_word_part(&self.shown()[at])
         };
         for at in part.filter(|&at| self.can_change[at]) {
             // The word of the character before can have taken it already.
@@ -360,7 +360,7 @@ impl<'a> Restyle<'a> {
         let mut out = wanted.clone();
         let stays = |at: usize| {
             let shown = &self.shown()[at];
-            (keeps && before[at].is_some()) || (shown.code.is_none() && is_in_word(shown))
+            (keeps && before[at].is_some()) || (shown.code.is_none() && is_word_part(shown))
         };
         for (run, mark) in runs(wanted) {
             if self.layout.is_as_before(&run, mark) {

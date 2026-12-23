@@ -92,6 +92,12 @@ pub fn format_state(text: &str, split: &Split, range: ByteRange, format: Format)
     })
 }
 
+/// Whether `caret` is inside a word, which the commands for text then work on.
+#[must_use]
+pub fn has_word_at(text: &str, split: &Split, caret: u32) -> bool {
+    word_at(text, split, caret).is_some()
+}
+
 /// Gives `format` to the text in `range`, or takes it off when it is on, as [`format_state`] says. An empty
 /// range stands for the word around it. Code, HTML, tables, rules and source stay as they are, and so does
 /// text that has no form in Markdown with the format. The selection stays on the same characters. `None`
@@ -281,7 +287,7 @@ fn word_at(text: &str, split: &Split, caret: u32) -> Option<ByteRange> {
 /// The characters of the word around a caret before character `at`, which has letters on both sides.
 pub(super) fn word_in(reading: &Reading<'_>, at: usize) -> Option<Range<usize>> {
     let shown = &reading.shown;
-    let is_letter = |at: usize| shown.get(at).is_some_and(is_in_word);
+    let is_letter = |at: usize| shown.get(at).is_some_and(is_word_part);
     // An apostrophe between letters is part of the word.
     let is_apostrophe = |at: usize| {
         let text = shown.get(at).map(|shown| shown.text.as_ref());
@@ -294,7 +300,7 @@ pub(super) fn word_in(reading: &Reading<'_>, at: usize) -> Option<Range<usize>> 
 }
 
 /// Whether the character is one that words are made of.
-fn is_in_word(shown: &Shown<'_>) -> bool {
+fn is_word_part(shown: &Shown<'_>) -> bool {
     let is_accent = |character: char| ('\u{300}'..='\u{36f}').contains(&character);
     let mut characters = shown.text.chars();
     characters.all(|character| character.is_alphanumeric() || is_accent(character))

@@ -38,7 +38,7 @@ pub use block::{BlockType, block_state, block_type, set_block, set_block_on_row}
 pub use copy::source;
 pub use delete_between::delete_between;
 pub use enter::{enter, hard_break, row_above, row_below};
-pub use format::{Format, format_state, formats_at, set_format};
+pub use format::{Format, format_state, formats_at, has_word_at, set_format};
 pub use join::{backspace_at_start, delete_at_end};
 pub use link::{LinkParts, link_at, set_link};
 pub use lists::{indent, indent_item, leave_item, toggle_task, unindent, unindent_item};
