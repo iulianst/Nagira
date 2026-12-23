@@ -23,7 +23,8 @@ editor that exports Markdown.
 6. **Undo restores bytes.** Any sequence of edits followed by undoing all of them gives back the original
    bytes.
 
-The viewer must already respect this: it never writes to the file it displays.
+The viewer respects this too. It writes to the file it displays only when a task box is clicked: that changes the one
+character in the box and saves the document.
 
 ## Enforcement
 

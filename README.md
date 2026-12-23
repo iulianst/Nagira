@@ -18,6 +18,7 @@ styles and table padding stay as they were. See [round-trip fidelity](docs/round
 - Opens a `.md` file from the command line, a file dialog, or by dropping it on the window.
 - Renders headings, emphasis, strikethrough, inline code, links, lists, task-list checkboxes, block quotes, fenced
   code blocks, horizontal rules and GFM tables with alignment.
+- Checks and clears the boxes of task lists with a click, and saves the file.
 - Stays smooth on large documents: only the visible part is laid out. Zoom with Ctrl+wheel or a trackpad pinch.
 - **Source Edit** mode shows and edits the Markdown text. Ctrl+S saves it.
 - Saves safely: a new file is written and then swapped in, keeping the permissions and attributes of the old one.

@@ -301,7 +301,12 @@ fn a_task_item_says_whether_it_is_checked() {
         let Block::List { items, .. } = &blocks[0] else {
             panic!("a list");
         };
-        let tasks: Vec<_> = items.iter().map(|item| item.task).collect();
-        assert_eq!(tasks, [Some(false), Some(true), None], "{text:?}");
+        let tasks = items.iter().map(|item| {
+            let task = item.task?;
+            let range = task.range.start as usize..task.range.end as usize;
+            Some((task.checked, &text[range]))
+        });
+        let expected = [Some((false, "[ ]")), Some((true, "[x]")), None];
+        assert_eq!(tasks.collect::<Vec<_>>(), expected, "{text:?}");
     }
 }

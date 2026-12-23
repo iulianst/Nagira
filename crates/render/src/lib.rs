@@ -12,7 +12,7 @@
 mod field;
 
 use nagira_core::ByteRange;
-use nagira_markdown::{Alignment, Block, Definitions, Inline, Piece, parse};
+use nagira_markdown::{Alignment, Block, Definitions, Inline, Piece, Task, parse};
 
 pub use field::{Field, Unit, UnitKind, field};
 
@@ -65,6 +65,17 @@ pub struct Row {
     /// Styled ranges within `text`.
     pub spans: Vec<Span>,
     /// The source byte range of the block this row came from.
+    pub source: ByteRange,
+    /// The task boxes in the markers of `text`.
+    pub boxes: Vec<TaskBox>,
+}
+
+/// A task box in the text of a row.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TaskBox {
+    /// Where it is in the text.
+    pub at: ByteRange,
+    /// The source byte range of the box, with its brackets.
     pub source: ByteRange,
 }
 
@@ -147,14 +158,16 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 text: without_final_break(text).to_string(),
                 spans: Vec::new(),
                 source: *range,
+                boxes: Vec::new(),
             })),
             Block::Quote { blocks, .. } => push_blocks(blocks, depth + 1, out),
             Block::List { ordered, items, .. } => {
                 for (index, item) in items.iter().enumerate() {
                     let before = out.len();
                     push_blocks(&item.blocks, depth + 1, out);
-                    let marker = marker(*ordered, index, item.task);
-                    mark_item(out, before, depth + 1, item.range, &marker);
+                    let marker = marker(*ordered, index, item.task.map(|task| task.checked));
+                    let row = mark_item(out, before, depth + 1, item.range, &marker);
+                    add_box(row, item.task, marker.len());
                 }
             }
             Block::ThematicBreak { range } => out.push(Item::Row(Row {
@@ -163,6 +176,7 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 text: String::new(),
                 spans: Vec::new(),
                 source: *range,
+                boxes: Vec::new(),
             })),
             Block::Table {
                 range,
@@ -183,6 +197,7 @@ fn inline_row(role: Role, depth: u32, source: ByteRange, inlines: &[Inline<'_>])
         text,
         spans,
         source,
+        boxes: Vec::new(),
     }
 }
 
@@ -239,10 +254,15 @@ fn without_final_break(text: &str) -> &str {
     text.strip_suffix('\r').unwrap_or(text)
 }
 
+const CHECKED: &str = "\u{2611}";
+const UNCHECKED: &str = "\u{2610}";
+/// How long both are.
+const BOX_BYTES: usize = CHECKED.len();
+
 /// The marker of a list's item number `index`: `•`, or its number. A task has a box in place of
 /// the bullet, or after the number, ticked when it is done.
 fn marker(ordered: Option<u64>, index: usize, task: Option<bool>) -> String {
-    let task = task.map(|checked| if checked { "\u{2611}" } else { "\u{2610}" });
+    let task = task.map(|checked| if checked { CHECKED } else { UNCHECKED });
     match (ordered, task) {
         (Some(start), Some(task)) => format!("{}. {task}", start + index as u64),
         (Some(start), None) => format!("{}.", start + index as u64),
@@ -289,12 +309,20 @@ pub fn table_of(text: &str, piece: &Piece, definitions: &Definitions) -> Option<
 
 /// Draws a list item's marker. It starts the item's first row when that row is running text;
 /// before code, a table or a rule, it gets a row of its own, so it never becomes part of them.
-fn mark_item(out: &mut Vec<Item>, first: usize, depth: u32, source: ByteRange, marker: &str) {
-    match out.get_mut(first) {
-        Some(Item::Row(row)) if matches!(row.role, Role::Heading(_) | Role::Paragraph) => {
-            prefix_marker(row, marker);
-        }
-        _ => out.insert(
+/// Returns the row.
+fn mark_item<'a>(
+    out: &'a mut Vec<Item>,
+    first: usize,
+    depth: u32,
+    source: ByteRange,
+    marker: &str,
+) -> Option<&'a mut Row> {
+    let is_text = matches!(
+        out.get(first),
+        Some(Item::Row(row)) if matches!(row.role, Role::Heading(_) | Role::Paragraph)
+    );
+    if !is_text {
+        out.insert(
             first,
             Item::Row(Row {
                 role: Role::Paragraph,
@@ -302,19 +330,39 @@ fn mark_item(out: &mut Vec<Item>, first: usize, depth: u32, source: ByteRange, m
                 text: marker.to_string(),
                 spans: Vec::new(),
                 source,
+                boxes: Vec::new(),
             }),
-        ),
+        );
+    }
+    let Some(Item::Row(row)) = out.get_mut(first) else {
+        return None;
+    };
+    if is_text {
+        prefix_marker(row, marker);
+    }
+    Some(row)
+}
+
+/// Adds the box of `task`, which ends the marker of `len` bytes that `row` starts with.
+fn add_box(row: Option<&mut Row>, task: Option<Task>, len: usize) {
+    if let (Some(row), Some(task)) = (row, task) {
+        let start = (len - BOX_BYTES) as u32;
+        row.boxes.push(TaskBox {
+            at: ByteRange::new(start, len as u32),
+            source: task.range,
+        });
     }
 }
 
-/// Prepends a list marker and a space to a row's text, shifting its spans.
+/// Prepends a list marker and a space to a row's text, shifting its spans and boxes.
 fn prefix_marker(row: &mut Row, marker: &str) {
     let shift = (marker.len() + 1) as u32; // the marker plus its space
     row.text.insert_str(0, marker);
     row.text.insert(marker.len(), ' ');
-    for span in &mut row.spans {
-        span.range.start += shift;
-        span.range.end += shift;
+    let spans = row.spans.iter_mut().map(|span| &mut span.range);
+    for range in spans.chain(row.boxes.iter_mut().map(|task| &mut task.at)) {
+        range.start += shift;
+        range.end += shift;
     }
 }
 

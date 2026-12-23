@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use nagira_core::ByteRange;
 use rune_markdown::{Alignment, CodeBlockKind, Tag, TagEnd};
 
-use crate::{Block, Inline, ListItem, flatten_text};
+use crate::{Block, Inline, ListItem, Task, flatten_text};
 
 /// One open frame of the block stack while walking the events.
 pub(crate) enum Frame<'a> {
@@ -41,8 +41,8 @@ pub(crate) enum Frame<'a> {
         loose_range: Option<ByteRange>,
         /// Range of the container's opening event.
         range: ByteRange,
-        /// Whether a list item is a checked or unchecked task.
-        task: Option<bool>,
+        /// The box of a list item that is a task.
+        task: Option<Task>,
     },
     /// A GFM table collecting rows.
     Table(TableState<'a>),
@@ -380,8 +380,8 @@ fn end_table<'a>(stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
     );
 }
 
-/// Records that the item being built is a task, checked or not.
-pub(crate) fn mark_task(checked: bool, stack: &mut [Frame<'_>]) {
+/// Records that the item being built is a task.
+pub(crate) fn mark_task(found: Task, stack: &mut [Frame<'_>]) {
     // A loose item's marker comes inside its first paragraph.
     let item = stack.iter_mut().rev().find_map(|frame| match frame {
         Frame::Container {
@@ -392,7 +392,7 @@ pub(crate) fn mark_task(checked: bool, stack: &mut [Frame<'_>]) {
         _ => None,
     });
     if let Some(task) = item {
-        *task = Some(checked);
+        *task = Some(found);
     }
 }
 

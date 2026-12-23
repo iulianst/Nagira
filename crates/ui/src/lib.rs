@@ -28,6 +28,7 @@ mod popup;
 mod preferences;
 mod source;
 mod style;
+mod tasks;
 mod undo;
 mod view;
 mod watch;

@@ -94,10 +94,19 @@ pub enum Block<'a> {
 pub struct ListItem<'a> {
     /// Range of the item in the parsed text.
     pub range: ByteRange,
-    /// Whether the item is a task, and if so whether it is checked.
-    pub task: Option<bool>,
+    /// The box of the item, if it is a task.
+    pub task: Option<Task>,
     /// The item's blocks.
     pub blocks: Vec<Block<'a>>,
+}
+
+/// The box of a task: `[ ]` or `[x]`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Task {
+    /// Whether it is checked.
+    pub checked: bool,
+    /// Range of the box in the parsed text, with its brackets.
+    pub range: ByteRange,
 }
 
 /// Inline content of a block.
@@ -168,7 +177,7 @@ pub fn parse(text: &str) -> Vec<Block<'_>> {
             Event::InlineHtml(html) => push_inline(Inline::Text(html), range, &mut stack),
             // Math is not parsed yet: the options leave it as text.
             Event::InlineMath(_) | Event::DisplayMath(_) | Event::FootnoteReference(_) => {}
-            Event::TaskListMarker(checked) => mark_task(checked, &mut stack),
+            Event::TaskListMarker(checked) => mark_task(Task { checked, range }, &mut stack),
         }
     }
     root

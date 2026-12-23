@@ -17,7 +17,7 @@ use crate::view::options::settings_scrim;
 use crate::view::panel::{ICON_OPEN, panel_col, panel_fill, toggle_col};
 use crate::zoom::{magnify_zoom, scroll_track, track_scroll, wheel_zoom};
 use crate::{State, open_settings};
-use crate::{dialog, mode, page, picker, popup, source, undo};
+use crate::{dialog, mode, page, picker, popup, source, tasks, undo};
 use nagira_i18n::Message;
 use rune::tok::{self, type_};
 use rune::{
@@ -204,7 +204,9 @@ pub(crate) fn rendered_items(s: &State, t: &tok::Theme, link: rune::Color, scale
             s.items.len(),
             ESTIMATED_ITEM_HEIGHT * scale,
             move |_: &State, i| Cow::Owned(format!("{prefix}{i}")),
-            move |s: &State, i| item_el(&s.items[i], &t, link, scale),
+            move |s: &State, i| {
+                tasks::with_boxes(s, &s.items[i], item_el(&s.items[i], &t, link, scale))
+            },
         )
 }
 

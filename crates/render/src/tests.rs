@@ -243,3 +243,34 @@ fn a_table_is_the_same_as_in_the_whole_document() {
         assert_eq!(drawn(found), drawn(whole), "{text:?}");
     }
 }
+
+#[test]
+fn a_task_box_knows_its_place_in_the_row_and_in_the_source() {
+    for (text, expected) in [
+        ("- [ ] a\n", vec![("\u{2610}", "[ ]")]),
+        ("> 12. [X] **b**\n", vec![("\u{2611}", "[X]")]),
+        ("- é\n  - [ ] c\n", vec![("\u{2610}", "[ ]")]),
+        // What follows a box is text.
+        ("- [ ] - [x] d\n", vec![("\u{2610}", "[ ]")]),
+        ("- - [x] e\n", vec![("\u{2611}", "[x]")]),
+        ("- a\n", vec![]),
+    ] {
+        let items = items(&parse(text));
+        let part =
+            |of: &str, range: ByteRange| of[range.start as usize..range.end as usize].to_owned();
+        let boxes = items.iter().flat_map(|item| match item {
+            Item::Row(row) => row
+                .boxes
+                .iter()
+                .map(|task| (part(&row.text, task.at), part(text, task.source)))
+                .collect(),
+            Item::Table(_) => Vec::new(),
+        });
+        let boxes: Vec<_> = boxes.collect();
+        let boxes: Vec<_> = boxes
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        assert_eq!(boxes, expected, "{text:?}");
+    }
+}

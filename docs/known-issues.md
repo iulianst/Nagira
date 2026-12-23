@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 36
+Next number: 37
 
 Entry format:
 
@@ -378,3 +378,15 @@ Entry format:
 - **Problem:** the sizes there are fixed, and nothing reads `Cx::system_text_scale`. The document has its own zoom.
 - **Reproduce:** in the settings of Windows, set Accessibility > Text size to 200 % and open the app.
 - **Suggested fix:** multiply the text sizes of the window's own parts by the scale, and let their heights follow.
+
+## 36. In Read mode, a second quick click on a task box does nothing
+
+- **Where:** `crates/ui/src/tasks.rs`
+- **Severity:** low
+- **Found:** 2026-12-23
+- **Problem:** two clicks on the same box within the system's double-click time check it, and do not clear it again.
+  The second one selects the box as a word does. The boxes are links in the text of their row, and Rune follows a
+  link only on the first click of a run.
+- **Reproduce:** in Read mode, double-click the box of a task.
+- **Suggested fix:** draw the box as an element of its own beside the text, as Edit mode does, if it can stay part of
+  what is copied.
