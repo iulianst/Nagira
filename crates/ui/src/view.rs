@@ -112,6 +112,8 @@ pub(crate) fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32,
     col()
         .key("doc-column")
         .w_full()
+        // Not wider than what the panel leaves, whatever the toolbar would like.
+        .min_w(0.0)
         .grow(1.0)
         .h_full()
         .child(doc_toolbar(s, t, width))
@@ -140,6 +142,7 @@ pub(crate) fn doc_toolbar(s: &State, t: &tok::Theme, width: f32) -> El {
         text(s.localizer.text(Message::UnsavedChanges))
             .font(type_::LABEL)
             .color(t.text_secondary)
+            .truncate()
     } else {
         el()
     };

@@ -2,6 +2,7 @@ use nagira_core::settings::Settings;
 use rune::{PopupEntry, Runtime};
 
 use super::*;
+use crate::document::Document;
 use crate::edit_tests::{hit, press as app_key, primary_shift, typed};
 use crate::page::tests::{assert_focused, open, put_caret, shown, state as page_state, text};
 use crate::tests::helpers::{click, env, settle};
@@ -122,4 +123,26 @@ fn the_wide_toolbar_fits() {
         .expect("the note");
     assert!(right("quote") > 0.0 && right("quote") <= note.rect[0]);
     assert!(note.rect[0] + note.rect[2] <= WIDE + crate::view::panel::PANEL_WIDTH + 1.0);
+}
+
+#[test]
+fn the_note_about_unsaved_edits_stays_in_the_window() {
+    for locale in ["en-US", "es-ES", "fr-FR"] {
+        for width in [600.0, 642.0, 700.0] {
+            let mut s = page_state("one\n", 1);
+            s.localizer = nagira_i18n::Localizer::for_locale(Some(locale)).into();
+            s.panel_open = false;
+            let mut rt = Runtime::new(s, view, (width, 700.0), env());
+            settle(&mut rt);
+            put_caret(&mut rt, 0);
+            hit(&mut rt, typed("Q"));
+            settle(&mut rt);
+            assert!(rt.state.doc.as_ref().is_some_and(Document::is_dirty));
+            let note = rt.state.localizer.text(Message::UnsavedChanges);
+            let elements = rt.elements();
+            let shown = elements.iter().find(|e| e.text.as_deref() == Some(&*note));
+            let right = shown.map_or(f32::MAX, |e| e.rect[0] + e.rect[2]);
+            assert!(right <= width, "{locale} at {width}: {right}");
+        }
+    }
 }
