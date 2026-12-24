@@ -1,8 +1,9 @@
+use nagira_core::BlockId;
 use nagira_markdown::edit::{BlockType, Format};
 use rune::{Key, Runtime};
 
 use super::super::keys::tests::press;
-use super::super::tests::{open, page, put_caret, shown, text};
+use super::super::tests::{open, open_at, page, put_caret, shown, text};
 use super::super::{Selected, Where};
 use crate::State;
 use crate::commands::Command;
@@ -338,4 +339,19 @@ fn text_typed_with_another_format_is_a_step_of_its_own() {
     hit(&mut rt, primary('z'));
     settle(&mut rt);
     assert_eq!(shown(&rt), "ab |\n");
+}
+
+#[test]
+fn many_blocks_that_come_back_do_not_take_the_heights_of_the_code_they_were() {
+    let source = "a block\n\n".repeat(200);
+    let mut rt = open_at(&source, 0);
+    hit(&mut rt, primary('a'));
+    run(&mut rt, Command::Block(BlockType::Code));
+    let code = page(&rt).ids.clone();
+    // The field with the caret keeps its id wherever the caret goes.
+    let field = page(&rt).active.id;
+    hit(&mut rt, primary('z'));
+    assert_eq!(text(&rt), source);
+    let is_kept = |id: &&BlockId| **id != field && code.contains(id);
+    assert_eq!(page(&rt).ids.iter().find(is_kept), None);
 }

@@ -32,6 +32,9 @@ use selected::Selected;
 
 pub(crate) use held::Held;
 
+/// The most blocks that can come for each one that goes, for the first of them to count as the old ones.
+const MOST_FOR_ONE: usize = 4;
+
 /// The pieces of the shown document, and where the caret is.
 #[derive(Clone, Debug)]
 pub(crate) struct Page {
@@ -158,6 +161,11 @@ impl Page {
         self.row = None;
         let change = self.split.update(text, made);
         let mut gone = self.ids[change.removed.clone()].to_vec();
+        // A block keeps its measured height with its id. A few tall ones in the place of many short ones would
+        // make Rune draw them all to fill the page.
+        if change.added > gone.len() * MOST_FOR_ONE {
+            gone.clear();
+        }
         gone.reverse();
         let last_id = &mut self.last_id;
         let new: Vec<_> = (0..change.added)
