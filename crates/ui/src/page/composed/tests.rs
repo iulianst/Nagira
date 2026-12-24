@@ -74,6 +74,26 @@ fn a_composition_replaces_what_is_selected_as_one_step() {
 }
 
 #[test]
+fn a_composition_goes_where_text_typed_would_when_nothing_can_be_deleted() {
+    for (before, after) in [
+        ("a\n\n***[\n|", "a\n\n***\n\n日本|\n"),
+        ("a\n\n***|\n[", "a\n\n***\n\n日本|\n"),
+        ("> a\n> > ***[\n|", "> a\n> > ***\n> >\n> > 日本|\n"),
+    ] {
+        let (mut rt, _board) = open_selected(before);
+        let was = selected(&rt);
+        compose(&mut rt, "に");
+        assert_eq!(composed(&rt).as_deref(), Some("に"), "{before:?}");
+        assert_focused(&rt, before);
+        commit(&mut rt, "日本");
+        assert_eq!(shown(&rt), after, "{before:?}");
+        assert_eq!(steps(&rt), [StepKind::Typing], "{before:?}");
+        undo(&mut rt);
+        assert_eq!(selected(&rt), was, "undone");
+    }
+}
+
+#[test]
 fn letters_after_the_composition_are_in_its_step() {
     let (mut rt, _board) = open_selected("o[ne\n\ntw|o\n");
     compose(&mut rt, "に");

@@ -31,7 +31,7 @@ impl Page {
             .preedit()
             .map(|(text, cursor)| Ime::Preedit(text.to_owned(), cursor, edit.preedit_clauses()));
         self.before_composing = Some(self.stop());
-        self.delete_selected(doc);
+        self.clear_selected(doc);
         self.selected = None;
         // The field is a new one, and the input method does not know.
         if let Some(composed) = composed {

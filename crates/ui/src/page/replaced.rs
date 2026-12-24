@@ -54,17 +54,23 @@ impl Page {
 
     /// Puts `new` in place of what is selected, or at the caret.
     pub(super) fn replace_selected(&mut self, doc: &mut Document, new: &str) {
-        if let Some(selected) = self.selected {
-            let deletion = self.deletion(doc);
-            if deletion.is_none() {
-                // The caret can still be where it was before, far from what is selected.
-                self.set_caret(doc.text(), selected.range().start);
-            } else {
-                self.make(doc, deletion);
-            }
-        }
+        self.clear_selected(doc);
         // Also where there was nothing to delete, so that no text typed is lost.
         self.write(doc, self.selection(), new);
+    }
+
+    /// Deletes what is selected over several blocks, for what comes in its place at the caret.
+    pub(super) fn clear_selected(&mut self, doc: &mut Document) {
+        let Some(selected) = self.selected else {
+            return;
+        };
+        let deletion = self.deletion(doc);
+        if deletion.is_none() {
+            // The caret can still be where it was before, far from what is selected.
+            self.set_caret(doc.text(), selected.range().start);
+        } else {
+            self.make(doc, deletion);
+        }
     }
 
     /// The edit that deletes what is selected.
