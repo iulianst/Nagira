@@ -1,5 +1,5 @@
 //! What differs between operating systems: the config folder, the bytes of a path, what a file
-//! keeps when it is replaced, and the memory the process has used. This is the only crate that asks
+//! keeps when it is replaced, downloads, and the memory the process has used. This is the only crate that asks
 //! which system it is built for, and the only one with `unsafe`.
 
 #![deny(unsafe_code)]
@@ -8,9 +8,11 @@ mod file;
 mod gpu;
 #[cfg(windows)]
 mod holders;
+mod web;
 
 pub use file::{carry_over, rename_over};
 pub use gpu::gpu_crashes;
+pub use web::download;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
