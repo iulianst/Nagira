@@ -131,8 +131,12 @@ impl Before {
                 let has_lines = act.new_text().contains('\n');
                 // Known issue 39: a line break pasted right before marks that end keeps them from it.
                 let below = &text(rt)[page(rt).caret() as usize..];
-                let is_before_marks =
-                    act.new_text().ends_with('\n') && below.starts_with(['*', '~', '_']);
+                let has_break = act.new_text().ends_with('\n');
+                let is_before_marks = has_break && below.starts_with(['*', '~', '_']);
+                // Known issue 42: one pasted above an indented line of a paragraph makes code of that.
+                let next = below.trim_start_matches(['\r', '\n']);
+                let is_before_indent =
+                    has_break && (next.starts_with("    ") || next.starts_with('\t'));
                 // Known issue 40: text in place of the end of code by indent, from an empty line, is not code.
                 let is_empty_line = above.is_empty() || above.ends_with(['\r', '\n']);
                 let is_end_of_code =
@@ -141,6 +145,7 @@ impl Before {
                     || is_marker
                     || is_end_of_code
                     || is_before_marks
+                    || is_before_indent
                     || has_lines && split(&self.text).pieces.iter().any(is_heading)
             }
         }

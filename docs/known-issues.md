@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 42
+Next number: 43
 
 Entry format:
 
@@ -446,3 +446,14 @@ Entry format:
   can be enough for code.
 - **Reproduce:** open the lines `-   a`, an empty one and `       b` in Edit mode, select the `a` and press Delete.
 - **Suggested fix:** take the spaces that do not count out of the lines below too, and keep them in `Above`.
+
+## 42. In Edit mode, a line break pasted above an indented line of a paragraph makes code of that line
+
+- **Where:** `Paragraph::insert_lines` in `crates/markdown/src/edit/paragraph.rs`
+- **Severity:** low: no text is lost, and an undo takes it back
+- **Found:** 2026-12-24
+- **Problem:** the spaces before a line in a paragraph do not count, but the pasted line break and the one after it are a
+  blank line, and after that four spaces are code.
+- **Reproduce:** open the lines `a` and `     b` in Edit mode, put the caret after the `a` and paste a word with a line
+  break after it.
+- **Suggested fix:** leave the pasted line break out when the text after it already starts on a line of its own.
