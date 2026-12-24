@@ -262,6 +262,9 @@ fn keys_join_the_lines_of_long_code() {
 
 #[test]
 fn backspace_and_delete_on_an_empty_row() {
+    presses(Backspace, "|\n>\n> ", "|");
+    does_nothing(Backspace, "|\n> a");
+    does_nothing(Backspace, "|\n- ");
     presses(Backspace, "> a\n>\n> |", "> a|");
     presses(Backspace, "a\n\n|", "a|");
     presses(Backspace, "a\n\n|\n\nb", "a|\n\nb");

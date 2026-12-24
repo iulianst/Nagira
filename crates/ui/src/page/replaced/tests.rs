@@ -67,6 +67,9 @@ fn backspace_and_delete_take_what_is_selected() {
         ("# Ti[tle\n\nte|xt\n", "# Ti|xt\n"),
         ("- a[b\n- c|d\n- e\n", "- a|d\n- e\n"),
         ("a[b\r\n\r\n---\r\n\r\nc|d\r\n", "a|d\r\n"),
+        // The quote has no text, and what is typed next must not get in it.
+        ("[one\n\ntwo|\n> ", "|\n> "),
+        ("[one\n\ntwo|\n\n>\n", "|\n\n>\n"),
         ("[one\n\ntwo|", "|"),
         ("[one\n\ntwo|\n", "|\n"),
     ] {
@@ -119,6 +122,7 @@ fn typed_text_replaces_what_is_selected() {
         ("o|ne\n\ntwo\n\nth[ree\n", "x", "ox|ree\n"),
         ("- [ab\n- c|d\n", "é", "- é|d\n"),
         ("[one\n\ntwo|\n", "x", "x|\n"),
+        ("[one\n\ntwo|\n> ", "x", "x|\n> "),
         ("a\n\n[one\n\ntwo|\n\nb\n", "x", "a\n\nx|\n\nb\n"),
         ("- a\n- [b\n- c|\n- d\n", "x", "- a\n- x|\n- d\n"),
         ("a **b[c**\n\nd|e\n", "x", "a **bx|**e\n"),

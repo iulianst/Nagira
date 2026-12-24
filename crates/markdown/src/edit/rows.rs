@@ -4,7 +4,7 @@ use nagira_core::newline::LineEnding;
 
 use super::lists::keeps_the_blocks;
 use super::{Edited, Spot, is_blank};
-use crate::pieces::{PieceKind, Split, line_end, line_start, trim_break};
+use crate::pieces::{Piece, PieceKind, Split, line_end, line_start, trim_break};
 
 /// Goes out of a quote. On any other empty row nothing happens.
 #[must_use]
@@ -36,8 +36,10 @@ pub fn backspace_on_row(
     caret: u32,
 ) -> Option<Edited> {
     let caret = caret as usize;
-    if split.pieces.is_empty() {
-        // With no text at all, the rows below the first one go too.
+    let is_empty = |piece: &Piece| piece.kind == PieceKind::Empty;
+    let has_no_text = is_blank(text) && split.pieces.iter().all(is_empty);
+    if split.pieces.is_empty() || caret == 0 && has_no_text {
+        // With no text at all, the rows below the first one go too, also those of a quote.
         let end = if caret == 0 { text.len() } else { caret };
         return (end > 0).then(|| super::changed(&text[..end], 0, "", 0));
     }

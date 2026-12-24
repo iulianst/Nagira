@@ -75,7 +75,7 @@ impl<'a> Spot<'a> {
     }
 
     /// Where the first line of the piece that is not blank starts. Its items start on it. The first line of
-    /// code is in the piece also when it looks blank.
+    /// code is in the piece also when it looks blank, and that of a quote without text, which has only `>`.
     #[must_use]
     pub fn block_start(self) -> usize {
         let Piece { range, content, .. } = self.piece();
@@ -88,7 +88,9 @@ impl<'a> Spot<'a> {
             }
             line = end;
         }
-        range.start as usize
+        let start = range.start as usize;
+        let sign = self.text[start..range.end as usize].find('>');
+        sign.map_or(start, |sign| line_start(self.text, start + sign))
     }
 
     /// Where the last line of the piece that is not blank ends, without its line break.
