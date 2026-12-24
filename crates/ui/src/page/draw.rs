@@ -3,21 +3,22 @@
 use std::borrow::Cow;
 
 use nagira_core::BlockId;
-use nagira_markdown::{Level, Piece, PieceKind, Place};
-use nagira_render::{Field, Role, Row, Style, field, item_marker, row_of, table_of};
+use nagira_markdown::{Cell, Level, Piece, PieceKind, Place};
+use nagira_render::{Field, Role, Row, Style, Table, field, item_marker, row_of, table_of};
 use rune::tok::{self, TextStyle};
 use rune::{
     El, GrowthSpec, TextEdit, TextHighlight, col, edit_access_opt, el, row, text, text_input,
 };
 
+use super::cells::CellPlace;
 use super::input::with_input;
 use super::mouse::Under;
 use super::{Page, Slot, Where, edit_of};
 use crate::State;
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill};
 use crate::view::items::{
-    CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, INDENT, code_card, row_el, rune_decorations, rune_spans,
-    table_el,
+    CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, CellSlot, INDENT, cell_el, cell_font, code_card, in_grid,
+    row_el, rune_decorations, rune_spans, table_el, table_grid,
 };
 use crate::view::pictures::Pictures;
 use crate::view::{ESTIMATED_ITEM_HEIGHT, ITEM_GAP, PAGE_PAD_Y};
@@ -84,7 +85,7 @@ pub(crate) fn page_el(
         .child(end)
 }
 
-/// The key of the field with this id.
+/// The key of the field with the text of the block with this id.
 pub(crate) fn field_key(id: BlockId) -> String {
     format!("field-{id}")
 }
@@ -134,7 +135,7 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
         }
         Slot::Row => {
             let depth = page.row_depth(text);
-            let field = active_el(page, body_font(look.scale), look);
+            let field = active_el(page, body_font(look.scale), look).w_full();
             el().w_full()
                 .pb(ITEM_GAP)
                 .pl(depth as f32 * INDENT)
@@ -147,34 +148,43 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Target {
     pub(crate) id: BlockId,
-    /// Whether it shows code below the line of its fence, which has the caret and so a field of its own.
-    pub(crate) is_below_fence: bool,
+    pub(crate) part: Part,
+}
+
+/// What a field shows of a block.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Part {
+    /// Its text, or the line of the fence of code, while that has the caret.
+    Text,
+    /// The code below the line of its fence, which has the caret and so a field of its own.
+    BelowFence,
+    /// A cell of a table.
+    Cell { row: usize, column: usize },
 }
 
 impl Target {
-    /// The field with the caret.
-    pub(super) fn active(id: BlockId) -> Self {
-        Self {
-            id,
-            is_below_fence: false,
-        }
-    }
-
     /// The field with this key.
     pub(super) fn of_key(key: &str) -> Option<Self> {
-        let (kind, id) = key.split_once('-')?;
-        let is_below_fence = kind == "code";
-        (is_below_fence || kind == "field").then_some(Self {
-            id: id.parse().ok()?,
-            is_below_fence,
-        })
+        let mut parts = key.split('-');
+        let (kind, id) = (parts.next()?, parts.next()?.parse().ok()?);
+        let mut number = || parts.next()?.parse().ok();
+        let part = match kind {
+            "field" => Part::Text,
+            "code" => Part::BelowFence,
+            "cell" => Part::Cell {
+                row: number()?,
+                column: number()?,
+            },
+            _ => return None,
+        };
+        Some(Self { id, part })
     }
 
     pub(crate) fn key(self) -> String {
-        if self.is_below_fence {
-            format!("code-{}", self.id)
-        } else {
-            field_key(self.id)
+        match self.part {
+            Part::Text => field_key(self.id),
+            Part::BelowFence => format!("code-{}", self.id),
+            Part::Cell { row, column } => format!("cell-{}-{row}-{column}", self.id),
         }
     }
 }
@@ -198,7 +208,7 @@ impl Drawn<'_> {
         let indent = depth as f32 * INDENT;
         let marker = self.marker();
         let block = match self.piece.kind {
-            PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty => {
+            PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty | PieceKind::Cell => {
                 let field = images.unwrap_or_else(|| self.field(self.font()));
                 let line = match marker {
                     Some(marker) => row().w_full().child(marker).child(field.grow(1.0).shrink()),
@@ -211,9 +221,7 @@ impl Drawn<'_> {
             PieceKind::Rule => row_el(&rule(depth), &t, link, scale),
             PieceKind::Table => {
                 let table = table_of(self.text, self.piece, &self.page.split.definitions);
-                table.map_or_else(el, |table| {
-                    self.without_field(table_el(&table, &t, link, self.pictures))
-                })
+                table.map_or_else(el, |table| self.table(&table))
             }
         };
         match marker {
@@ -231,8 +239,8 @@ impl Drawn<'_> {
     /// its place in any case, so that the field stays the same one.
     fn selectable_el(&self) -> El {
         let images = self.images();
-        let has_no_text =
-            images.is_some() || matches!(self.piece.kind, PieceKind::Table | PieceKind::Rule);
+        let is_table = self.piece.kind == PieceKind::Table;
+        let has_no_text = images.is_some() || is_table || self.piece.kind == PieceKind::Rule;
         let is_selected = self.page.is_whole_selected(self.text, self.index);
         let edge = Some(0.0);
         let tint = el().fill(selection_fill(&self.look.t));
@@ -248,7 +256,8 @@ impl Drawn<'_> {
             }
         };
         let block = el().w_full().child(self.piece_el(images)).child(tint);
-        if has_no_text {
+        let has_cells = is_table && self.page.has_field(self.text, self.index);
+        if has_no_text && !has_cells {
             block.data(Under::Block(self.id))
         } else {
             block
@@ -305,18 +314,57 @@ impl Drawn<'_> {
     /// The field of the piece: the one with the caret, or one that takes the caret when it is clicked.
     fn field(&self, style: TextStyle) -> El {
         if self.page.active.place == Where::Piece(self.index) {
-            return active_el(self.page, style, self.look);
+            return active_el(self.page, style, self.look).w_full();
         }
         let field = field(self.text, self.piece, &self.page.split.definitions);
         let start = self.piece.content.start;
         let selected = self.page.selected_in(start, field.text.len());
         let target = self.page.target(self.index);
-        field_el(&edit_of(&field), &field, style, self.look)
-            .text_highlights(selected.map(|range| highlight(range, self.look)))
-            .key(target.key())
-            .read_only(true)
-            // Without this, Rune passes over a field that is bound to no state.
-            .focusable(true)
+        passive_el(&field, selected, target, style, self.look).w_full()
+    }
+
+    /// The table, with a field for each cell that has text or can get some.
+    fn table(&self, table: &Table) -> El {
+        let Look { t, link, .. } = *self.look;
+        let grid = self.page.grid(self.text, self.index);
+        let Some(grid) = grid.filter(|_| self.page.has_field(self.text, self.index)) else {
+            return self.without_field(table_el(table, &t, link, self.pictures));
+        };
+        let cells = table_grid(
+            table,
+            &t,
+            self.pictures,
+            |cell, slot, alignment, pictures| {
+                let own = grid.cell(slot.row, slot.column);
+                match own.filter(|own| self.page.has_cell_text(self.text, *own)) {
+                    Some(own) => in_grid(self.cell(own, slot), slot, alignment, &t),
+                    None => cell_el(cell, slot, alignment, &t, link, pictures).inert(),
+                }
+            },
+        );
+        el().w_full()
+            .key(self.page.target(self.index).key())
+            .child(cells)
+    }
+
+    /// The field of a cell.
+    fn cell(&self, cell: Cell, slot: CellSlot) -> El {
+        let style = cell_font(slot, self.look.scale);
+        let place = CellPlace {
+            piece: self.index,
+            row: cell.row,
+            column: cell.column,
+        };
+        if self.page.active.place == Where::Cell(place) {
+            return active_el(self.page, style, self.look);
+        }
+        let field = self.page.field_of_cell(self.text, cell);
+        let selected = self
+            .page
+            .selected_in(cell.content.start, field.text.len())
+            // The tint over the table shows it.
+            .filter(|_| !self.page.is_whole_selected(self.text, self.index));
+        passive_el(&field, selected, place.target(self.id), style, self.look)
     }
 
     /// Code in its card. A block that was cut has one card over its pieces.
@@ -326,7 +374,7 @@ impl Drawn<'_> {
         if self.page.active.place != Where::Language(self.index) {
             return card.child(self.field(style));
         }
-        let line = active_el(self.page, style, self.look);
+        let line = active_el(self.page, style, self.look).w_full();
         if self.piece.content.is_empty() {
             return card.child(line);
         }
@@ -417,11 +465,27 @@ fn active_el(page: &Page, style: TextStyle, look: &Look) -> El {
     let selected = page.selected_in_active();
     with_input(field_el(&active.edit, &active.field, style, look))
         .text_highlights(selected.map(|range| highlight(range, look)))
-        .key(field_key(id))
+        .key(page.active_key())
         .on_edit_opt(edit_access_opt(move |s: &mut State| {
             s.on_page(Page::follow_composition);
             s.page.as_mut().and_then(|page| page.edit_mut(id))
         }))
+}
+
+/// A field that takes the caret when it is clicked.
+fn passive_el(
+    field: &Field,
+    selected: Option<std::ops::Range<usize>>,
+    target: Target,
+    style: TextStyle,
+    look: &Look,
+) -> El {
+    field_el(&edit_of(field), field, style, look)
+        .text_highlights(selected.map(|range| highlight(range, look)))
+        .key(target.key())
+        .read_only(true)
+        // Without this, Rune passes over a field that is bound to no state.
+        .focusable(true)
 }
 
 fn field_el(edit: &TextEdit, field: &Field, style: TextStyle, look: &Look) -> El {
@@ -432,7 +496,6 @@ fn field_el(edit: &TextEdit, field: &Field, style: TextStyle, look: &Look) -> El
         }
     }
     text_input(edit, style)
-        .w_full()
         .color(look.t.text)
         .spans(spans)
         .text_decorations(rune_decorations(&field.spans))

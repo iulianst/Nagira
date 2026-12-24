@@ -1,6 +1,7 @@
 //! The page of Edit mode: the shown document cut into pieces, each drawn as a field, and the caret.
 //! Only the piece with the caret is writable. The text itself is the document's.
 
+mod cells;
 mod commands;
 mod composed;
 pub(crate) mod draw;
@@ -17,8 +18,9 @@ mod selected;
 mod vertical;
 
 use crate::document::undo::Stop;
+use cells::CellPlace;
 use commands::Known;
-use draw::{Target, field_key};
+use draw::{Part, Target};
 use left::Left;
 use mouse::Mouse;
 use nagira_core::newline::LineEnding;
@@ -93,6 +95,8 @@ pub(crate) enum Where {
     Piece(usize),
     /// What follows the opening fence of code.
     Language(usize),
+    /// The text of a cell.
+    Cell(CellPlace),
     /// A piece, at a place its field does not show, such as after a `---` just typed. The caret is in a
     /// row below it, and text goes on where it is.
     After(usize),
@@ -202,10 +206,14 @@ impl Page {
             Where::After(piece) if self.is_fielded(text, piece) => {
                 (Where::Piece(piece), self.split.pieces[piece].content.end)
             }
-            // Between the lines of a table, text would go where it is not seen.
+            // Between the cells of a table, text would go where it is not seen.
             Where::After(piece) => {
-                let end = self.spot(text, piece).map(Spot::block_end);
-                (Where::Below(piece), end.unwrap_or(at) as u32)
+                let below = || {
+                    let end = self.spot(text, piece).map(Spot::block_end);
+                    (Where::Below(piece), end.unwrap_or(at) as u32)
+                };
+                let cell = self.cell_after(text, piece, at as u32);
+                cell.map_or_else(below, |(cell, start)| (Where::Cell(cell), start))
             }
             Where::Row => (Where::Row, (at + quote_signs(&text[at..])) as u32),
             place => (place, at as u32),
@@ -278,7 +286,19 @@ impl Page {
 
     /// The key of the field with the caret.
     pub(crate) fn active_key(&self) -> String {
-        field_key(self.active.id)
+        self.active_target().key()
+    }
+
+    /// The field with the caret.
+    pub(crate) fn active_target(&self) -> Target {
+        let id = self.active.id;
+        match self.active.place {
+            Where::Cell(cell) => cell.target(id),
+            _ => Target {
+                id,
+                part: Part::Text,
+            },
+        }
     }
 
     /// Gives the keyboard to the field with the caret.
@@ -290,7 +310,11 @@ impl Page {
     fn target(&self, piece: usize) -> Target {
         Target {
             id: self.ids[piece],
-            is_below_fence: self.active.place == Where::Language(piece),
+            part: if self.active.place == Where::Language(piece) {
+                Part::BelowFence
+            } else {
+                Part::Text
+            },
         }
     }
 
@@ -299,6 +323,9 @@ impl Page {
         let piece = self.ids.iter().position(|other| *other == target.id)?;
         Some(if self.has_active_field(piece, target) {
             self.active.start + offset as u32
+        } else if let Part::Cell { row, column } = target.part {
+            let cell = self.grid(text, piece)?.cell(row, column)?;
+            cell.content.start + offset as u32
         } else {
             let start = self.split.pieces[piece].content.start;
             self.caret_in(text, piece, start + offset as u32)
@@ -307,7 +334,7 @@ impl Page {
 
     /// Whether `target`, which is in `piece`, is the field with the caret.
     fn has_active_field(&self, piece: usize, target: Target) -> bool {
-        self.active.place.field_piece() == Some(piece) && !target.is_below_fence
+        self.active.place.field_piece() == Some(piece) && target == self.active_target()
     }
 
     /// The field with the caret, which Rune edits.
@@ -337,9 +364,9 @@ impl Page {
     fn activate(&mut self, text: &str, id: BlockId, place: Where, caret: u32) {
         let row = self.row_index(text);
         let focused = self.active.edit.focused;
-        let (start, field) = self.field_at(text, place);
+        let (start, field) = self.field_at(text, place, caret);
         let caret = match place {
-            Where::Piece(_) | Where::Language(_) => {
+            Where::Piece(_) | Where::Language(_) | Where::Cell(_) => {
                 caret.clamp(start, start + field.text.len() as u32)
             }
             _ => caret,
@@ -367,10 +394,17 @@ impl Page {
         }
     }
 
-    /// The text that the field in `place` shows, and where it starts.
-    fn field_at(&self, text: &str, place: Where) -> (u32, Field) {
+    /// The text that the field in `place` shows, and where it starts. In a cell, spaces before `caret` show too.
+    fn field_at(&self, text: &str, place: Where, caret: u32) -> (u32, Field) {
         let piece = match place {
             Where::Piece(piece) | Where::Language(piece) => &self.split.pieces[piece],
+            Where::Cell(cell) => {
+                let cell = self.cell_with(text, cell, caret);
+                return cell.map_or_else(
+                    || (0, empty_field()),
+                    |cell| (cell.content.start, self.field_of_cell(text, cell)),
+                );
+            }
             _ => return (0, empty_field()),
         };
         if let (Where::Language(_), Some(range)) = (place, piece.language(text)) {
@@ -395,7 +429,10 @@ impl Page {
                 return Where::Language(index);
             }
         }
-        if caret > piece.content.end || !self.has_field(text, index) {
+        if piece.kind == PieceKind::Table {
+            let cell = self.cell_around(text, index, caret);
+            cell.map_or(Where::After(index), Where::Cell)
+        } else if caret > piece.content.end || !self.has_field(text, index) {
             Where::After(index)
         } else {
             Where::Piece(index)
@@ -405,24 +442,19 @@ impl Page {
     /// Whether the caret goes to the end of a piece from the syntax after its text.
     fn is_fielded(&self, text: &str, piece: usize) -> bool {
         let is_code = matches!(self.split.pieces[piece].kind, PieceKind::Code(_));
-        !is_code && self.has_field(text, piece)
+        !is_code && !self.is_table(piece) && self.has_field(text, piece)
     }
 
     /// Whether a piece has text of its own that the caret can be in. Images with only blanks between them have none.
     pub(crate) fn has_field(&self, text: &str, piece: usize) -> bool {
+        if self.is_table(piece) {
+            return self.end_cell(text, piece, true).is_some();
+        }
         let piece = &self.split.pieces[piece];
         match piece.kind {
-            PieceKind::Table | PieceKind::Rule => false,
+            PieceKind::Rule => false,
             PieceKind::Paragraph | PieceKind::Heading(_) if !piece.content.is_empty() => {
-                let field = field(text, piece, &self.split.definitions);
-                let mut shown = 0;
-                let ends = field.hidden.iter().map(|range| (range.start, range.end));
-                let end = field.text.len() as u32;
-                ends.chain([(end, end)]).any(|(start, end)| {
-                    let text = &field.text[shown as usize..start as usize];
-                    shown = end;
-                    !text.bytes().all(|byte| byte.is_ascii_whitespace())
-                })
+                has_letters(&field(text, piece, &self.split.definitions))
             }
             _ => true,
         }
@@ -445,7 +477,7 @@ impl Page {
     /// Which row is the empty one with the caret, if there is one.
     fn row_index(&self, text: &str) -> Option<usize> {
         match self.active.place {
-            Where::Piece(_) | Where::Language(_) => None,
+            Where::Piece(_) | Where::Language(_) | Where::Cell(_) => None,
             Where::After(piece) | Where::Below(piece) => Some(piece + 1),
             Where::New(row) => Some(row),
             Where::End => Some(self.split.pieces.len()),
@@ -503,6 +535,7 @@ impl Where {
     fn field_piece(self) -> Option<usize> {
         match self {
             Self::Piece(piece) | Self::Language(piece) => Some(piece),
+            Self::Cell(cell) => Some(cell.piece),
             Self::After(_) | Self::Below(_) | Self::New(_) | Self::Row | Self::End => None,
         }
     }
@@ -514,6 +547,7 @@ impl Where {
             | Self::Language(piece)
             | Self::After(piece)
             | Self::Below(piece) => Some(piece),
+            Self::Cell(cell) => Some(cell.piece),
             Self::New(_) | Self::Row | Self::End => None,
         }
     }
@@ -534,6 +568,18 @@ fn quote_signs(below: &str) -> usize {
         return 0;
     }
     signs.len() + usize::from(line[signs.len()..].starts_with(' '))
+}
+
+/// Whether a field shows anything but images and blanks.
+fn has_letters(field: &Field) -> bool {
+    let mut shown = 0;
+    let ends = field.hidden.iter().map(|range| (range.start, range.end));
+    let end = field.text.len() as u32;
+    ends.chain([(end, end)]).any(|(start, end)| {
+        let text = &field.text[shown as usize..start as usize];
+        shown = end;
+        !text.bytes().all(|byte| byte.is_ascii_whitespace())
+    })
 }
 
 fn empty_field() -> Field {

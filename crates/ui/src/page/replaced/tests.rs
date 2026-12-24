@@ -146,7 +146,7 @@ fn text_typed_where_nothing_can_be_deleted_is_written() {
         });
     });
     press(&mut rt, Key::Text("x".into()));
-    assert_eq!(text(&rt), source.replace("| b |\n\n", "| b |\n\nx\n\n"));
+    assert_eq!(text(&rt), source.replace("| a |", "| ax |"));
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn a_mode_change_keeps_the_selection() {
         "o[ne\n\n- tw|o\n",
         "o|ne\n\n- tw[o\n",
         "o[n|e\n",
-        "a\n\n[| x |\n|---|\n\nb|\n",
+        "a\n\n[---\n\nb|\n",
         "one|\n",
     ] {
         let mut rt = if source.contains('[') {

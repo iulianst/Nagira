@@ -66,7 +66,7 @@ pub(crate) fn click_box(rt: &mut Runtime<State>, piece: usize) {
     click_at(rt, x, y);
 }
 
-fn rect_of(rt: &Runtime<State>, key: &str) -> [f32; 4] {
+pub(super) fn rect_of(rt: &Runtime<State>, key: &str) -> [f32; 4] {
     let elements = rt.elements();
     let found = elements.iter().find(|e| e.key.as_deref() == Some(key));
     found.unwrap_or_else(|| panic!("no {key}")).rect
@@ -77,7 +77,7 @@ pub(crate) fn field_rect(rt: &Runtime<State>, piece: usize) -> [f32; 4] {
 }
 
 fn active_key(rt: &Runtime<State>) -> String {
-    field_key(page(rt).active.id)
+    page(rt).active_key()
 }
 
 pub(crate) fn assert_focused(rt: &Runtime<State>, what: &str) {
@@ -182,7 +182,7 @@ fn moving_the_caret_moves_nothing() {
     for (index, piece) in pieces.iter().enumerate() {
         if page(&rt).has_field(SAMPLE, index) {
             put_caret(&mut rt, piece.content.start);
-            assert_eq!(page(&rt).active.place, Where::Piece(index));
+            assert_eq!(page(&rt).active.place.field_piece(), Some(index));
             assert_eq!(drawn(&rt), before, "with the caret in {piece:?}");
             assert_focused(&rt, "after the move");
         }
@@ -379,7 +379,7 @@ fn a_row_follows_the_last_block() {
 #[test]
 fn a_click_on_what_has_no_field_goes_below_it() {
     for (text, what) in [
-        ("|a\n\n| b |\n|---|\n\nc", "b"),
+        ("|a\n\n| ![b](u) |\n|---|\n\nc", "[image: b]"),
         ("|a\n\n![b](u)\n\nc", "[image: b]"),
     ] {
         let mut rt = open(text);

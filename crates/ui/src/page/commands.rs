@@ -1,14 +1,16 @@
 //! What the commands do on the page: to what is selected, to the word or block with the caret, or in the empty
 //! row with it.
 
+mod table;
+
 use std::cell::RefCell;
 
 use nagira_core::newline::LineEnding;
 use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::edit::{
-    BlockType, Edited, Format, Formats, Kept, LinkParts, Shifted, State, block_state, block_type,
-    can_continue, can_restart, continue_numbers, format_state, formats_at, has_word_at, link_at,
-    restart_numbers, set_block, set_block_on_row, set_format, set_link,
+    BlockType, CellSpot, Edited, Format, Formats, Kept, LinkParts, Shifted, State, block_state,
+    block_type, can_continue, can_restart, continue_numbers, format_state, formats_at, has_word_at,
+    link_at, restart_numbers, set_block, set_block_on_row, set_format, set_link,
 };
 use nagira_markdown::{PieceKind, Place};
 
@@ -71,6 +73,9 @@ impl Page {
         if self.is_in_row() {
             return self.state_in_row(text, command);
         }
+        if matches!(self.active.place, Where::Cell(_)) && self.selected.is_none() {
+            return self.state_in_cell(text, command);
+        }
         let range = self.chosen();
         match command {
             Command::Text(format) => {
@@ -92,7 +97,31 @@ impl Page {
             Command::Restart => greyed_unless(can_restart(text, &self.split, self.ends().caret)),
             Command::Continue => greyed_unless(can_continue(text, &self.split, self.ends().caret)),
             Command::Language => greyed_unless(self.language_place(text).is_some()),
+            Command::InsertTable | Command::Table(_) | Command::DeleteTable => {
+                greyed_unless(self.can_change_table(text, command))
+            }
         }
+    }
+
+    /// The state in a cell, which holds text and no blocks.
+    fn state_in_cell(&self, text: &str, command: Command) -> State {
+        let range = self.chosen();
+        let state = match command {
+            Command::Text(format) => self.on_cell(text, LineEnding::Lf, |cell| {
+                let state = cell.format_state(range, format);
+                if state.can_apply && range.is_empty() && !cell.has_word_at(range.start) {
+                    let is_on = cell.formats_at(range.start, &self.kept).has(format);
+                    return State { is_on, ..state };
+                }
+                state
+            }),
+            Command::Link => self.link(text).map(|link| State {
+                is_on: link.is_link,
+                can_apply: true,
+            }),
+            _ => None,
+        };
+        state.unwrap_or_else(|| greyed_unless(self.can_change_table(text, command)))
     }
 
     /// The state in an empty row, where a command changes what is typed next.
@@ -109,6 +138,8 @@ impl Page {
                 | Command::Restart
                 | Command::Continue
                 | Command::Language
+                | Command::Table(_)
+                | Command::DeleteTable
         );
         State {
             is_on,
@@ -121,6 +152,9 @@ impl Page {
     pub(crate) fn type_of_block(&self, text: &str) -> Option<BlockType> {
         if self.is_in_row() {
             return Some(BlockType::Paragraph);
+        }
+        if matches!(self.active.place, Where::Cell(_)) {
+            return None;
         }
         block_type(text, &self.split, self.ends().caret)
     }
@@ -138,6 +172,9 @@ impl Page {
                 doc.end_run();
                 return;
             }
+            Command::Text(format) if self.active_cell().is_some() => self
+                .on_cell(text, ending, |cell| cell.set_format(self.chosen(), format))
+                .flatten(),
             Command::Text(format) => set_format(text, &self.split, self.chosen(), format),
             // As Enter does, which leaves the quote too.
             Command::Block(BlockType::Quote)
@@ -153,6 +190,10 @@ impl Page {
             Command::Continue => {
                 continue_numbers(text, ending, &self.split, self.ends().caret, self.chosen())
             }
+            Command::InsertTable | Command::Table(_) | Command::DeleteTable => {
+                self.change_table(doc, command);
+                return;
+            }
             Command::Link | Command::Language => None,
         };
         if let Some(shifted) = shifted {
@@ -166,7 +207,9 @@ impl Page {
         let Selected { anchor, caret } = self.ends();
         let is_backward = caret < anchor;
         let count = self.split.pieces.len();
+        // In a cell, the edit leaves the caret there.
         let piece = self.active.place.field_piece();
+        let piece = piece.filter(|piece| !self.is_table(*piece));
         self.make(doc, Some(edited));
         if range.is_empty() {
             return;
@@ -206,11 +249,21 @@ impl Page {
     /// Whether a command for text changes the text typed next: there is no text for it.
     fn is_for_typing(&self, text: &str) -> bool {
         let range = self.chosen();
+        if self.active_cell().is_some() {
+            let has_word = |cell: &CellSpot<'_>| cell.has_word_at(range.start);
+            let has_word = self.on_cell(text, LineEnding::Lf, has_word);
+            return range.is_empty() && has_word == Some(false);
+        }
         self.is_in_row() || range.is_empty() && !has_word_at(text, &self.split, range.start)
     }
 
     /// The formats that text typed next gets.
     fn next_formats(&self, text: &str) -> Formats {
+        if self.active_cell().is_some() {
+            let formats = |cell: &CellSpot<'_>| cell.formats_at(self.caret(), &self.kept);
+            let formats = self.on_cell(text, LineEnding::Lf, formats);
+            return formats.unwrap_or_default();
+        }
         let piece = self.active.place.piece().filter(|_| !self.is_in_row());
         piece.and_then(|piece| self.spot(text, piece)).map_or_else(
             || self.kept.formats.unwrap_or_default(),
@@ -254,6 +307,10 @@ impl Page {
                 ..LinkParts::default()
             });
         }
+        if self.active_cell().is_some() {
+            let link = |cell: &CellSpot<'_>| cell.link_at(self.chosen());
+            return self.on_cell(text, LineEnding::Lf, link).flatten();
+        }
         link_at(text, &self.split, self.chosen())
     }
 
@@ -283,6 +340,11 @@ impl Page {
                 });
                 edited.map(at_caret)
             }
+            Where::Cell(_) if self.selected.is_none() => self
+                .on_cell(text, ending, |cell| {
+                    cell.set_link(self.chosen(), label, address)
+                })
+                .flatten(),
             _ => set_link(text, ending, &self.split, self.chosen(), label, address),
         }
     }
@@ -356,4 +418,4 @@ fn at_caret(edited: Edited) -> Shifted {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

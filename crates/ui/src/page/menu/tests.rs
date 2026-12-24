@@ -112,6 +112,7 @@ fn the_menu_has_its_items_in_the_language_of_the_app() {
         "Formato",
         "Tipo de bloque: Párrafo",
         "Enlace",
+        "Insertar tabla",
     ];
     assert_eq!(names.collect::<Vec<_>>(), expected);
     close(&mut rt);

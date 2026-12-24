@@ -5,7 +5,8 @@ use nagira_core::{BlockId, ByteRange, Replacement};
 use rune::edit::EditCmd;
 use rune::{Cursor, Drag, El, Phase, Pick, Picked, PointerEvent, PointerPress, TextHit, Tx, el};
 
-use super::draw::{PAGE_KEY, Target};
+use super::cells::CellPlace;
+use super::draw::{PAGE_KEY, Part, Target};
 use super::selected::Selected;
 use super::{Page, Where, edit_of, menu};
 use crate::State;
@@ -67,6 +68,8 @@ enum Grain {
 #[derive(Clone, Copy, Debug)]
 enum Aim {
     At(u32),
+    /// In a cell, which can share its place with others that its row lacks.
+    In(Target, u32),
     End,
     /// It stays, in a row that is not in the document.
     Stay,
@@ -87,7 +90,7 @@ impl Mouse {
             let (start, end) = (made.moved(range.start), made.moved(range.end));
             *range = ByteRange::new(start, end.max(start));
         }
-        if let Aim::At(at) = &mut press.aim {
+        if let Aim::At(at) | Aim::In(_, at) = &mut press.aim {
             *at = made.moved(*at);
         }
     }
@@ -314,15 +317,15 @@ impl Page {
         if !self.mouse.is_down {
             self.release(text);
         } else if !press.selects {
-            let is_piece = |place| matches!(place, Where::Piece(_));
-            if let Aim::At(at) = press.aim
-                && is_piece(self.active.place)
-                && is_piece(self.place_of(text, at))
-            {
-                self.set_caret(text, at);
+            let is_text = |place| matches!(place, Where::Piece(_) | Where::Cell(_));
+            match press.aim {
+                _ if !is_text(self.active.place) => {}
+                Aim::In(target, at) => self.go_to_target(text, target, at),
+                Aim::At(at) if is_text(self.place_of(text, at)) => self.set_caret(text, at),
+                _ => {}
             }
         } else {
-            self.extend_to(press.found);
+            self.extend_to(text, press.found);
         }
     }
 
@@ -331,11 +334,11 @@ impl Page {
         let grain = self.mouse.press.map(|press| press.grain);
         let found = grain.and_then(|grain| self.found(text, hit, grain));
         if let Some((found, _)) = found {
-            self.extend_to(found);
+            self.extend_to(text, found);
         }
     }
 
-    fn extend_to(&mut self, found: ByteRange) {
+    fn extend_to(&mut self, text: &str, found: ByteRange) {
         let Some(press) = &mut self.mouse.press else {
             return;
         };
@@ -352,7 +355,7 @@ impl Page {
                 caret: found.end.max(end),
             }
         };
-        self.select(selected);
+        self.select_whole(text, selected);
     }
 
     fn release(&mut self, text: &str) {
@@ -365,6 +368,7 @@ impl Page {
         match press.aim {
             _ if has_selection => self.settle(text),
             Aim::At(at) => self.set_caret(text, at),
+            Aim::In(target, at) => self.go_to_target(text, target, at),
             Aim::End => self.set_caret_at_end(text),
             Aim::Stay => {}
         }
@@ -393,7 +397,11 @@ impl Page {
             let caret = self.caret();
             return Some((ByteRange::new(caret, caret), Aim::Stay));
         };
-        let place = Aim::At(at);
+        let place = if matches!(target.part, Part::Cell { .. }) {
+            Aim::In(target, at)
+        } else {
+            Aim::At(at)
+        };
         let piece = self.ids.iter().position(|other| *other == target.id);
         let Some(piece) = piece.filter(|_| grain != Grain::Letter) else {
             return Some((ByteRange::new(at, at), place));
@@ -401,9 +409,12 @@ impl Page {
         let place_of_field = if self.has_active_field(piece, target) {
             self.active.place
         } else {
-            Where::Piece(piece)
+            match target.part {
+                Part::Cell { row, column } => Where::Cell(CellPlace { piece, row, column }),
+                _ => Where::Piece(piece),
+            }
         };
-        let (start, field) = self.field_at(text, place_of_field);
+        let (start, field) = self.field_at(text, place_of_field, at);
         let mut edit = edit_of(&field);
         if grain == Grain::Word {
             edit.set_caret(hit.offset());

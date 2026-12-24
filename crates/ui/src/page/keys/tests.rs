@@ -2,10 +2,10 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::shows;
 use crate::State;
-use crate::page::Where;
 use crate::page::tests::{
     SAMPLE, assert_focused, click_at, field_rect, open, open_at, page, shown, text,
 };
+use crate::page::{CellPlace, Where};
 use crate::tests::helpers::settle;
 
 pub(in crate::page) fn press_with(rt: &mut Runtime<State>, key: Key, mods: Mods) {
@@ -36,8 +36,7 @@ fn goes(before: &str, steps: &[(Key, &str)]) {
 
 /// Where the caret is drawn.
 fn caret_rect(rt: &Runtime<State>) -> [f32; 4] {
-    let key = super::field_key(page(rt).active.id);
-    rt.input_caret(&key).expect("a caret")
+    rt.input_caret(&page(rt).active_key()).expect("a caret")
 }
 
 /// Presses a key until the caret stays, and returns the places it was at.
@@ -73,10 +72,10 @@ fn check_walk(source: &str) {
     let places = walk(&mut rt, &Key::Right);
     assert_eq!(text(&rt), source, "moving changes nothing");
     let page = page(&rt);
-    let fielded = |piece: &usize| page.has_field(source, *piece);
+    let fielded = |piece: &usize| page.has_field(source, *piece) && !page.is_table(*piece);
     for piece in (0..page.split.pieces.len()).filter(fielded) {
         let start = page.split.pieces[piece].content.start;
-        let (_, field) = page.field_at(source, Where::Piece(piece));
+        let (_, field) = page.field_at(source, Where::Piece(piece), start);
         let inside = places
             .iter()
             .filter(|(place, _)| *place == Where::Piece(piece))
@@ -179,18 +178,23 @@ fn down_keeps_the_column() {
     click_at(&mut rt, rect[0] + 150.0, rect[1] + 9.0);
     let first = caret_rect(&rt)[0];
     let mut seen = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..6 {
         press(&mut rt, Key::Down);
         assert_focused(&rt, "after Down");
         seen.push((page(&rt).active.place, caret_rect(&rt)[0]));
     }
     let places: Vec<_> = seen.iter().map(|(place, _)| *place).collect();
-    let expected = [1, 2, 6, 6, 7].map(Where::Piece);
-    assert_eq!(places, expected);
-    for (place, x) in [seen[0], seen[3], seen[4]] {
+    let cell = Where::Cell(CellPlace {
+        piece: 3,
+        row: 0,
+        column: 0,
+    });
+    let [heading, short, code, last] = [1, 2, 6, 7].map(Where::Piece);
+    assert_eq!(places, [heading, short, cell, code, code, last]);
+    for (place, x) in [seen[0], seen[4], seen[5]] {
         assert!((x - first).abs() < 10.0, "{place:?} at {x}, not {first}");
     }
-    for expected in [6, 6, 2, 1, 0].map(Where::Piece) {
+    for expected in [code, code, cell, short, heading, Where::Piece(0)] {
         press(&mut rt, Key::Up);
         assert_eq!(page(&rt).active.place, expected);
     }
@@ -238,10 +242,7 @@ fn down_at_the_end_goes_to_the_row_after() {
             assert_focused(&rt, block);
             assert_eq!(text(&rt), source);
             press(&mut rt, Key::Up);
-            assert!(
-                matches!(page(&rt).active.place, Where::Piece(_)),
-                "{block:?}"
-            );
+            assert!(page(&rt).active.place.field_piece().is_some(), "{block:?}");
             assert_focused(&rt, block);
         }
     }

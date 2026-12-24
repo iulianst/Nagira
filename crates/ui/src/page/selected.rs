@@ -54,12 +54,17 @@ impl Page {
             return;
         };
         let range = selected.range();
+        if let Some(cell) = self.cell_of_range(text, range) {
+            self.go_to(text, Where::Cell(cell), selected.caret);
+            self.select(selected);
+            return;
+        }
         let is_backward = selected.caret < selected.anchor;
         let pieces = &self.split.pieces;
         let first = pieces.partition_point(|piece| piece.range.end <= range.start);
         let after = pieces.partition_point(|piece| piece.range.start <= range.end);
         let mut inside = first..after;
-        let has_field = |piece: &usize| self.has_field(text, *piece);
+        let has_field = |piece: &usize| self.has_line(text, *piece);
         let piece = if is_backward {
             inside.find(has_field)
         } else {
@@ -111,6 +116,10 @@ impl Page {
             self.set_caret(text, at as u32);
             let bounds = match self.active.place {
                 Where::Below(piece) => self.bounds(text, piece),
+                // In a cell the caret is where it is.
+                Where::Cell(cell) => self
+                    .bounds(text, cell.piece)
+                    .filter(|block| at <= block.start as usize || block.end as usize <= at),
                 _ => None,
             };
             match bounds {
@@ -126,11 +135,17 @@ impl Page {
         self.set_caret(text, caret as u32);
         if anchor != caret && start < end {
             let is_backward = caret < anchor;
-            self.select(Selected {
+            let selected = Selected {
                 anchor: if is_backward { end } else { start },
                 caret: if is_backward { start } else { end },
-            });
+            };
+            self.select_whole(text, selected);
         }
+    }
+
+    /// Whether a piece has text that a selection can end in. It takes a table whole.
+    fn has_line(&self, text: &str, piece: usize) -> bool {
+        !self.is_table(piece) && self.has_field(text, piece)
     }
 
     /// Where the text of the page ends, or starts.
@@ -140,7 +155,7 @@ impl Page {
         let Some(bounds) = self.bounds(text, piece) else {
             return 0;
         };
-        let range = if self.has_field(text, piece) {
+        let range = if self.has_line(text, piece) {
             self.split.pieces[piece].content
         } else {
             bounds
@@ -163,7 +178,19 @@ impl Page {
     /// Ends the selection with the caret at its start or its end.
     pub(super) fn leave_selection(&mut self, text: &str, to_end: bool) {
         let range = self.ends().range();
-        self.set_caret(text, if to_end { range.end } else { range.start });
+        let last = self
+            .split
+            .pieces
+            .partition_point(|piece| piece.range.start < range.end);
+        let table = last.checked_sub(1).filter(|_| to_end);
+        let table = table.filter(|table| {
+            self.is_table(*table)
+                && self.bounds(text, *table).map(|block| block.end) == Some(range.end)
+        });
+        match table {
+            Some(table) => self.go_into(text, table, false),
+            None => self.set_caret(text, if to_end { range.end } else { range.start }),
+        }
     }
 
     /// Whether the selection ends at a block without text, which the caret is not in.
@@ -175,14 +202,24 @@ impl Page {
         })
     }
 
-    /// The nearest block with text after or before the end of the selection.
-    pub(super) fn next_text(&self, text: &str, forward: bool) -> Option<usize> {
-        let Some(selected) = self.selected.filter(|_| self.is_beyond()) else {
+    /// The nearest block with text after or before the caret, or after or before the end of the selection. That
+    /// passes tables, which it takes whole.
+    pub(super) fn next_text(&self, text: &str, forward: bool, is_extending: bool) -> Option<usize> {
+        if !is_extending {
             return self.beside(text, forward);
-        };
+        }
         let pieces = &self.split.pieces;
-        let after = pieces.partition_point(|piece| piece.range.start <= selected.caret);
-        let has_field = |piece: &usize| self.has_field(text, *piece);
+        let caret = self.ends().caret;
+        let after = match self
+            .active
+            .place
+            .field_piece()
+            .filter(|_| !self.is_beyond())
+        {
+            Some(own) => own + usize::from(forward),
+            None => pieces.partition_point(|piece| piece.range.start <= caret),
+        };
+        let has_field = |piece: &usize| self.has_line(text, *piece);
         if forward {
             (after..pieces.len()).find(has_field)
         } else {
@@ -197,8 +234,11 @@ impl Page {
         if !self.is_beyond() && !self.is_at_edge(forward) {
             return false;
         }
+        if self.select_table(text, forward) {
+            return true;
+        }
         let anchor = self.ends().anchor;
-        match self.next_text(text, forward) {
+        match self.next_text(text, forward, true) {
             Some(piece) => {
                 self.go_into(text, piece, forward);
                 let caret = self.caret();
@@ -217,7 +257,7 @@ impl Page {
             self.set_caret(text, caret);
             return;
         }
-        self.select(Selected { anchor, caret });
+        self.select_whole(text, Selected { anchor, caret });
         self.settle(text);
     }
 

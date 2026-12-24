@@ -130,3 +130,9 @@ pub(crate) static QUOTE: Icon = lucide!(
     "text-quote",
     r#"<path d="M17 5H3"/><path d="M21 12H8"/><path d="M21 19H8"/><path d="M3 12v7"/>"#
 );
+
+/// Table.
+pub(crate) static TABLE: Icon = lucide!(
+    "table",
+    r#"<path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/>"#
+);

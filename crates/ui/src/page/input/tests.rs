@@ -158,7 +158,7 @@ fn a_space_after_bold_then_a_letter_stays_bold() {
 
 #[test]
 fn text_below_a_block_without_a_field_is_a_paragraph() {
-    for block in ["| a |\n|---|", "---", "![a](u)"] {
+    for block in ["---", "![a](u)"] {
         let source = format!("{block}\n\nb\n");
         let mut rt = open_at(&source, 0);
         assert_eq!(page(&rt).active.place, Where::Below(0), "{block:?}");
@@ -342,7 +342,7 @@ fn text_dragged_in_a_field_stays() {
 #[test]
 fn text_set_by_an_assistive_tool_is_one_change() {
     let mut rt = open("a\r\n\r\n**b|** c\r\n");
-    let key = crate::page::draw::field_key(page(&rt).active.id);
+    let key = page(&rt).active_key();
     let data = Some(ActionData::Value("x".into()));
     assert!(rt.accessibility_action(&key, Action::ReplaceSelectedText, data));
     settle(&mut rt);
@@ -492,7 +492,6 @@ fn text_below_an_image_in_an_item_stays_in_the_item() {
 fn checking_a_box_leaves_the_caret_below_a_block() {
     for (block, is_last) in [
         ("---", false),
-        ("| a |\n|---|", false),
         ("![a](u)", false),
         ("---", true),
         ("<p>", true),

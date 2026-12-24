@@ -3,7 +3,7 @@
 
 use nagira_core::history::StepKind;
 use nagira_core::newline::LineEnding;
-use nagira_core::{BlockId, ByteRange, Replacement};
+use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::PieceKind;
 use nagira_markdown::edit::{
     Above, Edited, Kept, Spot, backspace_at_start, backspace_on_row, delete, delete_at_end,
@@ -13,7 +13,8 @@ use nagira_markdown::edit::{
 use nagira_render::{Field, UnitKind};
 use rune::{Chord, Key, KeyEvent, KeyPlatform, Tx};
 
-use super::draw::field_key;
+use super::cells::CellPlace;
+use super::draw::Target;
 use super::replaced::edit_selection;
 use super::vertical::{extend_by_page, find_caret, go_vertically};
 use super::{Page, Where};
@@ -44,21 +45,21 @@ impl Press {
 
 /// Handles a key before the field with the caret does. Returns whether it was taken.
 pub(super) fn page_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let active = |s: &State| s.page.as_ref().map(|page| page.active.id);
+    let active = |s: &State| s.page.as_ref().map(Page::active_target);
     let before = active(s);
     let is_taken = take_key(s, ev, tx);
-    if let Some(id) = active(s).filter(|_| active(s) != before) {
-        reveal(tx, id);
+    if let Some(target) = active(s).filter(|_| active(s) != before) {
+        reveal(tx, target);
     }
     is_taken
 }
 
 /// Scrolls to the block that got the caret if it is out of view and so not built. Rune scrolls to the
 /// caret of one that is.
-fn reveal(tx: &mut Tx, id: BlockId) {
-    tx.text_line(field_key(id), 0, move |s: &mut State, line, tx| {
+fn reveal(tx: &mut Tx, target: Target) {
+    tx.text_line(target.key(), 0, move |s: &mut State, line, tx| {
         if line.is_none() {
-            tx.scroll_into_view(s.page_row_key(id));
+            tx.scroll_into_view(s.page_row_key(target.id));
         }
     });
 }
@@ -73,7 +74,7 @@ impl State {
     /// Scrolls to the block with the caret.
     pub(crate) fn reveal_page_caret(&self, tx: &mut Tx) {
         if let Some(page) = &self.page {
-            reveal(tx, page.active.id);
+            reveal(tx, page.active_target());
         }
     }
 }
@@ -196,7 +197,7 @@ fn leave_selection(s: &mut State, ev: &KeyEvent, tx: &mut Tx, is_mac_end: bool) 
         return false;
     }
     if let (Key::Up | Key::Down, Some(page)) = (&ev.key, &s.page) {
-        find_caret(tx, page.active.id, ev.clone());
+        find_caret(tx, page.active_target(), ev.clone());
     }
     true
 }
@@ -225,6 +226,10 @@ fn on_empty_item(at: Spot<'_>, above: &Above, press: Press) -> Option<Edited> {
 impl Page {
     /// Makes the edit of a key, if there is one here.
     pub(super) fn press(&mut self, doc: &mut Document, press: Press) {
+        if let Some(cell) = self.active_cell() {
+            self.press_in_cell(doc, cell, press);
+            return;
+        }
         let is_break = matches!(press, Press::Enter | Press::HardBreak);
         let selected = self.ends();
         let has_selection = !selected.range().is_empty();
@@ -288,6 +293,7 @@ impl Page {
     pub(super) fn pressed(&self, text: &str, ending: LineEnding, press: Press) -> Option<Edited> {
         let caret = self.caret();
         let piece = match self.active.place {
+            Where::Cell(_) | Where::New(_) => return None,
             Where::Row => {
                 return match press {
                     Press::Enter => enter_on_row(text, ending, caret),
@@ -296,7 +302,6 @@ impl Page {
                     _ => None,
                 };
             }
-            Where::New(_) => return None,
             Where::End => self.split.pieces.len().checked_sub(1)?,
             Where::Piece(piece)
             | Where::Language(piece)
@@ -383,6 +388,10 @@ impl Page {
         if !self.is_at_edge(forward) {
             return false;
         }
+        if let Some(cell) = self.next_cell(text, forward) {
+            self.go_to_cell(text, cell, forward);
+            return true;
+        }
         match self.beside(text, forward) {
             Some(piece) => self.go_into(text, piece, forward),
             None if forward => self.go_after_last(text, None),
@@ -406,6 +415,10 @@ impl Page {
 
     /// Goes to the start of a block, or to its end.
     pub(super) fn go_into(&mut self, text: &str, piece: usize, at_start: bool) {
+        if let Some(cell) = self.end_cell(text, piece, at_start) {
+            self.go_to_cell(text, cell, at_start);
+            return;
+        }
         let content = self.split.pieces[piece].content;
         let caret = if at_start { content.start } else { content.end };
         self.set_caret(text, self.caret_in(text, piece, caret));
@@ -419,7 +432,7 @@ impl Page {
         let count = self.split.pieces.len();
         let row = self.row_index(text);
         let (before, after) = match self.active.place {
-            Where::Piece(piece) => (piece, piece + 1),
+            Where::Piece(piece) | Where::Cell(CellPlace { piece, .. }) => (piece, piece + 1),
             Where::Language(piece) => {
                 let start = self.split.pieces[piece].content.start;
                 let has_code = self.place_of(text, start) == Where::Piece(piece);

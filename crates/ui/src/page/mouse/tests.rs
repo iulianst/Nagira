@@ -4,7 +4,7 @@ use super::super::keys::tests::press;
 use super::super::tests::{
     assert_focused, click_at, field_rect, open, open_at, page, put_caret, shown, text,
 };
-use super::super::{Selected, Where};
+use super::super::{CellPlace, Selected, Where};
 use crate::State;
 use crate::tests::helpers::settle;
 
@@ -114,16 +114,21 @@ fn a_table_a_rule_and_the_space_below_are_selected_whole() {
 }
 
 #[test]
-fn a_table_alone_opens_no_row() {
+fn a_drag_over_a_table_selects_all_of_it() {
     let source = "one\n\n| a |\n|---|\n| b |\n\ntwo\n";
     let mut rt = open_at(source, 0);
     let [x, y, w, h] = field_rect(&rt, 1);
     drag(&mut rt, (x + 5.0, y + 5.0), (x + w / 2.0, y + h - 5.0));
     assert_eq!(selected(&rt), "one\n\n[| a |\n|---|\n| b ||\n\ntwo\n");
-    assert_eq!(page(&rt).active.place, Where::Piece(0));
+    let place = Where::Cell(CellPlace {
+        piece: 1,
+        row: 0,
+        column: 0,
+    });
+    assert_eq!(page(&rt).active.place, place);
     rt.frame(2.0);
     click_at(&mut rt, x + 5.0, y + 5.0);
-    assert_eq!(page(&rt).active.place, Where::Below(1));
+    assert_eq!(page(&rt).active.place, place);
     assert_eq!(page(&rt).selected, None);
 }
 
@@ -137,7 +142,7 @@ fn a_drag_goes_on_outside_the_window() {
     for _ in 0..120 {
         rt.frame(0.016);
     }
-    let key = super::super::field_key(page(&rt).ids[0]);
+    let key = super::super::draw::field_key(page(&rt).ids[0]);
     let is_built = rt.elements().iter().any(|e| e.key.as_deref() == Some(&key));
     assert!(!is_built, "the first block is scrolled away");
     rt.pointer_up(start.0 + FAR, 1700.0);
@@ -152,7 +157,7 @@ fn a_drag_goes_on_outside_the_window() {
     assert_eq!(page(&rt).selected, Some(held));
 }
 
-fn clicks(rt: &mut Runtime<State>, (x, y): (f32, f32), count: usize) {
+pub(in crate::page) fn clicks(rt: &mut Runtime<State>, (x, y): (f32, f32), count: usize) {
     for _ in 0..count {
         rt.pointer_move(x, y);
         rt.pointer_down(x, y);

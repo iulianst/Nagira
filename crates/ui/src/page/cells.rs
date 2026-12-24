@@ -1,0 +1,332 @@
+//! The caret in the cells of a table: where it goes, and what the keys do there.
+
+use nagira_core::newline::LineEnding;
+use nagira_core::{BlockId, ByteRange};
+use nagira_markdown::edit::{CellSpot, Edited, Spot, TableEdit, change_table};
+use nagira_markdown::{Cell, Grid, PieceKind};
+use nagira_render::{Field, cell_field};
+
+use super::draw::{Part, Target};
+use super::keys::Press;
+use super::selected::Selected;
+use super::{Page, Where, has_letters};
+use crate::document::Document;
+
+/// A cell of the page: the piece that its table is, its row and its column.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct CellPlace {
+    pub(crate) piece: usize,
+    pub(crate) row: usize,
+    pub(crate) column: usize,
+}
+
+impl Page {
+    /// The cells of a piece, if it is a table.
+    pub(super) fn grid(&self, text: &str, piece: usize) -> Option<Grid> {
+        Grid::of(text, self.split.pieces.get(piece)?)
+    }
+
+    pub(super) fn is_table(&self, piece: usize) -> bool {
+        self.split.pieces[piece].kind == PieceKind::Table
+    }
+
+    /// The field for a cell.
+    pub(super) fn field_of_cell(&self, text: &str, cell: Cell) -> Field {
+        cell_field(text, cell.content, &self.split.definitions)
+    }
+
+    /// Whether the caret can be in a cell. As a block of images alone, one with nothing else has no text for it.
+    pub(super) fn has_cell_text(&self, text: &str, cell: Cell) -> bool {
+        let source = &text[cell.content.start as usize..cell.content.end as usize];
+        // Most cells have no image, and need no parser to tell.
+        !source.contains("![") || has_letters(&self.field_of_cell(text, cell))
+    }
+
+    /// The cells of a table that the caret can be in, in reading order.
+    pub(super) fn cells<'a>(
+        &'a self,
+        text: &'a str,
+        grid: &'a Grid,
+    ) -> impl DoubleEndedIterator<Item = Cell> + 'a {
+        let columns = grid.columns();
+        let all = (0..grid.rows() * columns)
+            .filter_map(move |index| grid.cell(index / columns, index % columns));
+        all.filter(|cell| self.has_cell_text(text, *cell))
+    }
+
+    /// The cell of a table that `caret` is in.
+    pub(super) fn cell_around(&self, text: &str, piece: usize, caret: u32) -> Option<CellPlace> {
+        let cell = self.grid(text, piece)?.cell_at(caret)?;
+        self.has_cell_text(text, cell).then_some(CellPlace {
+            piece,
+            row: cell.row,
+            column: cell.column,
+        })
+    }
+
+    /// The cell at a place, with the spaces before `caret` if that is in it.
+    pub(super) fn cell_with(&self, text: &str, place: CellPlace, caret: u32) -> Option<Cell> {
+        let grid = self.grid(text, place.piece)?;
+        let is_own = |cell: &Cell| (cell.row, cell.column) == (place.row, place.column);
+        let own = grid.cell_at(caret).filter(is_own);
+        own.or_else(|| grid.cell(place.row, place.column))
+    }
+
+    /// The first cell of a table from `caret` on.
+    pub(super) fn cell_after(
+        &self,
+        text: &str,
+        piece: usize,
+        caret: u32,
+    ) -> Option<(CellPlace, u32)> {
+        let grid = self.grid(text, piece)?;
+        let cell = self
+            .cells(text, &grid)
+            .find(|cell| cell.content.start >= caret)?;
+        Some((place_of(piece, cell), cell.content.start))
+    }
+
+    /// The cell with the caret, unless something is selected outside of it.
+    pub(super) fn active_cell(&self) -> Option<CellPlace> {
+        match self.active.place {
+            Where::Cell(place) if self.selected.is_none() => Some(place),
+            _ => None,
+        }
+    }
+
+    /// What `act` makes of the cell with the caret.
+    pub(super) fn on_cell<T>(
+        &self,
+        text: &str,
+        ending: LineEnding,
+        act: impl FnOnce(&CellSpot<'_>) -> T,
+    ) -> Option<T> {
+        let Where::Cell(place) = self.active.place else {
+            return None;
+        };
+        let at = self.table_spot(text, ending, place.piece)?;
+        let grid = self.grid(text, place.piece)?;
+        let start = self.active.start;
+        let cell = Cell {
+            row: place.row,
+            column: place.column,
+            content: ByteRange::new(start, start + self.active.field.text.len() as u32),
+        };
+        Some(act(&CellSpot::new(at, &grid, cell)))
+    }
+
+    fn table_spot<'a>(
+        &'a self,
+        text: &'a str,
+        ending: LineEnding,
+        piece: usize,
+    ) -> Option<Spot<'a>> {
+        let at = self.spot(text, piece)?;
+        Some(Spot { ending, ..at })
+    }
+
+    /// The edit that changes the rows or columns of the table at `place`.
+    pub(super) fn table_edit(
+        &self,
+        text: &str,
+        ending: LineEnding,
+        place: CellPlace,
+        edit: TableEdit,
+    ) -> Option<Edited> {
+        let at = self.table_spot(text, ending, place.piece)?;
+        let grid = self.grid(text, place.piece)?;
+        let cell = grid.cell(place.row, place.column)?;
+        change_table(at, &grid, cell, edit)
+    }
+
+    /// Goes to the start or the end of a cell.
+    pub(super) fn go_to_cell(&mut self, text: &str, place: CellPlace, at_start: bool) {
+        let grid = self.grid(text, place.piece);
+        let Some(cell) = grid.and_then(|grid| grid.cell(place.row, place.column)) else {
+            return;
+        };
+        let ByteRange { start, end } = cell.content;
+        self.go_to(text, Where::Cell(place), if at_start { start } else { end });
+    }
+
+    /// Puts the caret at `caret` in the field `target`.
+    pub(super) fn go_to_target(&mut self, text: &str, target: Target, caret: u32) {
+        match self.place_of_cell(text, target) {
+            Some(place) => self.go_to(text, Where::Cell(place), caret),
+            None => self.set_caret(text, caret),
+        }
+    }
+
+    /// The cell that `target` shows, if the table still has it.
+    fn place_of_cell(&self, text: &str, target: Target) -> Option<CellPlace> {
+        let Part::Cell { row, column } = target.part else {
+            return None;
+        };
+        let piece = self.ids.iter().position(|id| *id == target.id)?;
+        self.grid(text, piece)?.cell(row, column)?;
+        Some(CellPlace { piece, row, column })
+    }
+
+    /// The first or last cell of a table that the caret can be in.
+    pub(super) fn end_cell(&self, text: &str, piece: usize, is_first: bool) -> Option<CellPlace> {
+        let grid = self.grid(text, piece)?;
+        let mut cells = self.cells(text, &grid);
+        let cell = if is_first {
+            cells.next()
+        } else {
+            cells.next_back()
+        };
+        Some(place_of(piece, cell?))
+    }
+
+    /// The nearest cell after or before the one with the caret, in reading order.
+    pub(super) fn next_cell(&self, text: &str, forward: bool) -> Option<CellPlace> {
+        let own = self.active_cell()?;
+        let grid = self.grid(text, own.piece)?;
+        let here = (own.row, own.column);
+        let place = |cell: &Cell| (cell.row, cell.column);
+        let mut cells = self.cells(text, &grid);
+        let cell = if forward {
+            cells.find(|cell| place(cell) > here)
+        } else {
+            cells.rfind(|cell| place(cell) < here)
+        };
+        Some(place_of(own.piece, cell?))
+    }
+
+    /// The nearest cell below or above the one with the caret.
+    pub(super) fn cell_in_column(&self, text: &str, down: bool) -> Option<CellPlace> {
+        let own = self.active_cell()?;
+        let grid = self.grid(text, own.piece)?;
+        let has_text = |row: &usize| {
+            let cell = grid.cell(*row, own.column);
+            cell.is_some_and(|cell| self.has_cell_text(text, cell))
+        };
+        let row = if down {
+            (own.row + 1..grid.rows()).find(has_text)
+        } else {
+            (0..own.row).rev().find(has_text)
+        };
+        Some(CellPlace { row: row?, ..own })
+    }
+
+    /// Makes what a key does in the cell with the caret.
+    pub(super) fn press_in_cell(&mut self, doc: &mut Document, own: CellPlace, press: Press) {
+        let text = doc.text();
+        match press {
+            Press::Indent => match self.next_cell(text, true) {
+                Some(next) => self.go_to_cell(text, next, false),
+                None => self.add_row(doc, own),
+            },
+            Press::Unindent => {
+                if let Some(next) = self.next_cell(text, false) {
+                    self.go_to_cell(text, next, false);
+                }
+            }
+            Press::Enter => match self.cell_in_column(text, true) {
+                Some(next) => self.go_to_cell(text, next, false),
+                None => self.go_below(text, own.piece),
+            },
+            Press::HardBreak | Press::Backspace | Press::Delete => {}
+        }
+    }
+
+    /// Puts a row at the end of the table, with the caret in its first cell.
+    fn add_row(&mut self, doc: &mut Document, own: CellPlace) {
+        let first = CellPlace { column: 0, ..own };
+        let edited = self.table_edit(doc.text(), doc.ending(), first, TableEdit::RowBelow);
+        self.make(doc, edited);
+    }
+
+    /// Goes to a row below a block, where nothing is written yet.
+    pub(super) fn go_below(&mut self, text: &str, piece: usize) {
+        if let Some(block) = self.bounds(text, piece) {
+            self.go_to(text, Where::Below(piece), block.end);
+        }
+    }
+
+    /// Selects as [`Page::select`] does. A selection that leaves a cell takes all of the table.
+    pub(super) fn select_whole(&mut self, text: &str, selected: Selected) {
+        let range = selected.range();
+        let whole = match (range.is_empty(), self.cell_of_range(text, range)) {
+            (false, None) => ByteRange::new(
+                self.table_edge(text, range.start, false),
+                self.table_edge(text, range.end, true),
+            ),
+            _ => range,
+        };
+        let is_backward = selected.caret < selected.anchor;
+        self.select(Selected {
+            anchor: if is_backward { whole.end } else { whole.start },
+            caret: if is_backward { whole.start } else { whole.end },
+        });
+    }
+
+    /// The cell that all of `range` is in.
+    pub(super) fn cell_of_range(&self, text: &str, range: ByteRange) -> Option<CellPlace> {
+        let piece = self.piece_before(range.start)?;
+        let first = self.cell_around(text, piece, range.start)?;
+        (self.cell_around(text, piece, range.end) == Some(first)).then_some(first)
+    }
+
+    /// The end or start of the table that `at` is inside of, or `at` elsewhere.
+    fn table_edge(&self, text: &str, at: u32, is_end: bool) -> u32 {
+        let table = self.piece_before(at).filter(|piece| self.is_table(*piece));
+        match table.and_then(|table| self.bounds(text, table)) {
+            Some(block) if block.start < at && at < block.end => {
+                if is_end {
+                    block.end
+                } else {
+                    block.start
+                }
+            }
+            _ => at,
+        }
+    }
+
+    /// The last piece that starts at `at` or before it.
+    fn piece_before(&self, at: u32) -> Option<usize> {
+        let starts = |piece: &nagira_markdown::Piece| piece.range.start <= at;
+        self.split.pieces.partition_point(starts).checked_sub(1)
+    }
+
+    /// Selects all of the table when the selection leaves the cell with the caret. Returns whether it did.
+    pub(super) fn select_table(&mut self, text: &str, forward: bool) -> bool {
+        let block = self.active_cell().map(|own| self.bounds(text, own.piece));
+        let Some(ByteRange { start, end }) = block.flatten() else {
+            return false;
+        };
+        self.select(Selected {
+            anchor: if forward { start } else { end },
+            caret: if forward { end } else { start },
+        });
+        true
+    }
+}
+
+fn place_of(piece: usize, cell: Cell) -> CellPlace {
+    CellPlace {
+        piece,
+        row: cell.row,
+        column: cell.column,
+    }
+}
+
+impl CellPlace {
+    /// The field that shows the cell in the row with this id.
+    pub(super) fn target(self, id: BlockId) -> Target {
+        Target {
+            id,
+            part: Part::Cell {
+                row: self.row,
+                column: self.column,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod random_tests;
+
+#[cfg(test)]
+pub(super) mod tests;

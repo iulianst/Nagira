@@ -5,7 +5,7 @@ pub(crate) mod toolbar;
 
 use nagira_core::history::StepKind;
 use nagira_i18n::Message;
-use nagira_markdown::edit::{BlockType, Format, State as CommandState};
+use nagira_markdown::edit::{BlockType, Format, State as CommandState, TableEdit};
 use rune::{Chord, KeyEvent, PopupItem, PopupMenu, Shortcut, Tx};
 
 use crate::dialog::Dialog;
@@ -29,6 +29,12 @@ pub(crate) enum Command {
     Continue,
     /// Opens the form with the language of the code.
     Language,
+    /// Puts an empty table on the page.
+    InsertTable,
+    /// Adds or deletes a row or column of the table.
+    Table(TableEdit),
+    /// Deletes the table.
+    DeleteTable,
 }
 
 impl Command {
@@ -59,11 +65,30 @@ impl Command {
         Self::Block(BlockType::Quote),
     ];
     const NUMBERING: [Self; 2] = [Self::Restart, Self::Continue];
+    /// What adds to a table.
+    const GROW: [Self; 4] = [
+        Self::Table(TableEdit::RowAbove),
+        Self::Table(TableEdit::RowBelow),
+        Self::Table(TableEdit::ColumnLeft),
+        Self::Table(TableEdit::ColumnRight),
+    ];
+    /// What takes from a table.
+    const SHRINK: [Self; 3] = [
+        Self::Table(TableEdit::DeleteRow),
+        Self::Table(TableEdit::DeleteColumn),
+        Self::DeleteTable,
+    ];
 
     pub(crate) fn all() -> impl Iterator<Item = Self> {
         let blocks = Self::TYPES.into_iter().chain(Self::AROUND);
         let rare = Self::NUMBERING.into_iter().chain([Self::Language]);
-        Self::TEXT.into_iter().chain(blocks).chain(rare)
+        let in_table = Self::GROW.into_iter().chain(Self::SHRINK);
+        let tables = [Self::InsertTable].into_iter().chain(in_table);
+        Self::TEXT
+            .into_iter()
+            .chain(blocks)
+            .chain(rare)
+            .chain(tables)
     }
 
     /// What names its button and its menu item in the view.
@@ -91,6 +116,14 @@ impl Command {
             Self::Restart => "restart-numbering",
             Self::Continue => "continue-numbering",
             Self::Language => "code-language",
+            Self::InsertTable => "insert-table",
+            Self::Table(TableEdit::RowAbove) => "row-above",
+            Self::Table(TableEdit::RowBelow) => "row-below",
+            Self::Table(TableEdit::ColumnLeft) => "column-left",
+            Self::Table(TableEdit::ColumnRight) => "column-right",
+            Self::Table(TableEdit::DeleteRow) => "delete-row",
+            Self::Table(TableEdit::DeleteColumn) => "delete-column",
+            Self::DeleteTable => "delete-table",
         }
     }
 
@@ -115,6 +148,12 @@ impl Command {
             Self::Block(BlockType::Code) => StepKind::CodeBlock,
             Self::Restart | Self::Continue => StepKind::Numbering,
             Self::Language => StepKind::CodeLanguage,
+            Self::InsertTable => StepKind::InsertTable,
+            Self::Table(TableEdit::RowAbove | TableEdit::RowBelow | TableEdit::DeleteRow) => {
+                StepKind::TableRow
+            }
+            Self::Table(_) => StepKind::TableColumn,
+            Self::DeleteTable => StepKind::DeleteTable,
         }
     }
 
@@ -142,6 +181,14 @@ impl Command {
             Self::Restart => Message::RestartNumbering,
             Self::Continue => Message::ContinueNumbering,
             Self::Language => Message::CodeLanguage,
+            Self::InsertTable => Message::InsertTable,
+            Self::Table(TableEdit::RowAbove) => Message::RowAbove,
+            Self::Table(TableEdit::RowBelow) => Message::RowBelow,
+            Self::Table(TableEdit::ColumnLeft) => Message::ColumnLeft,
+            Self::Table(TableEdit::ColumnRight) => Message::ColumnRight,
+            Self::Table(TableEdit::DeleteRow) => Message::DeleteRow,
+            Self::Table(TableEdit::DeleteColumn) => Message::DeleteColumn,
+            Self::DeleteTable => Message::DeleteTable,
         };
         s.localizer.text(message)
     }
@@ -235,7 +282,7 @@ pub(crate) fn with_commands(s: &State, menu: PopupMenu) -> PopupMenu {
         .submenu(s.localizer.text(Message::Format), text)
         .submenu(toolbar::type_label(s), block_menu(s))
         .item(Command::Link.item(s));
-    with_rare(s, menu)
+    with_rare(s, with_table(s, menu))
 }
 
 /// The menu with all of the commands, for a narrow toolbar.
@@ -244,7 +291,7 @@ fn all_menu(s: &State) -> PopupMenu {
         .items(Command::TEXT.map(|command| command.item(s)))
         .separator()
         .submenu(toolbar::type_label(s), block_menu(s));
-    with_rare(s, menu)
+    with_rare(s, with_table(s, menu))
 }
 
 /// The commands for blocks.
@@ -259,6 +306,28 @@ fn block_menu(s: &State) -> PopupMenu {
 fn type_menu(s: &State) -> PopupMenu {
     let types = PopupMenu::new().items(Command::TYPES.map(|command| command.item(s)));
     with_rare(s, types)
+}
+
+/// Whether the caret is in a table, or that is selected.
+pub(crate) fn is_in_table(s: &State) -> bool {
+    state(s, Command::DeleteTable).can_apply
+}
+
+/// The commands for the table with the caret.
+fn table_menu(s: &State) -> PopupMenu {
+    PopupMenu::new()
+        .items(Command::GROW.map(|command| command.item(s)))
+        .separator()
+        .items(Command::SHRINK.map(|command| command.item(s)))
+}
+
+/// `menu` with the commands for the table with the caret, or the one that inserts a table.
+fn with_table(s: &State, menu: PopupMenu) -> PopupMenu {
+    if is_in_table(s) {
+        menu.submenu(s.localizer.text(Message::Table), table_menu(s))
+    } else {
+        menu.item(Command::InsertTable.item(s))
+    }
 }
 
 /// `menu` with the commands that only some blocks have, if the block with the caret has one.

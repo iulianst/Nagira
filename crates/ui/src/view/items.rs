@@ -80,6 +80,18 @@ pub(crate) fn table_el(
     link: rune::Color,
     pictures: Pictures<'_>,
 ) -> El {
+    table_grid(table, t, pictures, |cell, slot, alignment, pictures| {
+        cell_el(cell, slot, alignment, t, link, pictures)
+    })
+}
+
+/// The grid of a table, with each cell as `draw` makes it. That gets the pictures with the room in a cell.
+pub(crate) fn table_grid<'a>(
+    table: &Table,
+    t: &tok::Theme,
+    pictures: Pictures<'a>,
+    draw: impl Fn(&Cell, CellSlot, ColumnAlign, Pictures<'a>) -> El,
+) -> El {
     let columns = table
         .alignments
         .len()
@@ -119,7 +131,7 @@ pub(crate) fn table_el(
                 header,
             };
             let alignment = table.alignments.get(column).copied().unwrap_or_default();
-            grid = grid.child(cell_el(cell, slot, alignment, t, link, pictures));
+            grid = grid.child(draw(cell, slot, alignment, pictures));
         }
     }
     wrapper.child(grid)
@@ -144,12 +156,31 @@ pub(crate) fn cell_el(
     link: rune::Color,
     pictures: Pictures<'_>,
 ) -> El {
-    let scale = pictures.scale;
-    let font = if slot.header {
+    let drawn = text(cell.text.as_str())
+        .role(if slot.header { "columnheader" } else { "cell" })
+        .font(cell_font(slot, pictures.scale))
+        .color(t.text)
+        .wrap()
+        .spans(rune_spans(&cell.spans, link))
+        .span_boxes(rune_code_boxes(&cell.spans, t))
+        .text_decorations(rune_decorations(&cell.spans))
+        .selectable(true)
+        .selection_color(selection_fill(t));
+    let drawn = in_grid(drawn, slot, alignment, t);
+    pictures.in_text(&cell.images, drawn)
+}
+
+/// The typography of a cell at a font scale.
+pub(crate) fn cell_font(slot: CellSlot, scale: f32) -> tok::TextStyle {
+    if slot.header {
         table_head_font(scale)
     } else {
         body_font(scale)
-    };
+    }
+}
+
+/// The text of a cell in its place in the grid.
+pub(crate) fn in_grid(cell: El, slot: CellSlot, alignment: ColumnAlign, t: &tok::Theme) -> El {
     // Border sides run top, right, bottom, left; the container draws the outer frame.
     let border = [
         0.0,
@@ -165,24 +196,14 @@ pub(crate) fn cell_el(
         },
         0.0,
     ];
-    let style = text(cell.text.as_str())
-        .role(if slot.header { "columnheader" } else { "cell" })
+    let cell = cell
         .row_index(slot.row + 1)
         .column_index(slot.column + 1)
-        .font(font)
-        .color(t.text)
-        .wrap()
         .align(rune_align(alignment))
-        .spans(rune_spans(&cell.spans, link))
-        .span_boxes(rune_code_boxes(&cell.spans, t))
-        .text_decorations(rune_decorations(&cell.spans))
-        .selectable(true)
-        .selection_color(selection_fill(t))
         .px(CELL_PAD_X)
         .py(CELL_PAD_Y)
         .border_sides(border, t.card_border);
-    let style = pictures.in_text(&cell.images, style);
-    if slot.header { style.fill(t.bg) } else { style }
+    if slot.header { cell.fill(t.bg) } else { cell }
 }
 
 /// How much one nesting level indents, in points.

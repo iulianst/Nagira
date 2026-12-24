@@ -131,6 +131,10 @@ const fn name_of(kind: StepKind) -> Message {
         StepKind::CodeBlock => Message::CodeBlock,
         StepKind::Numbering => Message::Numbering,
         StepKind::CodeLanguage => Message::CodeLanguage,
+        StepKind::InsertTable => Message::InsertTable,
+        StepKind::TableRow => Message::TableRow,
+        StepKind::TableColumn => Message::TableColumn,
+        StepKind::DeleteTable => Message::DeleteTable,
         StepKind::Other => Message::StepOther,
     }
 }

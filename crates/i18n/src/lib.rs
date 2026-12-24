@@ -85,6 +85,17 @@ pub enum Message {
     RestartNumbering,
     ContinueNumbering,
     CodeLanguage,
+    Table,
+    InsertTable,
+    RowAbove,
+    RowBelow,
+    ColumnLeft,
+    ColumnRight,
+    DeleteRow,
+    DeleteColumn,
+    DeleteTable,
+    TableRow,
+    TableColumn,
     LinkText,
     LinkAddress,
     LinkAddressFixed,
@@ -103,7 +114,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 89] = [
+    pub const ALL: [Self; 100] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -179,6 +190,17 @@ impl Message {
         Self::RestartNumbering,
         Self::ContinueNumbering,
         Self::CodeLanguage,
+        Self::Table,
+        Self::InsertTable,
+        Self::RowAbove,
+        Self::RowBelow,
+        Self::ColumnLeft,
+        Self::ColumnRight,
+        Self::DeleteRow,
+        Self::DeleteColumn,
+        Self::DeleteTable,
+        Self::TableRow,
+        Self::TableColumn,
         Self::LinkText,
         Self::LinkAddress,
         Self::LinkAddressFixed,
@@ -197,6 +219,7 @@ impl Message {
 
     /// The message's id in the catalogs.
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "one line for each message")]
     pub const fn id(self) -> &'static str {
         match self {
             Self::Save => "save",
@@ -274,6 +297,17 @@ impl Message {
             Self::RestartNumbering => "restart-numbering",
             Self::ContinueNumbering => "continue-numbering",
             Self::CodeLanguage => "code-language",
+            Self::Table => "table",
+            Self::InsertTable => "insert-table",
+            Self::RowAbove => "row-above",
+            Self::RowBelow => "row-below",
+            Self::ColumnLeft => "column-left",
+            Self::ColumnRight => "column-right",
+            Self::DeleteRow => "delete-row",
+            Self::DeleteColumn => "delete-column",
+            Self::DeleteTable => "delete-table",
+            Self::TableRow => "table-row",
+            Self::TableColumn => "table-column",
             Self::LinkText => "link-text",
             Self::LinkAddress => "link-address",
             Self::LinkAddressFixed => "link-address-fixed",

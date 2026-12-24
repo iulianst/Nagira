@@ -28,16 +28,16 @@ fn open_selected(text: &str) -> Runtime<State> {
     rt
 }
 
-fn run(rt: &mut Runtime<State>, command: Command) {
+pub(in crate::page) fn run(rt: &mut Runtime<State>, command: Command) {
     rt.update(move |s: &mut State, tx| command.run(s, tx));
     settle(rt);
 }
 
-fn is_on(rt: &Runtime<State>, command: Command) -> bool {
+pub(super) fn is_on(rt: &Runtime<State>, command: Command) -> bool {
     page(rt).state_of(text(rt), command).is_on
 }
 
-fn can_apply(rt: &Runtime<State>, command: Command) -> bool {
+pub(super) fn can_apply(rt: &Runtime<State>, command: Command) -> bool {
     page(rt).state_of(text(rt), command).can_apply
 }
 
@@ -163,7 +163,9 @@ fn a_new_row_after_enter_takes_a_format_and_a_heading() {
 fn the_row_below_a_table_takes_a_format() {
     let table = "| a |\n|---|\n| b |\n";
     let mut rt = open(&format!("|{table}\nend\n"));
-    put_caret(&mut rt, 3);
+    for _ in 0..2 {
+        press(&mut rt, Key::Enter);
+    }
     assert_eq!(page(&rt).active.place, Where::Below(0));
     run(&mut rt, BOLD);
     type_text(&mut rt, "x");

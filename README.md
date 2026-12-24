@@ -22,6 +22,7 @@ styles and table padding stay as they were. See [round-trip fidelity](docs/round
 - Stays smooth on large documents: only the visible part is laid out. Zoom with Ctrl+wheel or a trackpad pinch.
 - **Edit** mode edits the formatted page, without showing Markdown symbols. Format text and blocks from the toolbar, the
   context menu or the keyboard.
+- Edits tables there too: the text of the cells, rows, columns and whole tables.
 - **Source Edit** mode shows and edits the Markdown text. Ctrl+S saves in both.
 - Opens each file in the mode it was last shown in.
 - Saves safely: a new file is written and then swapped in, keeping the permissions and attributes of the old one.

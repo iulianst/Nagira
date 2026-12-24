@@ -64,7 +64,9 @@ pub(super) fn check(rt: &Runtime<State>) -> Result<(), TestCaseError> {
     prop_assert!(text.is_char_boundary(page.caret() as usize));
     prop_assert_eq!(&page.split.pieces, &nagira_markdown::split(text).pieces);
     prop_assert_eq!(page.ids.len(), page.split.pieces.len());
-    let (start, field) = page.field_at(text, active.place);
+    // Spaces typed at the end of a cell show as long as the caret is in it.
+    let end = active.start + active.field.text.len() as u32;
+    let (start, field) = page.field_at(text, active.place, end);
     prop_assert_eq!(start, active.start);
     prop_assert_eq!(&field.text, &active.field.text);
     prop_assert_eq!(&field.text, &active.edit.text);

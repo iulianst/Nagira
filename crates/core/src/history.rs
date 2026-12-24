@@ -180,6 +180,14 @@ pub enum StepKind {
     Numbering,
     /// The language of a code block changed.
     CodeLanguage,
+    /// A table was put in.
+    InsertTable,
+    /// A row of a table came or went.
+    TableRow,
+    /// The same for a column.
+    TableColumn,
+    /// A table was deleted.
+    DeleteTable,
     /// Any other edit, such as one of an assistive tool.
     Other,
 }

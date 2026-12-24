@@ -5,7 +5,7 @@ use nagira_markdown::edit::{BlockType, State as CommandState};
 use rune::tok;
 use rune::{Cursor, El, Icon, PopupMenu, Tx, el, icon, row, text};
 
-use super::{Command, all_menu, state, type_menu};
+use super::{Command, all_menu, is_in_table, state, table_menu, type_menu};
 use crate::State;
 use crate::icons;
 use crate::mode::Mode;
@@ -13,7 +13,7 @@ use crate::style::{ICON_BUTTON, ICON_SIZE, PANEL_RADIUS, icon_button, marked, to
 use crate::undo::buttons::usable;
 
 /// How wide the toolbar has to be for all of the buttons, in points. In a narrower one they are in one menu.
-const WIDE: f32 = 626.0;
+const WIDE: f32 = 650.0;
 /// How wide the button with the type of the block is, in points. It stays while the type changes.
 const TYPE_WIDTH: f32 = 116.0;
 /// Space beside the name of the type, in points.
@@ -25,6 +25,7 @@ const LINE: (f32, f32) = (1.0, 16.0);
 
 const TYPE_KEY: &str = "block-type";
 const MENU_KEY: &str = "format-menu";
+const TABLE_KEY: &str = "table-menu";
 
 /// The buttons of the commands in Edit mode, in a toolbar `width` points wide.
 pub(crate) fn buttons(s: &State, t: &tok::Theme, width: f32) -> El {
@@ -55,6 +56,17 @@ pub(crate) fn buttons(s: &State, t: &tok::Theme, width: f32) -> El {
         .child(group(&Command::TEXT))
         .child(line())
         .child(group(&Command::AROUND))
+        .child(table_button(s, t))
+}
+
+/// The button that inserts a table. In one, it lists what changes it.
+fn table_button(s: &State, t: &tok::Theme) -> El {
+    if !is_in_table(s) {
+        return button(s, Command::InsertTable, t);
+    }
+    let name = s.localizer.text(Message::Table);
+    let button = marked(icon_button(TABLE_KEY, &icons::TABLE, name, t), true, t);
+    usable(button, true, |s, tx| open(s, tx, TABLE_KEY, table_menu))
 }
 
 /// The button of one command, marked when what is selected has what it makes.
@@ -93,6 +105,9 @@ fn type_button(s: &State, t: &tok::Theme) -> El {
 
 /// The name of the type of the block with the caret.
 fn type_name(s: &State) -> String {
+    if is_in_table(s) {
+        return s.localizer.text(Message::Table);
+    }
     let page = s.page.as_ref().zip(s.doc.as_ref());
     let shown = page.and_then(|(page, doc)| page.type_of_block(doc.text()));
     shown.map_or_else(
@@ -139,6 +154,7 @@ const fn glyph(command: Command) -> &'static Icon {
         Command::Block(BlockType::NumberedList) => &icons::NUMBERS,
         Command::Block(BlockType::TaskList) => &icons::TASKS,
         Command::Block(BlockType::Quote) => &icons::QUOTE,
+        Command::InsertTable => &icons::TABLE,
         _ => &icons::CODE,
     }
 }

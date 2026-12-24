@@ -47,7 +47,7 @@ pub(super) fn with_input(field: El) -> El {
         })
         .on_input_selection(|s: &mut State, _: &mut Tx| {
             s.on_page(|page, doc| {
-                if page.follow_caret() {
+                if page.follow_caret(doc.text()) {
                     doc.end_run();
                 }
             });
@@ -170,6 +170,15 @@ impl Page {
         match self.active.place {
             Where::Row | Where::End => on_row(text, self.active.caret),
             Where::Below(_) | Where::New(_) => self.first_text(text, ending, new),
+            Where::Cell(_) => self
+                .on_cell(text, ending, |cell| {
+                    if new.is_empty() {
+                        cell.delete(range, &self.kept)
+                    } else {
+                        cell.insert(range, new, &self.kept)
+                    }
+                })
+                .flatten(),
             Where::Piece(piece) | Where::Language(piece) | Where::After(piece) => {
                 if new.is_empty() {
                     Some(delete(at(piece), range, &self.kept))
@@ -205,7 +214,7 @@ impl Page {
     }
 
     /// Follows the caret that Rune moved in the field. Returns whether it moved.
-    fn follow_caret(&mut self) -> bool {
+    fn follow_caret(&mut self, text: &str) -> bool {
         let is_edited = self.active.edit.text != self.active.field.text;
         if is_edited || self.active.edit.is_composing() {
             return false;
@@ -215,10 +224,8 @@ impl Page {
             if edit.anchor != edit.focus {
                 // Shift and a key took the end of the selection along.
                 self.kept = Kept::default();
-                self.select(Selected {
-                    caret: self.place_in_field(edit.focus),
-                    ..selected
-                });
+                let caret = self.place_in_field(edit.focus);
+                self.select_whole(text, Selected { caret, ..selected });
                 return true;
             }
             if self.caret() == self.active.caret {
@@ -260,6 +267,10 @@ impl Page {
         }
         let range = self.selection();
         match self.active.place {
+            Where::Cell(_) => {
+                let source = self.on_cell(text, doc.ending(), |cell| cell.source(range));
+                source.unwrap_or_default()
+            }
             Where::Piece(piece) => {
                 let at = Spot {
                     text,
