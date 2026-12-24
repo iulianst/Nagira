@@ -66,6 +66,9 @@ impl Front {
     }
 }
 
+/// How long an address can be to be written out by [`Definitions::to_markdown`], in bytes.
+const LONGEST_ADDRESS: usize = 4096;
+
 /// The link definitions of a document. They do not borrow its text, so they outlive an edit of it.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Definitions(pub(crate) ReferenceDefinitions<'static>);
@@ -306,12 +309,27 @@ fn split_from(text: &str, front: Front) -> Split {
 }
 
 impl Definitions {
-    /// Definitions of the same labels as Markdown, for text that is parsed by itself. They all lead
-    /// nowhere.
+    /// The definitions as Markdown, with where they lead. One with an address too long for a file or a page, such as
+    /// an image in the address itself, leads nowhere: this is parsed again for each part of the page.
     #[must_use]
-    pub fn labels(&self) -> String {
-        let labels = self.0.iter().map(|(label, _)| format!("\n[{label}]: #"));
-        labels.collect()
+    pub fn to_markdown(&self) -> String {
+        let mut out = String::new();
+        for (label, link) in self.0.iter() {
+            out.push_str("\n[");
+            out.push_str(label);
+            out.push_str("]: <");
+            let dest: &str = &link.dest;
+            for c in dest.chars().filter(|_| dest.len() <= LONGEST_ADDRESS) {
+                match c {
+                    '\n' => out.push_str("&#10;"),
+                    '\r' => out.push_str("&#13;"),
+                    '<' | '>' | '&' | '\\' => out.extend(['\\', c]),
+                    _ => out.push(c),
+                }
+            }
+            out.push('>');
+        }
+        out
     }
 
     fn of(found: &ReferenceDefinitions<'_>) -> Self {

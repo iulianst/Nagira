@@ -138,7 +138,7 @@ pub enum Inline<'a> {
         /// The link's inline label.
         inlines: Vec<Inline<'a>>,
     },
-    /// An image: rendered as its alt text by the viewer for now.
+    /// An image.
     Image {
         /// The unescaped destination URL.
         dest: Cow<'a, str>,

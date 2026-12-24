@@ -1,20 +1,26 @@
 //! One display item of the rendered page: a row, a code card or a table.
 
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill, table_head_font};
+use crate::view::pictures::Pictures;
 use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
 use rune::tok::{self};
 use rune::{El, SpanBox, el, text};
 
 /// Paints one display item.
-pub(crate) fn item_el(item: &Item, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+pub(crate) fn item_el(
+    item: &Item,
+    t: &tok::Theme,
+    link: rune::Color,
+    pictures: Pictures<'_>,
+) -> El {
     match item {
-        Item::Row(row) => row_el(row, t, link, scale),
-        Item::Table(table) => table_el(table, t, link, scale),
+        Item::Row(row) => pictures.in_row(row, row_el(row, t, link, pictures.scale)),
+        Item::Table(table) => table_el(table, t, link, pictures),
     }
 }
 
-/// Paints one display row.
+/// Paints one display row, with the alt texts of its images.
 pub(crate) fn row_el(row: &Row, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
     match row.role {
         Role::ThematicBreak => el()
@@ -68,7 +74,12 @@ pub(crate) fn code_card(t: &tok::Theme) -> El {
 }
 
 /// Paints a table as a grid with shared columns, grid lines and per-column alignment.
-pub(crate) fn table_el(table: &Table, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+pub(crate) fn table_el(
+    table: &Table,
+    t: &tok::Theme,
+    link: rune::Color,
+    pictures: Pictures<'_>,
+) -> El {
     let columns = table
         .alignments
         .len()
@@ -78,6 +89,8 @@ pub(crate) fn table_el(table: &Table, t: &tok::Theme, link: rune::Color, scale: 
     if columns == 0 {
         return wrapper;
     }
+    let room = (pictures.width - table.depth as f32 * INDENT) / columns as f32;
+    let pictures = pictures.within(room - 2.0 * CELL_PAD_X);
     let rows = table.rows.len() + 1;
     let tracks = vec![GridTrack::auto(); columns];
     let mut grid = el()
@@ -106,7 +119,7 @@ pub(crate) fn table_el(table: &Table, t: &tok::Theme, link: rune::Color, scale: 
                 header,
             };
             let alignment = table.alignments.get(column).copied().unwrap_or_default();
-            grid = grid.child(cell_el(cell, slot, alignment, t, link, scale));
+            grid = grid.child(cell_el(cell, slot, alignment, t, link, pictures));
         }
     }
     wrapper.child(grid)
@@ -129,8 +142,9 @@ pub(crate) fn cell_el(
     alignment: ColumnAlign,
     t: &tok::Theme,
     link: rune::Color,
-    scale: f32,
+    pictures: Pictures<'_>,
 ) -> El {
+    let scale = pictures.scale;
     let font = if slot.header {
         table_head_font(scale)
     } else {
@@ -167,6 +181,7 @@ pub(crate) fn cell_el(
         .px(CELL_PAD_X)
         .py(CELL_PAD_Y)
         .border_sides(border, t.card_border);
+    let style = pictures.in_text(&cell.images, style);
     if slot.header { style.fill(t.bg) } else { style }
 }
 

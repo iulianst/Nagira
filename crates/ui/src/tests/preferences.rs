@@ -142,3 +142,23 @@ fn the_system_language_is_used_when_none_is_saved() {
     let s = startup(None, None, None);
     assert_eq!(s.localizer.tag(), "en-US");
 }
+
+#[test]
+fn the_settings_dialog_scrolls_in_a_low_window() {
+    let mut rt = Runtime::new(State::default(), view, (900.0, 400.0), env());
+    settle(&mut rt);
+    click(&mut rt, "settings-button");
+    settle(&mut rt);
+    let rect = |rt: &Runtime<State>, key: &str| {
+        let elements = rt.elements();
+        let found = elements.iter().find(|e| e.key.as_deref() == Some(key));
+        found.expect("it is there").rect
+    };
+    let [_, top, _, height] = rect(&rt, "settings-dialog");
+    assert!(top >= 0.0 && top + height <= 400.0, "{top} {height}");
+    let before = rect(&rt, "web-images-on")[1];
+    rt.wheel(450.0, 200.0, -3000.0);
+    settle(&mut rt);
+    let [_, top, _, height] = rect(&rt, "web-images-on");
+    assert!(top < before && top + height <= 400.0, "{before} {top}");
+}

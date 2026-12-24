@@ -27,8 +27,9 @@ button.
 
 ## Non-goals (M3)
 
-- Editing tables, images, math and diagrams (M4). Here they show as in Read mode. The caret goes past them, and
-  they can be selected, copied and deleted whole. Their content is changed in Source Edit.
+- Editing tables, images, math and diagrams (M4). Here they show as in Read mode, but an image in a line with other text
+  shows its alt text. The caret goes past them, and they can be selected, copied and deleted whole. Their content is
+  changed in Source Edit.
 - Editing on Android and iOS. Phones stay read-only until M5 brings touch selection.
 - A faster Source Edit. It keeps its single field, so it still takes about 3 s to show 20k lines
   ([known issue 1](../known-issues.md)). The fields built here can replace it after M3.

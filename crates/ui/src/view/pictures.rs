@@ -1,0 +1,76 @@
+//! Draws the images of the page in place of their alt texts.
+
+use nagira_render::{Image, Row};
+use rune::{El, InlineImage, Pixels, el};
+
+use crate::State;
+use crate::images::Shown;
+use crate::view::items::INDENT;
+
+/// What it takes to draw images: the state that has them, the zoom, and the width of the page's text in points.
+#[derive(Clone, Copy)]
+pub(crate) struct Pictures<'a> {
+    pub(crate) s: &'a State,
+    pub(crate) scale: f32,
+    pub(crate) width: f32,
+}
+
+impl Pictures<'_> {
+    /// The same for a part of the page that is `width` points wide.
+    pub(crate) fn within(self, width: f32) -> Self {
+        Self { width, ..self }
+    }
+
+    /// `drawn`, the text of `row`, with its images. A row that is one image alone is that image.
+    pub(crate) fn in_row(self, row: &Row, drawn: El) -> El {
+        let indent = row.depth as f32 * INDENT;
+        let pictures = self.within(self.width - indent);
+        if let [image] = row.images.as_slice()
+            && image.range.start == 0
+            && image.range.end as usize == row.text.len()
+            && let Some(picture) = pictures.alone(image)
+        {
+            return el().w_full().pl(indent).child(picture);
+        }
+        pictures.in_text(&row.images, drawn)
+    }
+
+    /// `drawn`, a text with these images, with those that can be shown.
+    pub(crate) fn in_text(self, images: &[Image], drawn: El) -> El {
+        images.iter().fold(drawn, |drawn, image| {
+            let Some((pixels, [width, height])) = self.sized(image) else {
+                return drawn;
+            };
+            let range = image.range.start as usize..image.range.end as usize;
+            let picture = InlineImage::new(pixels, width, height, 0.0).label(image.alt.as_str());
+            drawn.inline_image(range, picture)
+        })
+    }
+
+    /// Whether one of these images can be shown.
+    pub(crate) fn has_any(self, images: &[Image]) -> bool {
+        images
+            .iter()
+            .any(|image| self.s.image(&image.dest).is_some())
+    }
+
+    fn alone(self, image: &Image) -> Option<El> {
+        let (pixels, [width, height]) = self.sized(image)?;
+        let picture = el()
+            .role("image")
+            .label(image.alt.as_str())
+            .size(width, height)
+            .pixels(&pixels);
+        Some(picture)
+    }
+
+    /// An image, if it can be shown, and its size in points: its own at the zoom, but not wider than there is room.
+    fn sized(self, image: &Image) -> Option<(Pixels, [f32; 2])> {
+        let (pixels, [width, height]) = match self.s.image(&image.dest)? {
+            Shown::Picture(image, size) => (image.pixels().clone(), size),
+            Shown::Room(size) => (Pixels::new(), size),
+        };
+        let zoom = self.scale.min(self.width.max(1.0) / width.max(1.0));
+        Some((pixels, [width * zoom, height * zoom]))
+    }
+}

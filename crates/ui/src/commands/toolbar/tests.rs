@@ -5,8 +5,10 @@ use super::*;
 use crate::document::Document;
 use crate::edit_tests::{hit, press as app_key, primary_shift, typed};
 use crate::page::tests::{assert_focused, open, put_caret, shown, state as page_state, text};
+use crate::style::ICON_BUTTON;
 use crate::tests::helpers::{click, env, settle};
 use crate::view;
+use crate::view::panel::PANEL_WIDTH;
 
 fn has(rt: &Runtime<State>, key: &str) -> bool {
     rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
@@ -109,7 +111,8 @@ fn a_narrow_toolbar_has_one_menu() {
 /// The buttons fit where they are shown, also beside the note about unsaved edits.
 #[test]
 fn the_wide_toolbar_fits() {
-    let mut rt = open_in("one\n", WIDE + crate::view::panel::PANEL_WIDTH + 1.0);
+    let window = WIDE + PANEL_WIDTH + ICON_BUTTON + 1.0;
+    let mut rt = open_in("one\n", window);
     hit(&mut rt, typed("x"));
     settle(&mut rt);
     let elements = rt.elements();
@@ -122,7 +125,7 @@ fn the_wide_toolbar_fits() {
         .find(|e| e.text.as_deref() == Some("Unsaved changes"))
         .expect("the note");
     assert!(right("quote") > 0.0 && right("quote") <= note.rect[0]);
-    assert!(note.rect[0] + note.rect[2] <= WIDE + crate::view::panel::PANEL_WIDTH + 1.0);
+    assert!(note.rect[0] + note.rect[2] <= window);
 }
 
 #[test]

@@ -408,15 +408,21 @@ impl Page {
         !is_code && self.has_field(text, piece)
     }
 
-    /// Whether a piece has text of its own that the caret can be in.
-    fn has_field(&self, text: &str, piece: usize) -> bool {
+    /// Whether a piece has text of its own that the caret can be in. Images with only blanks between them have none.
+    pub(crate) fn has_field(&self, text: &str, piece: usize) -> bool {
         let piece = &self.split.pieces[piece];
         match piece.kind {
             PieceKind::Table | PieceKind::Rule => false,
             PieceKind::Paragraph | PieceKind::Heading(_) if !piece.content.is_empty() => {
                 let field = field(text, piece, &self.split.definitions);
-                let whole = ByteRange::new(0, field.text.len() as u32);
-                field.hidden != [whole]
+                let mut shown = 0;
+                let ends = field.hidden.iter().map(|range| (range.start, range.end));
+                let end = field.text.len() as u32;
+                ends.chain([(end, end)]).any(|(start, end)| {
+                    let text = &field.text[shown as usize..start as usize];
+                    shown = end;
+                    !text.bytes().all(|byte| byte.is_ascii_whitespace())
+                })
             }
             _ => true,
         }

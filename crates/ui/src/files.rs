@@ -406,6 +406,7 @@ fn show_opened(s: &mut State, tx: &mut Tx, path: PathBuf, loaded: Loaded) {
     s.files[index].missing = false;
     // A prompt about the replaced document would now name this one.
     let waiting = edits::drop_prompts(s);
+    s.images.clear();
     s.show_loaded(loaded);
     s.active = Some(index);
     s.mark_opened(index);
@@ -467,6 +468,7 @@ pub(crate) fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
         s.doc = None;
         s.page = None;
         s.items.clear();
+        s.images.clear();
         watch_shown(s);
         tx.set_title(window_title(s));
         tx.scroll_to_y("doc", 0.0);

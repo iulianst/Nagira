@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use nagira_core::BlockId;
 use nagira_markdown::{Level, Piece, PieceKind, Place};
-use nagira_render::{Field, Role, Row, Style, field, item_marker, table_of};
+use nagira_render::{Field, Role, Row, Style, field, item_marker, row_of, table_of};
 use rune::tok::{self, TextStyle};
 use rune::{
     El, GrowthSpec, TextEdit, TextHighlight, col, edit_access_opt, el, row, text, text_input,
@@ -19,6 +19,7 @@ use crate::view::items::{
     CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, INDENT, code_card, row_el, rune_decorations, rune_spans,
     table_el,
 };
+use crate::view::pictures::Pictures;
 use crate::view::{ESTIMATED_ITEM_HEIGHT, ITEM_GAP, PAGE_PAD_Y};
 
 /// The key of the page.
@@ -33,16 +34,36 @@ struct Look {
     t: tok::Theme,
     link: rune::Color,
     scale: f32,
+    /// How wide the text of the page is, in points.
+    width: f32,
 }
 
 /// The page. Only the rows near the viewport are built, as in Read mode.
-pub(crate) fn page_el(s: &State, page: &Page, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
-    let look = Look { t: *t, link, scale };
+pub(crate) fn page_el(
+    s: &State,
+    page: &Page,
+    t: &tok::Theme,
+    link: rune::Color,
+    scale: f32,
+    width: f32,
+) -> El {
+    let look = Look {
+        t: *t,
+        link,
+        scale,
+        width,
+    };
     let count = page.row_count(text_of(s));
     let rows = col()
         .w_full()
         .growth(GrowthSpec::default())
-        .virtual_rows_version((s.page_count, page.revision, scale.to_bits()))
+        .virtual_rows_version((
+            s.page_count,
+            page.revision,
+            scale.to_bits(),
+            s.images.revision,
+            width.to_bits(),
+        ))
         .virtual_rows(
             count,
             ESTIMATED_ITEM_HEIGHT * scale,
@@ -97,6 +118,11 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
             let gap = if page.goes_on(piece) { 0.0 } else { ITEM_GAP };
             let id = page.ids[piece];
             let drawn = Drawn {
+                pictures: Pictures {
+                    s,
+                    scale: look.scale,
+                    width: look.width,
+                },
                 page,
                 text,
                 index: piece,
@@ -155,6 +181,7 @@ impl Target {
 
 /// A piece being drawn.
 struct Drawn<'a> {
+    pictures: Pictures<'a>,
     page: &'a Page,
     text: &'a str,
     index: usize,
@@ -164,14 +191,15 @@ struct Drawn<'a> {
 }
 
 impl Drawn<'_> {
-    fn piece_el(&self) -> El {
-        let Look { t, link, scale } = *self.look;
+    /// The piece. `images` is what it shows if that is images alone.
+    fn piece_el(&self, images: Option<El>) -> El {
+        let Look { t, link, scale, .. } = *self.look;
         let depth = self.piece.levels.len() as u32;
         let indent = depth as f32 * INDENT;
         let marker = self.marker();
         let block = match self.piece.kind {
             PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty => {
-                let field = self.field(self.font());
+                let field = images.unwrap_or_else(|| self.field(self.font()));
                 let line = match marker {
                     Some(marker) => row().w_full().child(marker).child(field.grow(1.0).shrink()),
                     None => field,
@@ -183,7 +211,9 @@ impl Drawn<'_> {
             PieceKind::Rule => row_el(&rule(depth), &t, link, scale),
             PieceKind::Table => {
                 let table = table_of(self.text, self.piece, &self.page.split.definitions);
-                table.map_or_else(el, |table| self.table(table_el(&table, &t, link, scale)))
+                table.map_or_else(el, |table| {
+                    self.without_field(table_el(&table, &t, link, self.pictures))
+                })
             }
         };
         match marker {
@@ -200,7 +230,9 @@ impl Drawn<'_> {
     /// The piece, with a tint over it if it is selected and has no text to show that on. The tint has
     /// its place in any case, so that the field stays the same one.
     fn selectable_el(&self) -> El {
-        let has_no_text = matches!(self.piece.kind, PieceKind::Table | PieceKind::Rule);
+        let images = self.images();
+        let has_no_text =
+            images.is_some() || matches!(self.piece.kind, PieceKind::Table | PieceKind::Rule);
         let is_selected = self.page.is_whole_selected(self.text, self.index);
         let edge = Some(0.0);
         let tint = el().fill(selection_fill(&self.look.t));
@@ -215,7 +247,7 @@ impl Drawn<'_> {
                     .h(self.font().size * LINE_HEIGHT)
             }
         };
-        let block = el().w_full().child(self.piece_el()).child(tint);
+        let block = el().w_full().child(self.piece_el(images)).child(tint);
         if has_no_text {
             block.data(Under::Block(self.id))
         } else {
@@ -301,11 +333,31 @@ impl Drawn<'_> {
         card.child(col().w_full().child(line).child(self.field(style)))
     }
 
-    /// A table, which has no field. The caret goes below it.
-    fn table(&self, table: El) -> El {
+    /// The images of a paragraph or heading that has nothing else, once one of them can be shown. They look as in Read
+    /// mode.
+    fn images(&self) -> Option<El> {
+        let is_text = matches!(
+            self.piece.kind,
+            PieceKind::Paragraph | PieceKind::Heading(_)
+        );
+        if !is_text || self.page.has_field(self.text, self.index) {
+            return None;
+        }
+        let row = row_of(self.text, self.piece, &self.page.split.definitions)?;
+        let Look { t, link, scale, .. } = *self.look;
+        let indent = self.piece.levels.len() as f32 * INDENT;
+        let pictures = self.pictures.within(self.pictures.width - indent);
+        let drawn = || pictures.in_row(&row, row_el(&row, &t, link, scale));
+        pictures
+            .has_any(&row.images)
+            .then(|| self.without_field(drawn()))
+    }
+
+    /// What has no field. The caret goes below it.
+    fn without_field(&self, drawn: El) -> El {
         el().w_full()
             .key(self.page.target(self.index).key())
-            .child(table.inert())
+            .child(drawn.inert())
     }
 }
 
@@ -328,6 +380,7 @@ fn rule(depth: u32) -> Row {
         depth,
         text: String::new(),
         spans: Vec::new(),
+        images: Vec::new(),
         source: nagira_core::ByteRange::default(),
         boxes: Vec::new(),
     }

@@ -53,6 +53,9 @@ chosen on the desktop. The last stage, finishing, is open.
 Tables as source-editing widgets, images, code highlighting, Mermaid diagrams, math. All lazy, off the UI
 thread, with bounded caches.
 
+Images are shown on the desktop since 2026-12-24 ([spec](../specs/2026-12-24-images.md)). In Edit mode, those in a line
+with other text still show their alt text.
+
 ## M5: Editor features
 
 Find/replace, spellcheck, accessibility, keyboard shortcuts, touch selection on mobile.

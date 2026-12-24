@@ -13,7 +13,7 @@ use crate::style::{ICON_BUTTON, ICON_SIZE, PANEL_RADIUS, icon_button, marked, to
 use crate::undo::buttons::usable;
 
 /// How wide the toolbar has to be for all of the buttons, in points. In a narrower one they are in one menu.
-const WIDE: f32 = 650.0;
+const WIDE: f32 = 626.0;
 /// How wide the button with the type of the block is, in points. It stays while the type changes.
 const TYPE_WIDTH: f32 = 116.0;
 /// Space beside the name of the type, in points.

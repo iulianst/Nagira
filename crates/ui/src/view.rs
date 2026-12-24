@@ -3,6 +3,7 @@
 pub(crate) mod items;
 pub(crate) mod options;
 pub(crate) mod panel;
+pub(crate) mod pictures;
 
 use std::borrow::Cow;
 
@@ -11,11 +12,12 @@ use crate::document::Document;
 use crate::files::drop_open;
 use crate::mode::Mode;
 use crate::preferences::{accent_color, is_dark};
-use crate::style::{PANEL_PAD_X, PANEL_PAD_Y, icon_button, theme, toolbar_font};
+use crate::style::{ICON_BUTTON, PANEL_PAD_X, PANEL_PAD_Y, icon_button, theme, toolbar_font};
 use crate::view::items::item_el;
 use crate::view::options::settings_scrim;
 use crate::view::panel::{PANEL_WIDTH, panel_col, panel_fill, toggle_col};
-use crate::zoom::{magnify_zoom, scroll_track, track_scroll, wheel_zoom};
+use crate::view::pictures::Pictures;
+use crate::zoom::{SCROLL_BAR_WIDTH, magnify_zoom, scroll_track, track_scroll, wheel_zoom};
 use crate::{State, open_settings};
 use crate::{commands, dialog, form, icons, mode, page, picker, popup, source, tasks, undo};
 use nagira_i18n::Message;
@@ -36,11 +38,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = s.font_scale();
     // A phone's status bar, navigation bar and cutout; all zero on a desktop.
     let [top, right, bottom, left] = cx.safe_area();
-    let mut width = cx.window_width();
+    let mut width = cx.window_width() - left - right;
     let mut body = row().key("body").w_full().grow(1.0);
     // A phone has no list of files, and the panel would leave its text a sliver.
     if s.phone.is_none() {
         body = body.child(toggle_col(s, &t));
+        width -= ICON_BUTTON;
         if s.panel_open {
             body = body.child(panel_col(s, &t, panel_fill(dark)));
             width -= PANEL_WIDTH;
@@ -107,7 +110,7 @@ pub(crate) fn toolbar(s: &State, t: &tok::Theme) -> El {
         )
 }
 
-/// The document area, about `width` points wide: its toolbar over the scrolling page column and the scroll track.
+/// The document area, `width` points wide: its toolbar over the scrolling page column and the scroll track.
 pub(crate) fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32, width: f32) -> El {
     col()
         .key("doc-column")
@@ -128,7 +131,7 @@ pub(crate) fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32,
                         .grow(1.0)
                         .h_full()
                         .items_center()
-                        .child(doc_viewport(s, t, link, scale))
+                        .child(doc_viewport(s, t, link, scale, text_width(width)))
                         .child(s.page.as_ref().map_or_else(el, page::mouse::layer)),
                 )
                 .child(scroll_track(s, t)),
@@ -170,15 +173,21 @@ pub(crate) fn doc_toolbar(s: &State, t: &tok::Theme, width: f32) -> El {
 }
 
 /// The scrolling page column, centered and capped at the page width. It holds the rendered items,
-/// or the source editor when the Source Edit mode shows the shown document.
-pub(crate) fn doc_viewport(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+/// or the source editor when the Source Edit mode shows the shown document. Its text is `width` points wide.
+pub(crate) fn doc_viewport(
+    s: &State,
+    t: &tok::Theme,
+    link: rune::Color,
+    scale: f32,
+    width: f32,
+) -> El {
     let content = match (s.mode, &s.doc) {
         (Mode::Source, Some(doc)) => source::editor(doc, t, scale),
         (Mode::Edit, Some(_)) => match &s.page {
-            Some(page) => page::draw::page_el(s, page, t, link, scale),
+            Some(page) => page::draw::page_el(s, page, t, link, scale, width),
             None => el(),
         },
-        _ => rendered_items(s, t, link, scale),
+        _ => rendered_items(s, t, link, scale, width),
     };
     col()
         .key("doc")
@@ -200,20 +209,32 @@ pub(crate) fn doc_viewport(s: &State, t: &tok::Theme, link: rune::Color, scale: 
 /// The rendered page's items, built only near the viewport: the rest is spacing that Rune sizes
 /// from the estimate, then the measured heights. A row's key carries the items revision and the
 /// zoom, so a new document or a zoom measures the rows again.
-pub(crate) fn rendered_items(s: &State, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
+pub(crate) fn rendered_items(
+    s: &State,
+    t: &tok::Theme,
+    link: rune::Color,
+    scale: f32,
+    width: f32,
+) -> El {
     let t = *t;
     let prefix = format!("{}-{}-", s.items_revision, scale.to_bits());
     col()
         .w_full()
         .growth(GrowthSpec::default())
         .gap(ITEM_GAP)
-        .virtual_rows_version((s.items_revision, scale.to_bits()))
+        .virtual_rows_version((
+            s.items_revision,
+            scale.to_bits(),
+            s.images.revision,
+            width.to_bits(),
+        ))
         .virtual_rows(
             s.items.len(),
             ESTIMATED_ITEM_HEIGHT * scale,
             move |_: &State, i| Cow::Owned(format!("{prefix}{i}")),
             move |s: &State, i| {
-                tasks::with_boxes(s, &s.items[i], item_el(&s.items[i], &t, link, scale))
+                let pictures = Pictures { s, scale, width };
+                tasks::with_boxes(s, &s.items[i], item_el(&s.items[i], &t, link, pictures))
             },
         )
 }
@@ -240,6 +261,11 @@ pub(crate) fn select_all_item() -> PopupItem {
         Ok(shortcut) => item.key_equivalent(shortcut),
         Err(_) => item,
     }
+}
+
+/// How wide the text of the page is in a document area `width` points wide.
+fn text_width(width: f32) -> f32 {
+    (width - SCROLL_BAR_WIDTH).min(PAGE_WIDTH) - 2.0 * PAGE_PAD_X
 }
 
 /// Maximum width of the readable page column, in points.

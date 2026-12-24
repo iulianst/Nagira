@@ -38,6 +38,10 @@ pub enum Message {
     AccentGraphite,
     AccentLabel,
     Language,
+    WebImages,
+    WebImagesNote,
+    On,
+    Off,
     LanguageSystem,
     HideFilePanel,
     ShowFilePanel,
@@ -99,7 +103,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 85] = [
+    pub const ALL: [Self; 89] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -128,6 +132,10 @@ impl Message {
         Self::AccentGraphite,
         Self::AccentLabel,
         Self::Language,
+        Self::WebImages,
+        Self::WebImagesNote,
+        Self::On,
+        Self::Off,
         Self::LanguageSystem,
         Self::HideFilePanel,
         Self::ShowFilePanel,
@@ -219,6 +227,10 @@ impl Message {
             Self::AccentGraphite => "accent-graphite",
             Self::AccentLabel => "accent-label",
             Self::Language => "language",
+            Self::WebImages => "web-images",
+            Self::WebImagesNote => "web-images-note",
+            Self::On => "on",
+            Self::Off => "off",
             Self::LanguageSystem => "language-system",
             Self::HideFilePanel => "hide-file-panel",
             Self::ShowFilePanel => "show-file-panel",

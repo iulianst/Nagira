@@ -274,3 +274,59 @@ fn a_task_box_knows_its_place_in_the_row_and_in_the_source() {
         assert_eq!(boxes, expected, "{text:?}");
     }
 }
+
+#[test]
+fn an_image_knows_its_place_in_the_row() {
+    let text = "- a ![b](c%20d \"e\") [![*f*](g)](h)\n\n![][i]\n\n| ![j](k) |\n|---|\n\n[i]: l";
+    let items = items(&parse(text));
+    let images = items.iter().flat_map(|item| {
+        let (text, images) = match item {
+            Item::Row(row) => (&row.text, &row.images),
+            Item::Table(table) => (&table.head[0].text, &table.head[0].images),
+        };
+        images.iter().map(|image| {
+            let shown = &text[image.range.start as usize..image.range.end as usize];
+            (shown, image.dest.as_str(), image.alt.as_str())
+        })
+    });
+    let expected = [
+        ("[image: b]", "c%20d", "b"),
+        ("[image: f]", "g", "f"),
+        ("[image]", "l", ""),
+        ("[image: j]", "k", "j"),
+    ];
+    assert_eq!(images.collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn a_paragraph_is_a_row_by_itself() {
+    let text = "> - ![a][b]\n>   ![c](d)\n\n[B]: e";
+    let split = nagira_markdown::split(text);
+    let row = row_of(text, &split.pieces[0], &split.definitions).expect("a row");
+    assert_eq!(row.depth, 0);
+    let dests: Vec<_> = row.images.iter().map(|image| image.dest.as_str()).collect();
+    assert_eq!(dests, ["e", "d"]);
+}
+
+#[test]
+fn an_image_by_reference_leads_where_its_definition_does() {
+    let long = format!("data:{}", "A".repeat(10_000));
+    for (written, dest) in [
+        ("a%20b.png?c&amp;d", "a%20b.png?c&d"),
+        ("<a (b> 'title'", "a (b"),
+        (r"<a\\b\<c\>&amp;amp;>", r"a\b<c>&amp;"),
+        ("<a&#10;b&#13;>", "a\nb\r"),
+        ("<>", ""),
+        (long.as_str(), ""),
+    ] {
+        let text = format!("![x][É]\n\n| ![x][é] |\n|---|\n\n[é]: {written}\n[other]: o");
+        let split = nagira_markdown::split(&text);
+        let [first, table, ..] = split.pieces.as_slice() else {
+            panic!("two pieces");
+        };
+        let row = row_of(&text, first, &split.definitions).expect("a row");
+        assert_eq!(row.images[0].dest, dest, "{written}");
+        let table = table_of(&text, table, &split.definitions).expect("a table");
+        assert_eq!(table.head[0].images[0].dest, dest, "{written}");
+    }
+}

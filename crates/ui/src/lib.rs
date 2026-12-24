@@ -20,6 +20,7 @@ mod edits;
 mod files;
 mod form;
 mod icons;
+mod images;
 mod io;
 mod language;
 #[cfg(feature = "measure")]
@@ -45,6 +46,7 @@ use dialog::Dialog;
 use document::Document;
 use edits::AfterSave;
 use files::{Listed, Loaded, Pending, file_name, load_file, run_next};
+use images::Images;
 use io::{Inbox, Io};
 use mode::Mode;
 use nagira_core::file_modes::{self, FileModes};
@@ -101,6 +103,8 @@ pub struct State {
     /// Counts the replacements of `items`. The rendered rows carry it in their keys, so a new
     /// document is measured afresh instead of reusing the heights of the one before.
     items_revision: u64,
+    /// The images of the shown document.
+    images: Images,
     /// Counts the pages of Edit mode, whose rows carry it in their keys for the same reason.
     page_count: u64,
     /// The shown document's text as the editor holds it, with its unsaved edits. `None` when nothing
@@ -176,6 +180,7 @@ impl Default for State {
         Self {
             items: Vec::new(),
             items_revision: 0,
+            images: Images::default(),
             page_count: 0,
             doc: None,
             mode: Mode::default(),

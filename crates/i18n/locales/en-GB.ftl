@@ -90,6 +90,10 @@ context-menu = Context menu
 
 language = Language
 language-system = System default
+web-images = Images from the web
+web-images-note = Loading an image tells its server your internet address, and that you opened the document.
+on = On
+off = Off
 
 save-failed = Couldn't save the file.
 open-failed = Couldn't open the file.

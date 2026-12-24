@@ -53,6 +53,17 @@ pub struct Span {
     pub style: Style,
 }
 
+/// An image within a display text, which has [`image_text`] in its place.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct Image {
+    /// Byte offsets into the text.
+    pub range: ByteRange,
+    /// Its destination, as the Markdown gives it.
+    pub dest: String,
+    /// Its alt text.
+    pub alt: String,
+}
+
 /// One display row of the document.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Row {
@@ -64,6 +75,8 @@ pub struct Row {
     pub text: String,
     /// Styled ranges within `text`.
     pub spans: Vec<Span>,
+    /// The images in `text`, in order.
+    pub images: Vec<Image>,
     /// The source byte range of the block this row came from.
     pub source: ByteRange,
     /// The task boxes in the markers of `text`.
@@ -92,12 +105,14 @@ pub enum ColumnAlign {
 }
 
 /// One table cell: its display text and the styles keyed into that text.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Cell {
     /// The text to draw.
     pub text: String,
     /// Styled ranges within `text`.
     pub spans: Vec<Span>,
+    /// The images in `text`, in order.
+    pub images: Vec<Image>,
 }
 
 /// A GFM table with a header row and body rows, every row holding one cell per column.
@@ -157,6 +172,7 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 depth,
                 text: without_final_break(text).to_string(),
                 spans: Vec::new(),
+                images: Vec::new(),
                 source: *range,
                 boxes: Vec::new(),
             })),
@@ -175,6 +191,7 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 depth,
                 text: String::new(),
                 spans: Vec::new(),
+                images: Vec::new(),
                 source: *range,
                 boxes: Vec::new(),
             })),
@@ -190,12 +207,17 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
 
 /// Builds a row holding flattened inline text and its styled spans.
 fn inline_row(role: Role, depth: u32, source: ByteRange, inlines: &[Inline<'_>]) -> Row {
-    let (text, spans) = flatten(inlines);
+    let Cell {
+        text,
+        spans,
+        images,
+    } = flatten(inlines);
     Row {
         role,
         depth,
         text,
         spans,
+        images,
         source,
         boxes: Vec::new(),
     }
@@ -233,17 +255,8 @@ fn table(
 
 /// Flattens one table row's cells and pads it to `columns` cells.
 fn cells_of(cells: &[Vec<Inline<'_>>], columns: usize) -> Vec<Cell> {
-    let mut out: Vec<Cell> = cells
-        .iter()
-        .map(|inlines| {
-            let (text, spans) = flatten(inlines);
-            Cell { text, spans }
-        })
-        .collect();
-    out.resize_with(columns, || Cell {
-        text: String::new(),
-        spans: Vec::new(),
-    });
+    let mut out: Vec<Cell> = cells.iter().map(|inlines| flatten(inlines)).collect();
+    out.resize_with(columns, Cell::default);
     out
 }
 
@@ -289,22 +302,32 @@ pub fn image_text(alt: &str) -> String {
 /// The table that `piece` of `text` is.
 #[must_use]
 pub fn table_of(text: &str, piece: &Piece, definitions: &Definitions) -> Option<Table> {
+    match item_of(text, piece, definitions)? {
+        Item::Table(table) => Some(Table {
+            depth: piece.levels.len() as u32,
+            source: piece.content,
+            ..table
+        }),
+        Item::Row(_) => None,
+    }
+}
+
+/// The row that `piece` of `text`, a paragraph or heading, is by itself, without the quotes and items around it.
+#[must_use]
+pub fn row_of(text: &str, piece: &Piece, definitions: &Definitions) -> Option<Row> {
+    match item_of(text, piece, definitions)? {
+        Item::Row(row) => Some(row),
+        Item::Table(_) => None,
+    }
+}
+
+fn item_of(text: &str, piece: &Piece, definitions: &Definitions) -> Option<Item> {
     let mut source = piece.unprefixed(text);
     if source.contains('[') {
         source.push_str("\n\n");
-        source.push_str(&definitions.labels());
+        source.push_str(&definitions.to_markdown());
     }
-    let table = items(&parse(&source))
-        .into_iter()
-        .find_map(|item| match item {
-            Item::Table(table) => Some(table),
-            Item::Row(_) => None,
-        })?;
-    Some(Table {
-        depth: piece.levels.len() as u32,
-        source: piece.content,
-        ..table
-    })
+    items(&parse(&source)).into_iter().next()
 }
 
 /// Draws a list item's marker. It starts the item's first row when that row is running text;
@@ -329,6 +352,7 @@ fn mark_item<'a>(
                 depth,
                 text: marker.to_string(),
                 spans: Vec::new(),
+                images: Vec::new(),
                 source,
                 boxes: Vec::new(),
             }),
@@ -354,53 +378,62 @@ fn add_box(row: Option<&mut Row>, task: Option<Task>, len: usize) {
     }
 }
 
-/// Prepends a list marker and a space to a row's text, shifting its spans and boxes.
+/// Prepends a list marker and a space to a row's text, shifting what is in it.
 fn prefix_marker(row: &mut Row, marker: &str) {
     let shift = (marker.len() + 1) as u32; // the marker plus its space
     row.text.insert_str(0, marker);
     row.text.insert(marker.len(), ' ');
     let spans = row.spans.iter_mut().map(|span| &mut span.range);
-    for range in spans.chain(row.boxes.iter_mut().map(|task| &mut task.at)) {
+    let boxes = row.boxes.iter_mut().map(|task| &mut task.at);
+    let images = row.images.iter_mut().map(|image| &mut image.range);
+    for range in spans.chain(boxes).chain(images) {
         range.start += shift;
         range.end += shift;
     }
 }
 
-/// Flattens inlines to display text plus styled spans keyed into that text.
-fn flatten(inlines: &[Inline<'_>]) -> (String, Vec<Span>) {
-    let mut text = String::new();
-    let mut spans = Vec::new();
-    flatten_into(inlines, &mut text, &mut spans);
-    (text, spans)
+/// Flattens inlines to display text plus the styled spans and images keyed into that text.
+fn flatten(inlines: &[Inline<'_>]) -> Cell {
+    let mut cell = Cell::default();
+    flatten_into(inlines, &mut cell);
+    cell
 }
 
-fn flatten_into(inlines: &[Inline<'_>], text: &mut String, spans: &mut Vec<Span>) {
+fn flatten_into(inlines: &[Inline<'_>], cell: &mut Cell) {
     for inline in inlines {
         match inline {
-            Inline::Text(t) => text.push_str(t),
+            Inline::Text(t) => cell.text.push_str(t),
             Inline::Code(code) => {
-                let start = text.len();
-                text.push_str(code);
-                spans.push(Span {
-                    range: ByteRange::new(start as u32, text.len() as u32),
+                let start = cell.text.len();
+                cell.text.push_str(code);
+                cell.spans.push(Span {
+                    range: ByteRange::new(start as u32, cell.text.len() as u32),
                     style: Style::Code,
                 });
             }
-            Inline::Emphasis { inlines } => styled(inlines, text, spans, Style::Emphasis),
-            Inline::Strong { inlines } => styled(inlines, text, spans, Style::Strong),
-            Inline::Strikethrough { inlines } => styled(inlines, text, spans, Style::Strikethrough),
-            Inline::Link { inlines, .. } => styled(inlines, text, spans, Style::Link),
-            Inline::Image { alt, .. } => text.push_str(&image_text(alt)),
+            Inline::Emphasis { inlines } => styled(inlines, cell, Style::Emphasis),
+            Inline::Strong { inlines } => styled(inlines, cell, Style::Strong),
+            Inline::Strikethrough { inlines } => styled(inlines, cell, Style::Strikethrough),
+            Inline::Link { inlines, .. } => styled(inlines, cell, Style::Link),
+            Inline::Image { dest, alt } => {
+                let start = cell.text.len();
+                cell.text.push_str(&image_text(alt));
+                cell.images.push(Image {
+                    range: ByteRange::new(start as u32, cell.text.len() as u32),
+                    dest: dest.to_string(),
+                    alt: alt.to_string(),
+                });
+            }
         }
     }
 }
 
 /// Flattens an inline's children, wrapping the result in one styled span.
-fn styled(inlines: &[Inline<'_>], text: &mut String, spans: &mut Vec<Span>, style: Style) {
-    let start = text.len();
-    flatten_into(inlines, text, spans);
-    spans.push(Span {
-        range: ByteRange::new(start as u32, text.len() as u32),
+fn styled(inlines: &[Inline<'_>], cell: &mut Cell, style: Style) {
+    let start = cell.text.len();
+    flatten_into(inlines, cell);
+    cell.spans.push(Span {
+        range: ByteRange::new(start as u32, cell.text.len() as u32),
         style,
     });
 }

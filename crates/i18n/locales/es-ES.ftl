@@ -90,6 +90,10 @@ context-menu = Menú contextual
 
 language = Idioma
 language-system = Predeterminado del sistema
+web-images = Imágenes de la web
+web-images-note = Al cargar una imagen, su servidor conoce tu dirección de internet y que has abierto el documento.
+on = Activado
+off = Desactivado
 
 save-failed = No se ha podido guardar el archivo.
 open-failed = No se ha podido abrir el archivo.

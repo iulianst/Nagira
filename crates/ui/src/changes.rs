@@ -22,7 +22,7 @@ pub(crate) enum Change {
     Gone(PathBuf),
 }
 
-/// Starts the file worker and the watch on the shown file. The app calls this once, at startup,
+/// Starts the file worker, the loading of images and the watch on the shown file. The app calls this once, at startup,
 /// with its waker. When the
 /// file changes, the watcher thread reads and parses it, and wakes the app so [`poll`] applies it.
 pub fn setup(s: &mut State, wake: Waker) {
@@ -30,6 +30,7 @@ pub fn setup(s: &mut State, wake: Waker) {
         Ok(io) => s.io = io,
         Err(err) => tracing::warn!("file work stays on the UI thread: {err}"),
     }
+    s.images.start(wake.clone());
     let changes = s.changes.clone();
     let watch = Watch::spawn(move |path| {
         let change = match load_file(path) {
@@ -57,10 +58,10 @@ pub fn setup(s: &mut State, wake: Waker) {
     }
 }
 
-/// Applies what the file worker and the watcher thread have found. Runs on the UI thread at each
+/// Applies what the file worker, the loading of images and the watcher thread have found. Runs on the UI thread at each
 /// app poll. The worker goes first: the watcher may be reporting a write it made.
 pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
-    let arrived = io::apply_arrived(s, tx);
+    let arrived = io::apply_arrived(s, tx) | s.images.take_arrived();
     if s.is_composing() && changes_document(s) {
         // The text being composed is an edit too, once it is written.
         s.when_written(tx, |s, _| {
