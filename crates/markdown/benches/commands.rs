@@ -81,5 +81,20 @@ fn numbers(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, commands, numbers);
+/// Items that all run together when their markers go, so that each needs a blank line.
+fn tight(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tight-list");
+    group.sample_size(10);
+    for count in [2_000, 20_000] {
+        let text = "- word b\n".repeat(count);
+        let split = split(&text);
+        let all = ByteRange::new(0, text.len() as u32);
+        group.bench_function(format!("Paragraph on {count}"), |b| {
+            b.iter(|| set_block(black_box(&text), LineEnding::Lf, &split, all, Paragraph));
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, commands, numbers, tight);
 criterion_main!(benches);
