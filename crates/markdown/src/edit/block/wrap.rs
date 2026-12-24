@@ -176,7 +176,7 @@ fn fences(at: Spot<'_>, extent: &Extent) -> [Part; 2] {
     let has_marker = first.piece().has_marker() && start == first.block_start();
     let has_gap = walk.levels(levels.iter().copied(), has_marker);
     let gap = if has_gap { "" } else { " " };
-    let end = trim_break(at.text, last.block_end());
+    let end = end_of_source(last, extent.levels);
     let fence = fence_for(first, &at.text[start..end]);
     let prefix = first.piece().level_prefix(at.text, extent.levels);
     let line_break = at.ending.as_str();
@@ -185,6 +185,25 @@ fn fences(at: Spot<'_>, extent: &Extent) -> [Part; 2] {
         Part::new(start..start, [gap, &fence, line_break, &prefix].concat()),
         Part::after(end, [line_break, &prefix, &fence].concat()),
     ]
+}
+
+/// Where the last line of the piece ends that is not blank in its first `levels` levels. A `>` alone, at the end of a
+/// quote that goes in code, is text there.
+fn end_of_source(at: Spot<'_>, levels: usize) -> usize {
+    let levels = &at.piece().levels[..levels];
+    let mut end = trim_break(at.text, at.block_end());
+    let mut line = line_end(at.text, end);
+    while line < at.piece().range.end as usize {
+        let next = line_end(at.text, line);
+        let source = &at.text[line..next];
+        let mut walk = Walk::new(source);
+        walk.levels(levels.iter().copied(), false);
+        if !walk.rest(source).trim().is_empty() {
+            end = trim_break(at.text, next);
+        }
+        line = next;
+    }
+    end
 }
 
 /// A fence longer than any in `text`, with the mark of the nearest one.

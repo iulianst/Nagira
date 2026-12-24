@@ -115,6 +115,16 @@ fn fences_go_around_the_source() {
     );
     makes(Code, "- «a\n- b»\n", "```\n- «a\n- b»\n```\n");
     makes(Code, "- «a\n\n  b»\n", "- ```\n  «a\n\n  b»\n  ```\n");
+    makes(
+        Code,
+        "«a\n\n> b»\n>\n\nc\n",
+        "```\n«a\n\n> b»\n>\n```\n\nc\n",
+    );
+    makes(
+        Code,
+        "> «a\n>\n> b»\n>\n\nc\n",
+        "> ```\n> «a\n>\n> b»\n> ```\n>\n\nc\n",
+    );
     makes(Code, "«a»", "```\n«a»\n```");
     // A line of a quote can be without its marker, but not one of code in it.
     makes(Code, "> «a\nb»\n", "> ```\n> «a\n> b»\n> ```\n");
