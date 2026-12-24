@@ -36,6 +36,11 @@ mod tasks;
 mod undo;
 mod view;
 mod watch;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "drawing in the background comes next")
+)]
+mod worker;
 mod zoom;
 
 use std::path::{Path, PathBuf};
