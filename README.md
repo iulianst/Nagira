@@ -10,8 +10,8 @@ Many Markdown editors reformat a file when they save it. Nagira does not. Openin
 back the same bytes, and an edit changes only what it has to: line endings, the byte-order mark, list markers, fence
 styles and table padding stay as they were. See [round-trip fidelity](docs/round-trip-fidelity.md).
 
-> **Early development, not released.** The desktop viewer and source editing work. Live-preview editing and the mobile
-> apps are not there yet. Keep a backup or version control for files you care about.
+> **Early development, not released.** The desktop viewer, source editing and editing on the formatted page work, but
+> the last one is new. The iOS app is not there yet. Keep a backup or version control for files you care about.
 
 ## Features
 
@@ -20,14 +20,16 @@ styles and table padding stay as they were. See [round-trip fidelity](docs/round
   code blocks, horizontal rules and GFM tables with alignment.
 - Checks and clears the boxes of task lists with a click, and saves the file.
 - Stays smooth on large documents: only the visible part is laid out. Zoom with Ctrl+wheel or a trackpad pinch.
-- **Source Edit** mode shows and edits the Markdown text. Ctrl+S saves it.
+- **Edit (WYSIWYG)** mode edits the formatted page, without showing Markdown symbols. Format text and blocks from the
+  toolbar, the context menu or the keyboard.
+- **Source Edit** mode shows and edits the Markdown text. Ctrl+S saves in both.
 - Saves safely: a new file is written and then swapped in, keeping the permissions and attributes of the old one.
 - Reloads a file that changes on disk, and asks first if you have unsaved edits.
 - Keeps your open files in a side panel and reopens them at the next start.
 - Light and dark themes that follow the system, with a choice of accent colour.
 - English (US and UK), Spanish and French.
 
-Planned: live-preview editing, images, math, diagrams, find and replace, spellcheck, and version history with
+Planned: images, math, diagrams, find and replace, spellcheck, and version history with
 device-to-device sync. See the [roadmap](docs/plans/2026-12-19-development-roadmap.md).
 
 ## Platforms

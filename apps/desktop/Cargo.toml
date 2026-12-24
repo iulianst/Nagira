@@ -5,8 +5,6 @@ edition = "2024"
 license = "MIT"
 
 [features]
-# Makes Edit mode available while it is being built.
-edit-mode = ["nagira-ui/edit-mode"]
 # Rune's developer flags (`--snap`, `--tree`, ...). Release builds ignore them unless this is on.
 tooling = ["rune/tooling"]
 

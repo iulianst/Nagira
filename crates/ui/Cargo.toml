@@ -23,8 +23,6 @@ proptest = { workspace = true }
 rune-kit = { workspace = true }
 
 [features]
-# Makes Edit mode available while it is being built.
-edit-mode = []
 # The headless timing harness (`nagira_ui::measure`) and the example that runs it.
 measure = []
 

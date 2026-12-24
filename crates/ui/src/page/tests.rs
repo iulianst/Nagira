@@ -149,11 +149,6 @@ fn read_mode(text: &str) -> Runtime<State> {
 }
 
 #[test]
-fn edit_mode_is_still_greyed_out() {
-    assert_eq!(Mode::Edit.available(), cfg!(feature = "edit-mode"));
-}
-
-#[test]
 fn the_page_shows_no_syntax() {
     let whole = |rt: &Runtime<State>| -> String {
         let texts = drawn(rt).into_iter().map(|(text, _)| text);

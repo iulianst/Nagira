@@ -87,7 +87,8 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
   - Three modes, chosen from the mode menu (an icon at the left of the document toolbar: Read, Source
     Edit, Edit (WYSIWYG)) or by shortcut: Ctrl+Shift+1 Read, Ctrl+Shift+2 Source Edit, Ctrl+Shift+3
     Edit (WYSIWYG) (Cmd on macOS). The shortcuts avoid the Ctrl shortcuts of common IDEs (Ctrl+/ comments,
-    Ctrl+E recent files). Edit (WYSIWYG) is listed but not built yet. The mode applies to every file.
+    Ctrl+E recent files). Edit (WYSIWYG) has [its own spec](2026-12-22-live-preview-editing.md).
+    The mode applies to every file.
   - Source Edit shows the file's Markdown text in a monospace editor. Typing, paste, selection and undo
     (Ctrl+Z) work as in a text field. Enter and paste use the document's own line ending (CRLF or LF), so
     a file never gets mixed endings. Tab types a tab, and Shift+Tab moves the focus. Dragged and

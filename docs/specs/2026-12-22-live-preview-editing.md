@@ -1,12 +1,12 @@
 # Spec: live-preview editing (M3)
 
-Date: 2026-12-22. Status: **proposed**.
+Date: 2026-12-22. Status: **in progress**: stages 0 to 5 are done (2026-12-24).
 
 ## Intent
 
 Edit a Markdown file on the formatted page, without giving up the rule that the file is only changed where the
 person changed it ([round-trip-fidelity.md](../round-trip-fidelity.md)). It is the mode listed as Edit (WYSIWYG)
-in the mode menu, greyed out today.
+in the mode menu.
 
 ## What it looks like
 
@@ -242,6 +242,10 @@ platform's input method. When the field reports that it lost the focus, the save
 field that stays gets the focus back. `TextEdit::finish_composition` is not used: it writes the text, but the
 input method is not told and can write it a second time.
 
+An input method can also keep a shortcut for itself while it composes, and then the app never gets the key. On Windows
+the Japanese one moves its own caret with Ctrl+S, in Notepad too. The text has to be finished first, for example with
+Enter.
+
 With a selection across blocks, a composition first deletes the selection and then starts at the caret that is
 left. The block where the selection was last extended is the writable one and has the focus, so the
 composition reaches it. The selection is deleted when that field starts to compose, and what is left of the
@@ -280,8 +284,8 @@ deletion is a step alone.
 | Numbering | Restart at 1, Continue numbering |
 | Clipboard | Cut, copy, paste, Select All (context menu only) |
 
-Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a screenshot
-([known issue 6](../known-issues.md)), so the mode is chosen from the menu.
+Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a screenshot, so the mode is chosen
+from the menu.
 
 - **Toolbar:** in the document's toolbar, after the mode button. In Edit mode it has the history, text and block
   groups; the block commands other than the lists and quote sit in one drop-down that names the current type.
@@ -416,13 +420,13 @@ done, so nobody meets it without undo, input methods, a selection across blocks 
    [Done](../plans/2026-12-22-live-preview-groundwork.md).
 2. **Writing:** the formatted page, click to place the caret, typing, the rules for hidden syntax, input methods
    inside a block, Enter, Backspace, Tab, arrows from block to block, save.
-   [Done](../plans/2026-12-22-live-preview-writing.md), behind the feature `edit-mode`.
+   [Done](../plans/2026-12-22-live-preview-writing.md).
 3. **Undo and redo** across the document, shared with Source Edit, with their buttons and step list.
    [Done](../plans/2026-12-23-undo-redo.md).
 4. **Selection across blocks** and everything that acts on it, input methods included. Menus on Linux. The check
-   by hand with a real input method on Windows. [Built](../plans/2026-12-23-selection.md); the check by hand is open.
+   by hand with a real input method on Windows. [Done](../plans/2026-12-23-selection.md).
 5. **Commands:** formatting from the toolbar, the context menu and the shortcuts, the two numbering commands, and the
-   link form. [Built](../plans/2026-12-23-commands.md). Edit mode can be chosen once the check of stage 4 has passed.
+   link form. [Done](../plans/2026-12-23-commands.md). Edit mode can be chosen, but not on a phone.
 6. **Finishing:** the budgets at 20k lines, the gaps found on the way.
 
 ## Acceptance
@@ -450,9 +454,6 @@ done, so nobody meets it without undo, input methods, a selection across blocks 
 
 - **Edits at hidden marks.** Markdown's rules for where `*` and `_` can open and close are intricate. Some edits have no
   form that keeps the format, and they are listed above.
-- **Input methods over a selection Nagira holds.** It works headless
-  ([the trial](../spikes/2026-12-22-live-preview-trial.md)). It is still to be checked with a real input method, in
-  stage 4. If that fails, how text is composed has to change late.
 - **The context menu.** The menus drawn in the window on Linux were tried by hand on X11, in a virtual screen and
   under WSL. They have not been tried on Wayland.
 - **Rune surface.** The trials use fields Rune documents for its own tests, on a pinned commit. An upgrade can

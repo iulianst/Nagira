@@ -578,8 +578,6 @@ fn enter_works_after_scrolling_away() {
     assert!((0.0..1400.0).contains(&y), "at {y}");
 }
 
-// Without the feature the mode cannot be chosen.
-#[cfg(feature = "edit-mode")]
 #[test]
 fn edit_mode_opens_at_the_caret() {
     let source = "A paragraph of words.\n\n".repeat(400);

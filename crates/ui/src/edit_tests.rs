@@ -109,7 +109,7 @@ fn poll_changes(rt: &mut Runtime<State>) -> bool {
     redraw
 }
 #[test]
-fn the_mode_shortcuts_choose_read_and_source_and_leave_the_unbuilt_edit_mode_alone() {
+fn the_mode_shortcuts_choose_a_mode() {
     let file = scratch_file("shortcuts", b"# Title\n");
     let mut rt = Runtime::new(opened(&file), view, (900.0, 700.0), env());
     rt.frame(0.0);
@@ -118,19 +118,20 @@ fn the_mode_shortcuts_choose_read_and_source_and_leave_the_unbuilt_edit_mode_alo
     assert_eq!(rt.state.mode, Mode::Source);
     press(&mut rt, primary_shift('3'));
     rt.frame(0.0);
-    let expected = if cfg!(feature = "edit-mode") {
-        Mode::Edit
-    } else {
+    // On macOS the system takes a screenshot with that key.
+    let expected = if cfg!(target_os = "macos") {
         Mode::Source
+    } else {
+        Mode::Edit
     };
-    assert_eq!(rt.state.mode, expected, "Edit (WYSIWYG) is not finished");
+    assert_eq!(rt.state.mode, expected);
     press(&mut rt, primary_shift('1'));
     rt.frame(0.0);
     assert_eq!(rt.state.mode, Mode::Read);
 }
 
 #[test]
-fn the_mode_menu_checks_the_current_mode_and_greys_out_edit() {
+fn the_mode_menu_checks_the_current_mode() {
     let file = scratch_file("menu", b"# Title\n");
     let mut rt = Runtime::new(opened(&file), view, (900.0, 700.0), env());
     rt.frame(0.0);
@@ -149,7 +150,7 @@ fn the_mode_menu_checks_the_current_mode_and_greys_out_edit() {
         [
             ("mode-read", true, true),
             ("mode-source", false, true),
-            ("mode-edit", false, cfg!(feature = "edit-mode")),
+            ("mode-edit", false, true),
         ]
     );
     rt.resolve_popup(Some("mode-source"))

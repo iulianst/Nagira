@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 43
+Next number: 47
 
 Entry format:
 
@@ -87,18 +87,6 @@ Entry format:
 - **Reproduce:** install the APK on a fresh emulator with `adb install -r`, launch it with `am start`, and read
   the counter before tapping.
 - **Suggested fix:** capture `logcat -s Rune` and the touch events from the first launch to find the source.
-
-## 6. Cmd+Shift+3 is the macOS screenshot shortcut
-
-- **Where:** `crates/ui/src/mode.rs`, the Edit (WYSIWYG) mode shortcut
-- **Severity:** low
-- **Found:** 2026-12-21
-- **Problem:** on macOS the mode shortcut for Edit (WYSIWYG) is Cmd+Shift+3, which the system uses for
-  a full-screen screenshot. The system usually takes the key before the app sees it, so the shortcut does
-  nothing there (the mode menu still works).
-- **Reproduce:** on macOS, press Cmd+Shift+3 with a document open.
-- **Suggested fix:** pick another chord for Edit (WYSIWYG) when that mode is built, or leave it on the
-  menu only on macOS.
 
 ## 7. Some parsing, startup reads and file checks run on the UI thread
 
