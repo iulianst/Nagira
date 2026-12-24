@@ -277,11 +277,12 @@ impl Paragraph<'_> {
         let places = self.places(&change.gone);
         let (mut start, mut end) = (places[0], places[places.len() - 1]);
         let (left, right) = change.formatted_neighbours();
-        if let Some(left) = left {
+        // Spaces that come with the new text can be neighbours too, and are in no source yet.
+        if let Some(left) = left.filter(|left| *left < change.gone.start) {
             start = start.min(shown[left].range.end);
         }
-        if let Some(right) = right {
-            end = end.max(shown[change.gone.end + right - change.rest].range.start);
+        if let Some(right) = right.and_then(|right| right.checked_sub(change.rest)) {
+            end = end.max(shown[change.gone.end + right].range.start);
         }
         loop {
             let touching = self.reading.marks.iter().filter(|marks| {

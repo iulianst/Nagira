@@ -37,7 +37,7 @@ pub(super) fn is_on(rt: &Runtime<State>, command: Command) -> bool {
     page(rt).state_of(text(rt), command).is_on
 }
 
-pub(super) fn can_apply(rt: &Runtime<State>, command: Command) -> bool {
+pub(in crate::page) fn can_apply(rt: &Runtime<State>, command: Command) -> bool {
     page(rt).state_of(text(rt), command).can_apply
 }
 
@@ -356,4 +356,17 @@ fn many_blocks_that_come_back_do_not_take_the_heights_of_the_code_they_were() {
     assert_eq!(text(&rt), source);
     let is_kept = |id: &&BlockId| **id != field && code.contains(id);
     assert_eq!(page(&rt).ids.iter().find(is_kept), None);
+}
+
+#[test]
+fn code_typed_beside_a_space_that_a_deletion_left_is_written() {
+    for (source, key) in [("**|b c**", Key::Delete), ("**c b|**", Key::Backspace)] {
+        let mut rt = open(source);
+        press(&mut rt, key);
+        run(&mut rt, Command::Text(Format::Code));
+        press(&mut rt, Key::Text("x".into()));
+        let after = text(&rt);
+        assert!(after.contains("`x") || after.contains("x`"), "{after}");
+        assert!(after.contains('c'), "{after}");
+    }
 }
