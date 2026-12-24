@@ -443,7 +443,7 @@ Entry format:
 - **Found:** 2026-12-24
 - **Problem:** the text of an item starts after all the spaces behind its marker, but without that text only one of them
   counts. What is below in the item is then further in than it was, and with one to three more spaces than it needs that
-  can be enough for code.
+  can be enough for code. An item in it becomes code in the same way.
 - **Reproduce:** open the lines `-   a`, an empty one and `       b` in Edit mode, select the `a` and press Delete.
 - **Suggested fix:** take the spaces that do not count out of the lines below too, and keep them in `Above`.
 

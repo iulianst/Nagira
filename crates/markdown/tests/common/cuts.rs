@@ -134,11 +134,12 @@ fn is_odd(text: &str, before: &Split, range: ByteRange) -> bool {
     before.pieces.get(below).is_some_and(is_indented) && above.into_iter().any(is_joined)
 }
 
-/// Known issue 32: an item with its text on the line below its marker ends there without the text.
+/// Known issue 32: an item with its text on the line below its marker ends there without the text. Below a box, what
+/// is left of the text can underline that.
 fn has_text_below_marker(text: &str, split: &Split) -> bool {
     split.pieces.iter().any(|piece| {
         let before = &text[piece.range.start as usize..piece.content.start as usize];
-        let is_bare = |line: &str| line.trim_end().ends_with(['-', '*', '+', '.', ')']);
+        let is_bare = |line: &str| line.trim_end().ends_with(['-', '*', '+', '.', ')', ']']);
         before
             .split_inclusive(['\r', '\n'])
             .rev()
@@ -211,15 +212,15 @@ fn is_far_in_item(text: &str, piece: &Piece) -> bool {
     let line = &text[start.map_or(0, |start| start + 1)..];
     let columns = |at: usize, c: char| if c == '\t' { at / 4 * 4 + 4 } else { at + 1 };
     let column = line.chars().take_while(is_mark).fold(0, columns);
+    // An item that starts here is code itself when it is that far in.
     let needed = |level: &Level| match level {
         Level::Item(item) if item.starts => None,
         Level::Item(item) => Some(item.number.map_or(1, |number| number.to_string().len() + 1) + 1),
         Level::Quote => Some(2),
     };
-    let needed: Option<Vec<_>> = piece.levels.iter().map(needed).collect();
+    let around: Vec<usize> = piece.levels.iter().map_while(needed).collect();
     let is_item = |level: &Level| matches!(level, Level::Item(_));
-    piece.levels.iter().any(is_item)
-        && needed.is_some_and(|needed| column >= needed.iter().sum::<usize>() + 4)
+    piece.levels[..around.len()].iter().any(is_item) && column >= around.iter().sum::<usize>() + 4
 }
 
 /// Whether a line of text starts with what is a marker once the text above it is gone.
