@@ -141,17 +141,24 @@ pub(super) fn switch(at: Spot<'_>, blocks: &[Spot<'_>], to: BlockType) -> Vec<St
 pub(super) fn marker_on_row(above: Option<Spot<'_>>, prefix: &str, to: BlockType) -> String {
     let is_numbered = to == BlockType::NumberedList;
     let default = if is_numbered { "." } else { "-" };
-    let sibling = above.and_then(|above| {
-        let levels = &above.piece().levels;
-        let is_there =
-            |count: &usize| Walk::new(prefix).levels(levels[..*count].iter().copied(), false);
-        let level = (0..=levels.len()).rev().find(is_there)?;
-        sibling_in(above, level, is_numbered)
-    });
+    let (level, _) = levels_of_row(above, prefix);
+    let sibling = above.and_then(|above| sibling_in(above, level, is_numbered));
     let near = || above.and_then(|above| near_sign(above, is_numbered));
     let (number, sign) = sibling.unwrap_or_else(|| (1, near().unwrap_or(default)));
     let boxed = if to == BlockType::TaskList { BOX } else { "" };
     token(is_numbered.then_some(number), sign) + " " + boxed
+}
+
+/// How many of the levels of the block above a row with `prefix` go on in it, and what is behind them.
+pub(super) fn levels_of_row<'a>(above: Option<Spot<'_>>, prefix: &'a str) -> (usize, Walk<'a>) {
+    let levels = above.map_or(&[][..], |above| &above.piece().levels);
+    let behind = |count: usize| {
+        let mut walk = Walk::new(prefix);
+        walk.levels(levels[..count].iter().copied(), false)
+            .then_some((count, walk))
+    };
+    let mut counts = (0..=levels.len()).rev();
+    counts.find_map(behind).unwrap_or((0, Walk::new(prefix)))
 }
 
 fn token(number: Option<u64>, sign: &str) -> String {

@@ -15,7 +15,7 @@ use nagira_core::newline::LineEnding;
 use super::between::{first_of_block, is_touched};
 use super::join::text_start;
 use super::{Edited, Kept, Shifted, Spot, State, insert_on_row, is_blank};
-use crate::indent::Walk;
+use crate::indent::{CODE_INDENT, Walk};
 use crate::pieces::{PieceKind, Place, Split, line_end, line_start};
 use draft::{Draft, Step};
 
@@ -128,7 +128,8 @@ pub fn block_type(text: &str, split: &Split, caret: u32) -> Option<BlockType> {
 }
 
 /// Writes the marker of a block of type `to` in the empty row with the caret, which is after it then. `kept` is what
-/// the edit before left. `None` for a paragraph, which has no marker.
+/// the edit before left. `None` for a paragraph, which has no marker, and in a row with so much indent that the marker
+/// would be code.
 #[must_use]
 pub fn set_block_on_row(
     text: &str,
@@ -138,22 +139,26 @@ pub fn set_block_on_row(
     to: BlockType,
     kept: &Kept,
 ) -> Option<Edited> {
+    let row = &text[line_start(text, caret as usize)..caret as usize];
+    let above = split
+        .pieces
+        .partition_point(|piece| piece.range.start < caret);
+    let above = above.checked_sub(1).map(|piece| Spot {
+        text,
+        ending,
+        split,
+        piece,
+    });
+    let (_, mut walk) = items::levels_of_row(above, row);
+    if is_blank(row) && walk.indent(CODE_INDENT) == CODE_INDENT {
+        return None;
+    }
     let marker = match to {
         BlockType::Paragraph => return None,
         BlockType::Heading(level) => words::marker(level),
         BlockType::Quote => "> ".to_owned(),
         BlockType::Code => [CODE, "\n", LETTER, "\n", CODE].concat(),
         BlockType::BulletList | BlockType::NumberedList | BlockType::TaskList => {
-            let row = &text[line_start(text, caret as usize)..caret as usize];
-            let above = split
-                .pieces
-                .partition_point(|piece| piece.range.start < caret);
-            let above = above.checked_sub(1).map(|piece| Spot {
-                text,
-                ending,
-                split,
-                piece,
-            });
             items::marker_on_row(above, row, to)
         }
     };

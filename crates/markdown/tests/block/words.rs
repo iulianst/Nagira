@@ -317,6 +317,49 @@ fn an_empty_row_gets_the_marker() {
 }
 
 #[test]
+fn a_row_with_the_indent_of_code_gets_no_marker() {
+    let set = |before: &str, to| {
+        let caret = before.find('|').expect("a caret");
+        let text = before.replacen('|', "", 1);
+        let kept = Kept::default();
+        set_block_on_row(
+            &text,
+            LineEnding::Lf,
+            &split(&text),
+            caret as u32,
+            to,
+            &kept,
+        )
+        .is_some()
+    };
+    for to in [
+        Heading(1),
+        BulletList,
+        TaskList,
+        BlockType::Quote,
+        BlockType::Code,
+    ] {
+        for row in [
+            "    code\n    |\n",
+            "    code\n\n\t|\n",
+            "a\n\n     |\n",
+            "> a\n>\n>     |\n",
+            "- a\n\n      |\n",
+        ] {
+            assert!(!set(row, to), "{to:?} {row:?}");
+        }
+        for row in [
+            "    code\n\n   |\n",
+            "- a\n\n    |\n",
+            "> a\n>\n>    |\n",
+            "    code|",
+        ] {
+            assert!(set(row, to), "{to:?} {row:?}");
+        }
+    }
+}
+
+#[test]
 fn text_that_looks_like_a_marker_becomes_one() {
     makes(Paragraph, "- [ ]\n  123. «a»\n", "123. «a»\n");
     makes(Paragraph, "# 1. «a»\n", "1. «a»\n");
