@@ -114,7 +114,9 @@ impl Page {
                 _ => None,
             };
             match bounds {
-                Some(block) if is_end => block.end,
+                // Of a block that the selection only touches, nothing is selected.
+                Some(block) if at <= block.start as usize => block.start,
+                Some(block) if is_end || at >= block.end as usize => block.end,
                 Some(block) => block.start,
                 None => self.caret(),
             }

@@ -9,6 +9,7 @@ use rune::{Key, Runtime};
 use super::Where;
 use super::input::tests::{editing, files, save};
 use super::mouse::tests::selected;
+use super::selected::Selected;
 use super::tests::{assert_focused, open_at, page, text};
 use super::whole_tests::{check, steps};
 use crate::State;
@@ -278,5 +279,34 @@ proptest! {
         save(&mut rt);
         prop_assert_eq!(std::fs::read_to_string(&file).expect("the file reads"), bytes);
         let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
+    }
+}
+
+#[test]
+fn a_change_of_mode_does_not_select_a_block_that_the_selection_only_touches() {
+    for (source, from, to) in [
+        ("~~~\na\n~~~\n", 9, 10),
+        ("a\n\n***\n", 6, 7),
+        ("a\n\n***\n\nb\n", 6, 9),
+        ("a\n\n***\n\nb\n", 1, 3),
+        ("a\n\n***\n\nb\n", 1, 6),
+    ] {
+        for (anchor, caret) in [(from, to), (to, from)] {
+            let mut rt = open_at(source, 0);
+            rt.update(move |s: &mut State, _| {
+                s.on_page(|page, doc| {
+                    page.select(Selected { anchor, caret });
+                    page.settle(doc.text());
+                    page.take_focus();
+                });
+            });
+            let before = page(&rt).ends().range();
+            Act::ChangeMode.make(&mut rt);
+            assert_eq!(
+                page(&rt).ends().range(),
+                before,
+                "{source:?} {anchor} {caret}"
+            );
+        }
     }
 }
