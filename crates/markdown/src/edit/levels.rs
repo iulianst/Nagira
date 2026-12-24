@@ -15,6 +15,8 @@ pub(super) use relevel::Relevel;
 /// The marker of an item, such as `- ` or `10. `.
 #[derive(Clone, Debug)]
 pub(super) struct Marker<'a> {
+    /// Where the line starts that it is on.
+    pub line: usize,
     /// The columns before it.
     indent: usize,
     /// Its number, as it is written.
@@ -422,6 +424,7 @@ impl<'a> Spot<'a> {
         let indent = walk.column() - outer;
         let digits = source.bytes().take_while(u8::is_ascii_digit).count();
         Some(Marker {
+            line: start,
             indent,
             number: source[..digits].parse().ok(),
             sign: source.get(digits..=digits)?,

@@ -198,8 +198,13 @@ impl<'a> Comparison<'a> {
             return can_go && !self.is_marker_text(line, was, own);
         };
         let gone = self.gone.take();
-        // The marker of an item can be on a line above its text.
-        if is.block_start() < gone.unwrap_or(line) {
+        let mut levels = levels_after(was.piece(), block.start, own);
+        // The marker of an item can be on a line above its text, but not that of an item it should not be in.
+        let is_in_other = starts(is.piece(), levels.len())
+            && is
+                .marker(levels.len())
+                .is_some_and(|marker| marker.line < line);
+        if is_in_other || is.block_start() < gone.unwrap_or(line) {
             // The words are not compared: many blocks can be in this one, and each would read all of it.
             self.note_joined(was, own);
             self.is_joined = true;
@@ -207,7 +212,6 @@ impl<'a> Comparison<'a> {
             return false;
         }
         let is_own = is.block_start() <= line_start(text, anchor);
-        let mut levels = levels_after(was.piece(), block.start, own);
         self.pass_marker(was, &found, &mut levels);
         let is_next = found.start == self.next || self.is_after_wrong;
         self.next = self.next.max(found.end);

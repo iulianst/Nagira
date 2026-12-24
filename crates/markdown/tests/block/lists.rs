@@ -2,7 +2,9 @@
 
 use nagira_core::ByteRange;
 use nagira_core::newline::LineEnding;
-use nagira_markdown::edit::BlockType::{self, BulletList, NumberedList, Quote, TaskList};
+use nagira_markdown::edit::BlockType::{
+    self, BulletList, NumberedList, Paragraph, Quote, TaskList,
+};
 use nagira_markdown::edit::{Kept, block_state, set_block, set_block_on_row};
 use nagira_markdown::split;
 
@@ -151,6 +153,27 @@ fn code_that_is_cut_into_pieces_goes_in_an_item() {
         makes(NumberedList, &code("  ", "- ", ""), &code("   ", "1. ", ""));
         makes(Quote, &code("> ", "> ", ">"), &plain);
     }
+}
+
+#[test]
+fn text_stays_out_of_an_empty_task_above() {
+    for to in [TaskList, Paragraph] {
+        makes(to, "- [ ] \n- [ ] «a»\n", "- [ ] \n\n«a»\n");
+        makes(to, "- [ ] \n- [ ] \n- [ ] «a»\n", "- [ ] \n- [ ] \n\n«a»\n");
+        makes(
+            to,
+            "- [ ] x\n- [ ] \n- [ ] «a»\n- [ ] b\n",
+            "- [ ] x\n- [ ] \n\n«a»\n- [ ] b\n",
+        );
+    }
+    // Without a box, there is no text that could go on.
+    makes(BulletList, "- \n- «a»\n", "- \n«a»\n");
+    makes(NumberedList, "1.\n2. «a»\n", "1.\n«a»\n");
+    makes(
+        Paragraph,
+        "- a\n  - [ ] \n  - «b»\n",
+        "- a\n  - [ ] \n\n  «b»\n",
+    );
 }
 
 #[test]
