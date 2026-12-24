@@ -69,6 +69,17 @@ pub fn replace(path: &Path, parts: &[&[u8]], files: Replacer) -> Result<(), Core
     })
 }
 
+/// Writes `text` to `path`, a file of the app's own, creating its folder first if needed.
+pub(crate) fn own_file(path: &Path, text: &str) -> Result<(), CoreError> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).map_err(|source| CoreError::Write {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    }
+    replace(path, &[text.as_bytes()], Replacer::PLAIN)
+}
+
 fn replace_file(path: &Path, parts: &[&[u8]], files: Replacer) -> io::Result<()> {
     let target = link_target(path)?;
     let permissions = match fs::metadata(&target) {

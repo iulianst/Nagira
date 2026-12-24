@@ -72,7 +72,7 @@ pub fn to_text(files: &[OpenFile], paths: PathBytes) -> String {
 }
 
 /// `bytes` with `%` and everything but printable ASCII written as `%XX`.
-fn escape(bytes: &[u8]) -> String {
+pub(crate) fn escape(bytes: &[u8]) -> String {
     bytes
         .iter()
         .map(|&byte| match byte {
@@ -84,7 +84,7 @@ fn escape(bytes: &[u8]) -> String {
 }
 
 /// The bytes [`escape`] wrote as `text`. `None` when an escape is cut short or not hexadecimal.
-fn unescape(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn unescape(text: &str) -> Option<Vec<u8>> {
     let mut parts = text.split('%');
     let mut bytes = parts.next()?.as_bytes().to_vec();
     for part in parts {
@@ -137,17 +137,7 @@ pub fn load(path: &Path, paths: PathBytes) -> Result<Vec<OpenFile>, CoreError> {
 ///
 /// Fails when the folder or the file cannot be written.
 pub fn save(path: &Path, files: &[OpenFile], paths: PathBytes) -> Result<(), CoreError> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder).map_err(|source| CoreError::Write {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    }
-    save::replace(
-        path,
-        &[to_text(files, paths).as_bytes()],
-        save::Replacer::PLAIN,
-    )
+    save::own_file(path, &to_text(files, paths))
 }
 
 #[cfg(test)]

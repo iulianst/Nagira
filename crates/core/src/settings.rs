@@ -149,17 +149,7 @@ pub fn load(path: &Path) -> Result<Settings, CoreError> {
 ///
 /// Fails when the folder or the file cannot be written.
 pub fn save(path: &Path, settings: &Settings) -> Result<(), CoreError> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder).map_err(|source| CoreError::Write {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    }
-    save::replace(
-        path,
-        &[settings.to_text().as_bytes()],
-        save::Replacer::PLAIN,
-    )
+    save::own_file(path, &settings.to_text())
 }
 
 #[cfg(test)]

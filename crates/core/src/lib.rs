@@ -14,6 +14,7 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
+pub mod file_modes;
 pub mod history;
 pub mod newline;
 pub mod open_files;
