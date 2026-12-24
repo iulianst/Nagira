@@ -233,7 +233,7 @@ impl<'a> Draft<'a> {
         let own = (0..levels.len()).find(|&level| starts(at.piece(), level));
         let above = &self.at.split.pieces[piece - 1];
         let shared = shared_with(above, at.piece(), above.levels.len());
-        let start = at.block_start();
+        let start = at.first_line();
         Part::new(
             start..start,
             at.line_above(own.unwrap_or(levels.len()).min(shared)),
@@ -252,7 +252,7 @@ impl<'a> Draft<'a> {
             sweep.go_to(piece);
             let at = self.at.at_piece(piece);
             let block_end = at.block_end();
-            let start = at.block_start();
+            let start = at.first_line();
             // Blank lines above and below a new quote or item are not in it.
             let is_in = |step: &Step, change: &Change, line: usize| {
                 let is_above = piece == step.pieces.start && line < start;

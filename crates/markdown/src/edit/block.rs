@@ -246,6 +246,9 @@ fn is_front_matter(at: Spot<'_>) -> bool {
 /// Where the text of the block starts, after its levels and the box of a task. It can be on a line below the marker of
 /// its item.
 fn own_start(at: Spot<'_>) -> usize {
+    if at.first_line() > at.block_start() {
+        return at.piece().content.start as usize;
+    }
     let start = text_start(at);
     let mut line = line_end(at.text, start);
     let end = at.piece().range.end as usize;

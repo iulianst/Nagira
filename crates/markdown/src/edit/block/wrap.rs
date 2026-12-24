@@ -170,10 +170,10 @@ fn fences(at: Spot<'_>, extent: &Extent) -> [Part; 2] {
     let start = if starts_item(levels) && first.piece().kind != PieceKind::Empty {
         line_start(at.text, own_start(first))
     } else {
-        first.block_start()
+        first.first_line()
     };
     let mut walk = Walk::new(&at.text[start..line_end(at.text, start)]);
-    let has_marker = first.piece().has_marker() && start == first.block_start();
+    let has_marker = first.piece().has_marker() && start == first.first_line();
     let has_gap = walk.levels(levels.iter().copied(), has_marker);
     let gap = if has_gap { "" } else { " " };
     let end = end_of_source(last, extent.levels);
@@ -223,7 +223,7 @@ fn whole_lines(at: Spot<'_>, extent: &Extent) -> Vec<Part> {
     let levels = &at.split.pieces[extent.first].levels[..extent.levels];
     let prefix = at.split.pieces[extent.first].level_prefix(at.text, extent.levels);
     let mut parts = Vec::new();
-    let mut line = line_end(at.text, at.at_piece(extent.first).block_start());
+    let mut line = line_end(at.text, at.at_piece(extent.first).first_line());
     let end = at.at_piece(extent.last).block_end();
     while line < end {
         let next = line_end(at.text, line);
@@ -276,7 +276,7 @@ fn without_fences(at: Spot<'_>, last: Spot<'_>) -> Vec<Part> {
 
 fn without_indent(at: Spot<'_>, end: usize) -> Vec<Part> {
     let mut parts = Vec::new();
-    let start = at.block_start();
+    let start = at.first_line();
     let mut line = start;
     while line < end {
         let next = line_end(at.text, line);

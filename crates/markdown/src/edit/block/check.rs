@@ -128,7 +128,7 @@ impl<'a> Comparison<'a> {
         let blank = text[first..after].find(|char: char| !char.is_whitespace());
         if let Some(blank) = blank
             && let (_, Some(is)) = self.piece_at(first + blank)
-            && is.block_start() < line_start(text, self.written.place(was.block_start()))
+            && is.first_line() < line_start(text, self.written.place(was.first_line()))
         {
             self.note_joined(was, own);
             self.is_joined = true;
@@ -174,7 +174,7 @@ impl<'a> Comparison<'a> {
     ) -> bool {
         let was = self.draft.at.at_piece(block.start);
         let text = &self.written.text;
-        let line = line_start(text, self.written.place(was.block_start()));
+        let line = line_start(text, self.written.place(was.first_line()));
         let can_go = was.piece().content.is_empty()
             && match kind {
                 None => was.piece().kind == PieceKind::Empty,
@@ -191,7 +191,7 @@ impl<'a> Comparison<'a> {
         let (found, is) = self.piece_at(anchor);
         let is_there = |is: &Spot<'_>| {
             let is_empty = is.piece().kind == PieceKind::Empty;
-            is_empty && found.start == self.next && is.block_start() <= line_start(text, anchor)
+            is_empty && found.start == self.next && is.first_line() <= line_start(text, anchor)
         };
         let Some(is) = is.filter(|is| !can_go || is_there(is)) else {
             self.gone = Some(line);
@@ -204,14 +204,14 @@ impl<'a> Comparison<'a> {
             && is
                 .marker(levels.len())
                 .is_some_and(|marker| marker.line < line);
-        if is_in_other || is.block_start() < gone.unwrap_or(line) {
+        if is_in_other || is.first_line() < gone.unwrap_or(line) {
             // The words are not compared: many blocks can be in this one, and each would read all of it.
             self.note_joined(was, own);
             self.is_joined = true;
             self.next = self.next.max(found.end);
             return false;
         }
-        let is_own = is.block_start() <= line_start(text, anchor);
+        let is_own = is.first_line() <= line_start(text, anchor);
         self.pass_marker(was, &found, &mut levels);
         let is_next = found.start == self.next || self.is_after_wrong;
         self.next = self.next.max(found.end);
@@ -239,7 +239,7 @@ impl<'a> Comparison<'a> {
         let (_, Some(is)) = self.piece_at(line) else {
             return false;
         };
-        if is.block_start() >= line {
+        if is.first_line() >= line {
             return is.piece().kind != PieceKind::Empty
                 && (is.piece().content.start as usize) < end;
         }
@@ -261,7 +261,7 @@ impl<'a> Comparison<'a> {
         let Some(marker) = marker.filter(|marker| marker.kind == PieceKind::Empty) else {
             return;
         };
-        if found.start != self.next + 1 || line_start(was.text, own_start(was)) == was.block_start()
+        if found.start != self.next + 1 || line_start(was.text, own_start(was)) == was.first_line()
         {
             return;
         }

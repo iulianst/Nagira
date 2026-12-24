@@ -3,7 +3,7 @@
 use nagira_core::ByteRange;
 use nagira_core::newline::LineEnding;
 use nagira_markdown::edit::BlockType::{
-    self, BulletList, NumberedList, Paragraph, Quote, TaskList,
+    self, BulletList, Code, NumberedList, Paragraph, Quote, TaskList,
 };
 use nagira_markdown::edit::{Kept, block_state, set_block, set_block_on_row};
 use nagira_markdown::split;
@@ -152,6 +152,35 @@ fn code_that_is_cut_into_pieces_goes_in_an_item() {
         makes(BulletList, &code("  ", "- ", ""), &plain);
         makes(NumberedList, &code("  ", "- ", ""), &code("   ", "1. ", ""));
         makes(Quote, &code("> ", "> ", ">"), &plain);
+    }
+}
+
+#[test]
+fn an_empty_quote_below_a_blank_line_changes() {
+    for blank in ["", "\n", "\n\n", "  \n"] {
+        for after in ["", "\n", "\n\na\n"] {
+            for (to, marker) in [
+                (BulletList, "- "),
+                (NumberedList, "1. "),
+                (TaskList, "- [ ] "),
+            ] {
+                makes(
+                    to,
+                    &format!("{blank}> «»{after}"),
+                    &format!("{blank}> {marker}«»{after}"),
+                );
+            }
+            makes(
+                Quote,
+                &format!("{blank}> «»{after}"),
+                &format!("{blank}«»{after}"),
+            );
+            makes(
+                Code,
+                &format!("{blank}> «»{after}"),
+                &format!("{blank}> ```\n> «»\n> ```{after}"),
+            );
+        }
     }
 }
 
