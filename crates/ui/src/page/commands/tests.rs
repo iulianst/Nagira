@@ -327,3 +327,15 @@ fn a_list_is_numbered_again() {
     put_caret(&mut rt, 13);
     assert!(!can_apply(&rt, Command::Restart));
 }
+
+#[test]
+fn text_typed_with_another_format_is_a_step_of_its_own() {
+    let mut rt = open("|\n");
+    type_text(&mut rt, "ab ");
+    run(&mut rt, BOLD);
+    type_text(&mut rt, "cd");
+    assert_eq!(shown(&rt), "ab **cd|**\n");
+    hit(&mut rt, primary('z'));
+    settle(&mut rt);
+    assert_eq!(shown(&rt), "ab |\n");
+}

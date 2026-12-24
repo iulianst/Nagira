@@ -134,6 +134,8 @@ impl Page {
         let shifted = match command {
             Command::Text(format) if self.is_for_typing(text) => {
                 self.switch_next(text, ending, format);
+                // What is typed next is a step of its own.
+                doc.end_run();
                 return;
             }
             Command::Text(format) => set_format(text, &self.split, self.chosen(), format),
@@ -222,8 +224,6 @@ impl Page {
             None
         });
         self.kept.formats = Some(switched);
-        // What is typed next is a step of its own.
-        self.has_moved = true;
     }
 
     /// The edit that makes what is selected, or the block or row with the caret, a block of type `to`.
