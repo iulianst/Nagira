@@ -1,0 +1,67 @@
+# basics
+x^2 + y^2 = z^2
+a_i + b_{i+1}
+\alpha + \beta \cdot \gamma
+\sum_{i=1}^{n} i
+\prod_{k=0}^{\infty} (1 - x^k)
+# fractions and roots
+\frac{-b \pm \sqrt{b^2-4ac}}{2a}
+\frac{1}{\frac{1}{x} + \frac{1}{y}}
+\sqrt[3]{x^3 + y^3}
+\dfrac{a}{b} \tfrac{c}{d}
+# big operators and limits
+\int_0^1 x^2 \, dx
+\oint_C \vec{F} \cdot d\vec{r}
+\lim_{x \to 0} \frac{\sin x}{x} = 1
+\max_{i \in I} f_i(x)
+# delimiters
+\left( \frac{a}{b} \right)^2
+\left\{ \begin{array}{c} x \\ y \end{array} \right.
+\left\langle \psi \middle| \phi \right\rangle
+\big( \Big[ \Bigg\lfloor
+# accents, alphabets, text
+\hat{x} \bar{y} \tilde{z} \vec{v} \dot{a} \ddot{b}
+\mathbb{R}^n \mathcal{L} \mathfrak{g} \mathbf{v}
+\text{if } x > 0 \text{ and } y < 0
+\operatorname{argmax}_x f(x)
+\mathrm{d}x \quad \quad \qquad a\,b\;c\!d
+# matrices and environments
+\begin{pmatrix} a & b \\ c & d \end{pmatrix}
+\begin{bmatrix} 1 & 0 & 0 \\ 0 & 1 & 0 \\ 0 & 0 & 1 \end{bmatrix}
+\begin{cases} x & x \ge 0 \\ -x & x < 0 \end{cases}
+\begin{aligned} a &= b + c \\ &= d \end{aligned}
+\begin{align} x &= 1 \\ y &= 2 \end{align}
+\begin{vmatrix} a & b \\ c & d \end{vmatrix}
+# relations and arrows
+a \leq b \neq c \approx d \sim e \equiv f
+x \to y \Rightarrow z \leftrightarrow w \mapsto v
+A \subseteq B \cup C \cap D \setminus E
+\forall \varepsilon > 0 \exists \delta > 0
+# decorations
+\overline{abc} \underline{xyz} \overbrace{a+b}^{n} \underbrace{c}_{m}
+\boxed{E = mc^2}
+\overset{!}{=} \underset{k}{\sum}
+\xrightarrow[below]{above}
+# chemistry and physics
+\ce{H2SO4 + 2NaOH -> Na2SO4 + 2H2O}
+\pu{1.5e-3 mol//L}
+\hbar \psi = i\hbar \frac{\partial \psi}{\partial t}
+\nabla \times \mathbf{E} = -\frac{\partial \mathbf{B}}{\partial t}
+# known gaps and edge cases
+\begin{multline} a + b + c \\ + d \end{multline}
+\mbox{text in mbox}
+\begin{gather} a \\ b \end{gather}
+x \tag{1}
+\mathscr{L}
+\color{red}{x} + \textcolor{blue}{y}
+\xleftarrow[g]{f}
+\begin{array}{c|c} a & b \\ \hline c & d \end{array}
+\begin{alignat}{2} a &= b \end{alignat}
+# edge and stress
+\frac{1}{1+\frac{1}{1+\frac{1}{1+\frac{1}{1+\frac{1}{1+\frac{1}{1+\frac{1}{1+\frac{1}{1+x}}}}}}}}
+\sum_{i=1}^{1000} \sum_{j=1}^{1000} \sum_{k=1}^{1000} a_{ijk}
+\sqrt{\sqrt{\sqrt{x}}}
+x +
+\unknowncommand{x}
+\frac{a}{
+{}}}}

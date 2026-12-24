@@ -40,6 +40,8 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy, all targets, warnings as errors
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Clippy without math
+        run: cargo clippy -p nagira-ui --all-targets --locked -- -D warnings
       - name: Clippy with the measure harness
         run: cargo clippy -p nagira-ui -p nagira-android --all-targets --features nagira-ui/measure,nagira-android/measure --locked -- -D warnings
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2
@@ -128,7 +130,7 @@ jobs:
           ndk_bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CC_aarch64_linux_android="$ndk_bin/aarch64-linux-android24-clang"
           export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
-          cargo check -p nagira-ui --target aarch64-linux-android --locked
+          cargo check -p nagira-ui --features math --target aarch64-linux-android --locked
 
   ios:
     runs-on: macos-latest
@@ -143,4 +145,4 @@ jobs:
           # Pull requests read the caches of main and don't crowd them out.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check the UI crate for iOS
-        run: cargo check -p nagira-ui --target aarch64-apple-ios --locked
+        run: cargo check -p nagira-ui --features math --target aarch64-apple-ios --locked

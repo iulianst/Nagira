@@ -23,6 +23,11 @@ mod icons;
 mod images;
 mod io;
 mod language;
+#[cfg_attr(
+    not(all(test, feature = "math")),
+    expect(dead_code, reason = "used by the next tasks")
+)]
+mod math;
 #[cfg(feature = "measure")]
 pub mod measure;
 mod mode;

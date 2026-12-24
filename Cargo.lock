@@ -1058,7 +1058,13 @@ dependencies = [
  "nagira-render",
  "notify",
  "proptest",
+ "ratex-font",
+ "ratex-katex-fonts",
+ "ratex-layout",
+ "ratex-parser",
+ "ratex-types",
  "rune",
+ "rune-font",
  "rune-kit",
  "tracing",
 ]
