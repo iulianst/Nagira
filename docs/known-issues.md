@@ -469,3 +469,29 @@ Entry format:
   Edit mode, select from the `a` to the start of the code and press Delete. `more` is below the list.
 - **Suggested fix:** take the indent of the fence off all lines of its code, as an indented code block after a marker
   already gets another indent.
+
+## 44. In Edit mode, a few buttons can be pressed but do nothing
+
+- **Where:** `block_state` in `crates/markdown/src/edit/block.rs` and `Page::state_in_row` in
+  `crates/ui/src/page/commands.rs`
+- **Severity:** low: the document stays as it was
+- **Found:** 2026-12-24
+- **Problem:** whether a command would harm the blocks around it is only found when it is made, because that reads them
+  again. Of 12,312 commands on the blocks of the test documents, 18 do nothing with their button enabled: a list right
+  above indented code, which would be in the item then, and code of link definitions or of an item with a tab. So do the
+  block commands in an empty row with four or more spaces, and "Restart numbering" in an item on the line below a `- >`.
+- **Reproduce:** open a paragraph, an empty line and `    code` in Edit mode, put the caret in the paragraph and choose
+  "Bulleted list".
+- **Suggested fix:** make the command on a copy of the blocks around the caret when only one is selected, or say why
+  nothing happened.
+
+## 45. In Edit mode, what is typed in the link form is lost when the file changes on disk
+
+- **Where:** `raise` in `crates/ui/src/edits.rs`
+- **Severity:** low: the address has to be typed again
+- **Found:** 2026-12-24
+- **Problem:** when a document with unsaved changes changes on disk, the question about it takes the place of the form.
+  The form does not come back when the document is kept.
+- **Reproduce:** change a document in Edit mode, open the link form and type an address, save the same file in another
+  editor and choose to keep yours.
+- **Suggested fix:** put the form behind the question, as an error is, and close it only on a reload.
