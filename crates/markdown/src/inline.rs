@@ -7,7 +7,7 @@ use nagira_core::ByteRange;
 use rune_markdown::{Event, Parser, Tag, TagEnd};
 
 use crate::options;
-use crate::pieces::{Definitions, Piece, line_end};
+use crate::pieces::{Definitions, Piece, PieceKind, line_end};
 
 /// An inline construct and its source, delimiters included.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -124,7 +124,8 @@ impl Joined {
         while at < end || joined.lines.is_empty() {
             let next = line_end(source, at).min(end);
             let line = &source[at..next];
-            let prefix = if at == start {
+            // The rest of a tab after the marker of a quote or item is no text of a table.
+            let prefix = if at == start && piece.kind != PieceKind::Table {
                 0
             } else {
                 let rest = &line[piece.line_prefix(source, at)..];
