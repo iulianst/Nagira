@@ -495,3 +495,18 @@ Entry format:
 - **Reproduce:** change a document in Edit mode, open the link form and type an address, save the same file in another
   editor and choose to keep yours.
 - **Suggested fix:** put the form behind the question, as an error is, and close it only on a reload.
+
+## 46. In Edit mode, a selection made with Shift and a key can be wrong after an undo
+
+- **Where:** `crates/ui/src/page/keys.rs` or `Page::select` in `crates/ui/src/page/selected.rs`; not found yet
+- **Severity:** low: only a selection is wrong
+- **Found:** 2026-12-24
+- **Problem:** with the caret at the end of a word, after a command over that word was undone and made again,
+  Ctrl+Shift+Right selected back to the start of the word. A command over that selection and an undo then left nothing
+  selected. In plain text the same steps work. The same test once saw a `[` that was selected with Shift+End and
+  deleted come back with an undo, but not selected.
+- **Reproduce:** only seen in a long run of the random test `commands_and_edits_go_with_each_other`, with the lines
+  `123. * ***` and `       *aж*b> *a* q`: bold over `*aж*b` from its end to its start, undo, redo and undo, the
+  same with the caret after the `b`, then Ctrl+Shift+Right.
+- **Suggested fix:** replay these steps through `make_and_check` in `crates/ui/src/page/selection_tests.rs`, and compare
+  the selection of the field with that of the page after each.
