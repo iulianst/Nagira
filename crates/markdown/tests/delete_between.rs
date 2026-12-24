@@ -40,6 +40,13 @@ fn check(cases: &[(&str, &str)]) {
 }
 
 #[test]
+fn a_line_break_above_the_selection_stays_another_one() {
+    // Together, the lone CR and the LF of a new blank line would be one line break.
+    assert_eq!(deleted("a\nb\r«***\n\nc»"), "a\nb\r\r\n|");
+    assert_eq!(deleted("a\nb\n«***\n\nc»"), "a\nb\n\n|");
+}
+
+#[test]
 fn text_joins_and_the_first_block_keeps_its_type() {
     check(&[
         ("on«e\n\nt»wo\n", "on|wo\n"),

@@ -518,10 +518,11 @@ fn is_line_above_blank(text: &str, end: usize) -> bool {
 /// The edit that also deletes the letter that `edited` has at its caret, as deleting all the text of a
 /// block does.
 fn emptied(at: Spot<'_>, edited: &Edited, kept: &Kept) -> Option<Edited> {
-    let text = edited.made.apply(at.text)?;
+    let (made, caret) = edited.made.clone().apart_at(at.text, edited.caret);
+    let text = made.apply(at.text)?;
     let split = split_text(&text);
-    let spot = Spot::find(&text, at.ending, &split, edited.caret)?;
-    let letter = ByteRange::new(edited.caret, edited.caret + 1);
+    let spot = Spot::find(&text, at.ending, &split, caret)?;
+    let letter = ByteRange::new(caret, caret + 1);
     let last = delete(spot, letter, &Kept::default());
     let (made, caret) = last.made.apart_at(&text, last.caret);
     let after = made.apply(&text)?;
