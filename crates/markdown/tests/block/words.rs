@@ -3,7 +3,7 @@
 use crate::command::{does_nothing, makes};
 use nagira_core::ByteRange;
 use nagira_core::newline::LineEnding;
-use nagira_markdown::edit::BlockType::{self, Heading, Paragraph};
+use nagira_markdown::edit::BlockType::{self, BulletList, Heading, Paragraph, TaskList};
 use nagira_markdown::edit::{Kept, State, block_state, block_type, set_block, set_block_on_row};
 use nagira_markdown::split;
 
@@ -147,6 +147,76 @@ fn a_block_where_it_would_do_harm_stays() {
     does_nothing(Heading(3), "«a #»\n");
     // A marker after a box is text.
     does_nothing(Heading(1), "- [ ] «a»\n");
+}
+
+#[test]
+fn many_blocks_that_stay_do_not_stop_the_others() {
+    for refused in [
+        "## <Button>",
+        "# ***",
+        "# > a",
+        "# [a]: /u",
+        "# <!-- a",
+        "# ```",
+        "- # ***",
+    ] {
+        for gap in ["\n", "\n\n"] {
+            for count in [1, 40, 700] {
+                let refused = [refused, gap].concat().repeat(count);
+                makes(
+                    Paragraph,
+                    &format!("# «Title\n\n{refused}\n# End»\n"),
+                    &format!("«Title\n\n{refused}\nEnd»\n"),
+                );
+            }
+        }
+    }
+    // Good ones between them change.
+    let blocks = |good: &str| format!("# <b>\n\n# <!-- a\n\n{good}\n\n").repeat(100);
+    makes(
+        Paragraph,
+        &format!("# «a\n\n{}# b»\n", blocks("# c")),
+        &format!("«a\n\n{}b»\n", blocks("c")),
+    );
+    let refused = "a #\n\n".repeat(100);
+    makes(
+        Heading(3),
+        &format!("«b\n\n{refused}c»\n"),
+        &format!("### «b\n\n{refused}### c»\n"),
+    );
+}
+
+#[test]
+fn a_block_that_would_be_open_stays_beside_others() {
+    let code = "~~~\nx\n~~~ b\n~~~~\n\n";
+    makes(
+        Paragraph,
+        &format!("# «a\n\n{code}# b»\n"),
+        &format!("«a\n\n{code}b»\n"),
+    );
+    // The end of the item closes the code.
+    let item = "- ```\n  x\n\n";
+    makes(
+        BulletList,
+        &format!("- «a\n\n{item}- b»\n"),
+        &format!("«a\n\n{item}b»\n"),
+    );
+}
+
+#[test]
+fn an_empty_task_beside_a_change_stays() {
+    // Its box has no space after it.
+    makes(
+        Heading(2),
+        "# «a\n\n-\n  - [ ]\n  ~~~\n  x\n  ~~~\n\n# b»\n",
+        "## «a\n\n- ## \n  - [ ]\n  ~~~\n  x\n  ~~~\n\n## b»\n",
+    );
+    // This box would show.
+    makes(
+        TaskList,
+        "# «a\n\n> 1.\t#\n\n# b»\n",
+        "- [ ] «a\n\n> 1.\t#\n\n- [ ] b»\n",
+    );
 }
 
 #[test]

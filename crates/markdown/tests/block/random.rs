@@ -279,4 +279,23 @@ proptest! {
         let lines = lines.map(|line| line.repeat(if line.ends_with("code\n") { 70 } else { 1 }));
         prop_assert_eq!(any_problem(&lines.collect::<String>(), from, to), None);
     }
+
+    #[test]
+    fn a_block_above_many_others_changes(text in nested()) {
+        let below = |count: usize| "# first\n\n".to_owned() + &(text.clone() + "\n\n").repeat(count);
+        // What is open at the end of the text takes in the rest.
+        prop_assume!(split(&below(50)).pieces.len() == (split(&below(1)).pieces.len() - 1) * 50 + 1);
+        // Quotes and code are one change around all.
+        for to in TYPES.into_iter().filter(|to| !matches!(to, Quote | Code)) {
+            let is_changed = |text: &str| {
+                let all = ByteRange::new(0, text.len() as u32);
+                let made = set_block(text, dominant(text), &split(text), all, to);
+                let after = made.and_then(|made| made.edited.made.apply(text));
+                after.is_some_and(|after| !after.starts_with("# first\n"))
+            };
+            if is_changed(&below(1)) {
+                prop_assert!(is_changed(&below(50)), "{to:?}");
+            }
+        }
+    }
 }

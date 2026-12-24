@@ -8,7 +8,7 @@ use super::super::shown::{Shown, read};
 use super::BlockType;
 use super::draft::{Becomes, Part, Step};
 use super::items::without_marker;
-use crate::pieces::{PieceKind, line_end, trim_break};
+use crate::pieces::{Level, PieceKind, line_end, split, trim_break};
 
 /// The highest level that an underline can make.
 const UNDERLINED: u8 = 2;
@@ -30,10 +30,26 @@ pub(super) fn can_be(at: Spot<'_>, to: BlockType) -> bool {
 /// Makes a heading a paragraph, and takes a paragraph out of the item that it starts.
 pub(super) fn paragraph(at: Spot<'_>) -> Option<Step> {
     if matches!(at.piece().kind, PieceKind::Heading(_)) {
+        if !is_plain_alone(at) {
+            return None;
+        }
         return Some(words(at, without_marks(at), PieceKind::Paragraph));
     }
     let (level, _) = at.item()?;
     Some(without_marker(at, level))
+}
+
+/// Whether the text of a heading is text without the marker too, or that of an item, and not a rule, HTML or the like.
+/// Such as `<!--` would take in the blocks below it, so that nothing could be said about those.
+pub(super) fn is_plain_alone(at: Spot<'_>) -> bool {
+    if !matches!(at.piece().kind, PieceKind::Heading(_)) {
+        return true;
+    }
+    let pieces = split(&at.piece().unprefixed(at.text)).pieces;
+    pieces.iter().all(|piece| {
+        matches!(piece.kind, PieceKind::Paragraph | PieceKind::Empty)
+            && !piece.levels.contains(&Level::Quote)
+    })
 }
 
 /// Makes a paragraph a heading, or changes the level of one.

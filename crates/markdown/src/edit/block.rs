@@ -3,6 +3,7 @@
 mod check;
 pub(super) mod draft;
 pub(super) mod items;
+mod open;
 mod words;
 mod wrap;
 
@@ -63,7 +64,7 @@ pub fn set_block(
         piece: 0,
     };
     let blocks: Vec<Spot<'_>> = changeable(at, range, to).collect();
-    let steps = match to {
+    let mut steps: Vec<Step> = match to {
         BlockType::Paragraph | BlockType::Heading(_) => {
             blocks.iter().filter_map(|block| step(*block, to)).collect()
         }
@@ -73,6 +74,10 @@ pub fn set_block(
         BlockType::Quote => wrap::switch_quote(at, &blocks).into_iter().collect(),
         BlockType::Code => wrap::switch_code(at, &blocks),
     };
+    // Whether one alone does that is found when it is made.
+    if steps.len() > 1 {
+        steps.retain(|step| !open::takes_in_below(at, step));
+    }
     Draft::new(at, steps).make(range)
 }
 

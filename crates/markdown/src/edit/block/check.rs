@@ -40,6 +40,8 @@ pub(super) fn check(draft: &Draft<'_>, written: &Written) -> Option<Found> {
         split: &split,
         next: 0,
         gone: None,
+        is_after_wrong: false,
+        is_joined: false,
         has_other_definitions: changed.definitions_changed,
         found: Found::default(),
     };
@@ -51,18 +53,17 @@ pub(super) fn check(draft: &Draft<'_>, written: &Written) -> Option<Found> {
     comparison.next = start;
     let mut sweep = Sweep::new(&draft.steps);
     let mut piece = start;
-    // More blocks after one that is wrong are most often wrong because of it.
-    let mut is_after_wrong = false;
     while piece < changed.removed.end {
         let block = block_around(old, piece);
         sweep.go_to(block.start);
         let (is_right, end) = comparison.is_right(&block, &sweep.open);
         let is_wrong = !is_right;
-        if is_wrong && !is_after_wrong {
+        // A block in one with a wrong one above it is most often wrong because of that.
+        if is_wrong && !(comparison.is_after_wrong && comparison.is_joined) {
             let step = comparison.culprit(&block, &sweep.open);
             comparison.found.harmful.insert(step);
         }
-        is_after_wrong = is_wrong;
+        comparison.is_after_wrong = is_wrong;
         piece = end;
     }
     let is_all = comparison.next + old.pieces.len() == piece + split.pieces.len();
@@ -87,6 +88,10 @@ struct Comparison<'a> {
     /// Where the line of the block before was, if nothing is left of that block. An item that it started can start
     /// with the next one.
     gone: Option<usize>,
+    /// Whether the block before was wrong. More or fewer pieces can be there then.
+    is_after_wrong: bool,
+    /// Whether the last block that was compared is in one with a block above it.
+    is_joined: bool,
     /// Whether the links of the document go elsewhere.
     has_other_definitions: bool,
     found: Found,
@@ -98,6 +103,7 @@ impl<'a> Comparison<'a> {
     fn is_right(&mut self, block: &Range<usize>, around: &[usize]) -> (bool, usize) {
         let draft = self.draft;
         let own: Vec<&Step> = around.iter().map(|&step| &draft.steps[step]).collect();
+        self.is_joined = false;
         match becomes(block.start, &own) {
             Becomes::Same => (self.is_same_block(block, &own, None), block.end),
             Becomes::Words(kind) => (self.is_same_block(block, &own, Some(kind)), block.end),
@@ -125,6 +131,7 @@ impl<'a> Comparison<'a> {
             && is.block_start() < line_start(text, self.written.place(was.block_start()))
         {
             self.note_joined(was, own);
+            self.is_joined = true;
             return false;
         }
         let new = &pieces[self.next.min(end)..end];
@@ -141,7 +148,7 @@ impl<'a> Comparison<'a> {
         let (found, is) = self.piece_at(self.written.place(own_start(was)));
         let mut around = levels_after(was.piece(), pieces.start, around);
         self.pass_marker(was, &found, &mut around);
-        let is_next = found.start == self.next;
+        let is_next = found.start == self.next || self.is_after_wrong;
         self.next = self.next.max(found.end);
         if let Some(is) = is
             && self.gone.take().is_some()
@@ -167,50 +174,42 @@ impl<'a> Comparison<'a> {
     ) -> bool {
         let was = self.draft.at.at_piece(block.start);
         let text = &self.written.text;
-        let anchor = self.written.place(match kind {
-            None => own_start(was),
-            Some(_) => was.piece().content.start as usize,
-        });
         let line = line_start(text, self.written.place(was.block_start()));
-        let (found, is) = self.piece_at(anchor);
         let can_go = was.piece().content.is_empty()
             && match kind {
                 None => was.piece().kind == PieceKind::Empty,
                 Some(kind) => kind == PieceKind::Paragraph,
             };
+        let mut anchor = self.written.place(match kind {
+            None => own_start(was),
+            Some(_) => was.piece().content.start as usize,
+        });
+        if can_go {
+            // After a box without a space, it is on the next line, which is in the next block.
+            anchor = anchor.min(trim_break(text, line_end(text, line)));
+        }
+        let (found, is) = self.piece_at(anchor);
         let is_there = |is: &Spot<'_>| {
             let is_empty = is.piece().kind == PieceKind::Empty;
             is_empty && found.start == self.next && is.block_start() <= line_start(text, anchor)
         };
-        // In open code above it, the marker of an empty block would show.
-        let shows = is.is_some_and(|is| {
-            let source = &text[line..line_end(text, line)];
-            let mut walk = Walk::new(source);
-            walk.levels(is.piece().levels.iter().copied(), false);
-            matches!(is.piece().kind, PieceKind::Code(_) | PieceKind::Html)
-                && is.block_start() < line
-                && !walk.rest(source).trim().is_empty()
-        });
         let Some(is) = is.filter(|is| !can_go || is_there(is)) else {
             self.gone = Some(line);
-            // A marker right under text is a part of that when nothing is after it.
-            if !is_blank(&text[line..line_end(text, line)]) {
-                self.note_joined(was, own);
-            }
-            return can_go && !shows;
+            return can_go && !self.is_marker_text(line, was, own);
         };
         let gone = self.gone.take();
         // The marker of an item can be on a line above its text.
         if is.block_start() < gone.unwrap_or(line) {
             // The words are not compared: many blocks can be in this one, and each would read all of it.
             self.note_joined(was, own);
+            self.is_joined = true;
             self.next = self.next.max(found.end);
             return false;
         }
         let is_own = is.block_start() <= line_start(text, anchor);
         let mut levels = levels_after(was.piece(), block.start, own);
         self.pass_marker(was, &found, &mut levels);
-        let is_next = found.start == self.next;
+        let is_next = found.start == self.next || self.is_after_wrong;
         self.next = self.next.max(found.end);
         if gone.is_some() {
             start_as(&mut levels, &is.piece().levels);
@@ -226,6 +225,29 @@ impl<'a> Comparison<'a> {
             }
         };
         is_own && is_next && is_same
+    }
+
+    /// Whether the marker on `line`, of a block without text, is not one now, so that it shows.
+    fn is_marker_text(&mut self, line: usize, was: Spot<'_>, own: &[&Step]) -> bool {
+        let text = &self.written.text;
+        let end = line_end(text, line);
+        let source = &text[line..end];
+        let (_, Some(is)) = self.piece_at(line) else {
+            return false;
+        };
+        if is.block_start() >= line {
+            return is.piece().kind != PieceKind::Empty
+                && (is.piece().content.start as usize) < end;
+        }
+        self.is_joined = true;
+        // A marker right under text is a part of that when nothing is after it.
+        if !is_blank(source) {
+            self.note_joined(was, own);
+        }
+        let mut walk = Walk::new(source);
+        walk.levels(is.piece().levels.iter().copied(), false);
+        matches!(is.piece().kind, PieceKind::Code(_) | PieceKind::Html)
+            && !walk.rest(source).trim().is_empty()
     }
 
     /// Goes past the marker of the item that started in the piece `was`, if that is in a piece of its own now: the text

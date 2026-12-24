@@ -14,9 +14,13 @@ use super::check::check;
 use crate::indent::Walk;
 use crate::pieces::{Item, Level, PieceKind, line_end, starts_item};
 
-/// How often the text is written again without the changes that did harm. Each time at least one goes. Changes
-/// that hide each other's harm need one round each, which no real document has many of.
-const ROUNDS: usize = 32;
+/// How often the text is written again, with more blank lines or without the changes that did harm.
+const ROUNDS: usize = 40;
+
+/// How many times only the changes that did harm are left out. One can hide the harm of the next one below it, which
+/// needs a round of its own then. If there are many, those below go too, twice as many each time, so that the rounds
+/// always end.
+const EXACT_ROUNDS: u32 = 8;
 
 /// A replacement in the text of a block.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -166,6 +170,7 @@ impl<'a> Draft<'a> {
     /// Makes the steps, without those that do harm. The text that is selected in `range` stays selected. `None` if
     /// nothing changes.
     pub fn make(mut self, range: ByteRange) -> Option<Shifted> {
+        let mut left_out = 0;
         for _ in 0..ROUNDS {
             if self.steps.is_empty() {
                 return None;
@@ -181,18 +186,22 @@ impl<'a> Draft<'a> {
                 if self.is_whole {
                     return None;
                 }
-                self.leave_out(&found.harmful);
+                left_out += 1;
+                let reach = 1 << left_out.max(EXACT_ROUNDS) >> EXACT_ROUNDS;
+                self.leave_out(&found.harmful, reach);
             }
         }
         None
     }
 
-    /// Takes the steps at `harmful` out, and the blank lines beside them, which may be there only for them.
-    fn leave_out(&mut self, harmful: &BTreeSet<usize>) {
-        let mut index = 0;
+    /// Takes `reach` steps out from each of those at `harmful` on, and the blank lines beside them, which may be there
+    /// only for them.
+    fn leave_out(&mut self, harmful: &BTreeSet<usize>, reach: usize) {
+        let mut index = 0_usize;
         let blanks = &mut self.blanks;
         self.steps.retain(|step| {
-            let stays = !harmful.contains(&index);
+            let near = (index + 1).saturating_sub(reach)..=index;
+            let stays = harmful.range(near).next().is_none();
             index += 1;
             if !stays {
                 let beside = step.pieces.start..=step.pieces.end;

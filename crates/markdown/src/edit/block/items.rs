@@ -6,7 +6,7 @@ use super::super::Spot;
 use super::super::between::shared_with;
 use super::super::levels::{Relevel, starts};
 use super::draft::{Becomes, Change, Part, Step};
-use super::words::without_marks;
+use super::words::{is_plain_alone, without_marks};
 use super::{BlockType, nearest, own_start};
 use crate::indent::{TAB, Walk};
 use crate::pieces::{Item, Level, PieceKind, line_end};
@@ -236,6 +236,10 @@ impl<'a> Lists<'a> {
         let is_own = unit.level + 1 >= at.piece().levels.len();
         // A box is only before text.
         if is_task && !(is_own && has_words(at)) {
+            return None;
+        }
+        // The heading of an item that is there stays one, except in a task.
+        if (is_task || unit.item.is_none()) && !is_plain_alone(at) {
             return None;
         }
         let (number, sign) = self.next(at, unit);
