@@ -217,3 +217,14 @@ fn a_link_goes_and_its_text_stays() {
     // The text alone would be a list.
     stays("[«1.»](u) b", "1.", "");
 }
+
+#[test]
+fn the_text_of_a_task_becomes_a_link() {
+    links(
+        "- [ ] buy «milk»\n",
+        "milk",
+        "a.b",
+        "- [ ] buy [«milk»](a.b)\n",
+    );
+    links("- [x] [«a»](u)\n", "a", "", "- [x] «a»\n");
+}

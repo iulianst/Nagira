@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use super::paragraph::Paragraph;
 use crate::indent::Walk;
-use crate::pieces::{Piece, line_end, line_start, split};
+use crate::pieces::{Level, Piece, line_end, line_start, split};
 
 /// A change of a source: what goes, and what comes there.
 pub(super) type Change<'a> = (Range<usize>, Cow<'a, str>);
@@ -38,20 +38,28 @@ pub(super) fn is_same_block(paragraph: &Paragraph<'_>, source: &str) -> bool {
 }
 
 /// The lines of `piece` without the quotes and items around it. They start with a line break, so that they
-/// are not read as front matter.
+/// are not read as front matter. The text after the box of a task stays in one, where a `#` is only a letter.
 fn alone(source: &str, piece: &Piece) -> String {
     let content = piece.content.start as usize;
-    let first = line_start(source, content);
-    let mut walk = Walk::new(&source[first..content]);
-    walk.levels(piece.levels.iter().copied(), piece.has_marker());
-    let mut out = "\n".to_owned();
-    let mut line = first + walk.bytes();
+    let is_task = piece.levels.last().is_some_and(
+        |level| matches!(level, Level::Item(item) if item.starts && item.task.is_some()),
+    );
+    let (marker, indent, mut line) = if is_task {
+        ("\n- [ ] ", "  ", content)
+    } else {
+        let first = line_start(source, content);
+        let mut walk = Walk::new(&source[first..content]);
+        walk.levels(piece.levels.iter().copied(), piece.has_marker());
+        ("\n", "", first + walk.bytes())
+    };
+    let mut out = marker.to_owned();
     while line < source.len() {
         let end = line_end(source, line);
         out.push_str(&source[line..end]);
         line = end;
         if line < source.len() {
             line += piece.line_prefix(source, line);
+            out.push_str(indent);
         }
     }
     out

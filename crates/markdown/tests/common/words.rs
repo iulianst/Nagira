@@ -33,12 +33,14 @@ const WORDS: [&str; 26] = [
     "é",
 ];
 const GAPS: [&str; 9] = [" ", " ", " ", "", "", ".", "\n", "  \n", "\\\n"];
-const PREFIXES: [(&str, &str); 5] = [
+const PREFIXES: [(&str, &str); 7] = [
     ("", ""),
     ("# ", ""),
     ("> ", "> "),
     ("- ", "  "),
     ("> 1. ", ">    "),
+    ("- [ ] ", "  "),
+    ("> 1. [x] ", ">    "),
 ];
 
 /// Paragraphs and headings of formatted words.

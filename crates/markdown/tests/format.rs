@@ -344,3 +344,20 @@ fn text_typed_next_gets_the_switched_format() {
     // Other formats do not end the code around the caret.
     types("`a |b`", Strong, "xy", "`a xy|b`");
 }
+
+#[test]
+fn the_text_of_a_task_gets_a_format() {
+    switches(Strong, "- [ ] buy «milk»\n", "- [ ] buy **«milk»**\n");
+    switches(
+        Emphasis,
+        "> 1. [x] «a»\n>    b\n",
+        "> 1. [x] *«a»*\n>    b\n",
+    );
+    switches(
+        Code,
+        "- a\n  - [ ] b\n    «c»\n",
+        "- a\n  - [ ] b\n    `«c»`\n",
+    );
+    switches(Strikethrough, "- [ ] # «a»\n", "- [ ] # ~~«a»~~\n");
+    switches(Strong, "- [ ] a\n\n  «b»\n", "- [ ] a\n\n  **«b»**\n");
+}
