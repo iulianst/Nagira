@@ -8,6 +8,7 @@ use crate::dialog::{Dialog, Failure, Next, Prompt};
 use crate::document::Document;
 use crate::edits::{self, AfterSave};
 use crate::io::{Job, LoadFailure};
+use crate::mode::Mode;
 use crate::{FILE_MODES_FILE, OPEN_FILES_FILE, State, window_title};
 use nagira_core::open_files::{self, OpenFile};
 use nagira_core::{CoreError, Source};
@@ -88,6 +89,9 @@ impl State {
         self.doc = Some(Document::from_text(&loaded.text, loaded.has_bom));
         self.items = loaded.items;
         self.items_revision += 1;
+        if self.mode == Mode::Read {
+            self.diagrams.keep(&self.items);
+        }
         self.open_page();
     }
 
@@ -407,6 +411,7 @@ fn show_opened(s: &mut State, tx: &mut Tx, path: PathBuf, loaded: Loaded) {
     // A prompt about the replaced document would now name this one.
     let waiting = edits::drop_prompts(s);
     s.images.clear();
+    s.diagrams.clear();
     s.show_loaded(loaded);
     s.active = Some(index);
     s.mark_opened(index);
@@ -469,6 +474,7 @@ pub(crate) fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
         s.page = None;
         s.items.clear();
         s.images.clear();
+        s.diagrams.clear();
         watch_shown(s);
         tx.set_title(window_title(s));
         tx.scroll_to_y("doc", 0.0);

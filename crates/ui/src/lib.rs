@@ -41,10 +41,6 @@ mod tasks;
 mod undo;
 mod view;
 mod watch;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "drawing in the background comes next")
-)]
 mod worker;
 mod zoom;
 
@@ -52,6 +48,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use changes::Change;
+use diagrams::Diagrams;
 use dialog::Dialog;
 use document::Document;
 use edits::AfterSave;
@@ -115,6 +112,8 @@ pub struct State {
     items_revision: u64,
     /// The images of the shown document.
     images: Images,
+    /// The diagrams of the shown document.
+    diagrams: Diagrams,
     /// Counts the pages of Edit mode, whose rows carry it in their keys for the same reason.
     page_count: u64,
     /// The shown document's text as the editor holds it, with its unsaved edits. `None` when nothing
@@ -191,6 +190,7 @@ impl Default for State {
             items: Vec::new(),
             items_revision: 0,
             images: Images::default(),
+            diagrams: Diagrams::default(),
             page_count: 0,
             doc: None,
             mode: Mode::default(),
@@ -368,6 +368,7 @@ fn set_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
 /// Goes to a mode. Read gets the edits of the others: its page is built again from the text. The caret
 /// goes with the document from one kind of editing to the other.
 fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
+    s.diagrams.drop_waiting();
     let page = s.page.take();
     if let Some(doc) = &mut s.doc {
         if let Some(page) = page {
@@ -381,6 +382,7 @@ fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
     {
         s.items = nagira_render::items(&parse(doc.text()));
         s.items_revision += 1;
+        s.diagrams.keep(&s.items);
     }
     s.mode = mode;
     s.remember_mode();

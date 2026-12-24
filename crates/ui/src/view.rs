@@ -226,6 +226,7 @@ pub(crate) fn rendered_items(
             s.items_revision,
             scale.to_bits(),
             s.images.revision,
+            s.diagrams.revision,
             width.to_bits(),
         ))
         .virtual_rows(
@@ -233,6 +234,7 @@ pub(crate) fn rendered_items(
             ESTIMATED_ITEM_HEIGHT * scale,
             move |_: &State, i| Cow::Owned(format!("{prefix}{i}")),
             move |s: &State, i| {
+                s.diagrams.row_built();
                 let pictures = Pictures { s, scale, width };
                 tasks::with_boxes(s, &s.items[i], item_el(&s.items[i], &t, link, pictures))
             },
