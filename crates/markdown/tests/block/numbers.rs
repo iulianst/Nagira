@@ -13,18 +13,18 @@ use crate::common::{files, nested};
 use crate::shown::{shown, words};
 
 fn restart(text: &str, ending: LineEnding, split: &Split, range: ByteRange) -> Option<Shifted> {
-    let shifted = restart_numbers(text, ending, split, range.start);
+    let shifted = restart_numbers(text, ending, split, range.end, range);
     assert!(
-        shifted.is_none() || can_restart(text, split, range.start),
+        shifted.is_none() || can_restart(text, split, range.end),
         "{text:?}"
     );
     shifted
 }
 
 fn go_on(text: &str, ending: LineEnding, split: &Split, range: ByteRange) -> Option<Shifted> {
-    let shifted = continue_numbers(text, ending, split, range.start);
+    let shifted = continue_numbers(text, ending, split, range.end, range);
     assert!(
-        shifted.is_none() || can_continue(text, split, range.start),
+        shifted.is_none() || can_continue(text, split, range.end),
         "{text:?}"
     );
     shifted
@@ -49,6 +49,22 @@ fn a_list_starts_at_one_again() {
     restarts("3. [ ] «»a\n4. [x] b\n", "1. [ ] «»a\n2. [x] b\n");
     restarts("3.\n4. «»b\n", "1.\n2. «»b\n");
     restarts("3. ```\n   «»a\n   ```\n", "1. ```\n   «»a\n   ```\n");
+}
+
+#[test]
+fn a_selection_stays() {
+    restarts("7) «a\n8) b»\n", "1) «a\n2) b»\n");
+    restarts("99. a\n100. «b\n\n     c»\n", "1. a\n2. «b\n\n   c»\n");
+    continues("1. a\n\nb\n\n1. «c\n1. d»\n", "1. a\n\nb\n\n2. «c\n3. d»\n");
+    // The list is that of the caret, which can be at either end.
+    let text = "7. a\n\nb\n\n8. c\n";
+    let all = ByteRange::new(3, 12);
+    for (caret, after) in [(3, "1. a\n\nb\n\n8. c\n"), (12, "7. a\n\nb\n\n1. c\n")] {
+        let shifted = restart_numbers(text, LineEnding::Lf, &split(text), caret, all);
+        let shifted = shifted.expect("a list");
+        assert_eq!(shifted.range, all);
+        assert_eq!(shifted.edited.made.apply(text).as_deref(), Some(after));
+    }
 }
 
 #[test]

@@ -65,11 +65,12 @@ fn numbers(c: &mut Criterion) {
     ] {
         let split = split(&text);
         let caret = text.len() as u32 - 1;
+        let at = ByteRange::new(caret, caret);
         group.bench_function(format!("restart, {name}"), |b| {
-            b.iter(|| restart_numbers(black_box(&text), LineEnding::Lf, &split, caret));
+            b.iter(|| restart_numbers(black_box(&text), LineEnding::Lf, &split, caret, at));
         });
         group.bench_function(format!("continue, {name}"), |b| {
-            b.iter(|| continue_numbers(black_box(&text), LineEnding::Lf, &split, caret));
+            b.iter(|| continue_numbers(black_box(&text), LineEnding::Lf, &split, caret, at));
         });
         group.bench_function(format!("can restart, {name}"), |b| {
             b.iter(|| can_restart(black_box(&text), &split, caret));

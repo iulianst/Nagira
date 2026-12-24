@@ -147,8 +147,12 @@ impl Page {
                 return;
             }
             Command::Block(to) => self.with_block(text, ending, to),
-            Command::Restart => restart_numbers(text, ending, &self.split, self.ends().caret),
-            Command::Continue => continue_numbers(text, ending, &self.split, self.ends().caret),
+            Command::Restart => {
+                restart_numbers(text, ending, &self.split, self.ends().caret, self.chosen())
+            }
+            Command::Continue => {
+                continue_numbers(text, ending, &self.split, self.ends().caret, self.chosen())
+            }
             Command::Link | Command::Language => None,
         };
         if let Some(shifted) = shifted {

@@ -13,16 +13,18 @@ const MAX_NUMBER: u64 = 999_999_999;
 
 /// Gives the items of the numbered list with the caret the numbers from 1. Only the digits change, and the indent of
 /// what is in an item whose marker gets longer or shorter. A list right under text gets a blank line above it when it
-/// needs one. `None` if the caret is in no numbered list, or nothing changes.
+/// needs one. The text that is selected in `range` stays selected. `None` if the caret is in no numbered list, or nothing
+/// changes.
 #[must_use]
 pub fn restart_numbers(
     text: &str,
     ending: LineEnding,
     split: &Split,
     caret: u32,
+    range: ByteRange,
 ) -> Option<Shifted> {
     let list = List::find(text, ending, split, caret)?;
-    list.count_from(1, caret)
+    list.count_from(1, range)
 }
 
 /// Whether [`restart_numbers`] could change something. That it would do harm is only found when it is made.
@@ -39,9 +41,10 @@ pub fn continue_numbers(
     ending: LineEnding,
     split: &Split,
     caret: u32,
+    range: ByteRange,
 ) -> Option<Shifted> {
     let list = List::find(text, ending, split, caret)?;
-    list.count_from(list.number_before()? + 1, caret)
+    list.count_from(list.number_before()? + 1, range)
 }
 
 /// Whether [`continue_numbers`] could change something. That it would do harm is only found when it is made.
@@ -136,7 +139,7 @@ impl<'a> List<'a> {
         is_other && last <= MAX_NUMBER
     }
 
-    fn count_from(self, first: u64, caret: u32) -> Option<Shifted> {
+    fn count_from(self, first: u64, range: ByteRange) -> Option<Shifted> {
         if !self.can_count_from(first) {
             return None;
         }
@@ -146,7 +149,7 @@ impl<'a> List<'a> {
                 steps.push(numbered(item, self.level, number)?);
             }
         }
-        Draft::whole(self.first, steps).make(ByteRange::new(caret, caret))
+        Draft::whole(self.first, steps).make(range)
     }
 }
 
