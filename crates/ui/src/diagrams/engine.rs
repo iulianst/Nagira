@@ -16,6 +16,25 @@ const MAX_BYTES: usize = 32 * 1024;
 /// The most bytes in a line of code. The time that the engine takes grows with the square of them.
 const MAX_LINE: usize = 1_000;
 
+/// The types with long dashed lines that get a lower limit. The engine writes up to 10,000 strokes for each line, and
+/// for each half of one that a label splits. The dotted links of a flowchart and the lanes of a Git graph can be as
+/// long, and take up to 1.1 GB with `MAX_ITEMS`.
+const DASHED_TYPES: [&str; 6] = [
+    "sequenceDiagram",
+    "block",
+    "block-beta",
+    "classDiagram",
+    "erDiagram",
+    "requirementDiagram",
+];
+
+/// The most items in one of them. With the engine's own limit a small text took 1.8 GB. With this one the worst found
+/// takes 610 MB.
+const MAX_DASHED_ITEMS: usize = 100;
+
+/// The most items in any other diagram, which is what the engine allows by itself.
+const MAX_ITEMS: usize = 400;
+
 /// The most bytes that the engine may write.
 const MAX_SVG: usize = 4 * 1024 * 1024;
 
@@ -74,7 +93,7 @@ pub(super) fn draw(source: &str, look: Look) -> Result<Picture, Failure> {
 }
 
 fn draw_checked(source: &str, look: Look) -> Result<Picture, Failure> {
-    let svg = try_render_svg_bare(source, &style(look)).map_err(failure)?;
+    let svg = svg(source, &style(look)).map_err(failure)?;
     if svg.len() > MAX_SVG {
         return Err(Failure::TooLarge);
     }
@@ -83,6 +102,18 @@ fn draw_checked(source: &str, look: Look) -> Result<Picture, Failure> {
             tracing::warn!("the drawing of a diagram has something unknown");
         }
     })
+}
+
+/// Runs the engine. The type of a diagram is only known from it, so all get the lower limit first.
+fn svg(source: &str, style: &DiagramStyle) -> Result<String, MermaidError> {
+    match try_render_svg_bare(source, &style.max_items(MAX_DASHED_ITEMS)) {
+        Err(MermaidError::ItemLimitExceeded { diagram, .. })
+            if !DASHED_TYPES.contains(&diagram.as_str()) =>
+        {
+            try_render_svg_bare(source, &style.max_items(MAX_ITEMS))
+        }
+        result => result,
+    }
 }
 
 /// The colors and the font of the page.

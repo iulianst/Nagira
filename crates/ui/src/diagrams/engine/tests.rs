@@ -179,6 +179,43 @@ fn the_limits_themselves_are_allowed() {
     assert_eq!(check(&"%\n".repeat(MAX_BYTES / 2)), Ok(()));
 }
 
+/// `count` lines after a header.
+fn lines(header: &str, count: usize, line: impl Fn(usize) -> String) -> String {
+    let lines = (0..count).map(line);
+    [header.to_owned()]
+        .into_iter()
+        .chain(lines)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn types_with_long_dashed_lines_can_have_fewer_items() {
+    let sequence = |count| lines("sequenceDiagram", count, |_| "a-->>b: c".to_owned());
+    let block = |count| lines("block-beta\ncolumns 10", count, |i| format!("b{i}"));
+    let class = |count| lines("classDiagram", count, |i| format!("class C{i}"));
+    let entity = |count| lines("erDiagram", count, |i| format!("E{i}"));
+    let need = |i| format!("requirement r{i} {{\nid: {i}\n}}");
+    let requirement = |count| lines("requirementDiagram", count, need);
+    // A block diagram is a block itself.
+    for (of, most) in [
+        (&sequence as &dyn Fn(usize) -> String, 100),
+        (&block, 99),
+        (&class, 100),
+        (&entity, 100),
+        (&requirement, 100),
+    ] {
+        drawn(&of(most), LIGHT);
+        let over = try_draw(&of(most + 1), LIGHT).map(|_| ());
+        assert_eq!(over, Err(Failure::TooLarge), "{}", of(1));
+    }
+    let pie = |count| lines("pie", count, |i| format!("\"part {i}\" : 1"));
+    drawn(&pie(101), LIGHT);
+    drawn(&pie(400), LIGHT);
+    let over = try_draw(&pie(401), LIGHT).map(|_| ());
+    assert_eq!(over, Err(Failure::TooLarge));
+}
+
 #[test]
 fn a_long_type_is_cut() {
     assert_eq!(
