@@ -186,6 +186,17 @@ fn inline_code_holds_the_characters_that_show() {
 }
 
 #[test]
+fn inline_code_of_only_spaces_stays() {
+    switches(Code, "` ` «a»", "` ` `«a»`");
+    switches(Code, "b `  ` «a» c", "b `  ` `«a»` c");
+    switches(Code, "«a» ` ` b", "`«a»` ` ` b");
+    becomes(Code, "«# `x`\n\n# ` `»\n", "«# x\n\n# ` `»\n");
+    becomes(Code, "«a ` ` b»", "`«a   b»`");
+    assert_eq!(state(Code, "` ` a|"), OFF);
+    assert_eq!(state(Strong, "` ` a|"), OFF);
+}
+
+#[test]
 fn inline_code_is_split_at_other_marks() {
     switches(Code, "«a **b** c»", "`«a` **`b`** `c»`");
     switches(Code, "«a *b» c*", "`«a` *`b»` c*");

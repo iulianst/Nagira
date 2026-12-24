@@ -154,6 +154,7 @@ impl<'a> Layout<'a> {
                 };
                 parts.into_iter().map(move |part| (part, mark))
             })
+            .filter(|(part, _)| !part.is_empty())
             .collect();
         let mut changes: Vec<Change<'_>> = Vec::new();
         let mut kept = Vec::new();
@@ -163,6 +164,11 @@ impl<'a> Layout<'a> {
             let found = parts.get(at);
             if found.is_some_and(|(part, mark)| self.is_run_of(span, part, mark)) {
                 kept.push(at);
+                continue;
+            }
+            // Code of only spaces has no text to go around, and stays when no other code takes it in.
+            let is_apart = found.is_none_or(|(part, _)| span.held.end <= part.start);
+            if span.text.is_empty() && is_apart {
                 continue;
             }
             // The marks inside these go with them.

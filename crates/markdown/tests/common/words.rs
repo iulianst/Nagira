@@ -4,7 +4,7 @@ use nagira_markdown::edit::Reading;
 use nagira_markdown::{Piece, PieceKind};
 use proptest::prelude::*;
 
-const WORDS: [&str; 26] = [
+const WORDS: [&str; 27] = [
     "a",
     "b c",
     "*x*",
@@ -14,6 +14,7 @@ const WORDS: [&str; 26] = [
     "~~x y~~",
     "~x~",
     "`x y`",
+    "` `",
     "[x y](u)",
     "[*x* y](u)",
     "***x y***",
