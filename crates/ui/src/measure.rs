@@ -3,6 +3,7 @@
 //! its own line, so the desktop example and the Android build (logcat, tag `Rune`) show the same numbers.
 //! The method is in `docs/performance.md`.
 
+mod commands;
 mod selection;
 
 use std::fmt::Display;
@@ -86,6 +87,7 @@ pub fn run_edit<E: Display>(label: &str, load: impl FnOnce() -> Result<State, E>
     report("a letter in the middle", &letters);
     undo_steps(&mut rt, end / 2);
     selection::run(&mut rt, end / 2);
+    commands::run(&mut rt, end / 2);
     put_caret(&mut rt, 0);
     for key in [Key::End, Key::Enter] {
         press(&mut rt, key);
