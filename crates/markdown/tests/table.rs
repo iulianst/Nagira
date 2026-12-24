@@ -196,7 +196,7 @@ proptest! {
         let cell = grid.cell(row, column).expect("a cell");
         let edited = change_table(at, &grid, cell, edit);
         prop_assert_eq!(edited.is_some(), edit.can_apply(&grid, cell), "{:?} in {:?}", edit, text);
-        let Some(edited) = edited else { return Ok(()) };
+        let Some(edited) = edited.map(|changed| changed.edited) else { return Ok(()) };
         let (after, now) = after(&text, &edited.made, piece)?;
         let mut expected = texts(&text, &grid);
         let blank = vec![""; grid.columns()];

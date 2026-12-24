@@ -10,7 +10,7 @@ use rune::{
     El, GrowthSpec, TextEdit, TextHighlight, col, edit_access_opt, el, row, text, text_input,
 };
 
-use super::cells::CellPlace;
+use super::cells::place_of;
 use super::input::with_input;
 use super::mouse::Under;
 use super::{Page, Slot, Where, edit_of};
@@ -34,6 +34,8 @@ const END_KEY: &str = "page-end";
 struct Look {
     t: tok::Theme,
     link: rune::Color,
+    /// The background of code in a line of text. In a table it is another one, as that has the color of a card.
+    code: rune::Color,
     scale: f32,
     /// How wide the text of the page is, in points.
     width: f32,
@@ -51,6 +53,7 @@ pub(crate) fn page_el(
     let look = Look {
         t: *t,
         link,
+        code: t.card,
         scale,
         width,
     };
@@ -256,7 +259,7 @@ impl Drawn<'_> {
             }
         };
         let block = el().w_full().child(self.piece_el(images)).child(tint);
-        let has_cells = is_table && self.page.has_field(self.text, self.index);
+        let has_cells = self.page.has_cells(self.text, self.index);
         if has_no_text && !has_cells {
             block.data(Under::Block(self.id))
         } else {
@@ -327,7 +330,7 @@ impl Drawn<'_> {
     fn table(&self, table: &Table) -> El {
         let Look { t, link, .. } = *self.look;
         let grid = self.page.grid(self.text, self.index);
-        let Some(grid) = grid.filter(|_| self.page.has_field(self.text, self.index)) else {
+        let Some(grid) = grid.filter(|_| self.page.has_cells(self.text, self.index)) else {
             return self.without_field(table_el(table, &t, link, self.pictures));
         };
         let cells = table_grid(
@@ -336,7 +339,9 @@ impl Drawn<'_> {
             self.pictures,
             |cell, slot, alignment, pictures| {
                 let own = grid.cell(slot.row, slot.column);
-                match own.filter(|own| self.page.has_cell_text(self.text, *own)) {
+                let is_field =
+                    |own: &Cell| self.is_active(*own) || self.page.has_cell_text(self.text, *own);
+                match own.filter(is_field) {
                     Some(own) => in_grid(self.cell(own, slot), slot, alignment, &t),
                     None => cell_el(cell, slot, alignment, &t, link, pictures).inert(),
                 }
@@ -347,16 +352,21 @@ impl Drawn<'_> {
             .child(cells)
     }
 
+    /// Whether a cell has the caret.
+    fn is_active(&self, cell: Cell) -> bool {
+        self.page.active.place == Where::Cell(place_of(self.index, cell))
+    }
+
     /// The field of a cell.
     fn cell(&self, cell: Cell, slot: CellSlot) -> El {
         let style = cell_font(slot, self.look.scale);
-        let place = CellPlace {
-            piece: self.index,
-            row: cell.row,
-            column: cell.column,
+        let t = &self.look.t;
+        let look = &Look {
+            code: if slot.header { t.card } else { t.bg },
+            ..*self.look
         };
-        if self.page.active.place == Where::Cell(place) {
-            return active_el(self.page, style, self.look);
+        if self.is_active(cell) {
+            return active_el(self.page, style, look);
         }
         let field = self.page.field_of_cell(self.text, cell);
         let selected = self
@@ -364,7 +374,13 @@ impl Drawn<'_> {
             .selected_in(cell.content.start, field.text.len())
             // The tint over the table shows it.
             .filter(|_| !self.page.is_whole_selected(self.text, self.index));
-        passive_el(&field, selected, place.target(self.id), style, self.look)
+        passive_el(
+            &field,
+            selected,
+            place_of(self.index, cell).target(self.id),
+            style,
+            look,
+        )
     }
 
     /// Code in its card. A block that was cut has one card over its pieces.
@@ -492,7 +508,7 @@ fn field_el(edit: &TextEdit, field: &Field, style: TextStyle, look: &Look) -> El
     let mut spans = rune_spans(&field.spans, look.link);
     for (span, own) in spans.iter_mut().zip(&field.spans) {
         if own.style == Style::Code {
-            span.bg = Some(look.t.card);
+            span.bg = Some(look.code);
         }
     }
     text_input(edit, style)

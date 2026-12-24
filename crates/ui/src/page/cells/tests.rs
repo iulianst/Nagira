@@ -40,7 +40,7 @@ fn goes(before: &str, steps: &[(Key, &str)]) {
     }
 }
 
-fn types(rt: &mut Runtime<State>, typed: &str) {
+pub(in crate::page) fn types(rt: &mut Runtime<State>, typed: &str) {
     for character in typed.chars() {
         press(rt, Key::Text(character.to_string()));
     }

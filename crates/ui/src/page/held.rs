@@ -141,6 +141,8 @@ impl Page {
         match place {
             Where::Below(_) => self.set_caret(doc.text(), caret),
             Where::End => self.set_caret_at_end(doc.text()),
+            // The cells that a row lacks are all in one place of the text.
+            Where::Cell(_) => self.go_to(doc.text(), place, caret),
             // The mark in the box is one byte before and after, so the row is still where it was.
             Where::New(_) => {
                 self.go_to(doc.text(), place, caret);

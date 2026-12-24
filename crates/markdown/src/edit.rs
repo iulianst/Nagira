@@ -53,7 +53,7 @@ pub use shift::{Shifted, indent_between, unindent_between};
 #[doc(hidden)]
 pub use shown::{IMAGE, MarkKind, Marks, Reading, Shown, read};
 pub use state::State;
-pub use table::{NEW_TABLE, TableEdit, change_table};
+pub use table::{ChangedTable, NEW_TABLE, TableEdit, change_table};
 
 /// Where an edit is made.
 #[derive(Clone, Copy, Debug)]

@@ -32,6 +32,22 @@ struct States {
     found: Vec<(Command, State)>,
 }
 
+impl States {
+    /// The state of `command`, if it was found for `now`. Forgets what was found for anything else.
+    fn state(&mut self, now: Situation, command: Command) -> Option<State> {
+        if self.of != Some(now) {
+            *self = Self {
+                of: Some(now),
+                found: Vec::new(),
+            };
+        }
+        let mut found = self.found.iter();
+        found
+            .find(|(other, _)| *other == command)
+            .map(|(_, state)| *state)
+    }
+}
+
 /// What the state of a command depends on. Each edit counts the revision up.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Situation {
@@ -53,19 +69,12 @@ impl Page {
             ends: self.ends(),
             formats: self.kept.formats,
         };
-        let mut known = self.known.0.borrow_mut();
-        if known.of != Some(now) {
-            *known = States {
-                of: Some(now),
-                found: Vec::new(),
-            };
+        if let Some(state) = self.known.0.borrow_mut().state(now, command) {
+            return state;
         }
-        let found = known.found.iter().find(|(other, _)| *other == command);
-        if let Some((_, state)) = found {
-            return *state;
-        }
+        // To find it can take a copy of the page, so what is known is not borrowed here.
         let state = self.find_state(text, command);
-        known.found.push((command, state));
+        self.known.0.borrow_mut().found.push((command, state));
         state
     }
 

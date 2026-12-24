@@ -2,7 +2,7 @@
 
 use nagira_core::newline::LineEnding;
 use nagira_core::{BlockId, ByteRange};
-use nagira_markdown::edit::{CellSpot, Edited, Spot, TableEdit, change_table};
+use nagira_markdown::edit::{CellSpot, ChangedTable, Spot, TableEdit, change_table};
 use nagira_markdown::{Cell, Grid, PieceKind};
 use nagira_render::{Field, cell_field};
 
@@ -54,14 +54,25 @@ impl Page {
         all.filter(|cell| self.has_cell_text(text, *cell))
     }
 
-    /// The cell of a table that `caret` is in.
+    /// The cell of a table that `caret` is in. One that an edit leaves with an image alone keeps the caret.
     pub(super) fn cell_around(&self, text: &str, piece: usize, caret: u32) -> Option<CellPlace> {
         let cell = self.grid(text, piece)?.cell_at(caret)?;
-        self.has_cell_text(text, cell).then_some(CellPlace {
-            piece,
-            row: cell.row,
-            column: cell.column,
-        })
+        Some(place_of(piece, cell))
+    }
+
+    /// Whether the caret can come to the cell at a place.
+    pub(super) fn can_enter(&self, text: &str, place: CellPlace) -> bool {
+        let grid = self.grid(text, place.piece);
+        let cell = grid.and_then(|grid| grid.cell(place.row, place.column));
+        cell.is_some_and(|cell| self.has_cell_text(text, cell))
+    }
+
+    /// Whether a table shows its cells as fields: the caret can be in one, or is.
+    pub(super) fn has_cells(&self, text: &str, piece: usize) -> bool {
+        let is_own = |own: CellPlace| own.piece == piece;
+        self.is_table(piece)
+            && (matches!(self.active.place, Where::Cell(own) if is_own(own))
+                || self.has_field(text, piece))
     }
 
     /// The cell at a place, with the spaces before `caret` if that is in it.
@@ -125,14 +136,33 @@ impl Page {
         Some(Spot { ending, ..at })
     }
 
-    /// The edit that changes the rows or columns of the table at `place`.
-    pub(super) fn table_edit(
+    /// Changes the rows or columns of the table at `place`, and goes to the cell that this gives.
+    pub(super) fn change_cells(&mut self, doc: &mut Document, place: CellPlace, edit: TableEdit) {
+        let changed = self.changed_table(doc.text(), doc.ending(), place, edit);
+        let Some(ChangedTable {
+            edited,
+            row,
+            column,
+        }) = changed
+        else {
+            return;
+        };
+        self.make(doc, Some(edited));
+        let target = CellPlace {
+            row,
+            column,
+            ..place
+        };
+        self.go_to_cell(doc.text(), target, true);
+    }
+
+    fn changed_table(
         &self,
         text: &str,
         ending: LineEnding,
         place: CellPlace,
         edit: TableEdit,
-    ) -> Option<Edited> {
+    ) -> Option<ChangedTable> {
         let at = self.table_spot(text, ending, place.piece)?;
         let grid = self.grid(text, place.piece)?;
         let cell = grid.cell(place.row, place.column)?;
@@ -233,9 +263,15 @@ impl Page {
 
     /// Puts a row at the end of the table, with the caret in its first cell.
     fn add_row(&mut self, doc: &mut Document, own: CellPlace) {
-        let first = CellPlace { column: 0, ..own };
-        let edited = self.table_edit(doc.text(), doc.ending(), first, TableEdit::RowBelow);
-        self.make(doc, edited);
+        let Some(grid) = self.grid(doc.text(), own.piece) else {
+            return;
+        };
+        let last = CellPlace {
+            row: grid.rows() - 1,
+            column: 0,
+            ..own
+        };
+        self.change_cells(doc, last, TableEdit::RowBelow);
     }
 
     /// Goes to a row below a block, where nothing is written yet.
@@ -302,9 +338,57 @@ impl Page {
         });
         true
     }
+
+    /// Takes back the end of a selection that was started with a whole table: first to the table, and from there to
+    /// a cell. Returns whether it did.
+    pub(super) fn back_to_table(&mut self, text: &str, forward: bool) -> bool {
+        let Some(selected) = self.selected else {
+            return false;
+        };
+        let is_growing = forward == (selected.caret > selected.anchor);
+        let Some((table, far)) = self.table_from(text, selected).filter(|_| !is_growing) else {
+            return false;
+        };
+        if selected.caret == far {
+            if matches!(self.active.place, Where::Cell(own) if own.piece == table) {
+                self.selected = None;
+            } else {
+                self.go_into(text, table, forward);
+            }
+            return true;
+        }
+        let next = self.next_text(text, forward, true);
+        let is_past = next.is_none_or(|next| (next > table) == forward);
+        if is_past {
+            self.select(Selected {
+                caret: far,
+                ..selected
+            });
+        }
+        is_past
+    }
+
+    /// The table that a selection was started with, and its other end.
+    fn table_from(&self, text: &str, selected: Selected) -> Option<(usize, u32)> {
+        let Selected { anchor, caret } = selected;
+        let starts = |piece: &nagira_markdown::Piece| piece.range.start < anchor;
+        let table = if caret > anchor {
+            self.piece_before(anchor)?
+        } else {
+            self.split.pieces.partition_point(starts).checked_sub(1)?
+        };
+        let block = self.bounds(text, table).filter(|_| self.is_table(table))?;
+        let (near, far) = if caret > anchor {
+            (block.start, block.end)
+        } else {
+            (block.end, block.start)
+        };
+        (near == anchor).then_some((table, far))
+    }
 }
 
-fn place_of(piece: usize, cell: Cell) -> CellPlace {
+/// The place of a cell of the table at `piece`.
+pub(super) fn place_of(piece: usize, cell: Cell) -> CellPlace {
     CellPlace {
         piece,
         row: cell.row,
@@ -324,6 +408,9 @@ impl CellPlace {
         }
     }
 }
+
+#[cfg(test)]
+mod edge_tests;
 
 #[cfg(test)]
 mod random_tests;

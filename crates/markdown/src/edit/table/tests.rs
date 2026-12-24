@@ -12,7 +12,7 @@ fn after(source: &str, edit: TableEdit) -> Option<String> {
     let table = Spot::find(&text, ending, &split, at).expect("a piece");
     let grid = Grid::of(&text, table.piece()).expect("a table");
     let cell = grid.cell_at(at).expect("a cell");
-    let edited = change_table(table, &grid, cell, edit)?;
+    let edited = change_table(table, &grid, cell, edit)?.edited;
     let mut new = edited.made.apply(&text).expect("it fits");
     new.insert(edited.caret as usize, '^');
     Some(new)

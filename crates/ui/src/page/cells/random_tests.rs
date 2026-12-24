@@ -185,6 +185,14 @@ proptest! {
             let is = place(&rt);
             rt.key(primary('z'));
             settle(&mut rt);
+            // Enter over a selection opens a row that is not written. The first undo only closes that.
+            if matches!(is.2, Where::New(_)) {
+                prop_assert_eq!(text(&rt), &is.0, "undo of the row of {:?}", act);
+                rt.key(primary('z'));
+                settle(&mut rt);
+                prop_assert_eq!(text(&rt), &was.0, "undo of {:?}", act);
+                continue;
+            }
             prop_assert_eq!(&place(&rt).0, &was.0, "undo of {:?}", act);
             prop_assert_eq!(&place(&rt), &was, "undo of {:?}", act);
             rt.key(primary('y'));

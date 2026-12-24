@@ -249,6 +249,13 @@ impl Page {
                 return;
             }
         }
+        if press == Press::Backspace
+            && !has_selection
+            && let Some(table) = self.table_above(doc.text())
+        {
+            self.go_into(doc.text(), table, false);
+            return;
+        }
         if self.press_on_new_row(doc, press) {
             return;
         }
@@ -259,6 +266,16 @@ impl Page {
             Some(edited) => self.make(doc, Some(edited)),
             None => {}
         }
+    }
+
+    /// The table that the caret is in the line below of, while nothing is written there.
+    fn table_above(&self, text: &str) -> Option<usize> {
+        let above = match self.active.place {
+            Where::Below(piece) => piece,
+            Where::End => self.split.pieces.len().checked_sub(1)?,
+            _ => return None,
+        };
+        (self.is_table(above) && self.has_field(text, above)).then_some(above)
     }
 
     /// Whether a line can break in place of what is selected. Otherwise its text stays.

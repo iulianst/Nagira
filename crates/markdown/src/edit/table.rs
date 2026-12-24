@@ -1,5 +1,7 @@
 //! Adding and deleting rows and columns of a table. What stays keeps its bytes.
 
+use nagira_core::newline::is_break;
+
 use super::{Edited, Spot};
 use crate::pieces::{Piece, PieceKind, split};
 use crate::table::{Cell, Grid, GridLine, SPACES};
@@ -36,10 +38,27 @@ impl TableEdit {
     }
 }
 
+/// A table with a row or column more or less.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChangedTable {
+    /// The edit that makes it.
+    pub edited: Edited,
+    /// The row that the caret goes to. The place of the caret does not say it: the cells that a row lacks are all
+    /// at its end.
+    pub row: usize,
+    /// The column that the caret goes to.
+    pub column: usize,
+}
+
 /// Makes `edit` at `cell` of `grid`, the cells of the piece of `at`. The caret goes to the new row or column, or
 /// to the cell in the place of the one that went. `None` if the edit cannot be made.
 #[must_use]
-pub fn change_table(at: Spot<'_>, grid: &Grid, cell: Cell, edit: TableEdit) -> Option<Edited> {
+pub fn change_table(
+    at: Spot<'_>,
+    grid: &Grid,
+    cell: Cell,
+    edit: TableEdit,
+) -> Option<ChangedTable> {
     if !edit.can_apply(grid, cell) {
         return None;
     }
@@ -88,7 +107,9 @@ fn with_row(at: Spot<'_>, grid: &Grid, row: usize) -> Vec<(String, String)> {
     let mut lines = lines_of(at, grid);
     // The first row is below the dashes.
     let line = if row == 0 { 2 } else { Grid::line_of(row) + 1 };
-    let before = [at.ending.as_str(), &at.piece().prefix(at.text)].concat();
+    // It starts as the line of dashes does, with the tabs that are there.
+    let prefix = lines[1].0.trim_start_matches(is_break);
+    let before = [at.ending.as_str(), prefix].concat();
     let cells = ["|", &"  |".repeat(grid.columns())].concat();
     lines.insert(line, (before, cells));
     lines
@@ -119,7 +140,7 @@ fn with_columns<'a>(
     change: impl Fn(&GridLine, &'static str) -> Option<Changed<'a>>,
     size: (usize, usize),
     target: (usize, usize),
-) -> Option<Edited> {
+) -> Option<ChangedTable> {
     let mut lines = lines_of(at, grid);
     let mut first = Vec::new();
     for (index, (line, (_, text))) in grid.lines.iter().zip(&mut lines).enumerate() {
@@ -215,7 +236,7 @@ fn finish(
     lines: Vec<(String, String)>,
     (rows, columns): (usize, usize),
     (row, column): (usize, usize),
-) -> Option<Edited> {
+) -> Option<ChangedTable> {
     let is_table = stands(&lines[0].1, Some(&lines[1].1));
     let start = at.piece().content.start as usize;
     let end = grid.lines.last()?.stop;
@@ -232,7 +253,11 @@ fn finish(
     let made = Grid::of(&new, &table)?;
     let caret = made.cell(row, column)?.content.start as usize;
     let is_whole = is_table && made.rows() == rows && made.columns() == columns;
-    is_whole.then(|| at.changed(start..end, &new, caret))
+    is_whole.then(|| ChangedTable {
+        edited: at.changed(start..end, &new, caret),
+        row,
+        column,
+    })
 }
 
 /// `line` with a `|` at both ends, where it has none yet.

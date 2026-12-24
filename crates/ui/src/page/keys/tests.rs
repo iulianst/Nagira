@@ -480,7 +480,7 @@ fn backspace_below_a_block_deletes_a_rule_only() {
         ("a\n\n---", "a\n\n|"),
         ("a\n\n![b](u)", "a\n\n|"),
         ("a\n\n```\nb\n```\n", "a\n\n```\nb|\n```\n"),
-        ("a\n\n| b |\n|---|\n", "a\n\n| b |\n|---|\n|"),
+        ("a\n\n| b |\n|---|\n", "a\n\n| b| |\n|---|\n"),
     ] {
         let mut rt = open_at(source, 0);
         click_at(&mut rt, 500.0, 1200.0);
@@ -601,6 +601,11 @@ proptest::proptest! {
     fn right_goes_through_a_nested_document(source in crate::documents::nested()) {
         check_walk(&source);
     }
+}
+
+#[test]
+fn right_goes_through_a_table_in_a_quote_with_tabs() {
+    check_walk(">\t| a | b |\n>\t|---|---|\n| c | d |\n>\t\n>\ta ");
 }
 
 #[test]

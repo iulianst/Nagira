@@ -177,7 +177,10 @@ impl Page {
             .map(|_| gone.pop().unwrap_or_else(|| fresh(last_id)))
             .collect();
         self.ids.splice(change.removed, new);
-        let place = self.place_of(text, caret);
+        let (place, caret) = match self.place_of(text, caret) {
+            Where::After(piece) if self.is_table(piece) => self.past_cells(text, piece, caret),
+            place => (place, caret),
+        };
         let id = self.active.id;
         let holder = self.ids.iter().position(|other| *other == id);
         let piece = place.field_piece();
@@ -206,19 +209,24 @@ impl Page {
             Where::After(piece) if self.is_fielded(text, piece) => {
                 (Where::Piece(piece), self.split.pieces[piece].content.end)
             }
-            // Between the cells of a table, text would go where it is not seen.
-            Where::After(piece) => {
-                let below = || {
-                    let end = self.spot(text, piece).map(Spot::block_end);
-                    (Where::Below(piece), end.unwrap_or(at) as u32)
-                };
-                let cell = self.cell_after(text, piece, at as u32);
-                cell.map_or_else(below, |(cell, start)| (Where::Cell(cell), start))
+            Where::After(piece) => self.past_cells(text, piece, at as u32),
+            Where::Cell(cell) if !self.can_enter(text, cell) => {
+                self.past_cells(text, cell.piece, at as u32)
             }
             Where::Row => (Where::Row, (at + quote_signs(&text[at..])) as u32),
             place => (place, at as u32),
         };
         self.go_to(text, place, caret);
+    }
+
+    /// The next cell of a table, or the row below a block. Between the cells, text would go where it is not seen.
+    fn past_cells(&self, text: &str, piece: usize, caret: u32) -> (Where, u32) {
+        let below = || {
+            let end = self.spot(text, piece).map(Spot::block_end);
+            (Where::Below(piece), end.map_or(caret, |end| end as u32))
+        };
+        let cell = self.cell_after(text, piece, caret);
+        cell.map_or_else(below, |(cell, start)| (Where::Cell(cell), start))
     }
 
     /// The nearest place to `caret` in this piece. A fence with no line after it ends where the next piece

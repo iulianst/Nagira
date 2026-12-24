@@ -234,7 +234,7 @@ impl Page {
         if !self.is_beyond() && !self.is_at_edge(forward) {
             return false;
         }
-        if self.select_table(text, forward) {
+        if self.select_table(text, forward) || self.back_to_table(text, forward) {
             return true;
         }
         let anchor = self.ends().anchor;

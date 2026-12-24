@@ -154,7 +154,10 @@ impl<'a> CellSpot<'a> {
         let is_whole = |row: &str, has_lead: bool| {
             GridLine::read(row, 0..row.len()).is(row, &expected, has_lead) && self.stands(row)
         };
-        let (row, start) = if is_whole(&row, line.has_lead) {
+        // The HTML that a letter before it made a row is HTML again without that, as below a paragraph.
+        let is_bare = !line.has_lead && !line.has_trail && line.slots.len() == 1;
+        let is_html = is_bare && made.text.is_empty() && row.starts_with('<');
+        let (row, start) = if is_html || is_whole(&row, line.has_lead) {
             (row, start)
         } else {
             // Without a `|` at its ends, a row is not always one.

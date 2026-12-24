@@ -44,7 +44,8 @@ pub(super) fn go_vertically(s: &mut State, tx: &mut Tx, arrow: KeyEvent) -> bool
         anchor,
     };
     if is_edge || page.is_beyond() {
-        if is_extending && page.select_table(doc.text(), down) {
+        let text = doc.text();
+        if is_extending && (page.select_table(text, down) || page.back_to_table(text, down)) {
             return true;
         }
         if let Some(cell) = page.cell_in_column(doc.text(), down) {

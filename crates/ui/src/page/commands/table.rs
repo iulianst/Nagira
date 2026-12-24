@@ -2,8 +2,8 @@
 
 use nagira_core::ByteRange;
 use nagira_core::newline::LineEnding;
-use nagira_markdown::PieceKind;
-use nagira_markdown::edit::{Edited, NEW_TABLE, TableEdit};
+use nagira_markdown::edit::{Edited, NEW_TABLE};
+use nagira_markdown::{Level, Piece, PieceKind};
 
 use super::Command;
 use crate::document::Document;
@@ -15,7 +15,7 @@ impl Page {
     /// Whether a command for tables would change something.
     pub(super) fn can_change_table(&self, text: &str, command: Command) -> bool {
         match command {
-            Command::InsertTable => self.own_table(text).is_none() && !self.kept.is_in_block,
+            Command::InsertTable => self.can_insert_table(text),
             Command::DeleteTable => self.own_table(text).is_some(),
             Command::Table(edit) => self.active_cell().is_some_and(|own| {
                 let grid = self.grid(text, own.piece);
@@ -39,7 +39,11 @@ impl Page {
                     self.delete_selected(doc);
                 }
             }
-            Command::Table(edit) => self.change_cells(doc, edit),
+            Command::Table(edit) => {
+                if let Some(own) = self.active_cell() {
+                    self.change_cells(doc, own, edit);
+                }
+            }
             _ => {}
         }
     }
@@ -55,11 +59,30 @@ impl Page {
         selected.is_none_or(is_inside).then_some(table)
     }
 
-    fn change_cells(&mut self, doc: &mut Document, edit: TableEdit) {
-        let own = self.active_cell();
-        let edited = own.and_then(|own| self.table_edit(doc.text(), doc.ending(), own, edit));
-        if edited.is_some() {
-            self.make(doc, edited);
+    fn can_insert_table(&self, text: &str) -> bool {
+        if self.own_table(text).is_some() || self.kept.is_in_block {
+            return false;
+        }
+        // To try it copies the text, so that is only for the places where a table may not be one.
+        !self.may_swallow_table(text) || self.new_table(text, LineEnding::Lf).is_some()
+    }
+
+    /// Whether a table where the caret is can become text of what is there: open code or HTML, or an empty task.
+    fn may_swallow_table(&self, text: &str) -> bool {
+        let place = self.active.place;
+        let Some(piece) = place.piece() else {
+            return matches!(place, Where::New(_));
+        };
+        let Piece { kind, levels, .. } = &self.split.pieces[piece];
+        match kind {
+            PieceKind::Code(Some(fence)) => !fence.closed,
+            PieceKind::Html => self.split.is_open_html(text, piece),
+            PieceKind::Empty => {
+                let is_task =
+                    |level: &Level| matches!(level, Level::Item(item) if item.task.is_some());
+                levels.iter().any(is_task)
+            }
+            _ => false,
         }
     }
 
@@ -76,7 +99,17 @@ impl Page {
         }
     }
 
+    /// The edit that writes the table. `None` where it would not be one.
     fn new_table(&self, text: &str, ending: LineEnding) -> Option<Edited> {
+        let edited = self.table_source(text, ending)?;
+        let after = edited.made.apply(text)?;
+        let mut page = self.clone();
+        page.update(&after, &edited.made, edited.caret);
+        let own = page.active.place.piece();
+        own.is_some_and(|own| page.is_table(own)).then_some(edited)
+    }
+
+    fn table_source(&self, text: &str, ending: LineEnding) -> Option<Edited> {
         let write = |page: &Self, text: &str, caret| {
             page.edited(text, ending, ByteRange::new(caret, caret), NEW_TABLE)
         };
