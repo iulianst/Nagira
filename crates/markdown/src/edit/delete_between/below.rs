@@ -21,23 +21,32 @@ impl Cut<'_> {
         };
         let mut out = moved_lines(last.piece, Moved::of(first, last, shared, around).blank);
         let mut to = last.piece().range.end as usize;
+        // How many levels the piece above has together with the first.
+        let mut above_shared = 0;
         for (index, piece) in pieces.iter().enumerate().skip(last.piece + 1) {
             shared = shared_with(first.piece(), piece, shared);
             around = shared_with(last.piece(), piece, around);
             let moved = Moved::of(first, last, shared, around);
             let is_moved = around > shared;
             let lines = moved_lines(index, moved.change.clone());
-            if index == last.piece + 1 {
-                let is_item = starts(piece, around.max(shared));
+            let is_first = index == last.piece + 1;
+            if is_first || !is_moved {
+                // The items around the text above can be gone, and a list below them runs on with it then.
+                let is_in_item = is_first || above_shared > moved.shared;
                 let blank = line_between(
-                    first,
+                    if is_first {
+                        first
+                    } else {
+                        first.at_piece(index - 1)
+                    },
                     &[above, &out].concat(),
                     &lines,
                     moved.shared,
-                    is_item,
+                    is_in_item && starts(piece, around.max(shared)),
                 );
                 push_apart(&mut out, &blank);
             }
+            above_shared = moved.shared;
             if !is_moved {
                 break;
             }

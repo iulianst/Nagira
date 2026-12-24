@@ -40,6 +40,21 @@ fn check(cases: &[(&str, &str)]) {
 }
 
 #[test]
+fn a_list_below_the_text_of_an_item_that_goes_stays_one() {
+    check(&[
+        ("a«\n- »b\n\n  c\n5. d\n", "a|b\n\nc\n\n5. d\n"),
+        (
+            "> a«\n> - »b\n>\n>   c\n> 5. d\n",
+            "> a|b\n>\n> c\n>\n> 5. d\n",
+        ),
+        ("a«\n- »b\n\n  c\n- d\n", "a|b\n\nc\n- d\n"),
+        ("a«\n- »b\n\n  c\n\n5. d\n", "a|b\n\nc\n\n5. d\n"),
+        ("- a«\n- »b\n\n  c\n5. d\n", "- a|b\n\n  c\n5. d\n"),
+        ("- a«\n- »b\n\n  c\n- d\n", "- a|b\n\n  c\n- d\n"),
+    ]);
+}
+
+#[test]
 fn a_line_break_above_the_selection_stays_another_one() {
     // Together, the lone CR and the LF of a new blank line would be one line break.
     assert_eq!(deleted("a\nb\r«***\n\nc»"), "a\nb\r\r\n|");
