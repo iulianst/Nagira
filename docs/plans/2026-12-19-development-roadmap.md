@@ -45,8 +45,8 @@ The seven items under "First test version" in the project overview, in this orde
 Editing over the raw source, with the round-trip test suite as the gate for every editing command. Caret,
 selection, undo, IME, save, external-change detection. Progress is by stage in
 [its spec](../specs/2026-12-22-live-preview-editing.md); writing, and undo and redo, are done (2026-12-23), behind the
-feature `edit-mode`. [Selection across blocks](2026-12-23-selection.md) is in progress. Edit mode can be chosen once the
-formatting commands of stage 5 are done.
+feature `edit-mode`. [Selection across blocks](2026-12-23-selection.md) is built (2026-12-24); its check by hand with an
+input method is open. Edit mode can be chosen once that has passed and the formatting commands of stage 5 are done.
 
 ## M4: Rich blocks
 

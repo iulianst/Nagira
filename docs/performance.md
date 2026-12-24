@@ -132,5 +132,22 @@ Recording each edit for undo added 0.4 ms to a letter: it was 1.36 to 1.38 ms at
 Only the long list is over the budget, because all of a block is split again for each edit. That is left for stage 6 of
 [the live-preview spec](specs/2026-12-22-live-preview-editing.md). Memory was not measured.
 
+### A selection over many blocks (2026-12-24)
+
+The same harness and PC, `stress-20k.md`, one run. A press or a move is timed to the end of the frame that shows it.
+
+| Measure | p50 / p95 | Budget |
+| --- | --- | --- |
+| A frame of a drag, in view | 0.78 / 0.98 ms | 16 ms |
+| A frame of a drag that scrolls the page | 0.97 / 1.16 ms | 16 ms |
+| Shift+Down | 1.40 / 1.58 ms | 16 ms |
+| Select All | 0.78 / 0.83 ms | 16 ms |
+| Copy all | 2.29 / 2.44 ms | 16 ms |
+| Tab over all | 6.55 / 7.33 ms | 16 ms |
+| Delete all | 1.21 / 1.44 ms | 16 ms |
+| Its undo | 15.9 / 16.6 ms | 16 ms |
+
+The undo splits all of the text again, which takes most of its time.
+
 Read mode did not change: load 15.7 to 15.8 ms, first frame 29.2 to 29.4 ms, steady scroll 0.41 to 0.42 ms at p50
 and 0.59 to 0.62 ms at p95.

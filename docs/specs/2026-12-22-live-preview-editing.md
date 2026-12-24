@@ -408,7 +408,7 @@ done, so nobody meets it without undo, input methods, a selection across blocks 
 3. **Undo and redo** across the document, shared with Source Edit, with their buttons and step list.
    [Done](../plans/2026-12-23-undo-redo.md).
 4. **Selection across blocks** and everything that acts on it, input methods included. Menus on Linux. The check
-   by hand with a real input method on Windows. [In progress](../plans/2026-12-23-selection.md).
+   by hand with a real input method on Windows. [Built](../plans/2026-12-23-selection.md); the check by hand is open.
 5. **Commands:** formatting from the toolbar, the context menu and the shortcuts, the two numbering commands, and the
    link form. Then Edit mode can be chosen.
 6. **Finishing:** the budgets at 20k lines, the gaps found on the way.

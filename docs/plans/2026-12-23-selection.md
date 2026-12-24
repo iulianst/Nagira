@@ -1,7 +1,7 @@
 # Plan: selection across blocks (stage 4)
 
 Date: 2026-12-23. Spec: [live-preview editing](../specs/2026-12-22-live-preview-editing.md), "Selection".
-Status: **in progress**.
+Status: **built** (2026-12-24). Open: the check by hand with an input method.
 
 **Goal:** in Edit mode, select from anywhere to anywhere on the page, and copy, delete, replace, indent and compose
 over it. Menus work on Linux.
