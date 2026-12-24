@@ -445,6 +445,7 @@ fn rule(depth: u32) -> Row {
         text: String::new(),
         spans: Vec::new(),
         images: Vec::new(),
+        math: Vec::new(),
         source: nagira_core::ByteRange::default(),
         boxes: Vec::new(),
     }

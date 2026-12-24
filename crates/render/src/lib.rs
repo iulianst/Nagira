@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 mod field;
+mod math;
 
 use std::borrow::Cow;
 
@@ -17,6 +18,7 @@ use nagira_core::ByteRange;
 use nagira_markdown::{Alignment, Block, Definitions, Grid, Inline, Piece, Task, parse};
 
 pub use field::{Field, Unit, UnitKind, cell_field, field};
+pub use math::{Math, reading_items};
 
 /// What a row is; the view layer maps this to fonts, colours and layout.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -29,6 +31,8 @@ pub enum Role {
     CodeBlock,
     /// A thematic break; the text is empty, the view draws a rule.
     ThematicBreak,
+    /// A `$$` formula on a line of its own. The text is its source, with its line breaks.
+    Formula,
 }
 
 /// The semantic style of a span; the view layer maps this to paint.
@@ -79,6 +83,8 @@ pub struct Row {
     pub spans: Vec<Span>,
     /// The images in `text`, in order.
     pub images: Vec<Image>,
+    /// The formulas in `text`, in order.
+    pub math: Vec<Math>,
     /// The source byte range of the block this row came from.
     pub source: ByteRange,
     /// The task boxes in the markers of `text`.
@@ -115,6 +121,8 @@ pub struct Cell {
     pub spans: Vec<Span>,
     /// The images in `text`, in order.
     pub images: Vec<Image>,
+    /// The formulas in `text`, in order.
+    pub math: Vec<Math>,
 }
 
 /// A GFM table with a header row and body rows, every row holding one cell per column.
@@ -135,7 +143,7 @@ pub struct Table {
 /// One display item of the document, in document order.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Item {
-    /// A single-line display row: heading, paragraph, code block or rule.
+    /// A single-line display row: heading, paragraph, code block, rule or formula.
     Row(Row),
     /// A GFM table laid out as an aligned grid.
     Table(Table),
@@ -144,7 +152,8 @@ pub enum Item {
 /// Maps the parsed block tree to display items, in document order.
 #[must_use]
 pub fn items(blocks: &[Block<'_>]) -> Vec<Item> {
-    let mut out = Vec::new();
+    // Rows are large, so a list that grows from nothing copies many bytes.
+    let mut out = Vec::with_capacity(blocks.len());
     push_blocks(blocks, 0, &mut out);
     out
 }
@@ -163,21 +172,12 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 *range,
                 inlines,
             ))),
-            Block::Paragraph { range, inlines } => out.push(Item::Row(inline_row(
-                Role::Paragraph,
-                depth,
-                *range,
-                inlines,
-            ))),
-            Block::CodeBlock { range, text, .. } => out.push(Item::Row(Row {
-                role: Role::CodeBlock,
-                depth,
-                text: without_final_break(text).to_string(),
-                spans: Vec::new(),
-                images: Vec::new(),
-                source: *range,
-                boxes: Vec::new(),
-            })),
+            Block::Paragraph { range, inlines } => {
+                math::push_paragraph(depth, *range, inlines, out);
+            }
+            Block::CodeBlock { range, info, text } => {
+                out.push(Item::Row(code_row(depth, *range, info.as_deref(), text)));
+            }
             Block::Quote { blocks, .. } => push_blocks(blocks, depth + 1, out),
             Block::List { ordered, items, .. } => {
                 for (index, item) in items.iter().enumerate() {
@@ -194,6 +194,7 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 text: String::new(),
                 spans: Vec::new(),
                 images: Vec::new(),
+                math: Vec::new(),
                 source: *range,
                 boxes: Vec::new(),
             })),
@@ -213,6 +214,7 @@ fn inline_row(role: Role, depth: u32, source: ByteRange, inlines: &[Inline<'_>])
         text,
         spans,
         images,
+        math,
     } = flatten(inlines);
     Row {
         role,
@@ -220,6 +222,22 @@ fn inline_row(role: Role, depth: u32, source: ByteRange, inlines: &[Inline<'_>])
         text,
         spans,
         images,
+        math,
+        source,
+        boxes: Vec::new(),
+    }
+}
+
+/// Builds the row of a code block with this `info`.
+fn code_row(depth: u32, source: ByteRange, info: Option<&str>, text: &str) -> Row {
+    let text = without_final_break(text);
+    Row {
+        role: Role::CodeBlock,
+        depth,
+        text: text.to_string(),
+        spans: Vec::new(),
+        images: Vec::new(),
+        math: math::of_code(info, text).into_iter().collect(),
         source,
         boxes: Vec::new(),
     }
@@ -342,7 +360,7 @@ fn item_of(source: &str, definitions: &Definitions) -> Option<Item> {
 }
 
 /// Draws a list item's marker. It starts the item's first row when that row is running text;
-/// before code, a table or a rule, it gets a row of its own, so it never becomes part of them.
+/// before code, a table, a rule or a formula, it gets a row of its own, so it never becomes part of them.
 /// Returns the row.
 fn mark_item<'a>(
     out: &'a mut Vec<Item>,
@@ -364,6 +382,7 @@ fn mark_item<'a>(
                 text: marker.to_string(),
                 spans: Vec::new(),
                 images: Vec::new(),
+                math: Vec::new(),
                 source,
                 boxes: Vec::new(),
             }),
@@ -397,13 +416,14 @@ fn prefix_marker(row: &mut Row, marker: &str) {
     let spans = row.spans.iter_mut().map(|span| &mut span.range);
     let boxes = row.boxes.iter_mut().map(|task| &mut task.at);
     let images = row.images.iter_mut().map(|image| &mut image.range);
-    for range in spans.chain(boxes).chain(images) {
+    let math = row.math.iter_mut().map(|math| &mut math.range);
+    for range in spans.chain(boxes).chain(images).chain(math) {
         range.start += shift;
         range.end += shift;
     }
 }
 
-/// Flattens inlines to display text plus the styled spans and images keyed into that text.
+/// Flattens inlines to display text plus the styled spans, images and formulas keyed into that text.
 fn flatten(inlines: &[Inline<'_>]) -> Cell {
     let mut cell = Cell::default();
     flatten_into(inlines, &mut cell);
@@ -435,7 +455,19 @@ fn flatten_into(inlines: &[Inline<'_>], cell: &mut Cell) {
                     alt: alt.to_string(),
                 });
             }
-            Inline::Math { source, .. } => cell.text.push_str(&source.replace('\n', " ")),
+            Inline::Math {
+                tex,
+                source,
+                is_display,
+            } => {
+                let start = cell.text.len();
+                cell.text.push_str(&source.replace('\n', " "));
+                cell.math.push(Math {
+                    range: ByteRange::new(start as u32, cell.text.len() as u32),
+                    tex: tex.clone(),
+                    is_display: *is_display,
+                });
+            }
         }
     }
 }

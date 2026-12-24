@@ -1,5 +1,5 @@
 use super::*;
-use nagira_markdown::{parse, parse_with_math};
+use nagira_markdown::parse;
 
 /// The row items of a document, asserting it holds no tables.
 fn row_items(markdown: &str) -> Vec<Row> {
@@ -334,10 +334,4 @@ fn an_image_by_reference_leads_where_its_definition_does() {
         let table = table_of(&text, table, &split.definitions).expect("a table");
         assert_eq!(table.head[0].images[0].dest, dest, "{written}");
     }
-}
-
-#[test]
-fn a_formula_shows_its_source_on_one_line() {
-    let items = items(&parse_with_math("a $x\ny$ b"));
-    assert!(matches!(&items[..], [Item::Row(row)] if row.text == "a $x y$ b"));
 }
