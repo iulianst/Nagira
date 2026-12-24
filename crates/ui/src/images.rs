@@ -16,6 +16,10 @@ use load::Loader;
 /// How much memory the decoded images can take. Those of the rows in view stay, whatever they take.
 const KEPT_BYTES: usize = 128 * 1024 * 1024;
 
+/// How many pixels a side an image can have to share a texture with others. A larger one has its own, which gets to the
+/// graphics card in the background.
+const SHARED_TEXTURE: u32 = 512;
+
 /// The images of the shown document.
 #[derive(Debug, Default)]
 pub(crate) struct Images {
@@ -84,17 +88,26 @@ impl Images {
             loader.load(source);
         }
         match &entry.picture {
-            Picture::Ready(image) => Some(Shown::Picture(image.clone(), entry.size?)),
+            Picture::Ready(image) => {
+                let (width, height) = image.pixels().size();
+                // Rune does not start this for an image in a line of text, whose place would stay empty. It is asked
+                // here, since before the first frame there is no graphics card to get it.
+                if width.max(height) > SHARED_TEXTURE {
+                    image.warm();
+                }
+                Some(Shown::Picture(image.clone(), entry.size?))
+            }
             Picture::Loading => entry.size.map(Shown::Room),
             Picture::Dropped | Picture::Failed => None,
         }
     }
 
-    /// Takes the images that have arrived. Returns whether there was one.
+    /// Takes the images that have arrived. Returns whether the page has to be drawn again.
     pub(crate) fn take_arrived(&mut self) -> bool {
         let Some(loader) = &self.loader else {
             return false;
         };
+        let is_drawable = loader.take_drawable();
         let entries = self.entries.get_mut();
         let mut any = false;
         for (source, image) in loader.arrived() {
@@ -113,7 +126,7 @@ impl Images {
             self.trim(KEPT_BYTES);
             self.revision += 1;
         }
-        any
+        any || is_drawable
     }
 
     /// Lets go of images until they take at most `kept` bytes, those that no row has asked for the longest first. The

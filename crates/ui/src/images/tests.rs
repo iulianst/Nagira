@@ -220,6 +220,19 @@ fn a_file_does_not_wait_for_a_server() {
     assert_eq!(images(&rt)[0].0, "f");
 }
 
+/// The graphics card gets a large image after the first frame that has it, which leaves its place empty.
+#[test]
+fn the_page_is_drawn_again_when_the_cache_says_so() {
+    let mut s = opened(&folder("again", "a\n"));
+    s.images.start(Arc::new(|| {}));
+    assert!(!s.images.take_arrived());
+    let loader = s.images.loader.as_ref().expect("the loader");
+    let image = loader.decode_now(svg(10, 10).into_bytes());
+    assert!(image.is_ready());
+    assert!(s.images.take_arrived());
+    assert!(!s.images.take_arrived(), "once");
+}
+
 #[test]
 fn a_phone_has_no_switch_for_the_web() {
     let mut rt = run(State::preview("a\n", None));

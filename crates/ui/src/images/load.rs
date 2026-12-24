@@ -2,7 +2,7 @@
 
 use std::fmt;
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Once, PoisonError};
 use std::thread;
 
@@ -42,6 +42,9 @@ struct Shared {
     /// Counts the stops. A job from before the last one is not wanted.
     stops: AtomicU64,
     cache: ImageCache,
+    /// Whether the cache has woken the app since [`Loader::take_drawable`]. It does when the graphics card has got a
+    /// large image, which is left out of the page until then.
+    is_drawable: Arc<AtomicBool>,
     wake: Waker,
     threads: Once,
 }
@@ -66,12 +69,21 @@ impl fmt::Debug for Loader {
 
 impl Loader {
     pub(super) fn new(wake: Waker) -> Self {
+        let is_drawable = Arc::new(AtomicBool::new(false));
+        let cache_wake: Waker = {
+            let (is_drawable, wake) = (is_drawable.clone(), wake.clone());
+            Arc::new(move || {
+                is_drawable.store(true, Ordering::SeqCst);
+                wake();
+            })
+        };
         Self(Arc::new(Shared {
             web: Queue::default(),
             files: Queue::default(),
             ended: Mutex::default(),
             stops: AtomicU64::new(0),
-            cache: ImageCache::new(wake.clone()),
+            cache: ImageCache::new(cache_wake),
+            is_drawable,
             wake,
             threads: Once::new(),
         }))
@@ -102,6 +114,19 @@ impl Loader {
         let ended = std::mem::take(&mut *lock(&self.0.ended));
         let wanted = ended.into_iter().filter(|(job, _)| self.0.wants(job));
         wanted.map(|(job, image)| (job.source, image)).collect()
+    }
+
+    /// Whether the page has to be drawn again for an image that could not be drawn before.
+    pub(super) fn take_drawable(&self) -> bool {
+        self.0.is_drawable.swap(false, Ordering::SeqCst)
+    }
+
+    /// An image decoded by the cache of this loader.
+    #[cfg(test)]
+    pub(super) fn decode_now(&self, bytes: Vec<u8>) -> Image {
+        let image = self.0.decode(bytes);
+        image.wait().expect("an image");
+        image
     }
 
     fn start_threads(&self) {
