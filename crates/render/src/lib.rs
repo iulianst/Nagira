@@ -27,6 +27,8 @@ pub enum Role {
     Paragraph,
     /// A fenced or indented code block; the text holds the code, newlines included.
     CodeBlock,
+    /// The code of a Mermaid diagram, which can be drawn.
+    Diagram,
     /// A thematic break; the text is empty, the view draws a rule.
     ThematicBreak,
 }
@@ -169,8 +171,13 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 *range,
                 inlines,
             ))),
-            Block::CodeBlock { range, text, .. } => out.push(Item::Row(Row {
-                role: Role::CodeBlock,
+            Block::CodeBlock {
+                range,
+                info,
+                closed,
+                text,
+            } => out.push(Item::Row(Row {
+                role: code_role(info.as_deref(), *closed),
                 depth,
                 text: without_final_break(text).to_string(),
                 spans: Vec::new(),
@@ -260,6 +267,16 @@ fn cells_of(cells: &[Vec<Inline<'_>>], columns: usize) -> Vec<Cell> {
     let mut out: Vec<Cell> = cells.iter().map(|inlines| flatten(inlines)).collect();
     out.resize_with(columns, Cell::default);
     out
+}
+
+/// The role of a code block with this info string.
+fn code_role(info: Option<&str>, closed: bool) -> Role {
+    let language = info.and_then(|info| info.split_whitespace().next());
+    if closed && language.is_some_and(|language| language.eq_ignore_ascii_case("mermaid")) {
+        Role::Diagram
+    } else {
+        Role::CodeBlock
+    }
 }
 
 /// A code block's text without the line break that ends its last line, which would draw as an

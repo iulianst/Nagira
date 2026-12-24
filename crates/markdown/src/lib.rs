@@ -54,6 +54,8 @@ pub enum Block<'a> {
         range: ByteRange,
         /// The fence's info string, when fenced.
         info: Option<Cow<'a, str>>,
+        /// Whether a closing fence ends it. Indented code and HTML have none.
+        closed: bool,
         /// The code text, borrowed from the parsed text.
         text: Cow<'a, str>,
     },
@@ -167,7 +169,7 @@ pub fn parse(text: &str) -> Vec<Block<'_>> {
         let range = ByteRange::from_range(range.start + body..range.end + body).unwrap_or_default();
         match event {
             Event::Start(tag) => start(tag, range, &mut stack),
-            Event::End(end_tag) => end(end_tag, range, &mut stack, &mut root),
+            Event::End(end_tag) => end(end_tag, range, text, &mut stack, &mut root),
             Event::Text(text) => push_text(text, range, &mut stack),
             Event::Code(code) => push_inline(Inline::Code(code), range, &mut stack),
             // Soft breaks in prose are whitespace; hard breaks stay line breaks.
@@ -207,6 +209,7 @@ fn front_matter(text: &str) -> Option<(Block<'_>, usize)> {
             let block = Block::CodeBlock {
                 range,
                 info: Some(Cow::Borrowed(info)),
+                closed: true,
                 text: Cow::Borrowed(&text[start..end]),
             };
             return keyed.then_some((block, body));
@@ -280,6 +283,14 @@ fn flatten_text<'a>(inlines: &[Inline<'a>]) -> Cow<'a, str> {
     } else {
         Cow::Owned(out)
     }
+}
+
+/// Whether the fenced block `source` ends with a closing fence. Its code ends at byte `code_end`, if it has any.
+fn is_closed(source: &str, code_end: Option<usize>) -> bool {
+    let trimmed = source.trim_end_matches([' ', '\t', '\r', '\n']);
+    let last = trimmed.rfind(['\r', '\n']).map(|at| at + 1);
+    // Code can end with fence characters too, but the line of a closing fence is never code.
+    last.is_some_and(|last| code_end.is_none_or(|end| end <= last)) && trimmed.ends_with(['`', '~'])
 }
 
 #[cfg(test)]

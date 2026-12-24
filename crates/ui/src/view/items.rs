@@ -28,7 +28,7 @@ pub(crate) fn row_el(row: &Row, t: &tok::Theme, link: rune::Color, scale: f32) -
             .h(1.0)
             .fill(t.separator)
             .pl(row.depth as f32 * INDENT),
-        Role::CodeBlock => code_el(row, t, scale),
+        Role::CodeBlock | Role::Diagram => code_el(row, t, scale),
         _ => text(row.text.as_str())
             .font(font(row.role, scale))
             .color(t.text)
