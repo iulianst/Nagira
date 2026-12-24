@@ -124,7 +124,9 @@ impl Before {
             // Known issue 32: the rest of an item goes out of it while its first text is empty. HTML that is none any more
             // is in the paragraph above it, which Enter splits there.
             Act::Press(Key::Enter, false) => {
-                kind(rt) == Some(PieceKind::Empty) || self.first == Some(PieceKind::Html)
+                self.has_blank
+                    || kind(rt) == Some(PieceKind::Empty)
+                    || self.first == Some(PieceKind::Html)
             }
             // A field gives its own selection back when the composition over it is cancelled.
             Act::Compose(false) => !self.is_across && is_same,

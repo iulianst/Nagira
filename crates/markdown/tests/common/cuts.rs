@@ -103,6 +103,11 @@ fn is_together(piece: &Piece, other: &Piece) -> bool {
 fn is_odd(text: &str, before: &Split, range: ByteRange) -> bool {
     // A line of code that starts like a fence ends the code once the rest of it goes, as when it is typed.
     let odd = ["]: ", "<", "open", "===", "```>", "|", "~~~ "];
+    let (start, end) = (range.start as usize, range.end as usize);
+    // Without one of its brackets, a link is text, or a text in brackets a link.
+    if text.contains("](") && text[start..end].contains(['[', ']']) {
+        return true;
+    }
     let rest = text[range.end as usize..].trim_start_matches([' ', '\t', '\r', '\n']);
     if odd.iter().any(|odd| text.contains(odd))
         || has_text_below_marker(text, before)
