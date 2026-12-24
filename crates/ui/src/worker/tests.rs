@@ -183,16 +183,17 @@ fn the_latest_goes_first() {
 }
 
 #[test]
-fn the_same_job_waits_once() {
+fn the_same_job_is_done_once() {
     let t = trial(LONG, &["a"]);
     t.worker.ask("a", 1);
     t.begins();
     t.worker.ask("b", 1);
     t.worker.ask("b", 2);
     t.worker.ask("b", 1);
-    assert_eq!(t.worker.waiting(), 2);
     t.let_go("a");
     assert_eq!([t.begins(), t.begins()], [("b", 1), ("b", 2)]);
+    t.worker.wait_until_idle();
+    assert!(t.begun.try_recv().is_err());
 }
 
 #[test]

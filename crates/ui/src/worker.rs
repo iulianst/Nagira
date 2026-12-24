@@ -102,10 +102,10 @@ where
         }))
     }
 
-    /// Asks for `key` in this look, and starts the watcher if it does not run. A job that waits for the same goes.
+    /// Asks for `key` in this look, and starts the watcher if it does not run. A job that waits for the same goes when
+    /// one of them is taken, and not here: a page can ask for thousands at once.
     pub(crate) fn ask(&self, key: K, look: L) {
         let mut queue = lock(&self.0.queue);
-        queue.jobs.retain(|job| job.key != key || job.look != look);
         let stops = queue.stops;
         queue.jobs.push(Job { key, look, stops });
         let is_watched = mem::replace(&mut queue.is_watched, true);
@@ -226,14 +226,18 @@ where
         };
         let wait = self.changed.wait_while(lock(&self.queue), is_held_up);
         let mut queue = wait.unwrap_or_else(PoisonError::into_inner);
-        let job = queue.jobs.pop();
-        if job.is_none() {
+        let Some(job) = queue.jobs.pop() else {
             queue.is_watched = false;
             self.changed.notify_all();
-        } else if !has_engine {
+            return None;
+        };
+        queue
+            .jobs
+            .retain(|other| other.key != job.key || other.look != job.look);
+        if !has_engine {
             queue.engines += 1;
         }
-        job
+        Some(job)
     }
 
     /// Has `engine` do `job`, and drops it if it did not in time. Not under the lock of the queue, which the end of an
