@@ -42,17 +42,10 @@ pub(crate) fn set_language(s: &mut State, tx: &mut Tx, language: Option<String>)
 /// Saves the settings when there is a config folder. A failed save is reported; the choice still
 /// applies for this run.
 pub(crate) fn save_settings(s: &mut State) {
-    let Some(dir) = &s.config_dir else {
-        return;
-    };
-    if s.keep_settings_file {
-        return;
+    if let Some(path) = s.own_file(SETTINGS_FILE) {
+        let settings = s.settings.clone();
+        s.store(Job::Settings { path, settings });
     }
-    let job = Job::Settings {
-        path: dir.join(SETTINGS_FILE),
-        settings: s.settings.clone(),
-    };
-    s.store(job);
 }
 
 /// Whether the window draws its dark theme: the chosen mode, or the system's setting for auto.

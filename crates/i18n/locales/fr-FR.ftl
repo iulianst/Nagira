@@ -11,8 +11,8 @@ changed-question = { $name } a été modifié sur le disque alors qu’il contie
 
 mode-read = Lecture
 mode-source = Édition du code source
-mode-edit = Édition (WYSIWYG)
-mode-button = Mode : { $mode }
+mode-edit = Édition
+edit-modes = Façons de modifier
 
 window-title = Nagira — { $path }
 

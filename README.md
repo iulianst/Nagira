@@ -20,9 +20,10 @@ styles and table padding stay as they were. See [round-trip fidelity](docs/round
   code blocks, horizontal rules and GFM tables with alignment.
 - Checks and clears the boxes of task lists with a click, and saves the file.
 - Stays smooth on large documents: only the visible part is laid out. Zoom with Ctrl+wheel or a trackpad pinch.
-- **Edit (WYSIWYG)** mode edits the formatted page, without showing Markdown symbols. Format text and blocks from the
-  toolbar, the context menu or the keyboard.
+- **Edit** mode edits the formatted page, without showing Markdown symbols. Format text and blocks from the toolbar, the
+  context menu or the keyboard.
 - **Source Edit** mode shows and edits the Markdown text. Ctrl+S saves in both.
+- Opens each file in the mode it was last shown in.
 - Saves safely: a new file is written and then swapped in, keeping the permissions and attributes of the old one.
 - Reloads a file that changes on disk, and asks first if you have unsaved edits.
 - Keeps your open files in a side panel and reopens them at the next start.
@@ -124,5 +125,6 @@ and run the checks above.
 Nagira is released under the [MIT license](LICENSE).
 
 The user interface is built on [Rune](https://github.com/anomalyco/rune) (MIT). A built app also contains the Inter and
-IBM Plex Mono fonts (SIL Open Font License 1.1) and cursor images from Chromium (BSD-3-Clause), which keep their own
+IBM Plex Mono fonts (SIL Open Font License 1.1), cursor images from Chromium (BSD-3-Clause) and icons from
+[Lucide](https://lucide.dev) (ISC, partly MIT, see [their license](crates/ui/src/icons/LICENSE)), which keep their own
 licenses. Anyone distributing builds has to include those notices and the notices of the Rust dependencies.

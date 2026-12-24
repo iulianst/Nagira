@@ -11,8 +11,8 @@ changed-question = { $name } changed on disk while it has unsaved edits.
 
 mode-read = Read
 mode-source = Source Edit
-mode-edit = Edit (WYSIWYG)
-mode-button = Mode: { $mode }
+mode-edit = Edit
+edit-modes = Ways to edit
 
 window-title = Nagira — { $path }
 

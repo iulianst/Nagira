@@ -8,7 +8,7 @@ use crate::dialog::{Dialog, Failure, Next, Prompt};
 use crate::document::Document;
 use crate::edits::{self, AfterSave};
 use crate::io::{Job, LoadFailure};
-use crate::{OPEN_FILES_FILE, State, window_title};
+use crate::{FILE_MODES_FILE, OPEN_FILES_FILE, State, window_title};
 use nagira_core::open_files::{self, OpenFile};
 use nagira_core::{CoreError, Source};
 use nagira_i18n::Message;
@@ -134,6 +134,7 @@ impl State {
         match load_file(&path) {
             Ok(loaded) => {
                 self.files[index].missing = false;
+                self.mode = self.file_modes.of(&path);
                 self.show_loaded(loaded);
                 self.active = Some(index);
                 true
@@ -149,21 +150,42 @@ impl State {
         }
     }
 
+    /// Where the app's own file `name` is written. `None` without a config folder, and for a file that could not
+    /// be read.
+    pub(crate) fn own_file(&self, name: &str) -> Option<PathBuf> {
+        let folder = self.config_dir.as_ref()?;
+        (!self.unread.contains(&name)).then(|| folder.join(name))
+    }
+
+    /// Reports that the app's own file `name` could not be read, and leaves it as it is from now on.
+    pub(crate) fn leave_unread(&mut self, name: &'static str, err: &CoreError) {
+        self.unread.push(name);
+        self.report(Message::OwnFilesFailed, err);
+    }
+
     /// Saves the list of open files to the config folder, if there is one.
     pub(crate) fn save_open_files(&mut self) {
-        let Some(dir) = &self.config_dir else {
+        let Some(path) = self.own_file(OPEN_FILES_FILE) else {
             return;
         };
-        if self.keep_list_file {
-            return;
-        }
         let files: Vec<OpenFile> = self
             .files
             .iter()
             .map(|listed| listed.file.clone())
             .collect();
-        let path = dir.join(OPEN_FILES_FILE);
         self.store(Job::List { path, files });
+    }
+
+    /// Remembers the mode of the shown file, for the next time it is opened.
+    pub(crate) fn remember_mode(&mut self) {
+        let Some(path) = self.shown_path().map(Path::to_path_buf) else {
+            return;
+        };
+        self.file_modes.set(&path, self.mode);
+        if let Some(path) = self.own_file(FILE_MODES_FILE) {
+            let modes = self.file_modes.clone();
+            self.store(Job::Modes { path, modes });
+        }
     }
 }
 
@@ -376,8 +398,10 @@ fn reloaded(
     }
 }
 
-/// Lists `path`, if it is not listed, and shows it as the document, scrolled to its top.
+/// Lists `path`, if it is not listed, and shows it as the document, scrolled to its top, in the mode it was last
+/// shown in.
 fn show_opened(s: &mut State, tx: &mut Tx, path: PathBuf, loaded: Loaded) {
+    s.mode = s.file_modes.of(&path);
     let index = s.join(path);
     s.files[index].missing = false;
     // A prompt about the replaced document would now name this one.

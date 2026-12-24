@@ -84,11 +84,15 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
 - The file panel is one step darker than the window. The shown file's row has a gray fill (Rune's control
   track color, visible in both appearances), padding around its name and a small corner radius.
 - Editing (Source Edit):
-  - Three modes, chosen from the mode menu (an icon at the left of the document toolbar: Read, Source
-    Edit, Edit (WYSIWYG)) or by shortcut: Ctrl+Shift+1 Read, Ctrl+Shift+2 Source Edit, Ctrl+Shift+3
-    Edit (WYSIWYG) (Cmd on macOS). The shortcuts avoid the Ctrl shortcuts of common IDEs (Ctrl+/ comments,
-    Ctrl+E recent files). Edit (WYSIWYG) has [its own spec](2026-12-22-live-preview-editing.md).
-    The mode applies to every file.
+  - Three modes: Read, Edit and Source Edit. At the left of the document toolbar are a Read and an Edit button, each
+    with an icon and its name, and the current one is marked. A small button beside Edit lists Edit and Source Edit. In
+    Source Edit, the Edit button has that name and icon. From Read, it always goes to Edit.
+  - The shortcuts are Ctrl+Shift+1 Read, Ctrl+Shift+2 Source Edit and Ctrl+Shift+3 Edit (Cmd on macOS, where Edit has
+    none). They avoid the Ctrl shortcuts of common IDEs (Ctrl+/ comments, Ctrl+E recent files). Edit has
+    [its own spec](2026-12-22-live-preview-editing.md).
+  - Each file opens in the mode it was last shown in, also after it was closed, and a new file in Read. The modes are
+    saved to `Nagira/file-modes.txt`: one line for each file that is not in Read, with the mode, a tab and the path.
+    The 500 files changed last are kept.
   - Source Edit shows the file's Markdown text in a monospace editor. Typing, paste, selection and undo
     (Ctrl+Z) work as in a text field. Enter and paste use the document's own line ending (CRLF or LF), so
     a file never gets mixed endings. Tab types a tab, and Shift+Tab moves the focus. Dragged and

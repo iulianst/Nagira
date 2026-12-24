@@ -116,18 +116,23 @@ fn the_step_can_be_undone_in_the_other_modes() {
 fn a_box_is_checked_with_the_keyboard() {
     let file = scratch_file("task-key", b"- [ ] one\n");
     let mut rt = reading(&file);
-    // Tab goes over the buttons to the box.
     let bytes = |file: &Path| fs::read(file).expect("it reads");
+    // Tab goes over the buttons to the box, which is the last. A key on one of the buttons would press it.
+    let has_button = |rt: &Runtime<State>| {
+        let elements = rt.elements();
+        elements.iter().any(|e| e.focused && e.key.is_some())
+    };
+    hit(&mut rt, Key::Tab);
     for _ in 0..20 {
-        hit(&mut rt, Key::Tab);
-        hit(&mut rt, Key::Text(" ".to_owned()));
-        if bytes(&file) == b"- [x] one\n" {
-            hit(&mut rt, Key::Enter);
-            assert_eq!(bytes(&file), b"- [ ] one\n");
-            return;
+        if !has_button(&rt) {
+            break;
         }
+        hit(&mut rt, Key::Tab);
     }
-    panic!("the box was not reached");
+    hit(&mut rt, Key::Text(" ".to_owned()));
+    assert_eq!(bytes(&file), b"- [x] one\n");
+    hit(&mut rt, Key::Enter);
+    assert_eq!(bytes(&file), b"- [ ] one\n");
 }
 
 #[test]

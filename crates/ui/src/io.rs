@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use nagira_core::file_modes::{self, FileModes};
 use nagira_core::open_files::{self, OpenFile};
 use nagira_core::settings::{self, Settings};
 use nagira_core::{CoreError, Source, is_same_file, save};
@@ -51,6 +52,8 @@ pub(crate) enum Job {
     Settings { path: PathBuf, settings: Settings },
     /// Write the list of open files.
     List { path: PathBuf, files: Vec<OpenFile> },
+    /// Write the modes of the files.
+    Modes { path: PathBuf, modes: FileModes },
     /// Answer once every earlier job is done.
     Flush(Sender<()>),
 }
@@ -96,7 +99,7 @@ impl Job {
                 overwrite: *overwrite,
                 outcome: Saved::Failed(unwritten(path)),
             },
-            Self::Settings { path, .. } | Self::List { path, .. } => {
+            Self::Settings { path, .. } | Self::List { path, .. } | Self::Modes { path, .. } => {
                 Done::Stored(Err(unwritten(path)))
             }
             Self::Flush(_) => return None,
@@ -106,7 +109,7 @@ impl Job {
     fn is_write(&self) -> bool {
         matches!(
             self,
-            Self::Save { .. } | Self::Settings { .. } | Self::List { .. }
+            Self::Save { .. } | Self::Settings { .. } | Self::List { .. } | Self::Modes { .. }
         )
     }
 }
@@ -303,6 +306,7 @@ fn run(job: Job) -> Option<Done> {
         }
         Job::Settings { path, settings } => stored(settings::save(&path, &settings)),
         Job::List { path, files } => stored(open_files::save(&path, &files, PATHS)),
+        Job::Modes { path, modes } => stored(file_modes::save(&path, &modes, PATHS)),
         Job::Flush(done) => {
             let _ = done.send(());
             return None;

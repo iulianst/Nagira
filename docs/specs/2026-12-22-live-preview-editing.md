@@ -5,8 +5,8 @@ Date: 2026-12-22. Status: **in progress**: stages 0 to 5 are done (2026-12-24).
 ## Intent
 
 Edit a Markdown file on the formatted page, without giving up the rule that the file is only changed where the
-person changed it ([round-trip-fidelity.md](../round-trip-fidelity.md)). It is the mode listed as Edit (WYSIWYG)
-in the mode menu.
+person changed it ([round-trip-fidelity.md](../round-trip-fidelity.md)). It is the mode behind the Edit
+button.
 
 ## What it looks like
 
@@ -285,9 +285,9 @@ deletion is a step alone.
 | Clipboard | Cut, copy, paste, Select All (context menu only) |
 
 Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a screenshot, so the mode is chosen
-from the menu.
+with its button.
 
-- **Toolbar:** in the document's toolbar, after the mode button. In Edit mode it has the history, text and block
+- **Toolbar:** in the document's toolbar, after the mode buttons. In Edit mode it has the history, text and block
   groups; the block commands other than the lists and quote sit in one drop-down that names the current type.
   Source Edit has the history group only.
 - **Context menu:** right-click on the page in Edit mode gives the clipboard items, then the history, text and

@@ -2,18 +2,17 @@
 
 use nagira_core::history::StepKind;
 use nagira_i18n::Message;
-use rune::{Color, Cursor, El, Icon, PopupItem, PopupMenu, Tx, el, row, tok};
+use rune::{Color, Cursor, El, PopupItem, PopupMenu, Tx, el, row, tok};
 
 use super::{can_go, go, has_step, travel};
 use crate::State;
 use crate::document::undo::Way;
+use crate::icons;
 use crate::mode::Mode;
-use crate::style::{ICON_BUTTON, icon_button};
+use crate::style::{ICON_BUTTON, LIST_BUTTON_WIDTH, icon_button};
 
 /// How many steps a list shows at most.
 const LISTED: usize = 20;
-/// How wide the button that opens a list is, in points.
-const LIST_BUTTON_WIDTH: f32 = 16.0;
 /// How much of its color the glyph of a button without a use keeps.
 const GREYED: f32 = 0.35;
 
@@ -32,14 +31,14 @@ fn pair(s: &State, t: &tok::Theme, way: Way) -> El {
     let (key, glyph, name, list_key, list_name) = match way {
         Way::Undo => (
             "undo",
-            &ICON_UNDO,
+            &icons::UNDO,
             Message::Undo,
             "undo-steps",
             Message::UndoSteps,
         ),
         Way::Redo => (
             "redo",
-            &ICON_REDO,
+            &icons::REDO,
             Message::Redo,
             "redo-steps",
             Message::RedoSteps,
@@ -51,7 +50,7 @@ fn pair(s: &State, t: &tok::Theme, way: Way) -> El {
         can_go(s, way),
         move |s, tx| s.on_return(tx, move |s, tx| go(s, tx, way)),
     );
-    let list = icon_button(list_key, &ICON_LIST, s.localizer.text(list_name), t)
+    let list = icon_button(list_key, &icons::LIST, s.localizer.text(list_name), t)
         .size(LIST_BUTTON_WIDTH, ICON_BUTTON);
     let list = usable(list, has_step, move |s, tx| open_list(s, tx, way, list_key));
     row().items_center().child(button).child(list)
@@ -135,22 +134,6 @@ const fn name_of(kind: StepKind) -> Message {
         StepKind::Other => Message::StepOther,
     }
 }
-
-static ICON_UNDO: Icon = Icon {
-    name: "nagira-undo",
-    view: 16.0,
-    body: r#"<path d="M5.8 3.2L2.8 6.2L5.8 9.2M3 6.2H9.7C11.8 6.2 13.4 7.8 13.4 9.7S11.8 13.2 9.7 13.2H6.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
-};
-static ICON_REDO: Icon = Icon {
-    name: "nagira-redo",
-    view: 16.0,
-    body: r#"<path d="M10.2 3.2L13.2 6.2L10.2 9.2M13 6.2H6.3C4.2 6.2 2.6 7.8 2.6 9.7S4.2 13.2 6.3 13.2H9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
-};
-pub(crate) static ICON_LIST: Icon = Icon {
-    name: "nagira-steps",
-    view: 16.0,
-    body: r#"<path d="M5 6.8L8 9.8L11 6.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
-};
 
 #[cfg(test)]
 mod tests;

@@ -142,7 +142,7 @@ fn undo_works_while_a_button_has_the_focus() {
     let path = scratch_file("undo-button-focus", b"a");
     let mut rt = editing(&path, Some(1));
     hit(&mut rt, typed("b"));
-    rt.update(|_, tx| tx.focus("mode-button", false));
+    rt.update(|_, tx| tx.focus("mode-read", false));
     settle(&mut rt);
     press(&mut rt, primary('z'));
     assert_eq!(text_of(&rt), "a");

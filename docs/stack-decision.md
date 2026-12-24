@@ -41,6 +41,7 @@ same bytes, and an edit changes only the bytes it has to. Rules and tests are in
 | Device check | `libc` 0.2 (MIT OR Apache-2.0) on Android only, in `nagira-platform` | Reads the chip's name, to keep off the GPU where its driver crashes |
 | Workspace search | `ignore` + `grep` crates | |
 | Localization | **Fluent** (`fluent-bundle` 0.16, Apache-2.0 OR MIT), catalogs compiled into the binary in `crates/i18n/locales/`. The system language is read with `sys-locale` 0.3 (Android, iOS, macOS, Linux, Windows; MIT OR Apache-2.0). English is the source catalog and the fallback. Rune's own menu words follow the same language through `rune::set_labels` |
+| Icons | **Lucide** 1.96.0 (ISC, partly MIT) | The shapes of the icons in use are copied into `crates/ui/src/icons.rs`, with the license beside it. No dependency |
 | Allocator | `mimalloc` | |
 
 ## Why Rune

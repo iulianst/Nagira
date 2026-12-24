@@ -3,7 +3,7 @@
 use crate::view::options::CHOICE_HEIGHT;
 use nagira_render::Role;
 use rune::tok::{self, type_};
-use rune::{Cursor, El, Icon, el, icon, text};
+use rune::{Cursor, El, Icon, el, icon, row, text};
 
 /// A scrim over the whole window, dimming it, with `card` centered on it.
 pub(crate) fn scrim(key: &str, card: El) -> El {
@@ -62,6 +62,40 @@ pub(crate) fn icon_button(
         .child(icon(glyph, ICON_SIZE).color(t.text))
 }
 
+/// A button of the toolbar with an icon and its name.
+pub(crate) fn text_button(
+    key: &'static str,
+    glyph: &'static Icon,
+    name: String,
+    t: &tok::Theme,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(name.clone())
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .h(ICON_BUTTON)
+        .px(TEXT_BUTTON_PAD)
+        .gap(TEXT_BUTTON_PAD)
+        .radius(PANEL_RADIUS)
+        .items_center()
+        .hover(t.hover)
+        .press(t.press)
+        .child(icon(glyph, ICON_SIZE).color(t.text))
+        .child(text(name).font(toolbar_font()).color(t.text))
+}
+
+/// `button`, marked when what it stands for is on.
+pub(crate) fn marked(button: El, is_on: bool, t: &tok::Theme) -> El {
+    let button = button.checked(is_on);
+    if is_on {
+        button.fill(t.control_track)
+    } else {
+        button
+    }
+}
+
 /// The highlight under selected document text: a lighter gray, taken from the text color so it is
 /// light on the dark theme and dark-gray-tinted on the light one.
 pub(crate) fn selection_fill(t: &tok::Theme) -> rune::Color {
@@ -74,11 +108,20 @@ pub(crate) const BORDER_WIDTH: f32 = 1.0;
 /// Horizontal padding inside the panel and its toolbar, in points.
 pub(crate) const PANEL_PAD_X: f32 = 10.0;
 
-/// Vertical padding inside the panel and its toolbar, in points.
-pub(crate) const PANEL_PAD_Y: f32 = 8.0;
+/// Vertical padding of the toolbars and the panel, in points.
+pub(crate) const PANEL_PAD_Y: f32 = 3.0;
 
 /// Side of a square icon button, in points.
-pub(crate) const ICON_BUTTON: f32 = 26.0;
+pub(crate) const ICON_BUTTON: f32 = 24.0;
+
+/// Width of the button that opens the list of the button beside it, in points.
+pub(crate) const LIST_BUTTON_WIDTH: f32 = 16.0;
+
+/// Space beside the icon and the name of a button with both, and between them, in points.
+const TEXT_BUTTON_PAD: f32 = 6.0;
+
+/// Size of the text in the toolbars, in points.
+const TOOLBAR_TEXT: f32 = 12.0;
 
 /// Side of the glyph drawn inside an icon button, in points.
 pub(crate) const ICON_SIZE: f32 = 15.0;
@@ -144,6 +187,11 @@ pub(crate) fn text_style(
 /// Body typography at a font scale.
 pub(crate) fn body_font(scale: f32) -> tok::TextStyle {
     text_style(type_::BODY.size, type_::BODY.weight, UI_FONT_FAMILY, scale)
+}
+
+/// Typography of the toolbars, in the font of the page.
+pub(crate) fn toolbar_font() -> tok::TextStyle {
+    text_style(TOOLBAR_TEXT, type_::BODY.weight, UI_FONT_FAMILY, 1.0)
 }
 
 /// Header cell typography at a font scale.

@@ -11,18 +11,18 @@ use crate::document::Document;
 use crate::files::drop_open;
 use crate::mode::Mode;
 use crate::preferences::{accent_color, is_dark};
-use crate::style::{PANEL_PAD_X, PANEL_PAD_Y, icon_button, theme};
+use crate::style::{PANEL_PAD_X, PANEL_PAD_Y, icon_button, theme, toolbar_font};
 use crate::view::items::item_el;
 use crate::view::options::settings_scrim;
-use crate::view::panel::{ICON_OPEN, PANEL_WIDTH, panel_col, panel_fill, toggle_col};
+use crate::view::panel::{PANEL_WIDTH, panel_col, panel_fill, toggle_col};
 use crate::zoom::{magnify_zoom, scroll_track, track_scroll, wheel_zoom};
 use crate::{State, open_settings};
-use crate::{commands, dialog, form, mode, page, picker, popup, source, tasks, undo};
+use crate::{commands, dialog, form, icons, mode, page, picker, popup, source, tasks, undo};
 use nagira_i18n::Message;
-use rune::tok::{self, type_};
+use rune::tok;
 use rune::{
-    Cx, El, GrowthSpec, Icon, Label, PopupItem, PopupMenu, ScrollSpec, SelectionMenuContext,
-    Shortcut, Tx, col, el, labels, row, spacer, text,
+    Cx, El, GrowthSpec, Label, PopupItem, PopupMenu, ScrollSpec, SelectionMenuContext, Shortcut,
+    Tx, col, el, labels, row, spacer, text,
 };
 
 /// The app view: the toolbar across the top, then the toggle, the optional file panel on the left
@@ -79,7 +79,7 @@ pub(crate) fn toolbar(s: &State, t: &tok::Theme) -> El {
     let pick = if s.phone.is_some() {
         icon_button(
             "pick-button",
-            &ICON_OPEN,
+            &icons::OPEN,
             s.localizer.text(Message::OpenFile),
             t,
         )
@@ -99,7 +99,7 @@ pub(crate) fn toolbar(s: &State, t: &tok::Theme) -> El {
         .child(
             icon_button(
                 "settings-button",
-                &ICON_SETTINGS,
+                &icons::SETTINGS,
                 s.localizer.text(Message::Settings),
                 t,
             )
@@ -135,12 +135,12 @@ pub(crate) fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32,
         )
 }
 
-/// The toolbar of the document area, which is `width` points wide: the mode button, Undo and Redo, the commands of
+/// The toolbar of the document area, which is `width` points wide: the mode buttons, Undo and Redo, the commands of
 /// Edit mode, and a note while the document has unsaved edits.
 pub(crate) fn doc_toolbar(s: &State, t: &tok::Theme, width: f32) -> El {
     let unsaved = if s.doc.as_ref().is_some_and(Document::is_dirty) {
         text(s.localizer.text(Message::UnsavedChanges))
-            .font(type_::LABEL)
+            .font(toolbar_font())
             .color(t.text_secondary)
             .truncate()
     } else {
@@ -153,14 +153,15 @@ pub(crate) fn doc_toolbar(s: &State, t: &tok::Theme, width: f32) -> El {
         .px(PANEL_PAD_X)
         .py(PANEL_PAD_Y)
         .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
-        .child(mode::button(s.mode, t, &s.localizer))
+        .child(mode::buttons(s, t))
         .child(undo::buttons::buttons(s, t))
         .child(commands::toolbar::buttons(s, t, width))
         .child(
             match s.phone.as_ref().and_then(|phone| phone.picked.as_ref()) {
                 Some(name) => text(name.clone())
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
+                    .font(toolbar_font())
+                    .color(t.text_secondary)
+                    .truncate(),
                 None => el(),
             },
         )
@@ -256,10 +257,3 @@ pub(crate) const ITEM_GAP: f32 = 6.0;
 /// Height of an item not drawn yet, in points at the default zoom. Once drawn, its measured height
 /// replaces this estimate, so it only sets the scroll height until the reader gets there.
 pub(crate) const ESTIMATED_ITEM_HEIGHT: f32 = 40.0;
-
-/// Opens the settings: a gear.
-pub(crate) static ICON_SETTINGS: Icon = Icon {
-    name: "nagira-settings",
-    view: 24.0,
-    body: r#"<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2" fill="none"/>"#,
-};

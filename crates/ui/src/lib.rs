@@ -19,6 +19,7 @@ mod document;
 mod edits;
 mod files;
 mod form;
+mod icons;
 mod io;
 mod language;
 #[cfg(feature = "measure")]
@@ -46,6 +47,7 @@ use edits::AfterSave;
 use files::{Listed, Loaded, Pending, file_name, load_file, run_next};
 use io::{Inbox, Io};
 use mode::Mode;
+use nagira_core::file_modes::{self, FileModes};
 use nagira_core::open_files::{self, PathBytes};
 use nagira_core::save::Replacer;
 use nagira_core::settings::{self, Settings};
@@ -55,7 +57,7 @@ use nagira_render::Item;
 use page::Page;
 use preferences::use_language;
 use rune::{KeyEvent, Live, PopupMenuRequest, Tx};
-use style::{CHOICE_GAP, choice, code_font, icon_button, scrim, selection_fill};
+use style::{CHOICE_GAP, choice, code_font, scrim, selection_fill};
 use watch::Watch;
 
 pub use changes::{poll, setup};
@@ -69,13 +71,16 @@ const SETTINGS_FILE: &str = "settings.txt";
 /// The list of open files, in the config folder.
 const OPEN_FILES_FILE: &str = "open-files.txt";
 
+/// The mode each file was last shown in, in the config folder.
+const FILE_MODES_FILE: &str = "file-modes.txt";
+
 /// How a saved document takes the old file's place on this system.
 const FILES: Replacer = Replacer {
     carry_over: nagira_platform::carry_over,
     rename_over: nagira_platform::rename_over,
 };
 
-/// How the list of open files stores paths.
+/// How the files of the app store paths.
 const PATHS: PathBytes = PathBytes {
     encode: nagira_platform::path_bytes,
     decode: nagira_platform::path_from_bytes,
@@ -103,6 +108,8 @@ pub struct State {
     doc: Option<Document>,
     /// How the shown document is presented.
     mode: Mode,
+    /// The mode each file was last shown in.
+    file_modes: FileModes,
     /// The page of Edit mode, while the document is shown in it.
     page: Option<Page>,
     /// What waits until the text being composed is written.
@@ -146,10 +153,8 @@ pub struct State {
     localizer: Arc<Localizer>,
     /// The system's language tag, read at startup. `None` when the system reports none.
     system_tag: Option<String>,
-    /// Set when the saved settings could not be read, so they are not written over.
-    keep_settings_file: bool,
-    /// Set when the saved file list could not be read, so it is not written over.
-    keep_list_file: bool,
+    /// The files of the app that could not be read at startup, so they are not written over.
+    unread: Vec<&'static str>,
     /// Where file work is done. A worker thread once [`setup`] has started it.
     io: Io,
     /// What the file worker has found, waiting for the UI thread to apply it.
@@ -174,6 +179,7 @@ impl Default for State {
             page_count: 0,
             doc: None,
             mode: Mode::default(),
+            file_modes: FileModes::default(),
             page: None,
             waiting: composing::Waiting::default(),
             files: Vec::new(),
@@ -194,8 +200,7 @@ impl Default for State {
             config_dir: None,
             localizer: Arc::new(Localizer::for_locale(None)),
             system_tag: None,
-            keep_settings_file: false,
-            keep_list_file: false,
+            unread: Vec::new(),
             io: Io::default(),
             done: Inbox::default(),
             loading: None,
@@ -237,10 +242,7 @@ pub fn startup(path: Option<&Path>, config_dir: Option<&Path>, system_tag: Optio
     if let Some(dir) = config_dir {
         match settings::load(&dir.join(SETTINGS_FILE)) {
             Ok(saved) => s.settings = saved,
-            Err(err) => {
-                s.keep_settings_file = true;
-                s.report(Message::OwnFilesFailed, &err);
-            }
+            Err(err) => s.leave_unread(SETTINGS_FILE, &err),
         }
         match open_files::load(&dir.join(OPEN_FILES_FILE), PATHS) {
             Ok(saved) => {
@@ -248,10 +250,11 @@ pub fn startup(path: Option<&Path>, config_dir: Option<&Path>, system_tag: Optio
                     s.restore(file);
                 }
             }
-            Err(err) => {
-                s.keep_list_file = true;
-                s.report(Message::OwnFilesFailed, &err);
-            }
+            Err(err) => s.leave_unread(OPEN_FILES_FILE, &err),
+        }
+        match file_modes::load(&dir.join(FILE_MODES_FILE), PATHS) {
+            Ok(saved) => s.file_modes = saved,
+            Err(err) => s.leave_unread(FILE_MODES_FILE, &err),
         }
     }
     use_language(&mut s);
@@ -259,6 +262,7 @@ pub fn startup(path: Option<&Path>, config_dir: Option<&Path>, system_tag: Optio
         let path = open_files::resolve(path);
         match load_file(&path) {
             Ok(loaded) => {
+                s.mode = s.file_modes.of(&path);
                 let index = s.join(path);
                 s.files[index].missing = false;
                 s.active = Some(index);
@@ -341,7 +345,7 @@ fn close_dialog(s: &mut State) {
 
 /// Chooses a document mode, unless it cannot be chosen yet.
 fn set_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
-    if mode.available() && mode != s.mode {
+    if mode::is_available(mode) && mode != s.mode {
         s.when_written(tx, move |s, tx| show_mode(s, tx, mode));
     }
 }
@@ -364,6 +368,7 @@ fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
         s.items_revision += 1;
     }
     s.mode = mode;
+    s.remember_mode();
     match mode {
         Mode::Read => {}
         Mode::Source => tx.focus(source::EDITOR_KEY, false),

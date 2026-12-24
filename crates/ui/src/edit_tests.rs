@@ -13,7 +13,7 @@ use nagira_i18n::Message;
 use std::fs;
 
 use rune::a11y::{Action, ActionData};
-use rune::{Ime, Key, KeyEvent, Mods, PopupEntry, Runtime};
+use rune::{Ime, Key, KeyEvent, Mods, Runtime};
 
 /// A Markdown file with `bytes` in a folder unique to `name`.
 pub(crate) fn scratch_file(name: &str, bytes: &[u8]) -> PathBuf {
@@ -128,35 +128,6 @@ fn the_mode_shortcuts_choose_a_mode() {
     press(&mut rt, primary_shift('1'));
     rt.frame(0.0);
     assert_eq!(rt.state.mode, Mode::Read);
-}
-
-#[test]
-fn the_mode_menu_checks_the_current_mode() {
-    let file = scratch_file("menu", b"# Title\n");
-    let mut rt = Runtime::new(opened(&file), view, (900.0, 700.0), env());
-    rt.frame(0.0);
-    click(&mut rt, "mode-button");
-    let menu = rt.popup_menu().expect("the mode button opens the menu");
-    let items: Vec<(&str, bool, bool)> = menu
-        .entries()
-        .iter()
-        .filter_map(|entry| match entry {
-            PopupEntry::Item(item) => Some((item.id(), item.checked, item.enabled)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        items,
-        [
-            ("mode-read", true, true),
-            ("mode-source", false, true),
-            ("mode-edit", false, true),
-        ]
-    );
-    rt.resolve_popup(Some("mode-source"))
-        .expect("Source Edit can be picked");
-    rt.frame(0.0);
-    assert_eq!(rt.state.mode, Mode::Source);
 }
 
 #[test]

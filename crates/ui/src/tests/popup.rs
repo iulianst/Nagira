@@ -55,7 +55,7 @@ fn the_arrows_and_enter_pick_a_mode() {
     let path = scratch_file("popup-keys", b"text");
     let mut rt = drawing_menus(Runtime::new(opened(&path), view, (900.0, 700.0), env()));
     settle(&mut rt);
-    click(&mut rt, "mode-button");
+    click(&mut rt, "edit-modes");
     assert!(menu_rect(&rt).is_some(), "the menu is open");
     assert!(has_text(&rt, &rt.state.localizer.text(Message::SourceMode)));
     press_key(&mut rt, Key::Home);
@@ -131,7 +131,7 @@ fn a_menu_has_the_colors_of_the_app_and_the_text_size_of_the_system() {
         let mut rt = drawing_menus(Runtime::new(state, view, (900.0, 700.0), env()));
         rt.set_system_text_scale(text_scale);
         settle(&mut rt);
-        click(&mut rt, "mode-button");
+        click(&mut rt, "edit-modes");
         let name = rt.state.localizer.text(Message::SourceMode);
         let elements = rt.elements();
         let item = elements

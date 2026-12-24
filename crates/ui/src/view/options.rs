@@ -1,9 +1,9 @@
 //! The settings dialog.
 
+use crate::icons;
 use crate::language;
 use crate::preferences::{accent_color, set_accent, set_language, set_theme};
 use crate::style::{BORDER_WIDTH, CHOICE_GAP, choice, icon_button, scrim};
-use crate::view::panel::ICON_CLOSE;
 use crate::{State, close_dialog};
 use nagira_core::settings::{Accent, ThemeMode};
 use nagira_i18n::{Localizer, Message};
@@ -41,7 +41,7 @@ pub(crate) fn settings_scrim(
                 .child(
                     icon_button(
                         "settings-close",
-                        &ICON_CLOSE,
+                        &icons::CLOSE,
                         localizer.text(Message::CloseSettings),
                         t,
                     )

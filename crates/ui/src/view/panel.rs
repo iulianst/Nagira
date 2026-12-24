@@ -3,20 +3,20 @@
 use crate::dialog::Next;
 use crate::files::{Listed, file_name, leave_listed, open_file_dialog};
 use crate::style::{PANEL_PAD_X, PANEL_PAD_Y, icon_button};
-use crate::{State, toggle_panel};
+use crate::{State, icons, toggle_panel};
 use nagira_i18n::Message;
 use rune::tok::{self};
 use rune::{
-    Cursor, El, Icon, Label, PointerPress, PopupItem, PopupMenu, ScrollSpec, Tx, col, el, labels,
-    row, text,
+    Cursor, El, Label, PointerPress, PopupItem, PopupMenu, ScrollSpec, Tx, col, el, labels, row,
+    text,
 };
 
 /// The thin left column holding the panel toggle, always present so the panel can be reopened.
 pub(crate) fn toggle_col(s: &State, t: &tok::Theme) -> El {
     let (glyph, message) = if s.panel_open {
-        (&ICON_CHEVRON_LEFT, Message::HideFilePanel)
+        (&icons::CHEVRON_LEFT, Message::HideFilePanel)
     } else {
-        (&ICON_CHEVRON_RIGHT, Message::ShowFilePanel)
+        (&icons::CHEVRON_RIGHT, Message::ShowFilePanel)
     };
     col()
         .key("toggle-col")
@@ -62,7 +62,7 @@ pub(crate) fn panel_toolbar(s: &State, t: &tok::Theme) -> El {
         .child(
             icon_button(
                 "open-button",
-                &ICON_OPEN,
+                &icons::OPEN,
                 s.localizer.text(Message::OpenFile),
                 t,
             )
@@ -165,31 +165,3 @@ pub(crate) const ITEM_PAD_Y: f32 = 4.0;
 
 /// Corner radius of a file row, in points: smaller than the panel's buttons.
 pub(crate) const ITEM_RADIUS: f32 = 3.0;
-
-/// Opens a file: a folder.
-pub(crate) static ICON_OPEN: Icon = Icon {
-    name: "nagira-open",
-    view: 16.0,
-    body: r#"<path d="M2.25 4.25C2.25 3.7 2.7 3.25 3.25 3.25H6.25L7.5 4.75H12.75C13.3 4.75 13.75 5.2 13.75 5.75V11.75C13.75 12.3 13.3 12.75 12.75 12.75H3.25C2.7 12.75 2.25 12.3 2.25 11.75Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" fill="none"/>"#,
-};
-
-/// Closes a file: an X.
-pub(crate) static ICON_CLOSE: Icon = Icon {
-    name: "nagira-close",
-    view: 16.0,
-    body: r#"<path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/>"#,
-};
-
-/// Collapses the panel: a left chevron.
-pub(crate) static ICON_CHEVRON_LEFT: Icon = Icon {
-    name: "nagira-chevron-left",
-    view: 16.0,
-    body: r#"<path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
-};
-
-/// Expands the panel: a right chevron.
-pub(crate) static ICON_CHEVRON_RIGHT: Icon = Icon {
-    name: "nagira-chevron-right",
-    view: 16.0,
-    body: r#"<path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
-};
