@@ -351,14 +351,32 @@ impl<'a> Comparison<'a> {
         before.strip_prefix(&marker.collect::<String>()) == Some(&after)
     }
 
-    /// The step that made the block wrong: its own, or the nearest one.
+    /// Whether the block, which was compared last, has text now that was below it.
+    fn has_more_below(&self, block: &Range<usize>) -> bool {
+        let last = self.draft.at.at_piece(block.end - 1);
+        let was_end = self.written.place(last.block_end());
+        let is = self
+            .next
+            .checked_sub(1)
+            .map(|last| &self.split.pieces[last]);
+        let more = is.and_then(|is| self.written.text.get(was_end..is.content.end as usize));
+        more.is_some_and(|more| !more.trim().is_empty())
+    }
+
+    /// The step that made the block wrong: its own, or the nearest one. That is the one below if text from there is in the
+    /// block now.
     fn culprit(&self, block: &Range<usize>, around: &[usize]) -> usize {
         let steps = &self.draft.steps;
         let own = around.iter().copied();
         own.max_by_key(|&step| steps[step].pieces.start)
             .unwrap_or_else(|| {
                 let after = steps.partition_point(|step| step.pieces.start <= block.start);
-                after.saturating_sub(1)
+                let is_below = after < steps.len() && !self.is_joined && self.has_more_below(block);
+                if is_below {
+                    after
+                } else {
+                    after.saturating_sub(1)
+                }
             })
     }
 }

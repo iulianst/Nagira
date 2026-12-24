@@ -204,6 +204,17 @@ fn a_block_that_would_be_open_stays_beside_others() {
 }
 
 #[test]
+fn text_that_would_go_in_the_code_above_stays() {
+    // The code is open up to the end of its item, and the text below has the indent of that.
+    let open = "- a\n  ```\n  b\n  ```>\n\n";
+    makes(
+        Paragraph,
+        &format!("# «t\n\n{open}-\n  \tc\n\n# d»\n"),
+        &format!("«t\n\n{open}-\n  \tc\n\nd»\n"),
+    );
+}
+
+#[test]
 fn an_empty_task_beside_a_change_stays() {
     // Its box has no space after it.
     makes(
