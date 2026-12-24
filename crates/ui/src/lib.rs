@@ -14,6 +14,11 @@
 mod changes;
 mod commands;
 mod composing;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the page does not show diagrams yet")
+)]
+mod diagrams;
 mod dialog;
 mod document;
 mod edits;

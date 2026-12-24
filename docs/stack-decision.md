@@ -29,7 +29,7 @@ same bytes, and an edit changes only the bytes it has to. Rules and tests are in
 | Markdown parsing | **`rune-markdown`** | CommonMark + GFM, no dependencies, `pulldown-cmark`-style events with exact byte offsets. Re-parse incrementally by block |
 | Large documents | Rune's `virtual-list` and `partial-damage` features | Lay out and redraw only visible blocks |
 | Code highlighting | `rune-highlights` (or `tree-sitter`) | Highlight visible blocks only, cache per block |
-| Diagrams | `rune-mermaid` | Render lazily, only when on screen |
+| Diagrams | **`rune-mermaid`** (MIT), pinned to the same commit as Rune | Render lazily, only when on screen. Nagira reads the SVG that it writes back into shapes and labels, since its own drawing cannot leave the thread it was made on. Nothing promises that this SVG stays the same, and a form that the reader does not know leaves the diagram as code. So the test `every_type_is_drawn` has to pass when Rune is upgraded |
 | Math | **RaTeX** `ratex-parser` and `ratex-layout` 0.1.16 (MIT), pinned exactly. Parses KaTeX-style LaTeX and lays it out; Nagira paints the display list with Rune. Behind the `math` cargo feature, with `mhchem` (`\ce`, `\pu`) behind its own feature because it adds about 2.4 MB. Chosen in [spike 3](spikes/2026-12-21-math-rendering.md) |
 | Spellcheck | `rune-spell` / Hunspell (Rune's `hunspell` feature) | |
 | Accessibility | `rune-a11y` | |

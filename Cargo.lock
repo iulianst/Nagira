@@ -1060,6 +1060,7 @@ dependencies = [
  "proptest",
  "rune",
  "rune-kit",
+ "rune-mermaid",
  "tracing",
 ]
 
@@ -1886,6 +1887,19 @@ dependencies = [
  "rune-staging",
  "rune-wgsl-gpu",
  "rune-win32",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
+name = "rune-mermaid"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=8a0a7bd74a68ae85f100450e9be3883fde8e5bce#8a0a7bd74a68ae85f100450e9be3883fde8e5bce"
+dependencies = [
+ "js-sys",
+ "procwatch",
+ "rune",
+ "rune-core",
  "wasm-bindgen",
  "web-sys",
 ]
