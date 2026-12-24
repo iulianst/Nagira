@@ -11,10 +11,12 @@ mod build;
 pub mod edit;
 mod indent;
 mod inline;
+mod math;
 mod pieces;
 mod table;
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 use nagira_core::ByteRange;
 use rune_markdown::{Event, Options, Parser};
@@ -147,24 +149,82 @@ pub enum Inline<'a> {
         /// The image's alt text, flattened.
         alt: Cow<'a, str>,
     },
+    /// A formula. Only [`parse_with_math`] finds them; [`parse`] leaves them as text.
+    Math {
+        /// Its LaTeX, without the signs around it.
+        tex: String,
+        /// The same with the signs around it. Its lines are those of the document.
+        source: String,
+        /// Whether it has a line of its own (`$$`).
+        is_display: bool,
+    },
+}
+
+/// What the block tree is built from: an event of the parser, or a formula.
+enum Part<'a> {
+    Event(Event<'a>),
+    Formula {
+        tex: String,
+        source: String,
+        is_display: bool,
+    },
 }
 
 /// Parses `text` into the block tree. GFM tables, strikethrough and task lists are on.
 #[must_use]
 pub fn parse(text: &str) -> Vec<Block<'_>> {
-    let mut stack: Vec<Frame<'_>> = Vec::new();
-    let mut root: Vec<Block<'_>> = Vec::new();
-    let body = match front_matter(text) {
-        Some((block, body)) => {
-            root.push(block);
-            body
-        }
-        None => 0,
-    };
+    let (root, body) = opening(text);
+    let events = Parser::new_ext(&text[body..], options()).into_offset_iter();
+    build(
+        root,
+        body,
+        events.map(|(event, range)| (Part::Event(event), range)),
+    )
+}
 
-    let parser = Parser::new_ext(&text[body..], options());
-    for (event, range) in parser.into_offset_iter() {
+/// Parses `text` with its formulas, for Read mode.
+#[must_use]
+pub fn parse_with_math(text: &str) -> Vec<Block<'_>> {
+    if !text.contains('$') {
+        return parse(text);
+    }
+    let (root, body) = opening(text);
+    build(root, body, math::parts(&text[body..]).into_iter())
+}
+
+/// The front matter as a block, if there is one, and where the Markdown after it starts.
+fn opening(text: &str) -> (Vec<Block<'_>>, usize) {
+    front_matter(text).map_or((Vec::new(), 0), |(block, body)| (vec![block], body))
+}
+
+/// Builds the block tree. It adds the blocks to `root`, and `body` to each range.
+fn build<'a>(
+    mut root: Vec<Block<'a>>,
+    body: usize,
+    parts: impl Iterator<Item = (Part<'a>, Range<usize>)>,
+) -> Vec<Block<'a>> {
+    let mut stack: Vec<Frame<'a>> = Vec::new();
+    for (part, range) in parts {
         let range = ByteRange::from_range(range.start + body..range.end + body).unwrap_or_default();
+        let event = match part {
+            Part::Event(event) => event,
+            Part::Formula {
+                tex,
+                source,
+                is_display,
+            } => {
+                push_inline(
+                    Inline::Math {
+                        tex,
+                        source,
+                        is_display,
+                    },
+                    range,
+                    &mut stack,
+                );
+                continue;
+            }
+        };
         match event {
             Event::Start(tag) => start(tag, range, &mut stack),
             Event::End(end_tag) => end(end_tag, range, &mut stack, &mut root),
@@ -177,7 +237,7 @@ pub fn parse(text: &str) -> Vec<Block<'_>> {
             // The viewer renders no HTML, so it is shown as source.
             Event::Html(html) => push_text(html, range, &mut stack),
             Event::InlineHtml(html) => push_inline(Inline::Text(html), range, &mut stack),
-            // Math is not parsed yet: the options leave it as text.
+            // Formulas are parts of their own: the options leave them as text.
             Event::InlineMath(_) | Event::DisplayMath(_) | Event::FootnoteReference(_) => {}
             Event::TaskListMarker(checked) => mark_task(Task { checked, range }, &mut stack),
         }
@@ -273,6 +333,7 @@ fn flatten_text<'a>(inlines: &[Inline<'a>]) -> Cow<'a, str> {
                 out.push_str(&flatten_text(inlines));
             }
             Inline::Image { alt, .. } => out.push_str(alt),
+            Inline::Math { source, .. } => out.push_str(&source.replace('\n', " ")),
         }
     }
     if out.is_empty() {

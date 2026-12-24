@@ -435,6 +435,7 @@ fn flatten_into(inlines: &[Inline<'_>], cell: &mut Cell) {
                     alt: alt.to_string(),
                 });
             }
+            Inline::Math { source, .. } => cell.text.push_str(&source.replace('\n', " ")),
         }
     }
 }
