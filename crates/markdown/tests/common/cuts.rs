@@ -103,13 +103,18 @@ fn is_together(piece: &Piece, other: &Piece) -> bool {
 fn is_odd(text: &str, before: &Split, range: ByteRange) -> bool {
     // A line of code that starts like a fence ends the code once the rest of it goes, as when it is typed.
     let odd = ["]: ", "<", "open", "===", "```>", "|", "~~~ "];
+    let rest = text[range.end as usize..].trim_start_matches([' ', '\t', '\r', '\n']);
     if odd.iter().any(|odd| text.contains(odd))
         || has_text_below_marker(text, before)
         || has_ended_item(text, before)
         || has_marker_in_text(text, before)
-        || text[range.end as usize..]
-            .trim_start_matches([' ', '\t', '\r', '\n'])
-            .starts_with('>')
+        || [">", "[x]", "[ ]"]
+            .iter()
+            .any(|mark| rest.starts_with(mark))
+        || before
+            .pieces
+            .iter()
+            .any(|piece| is_underlined_in_task(text, piece))
         || before.pieces.iter().any(has_wide_marker)
         || before.pieces.iter().any(has_indented_fence)
         || before
@@ -146,6 +151,15 @@ fn has_text_below_marker(text: &str, split: &Split) -> bool {
             .skip(1)
             .any(is_bare)
     })
+}
+
+/// Known issue 32: a heading with an underline in a task. Without text above it, the box is in the heading.
+fn is_underlined_in_task(text: &str, piece: &Piece) -> bool {
+    let is_task = |level: &Level| matches!(level, Level::Item(item) if item.task.is_some());
+    let block = &text[piece.range.start as usize..piece.range.end as usize];
+    matches!(piece.kind, PieceKind::Heading(_))
+        && piece.levels.iter().any(is_task)
+        && block.trim_end().ends_with(['-', '='])
 }
 
 /// Known issue 32: what is below a blank line in an item is out of it while that has no text, and comes back.

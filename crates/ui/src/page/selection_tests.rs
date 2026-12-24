@@ -111,7 +111,8 @@ impl Before {
             Some(PieceKind::Heading(_)) => above.ends_with('#'),
             _ => false,
         };
-        let becomes_marker = ends_bare(kind(rt), &text(rt)[..page(rt).caret() as usize]);
+        let (above, below) = text(rt).split_at(page(rt).caret() as usize);
+        let becomes_marker = ends_bare(kind(rt), above) || is_marker_alone(above, below);
         match act {
             // Beside hidden marks nothing that shows is selected, and the letter there goes.
             Act::Press(Key::Delete | Key::Backspace, _) => {
@@ -158,6 +159,15 @@ impl Before {
             }
         }
     }
+}
+
+/// Whether the line with the caret, which is between the texts, is only a marker. Text below can be in its item.
+fn is_marker_alone(above: &str, below: &str) -> bool {
+    let line = above.rsplit(['\r', '\n']).next().unwrap_or_default();
+    let line = line.trim_start_matches([' ', '\t', '>']);
+    let sign = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    let is_end = below.is_empty() || below.starts_with(['\r', '\n']);
+    is_end && ["-", "+", "*", ".", ")"].contains(&sign)
 }
 
 /// What the block with the caret is.

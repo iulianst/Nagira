@@ -342,7 +342,7 @@ Entry format:
   blank line below a bare marker ends the item. What comes after it in the item is then read as a block of its own,
   and with four spaces before it as code. Its bytes stay as they are, and typing in the empty item brings it back.
   Enter at the end of the first text of an item does the same to what is below a blank line in it: that goes with the
-  new item, which is empty.
+  new item, which is empty. In a task, the box is a part of the text below it then, which shows it as text.
 - **Reproduce:** open the lines `123.`, `     a`, an empty one and `     > b` in Edit mode and delete the `a`.
 - **Suggested fix:** take the line of the text out too, and keep it in `Above` as the blank line below is.
 
