@@ -1,6 +1,6 @@
-//! The app's settings: the theme mode, the accent colour and the language. They are stored as plain
-//! text, one `key = value` line per setting. A missing file or a damaged line leaves the defaults in
-//! place.
+//! The app's settings: the theme mode, the accent colour, the language and whether images come from the web. They
+//! are stored as plain text, one `key = value` line per setting. A missing file or a damaged line leaves the
+//! defaults in place.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -78,6 +78,10 @@ impl Accent {
     }
 }
 
+/// The values of a setting that is on or off.
+const ON: &str = "on";
+const OFF: &str = "off";
+
 /// The value that makes the app follow the system's language.
 const SYSTEM_LANGUAGE: &str = "system";
 
@@ -88,6 +92,8 @@ pub struct Settings {
     pub accent: Accent,
     /// The language tag the user picked, such as `fr-FR`. `None` follows the system's language.
     pub language: Option<String>,
+    /// Whether the images of a document that are on the web are loaded from there.
+    pub web_images: bool,
 }
 
 impl Settings {
@@ -95,10 +101,11 @@ impl Settings {
     #[must_use]
     pub fn to_text(&self) -> String {
         format!(
-            "theme = {}\naccent = {}\nlanguage = {}\n",
+            "theme = {}\naccent = {}\nlanguage = {}\nweb-images = {}\n",
             self.theme.name(),
             self.accent.name(),
-            self.language.as_deref().unwrap_or(SYSTEM_LANGUAGE)
+            self.language.as_deref().unwrap_or(SYSTEM_LANGUAGE),
+            if self.web_images { ON } else { OFF }
         )
     }
 
@@ -120,6 +127,8 @@ impl Settings {
                     SYSTEM_LANGUAGE => settings.language = None,
                     tag => settings.language = Some(tag.to_owned()),
                 },
+                // Anything else than `on` keeps the app off the web.
+                "web-images" => settings.web_images = value == ON,
                 _ => {}
             }
         }
@@ -168,6 +177,7 @@ mod tests {
             theme: ThemeMode::Dark,
             accent: Accent::Pink,
             language: Some("fr-FR".to_owned()),
+            web_images: true,
         };
         assert_eq!(Settings::from_text(&settings.to_text()), settings);
         let system = Settings::default();
@@ -187,6 +197,16 @@ mod tests {
     }
 
     #[test]
+    fn web_images_are_off_unless_they_are_on() {
+        assert!(!Settings::default().web_images);
+        assert!(Settings::from_text("web-images = on\n").web_images);
+        for value in ["off", "", "ON", "yes", "on off"] {
+            let text = format!("web-images = on\nweb-images = {value}\n");
+            assert!(!Settings::from_text(&text).web_images, "{value}");
+        }
+    }
+
+    #[test]
     fn damaged_lines_keep_the_defaults() {
         let text = "theme = neon\naccent = pink\nno equals sign\n# comment\n";
         assert_eq!(
@@ -194,7 +214,7 @@ mod tests {
             Settings {
                 theme: ThemeMode::Auto,
                 accent: Accent::Pink,
-                language: None,
+                ..Settings::default()
             }
         );
     }
@@ -218,6 +238,7 @@ mod tests {
             theme: ThemeMode::Light,
             accent: Accent::Graphite,
             language: Some("es-ES".to_owned()),
+            web_images: true,
         };
         save(&path, &settings).expect("saves");
         assert_eq!(load(&path).expect("loads"), settings);

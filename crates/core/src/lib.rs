@@ -16,6 +16,7 @@ use thiserror::Error;
 
 pub mod file_modes;
 pub mod history;
+pub mod images;
 pub mod newline;
 pub mod open_files;
 pub mod replacement;
