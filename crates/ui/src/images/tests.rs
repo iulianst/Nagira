@@ -327,3 +327,35 @@ fn images_out_of_view_go_first_and_keep_their_room() {
         "{shown:?}"
     );
 }
+
+/// Shows `svg` in a document. Returns its size in points, and how many of its pixels are painted.
+fn shown(name: &str, svg: &str) -> ([f32; 2], usize) {
+    let path = folder(name, "![a](text.svg)\n");
+    fs::write(path.with_file_name("text.svg"), svg).expect("an image");
+    let mut rt = run(opened(&path));
+    wait(&mut rt);
+    let Some(Shown::Picture(image, size)) = rt.state.image("text.svg") else {
+        panic!("no image");
+    };
+    let (_, _, rgba) = image.pixels().to_rgba().expect("pixels");
+    let painted = rgba.as_chunks::<4>().0.iter().filter(|pixel| pixel[3] > 0);
+    (size, painted.count())
+}
+
+#[test]
+fn an_svg_shows_its_text_at_its_own_size() {
+    if rune::text::installed_families().is_empty() {
+        return;
+    }
+    let svg = |width: u32, height: u32| {
+        format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\">\
+             <text x=\"5\" y=\"30\" font-size=\"20\">Hello</text></svg>"
+        )
+    };
+    let (size, painted) = shown("text", &svg(200, 40));
+    assert_eq!(size, [200.0, 40.0]);
+    assert!(painted > 100, "{painted}");
+    // This one is drawn with fewer pixels than two for a point.
+    assert_eq!(shown("tall-text", &svg(200, 5000)).0, [200.0, 5000.0]);
+}

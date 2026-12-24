@@ -34,6 +34,7 @@ same bytes, and an edit changes only the bytes it has to. Rules and tests are in
 | Spellcheck | `rune-spell` / Hunspell (Rune's `hunspell` feature) | |
 | Accessibility | `rune-a11y` | |
 | Menus on Linux | **`rune-kit`** with only its `menu` feature (MIT), pinned to the same commit as Rune | Rune has native pop-up menus on Windows and macOS, not on Linux. There the window draws them through `App::on_popup_menu`, with the kit's keys, focus, placement and screen reader roles. A dependency on Linux only, and of the tests: it adds 470 KiB (1.2 %) to the Linux release binary of 38.3 MiB and nothing on Windows, where it would add 715 KiB |
+| Text in SVG images | Rune's `svg-text` feature, with the fonts of the system | Rune leaves the text out otherwise. The files of a font come from a function that Rune does not document (`installed_family_files`), so check it when Rune is upgraded |
 | File dialog | Rune's `native-file-dialog` feature (`Tx::open_file`) | Desktop OS dialog; the answer arrives on a later frame. Mobile document pickers come later |
 | File watching | `notify` 9 | Watches the shown file's folder through the native backends on all five targets (inotify, ReadDirectoryChangesW, FSEvents, kqueue). Rune's `rune-fs-watch` was not used: it polls on macOS and mobile, which would cost CPU while idle. Reload when the file changes on disk; never silently overwrite external changes |
 | Line diff | `similar` 3 (Apache-2.0), in `nagira-core` | Tells which lines a replaced text kept, so they keep their line endings and new ones take the file's style |

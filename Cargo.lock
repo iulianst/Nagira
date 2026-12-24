@@ -2103,6 +2103,7 @@ source = "git+https://github.com/anomalyco/rune?rev=8a0a7bd74a68ae85f100450e9be3
 dependencies = [
  "rune-core",
  "rune-deflate",
+ "rune-font",
 ]
 
 [[package]]

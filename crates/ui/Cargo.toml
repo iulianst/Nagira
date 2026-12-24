@@ -11,7 +11,7 @@ nagira-markdown = { workspace = true }
 nagira-platform = { workspace = true }
 nagira-render = { workspace = true }
 notify = { workspace = true }
-rune = { workspace = true, features = ["native-file-dialog"] }
+rune = { workspace = true, features = ["native-file-dialog", "svg-text"] }
 tracing = { workspace = true }
 
 # Draws the pop-up menus on Linux, where Rune has no native ones. The tests draw them on every system.

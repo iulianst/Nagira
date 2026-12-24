@@ -9,6 +9,8 @@ use std::thread;
 use nagira_core::images::{ImageSource, read_image};
 use rune::{Image, ImageCache, ImageLimits, SurfaceFit, Waker, probe_raster};
 
+use super::svg;
+
 /// How many images from the web load at a time.
 const WEB_THREADS: usize = 4;
 
@@ -38,7 +40,7 @@ struct Shared {
     web: Queue,
     files: Queue,
     /// What has ended, with no image if it failed.
-    ended: Mutex<Vec<(Job, Option<Image>)>>,
+    ended: Mutex<Vec<(Job, Option<Loaded>)>>,
     /// Counts the stops. A job from before the last one is not wanted.
     stops: AtomicU64,
     cache: ImageCache,
@@ -55,6 +57,9 @@ struct Queue {
     jobs: Mutex<Vec<Job>>,
     has_job: Condvar,
 }
+
+/// An image and its size in points.
+pub(super) type Loaded = (Image, [f32; 2]);
 
 struct Job {
     source: ImageSource,
@@ -110,10 +115,10 @@ impl Loader {
     }
 
     /// Takes what has ended since the last time and is still wanted.
-    pub(super) fn arrived(&self) -> Vec<(ImageSource, Option<Image>)> {
+    pub(super) fn arrived(&self) -> Vec<(ImageSource, Option<Loaded>)> {
         let ended = std::mem::take(&mut *lock(&self.0.ended));
         let wanted = ended.into_iter().filter(|(job, _)| self.0.wants(job));
-        wanted.map(|(job, image)| (job.source, image)).collect()
+        wanted.map(|(job, loaded)| (job.source, loaded)).collect()
     }
 
     /// Whether the page has to be drawn again for an image that could not be drawn before.
@@ -124,9 +129,7 @@ impl Loader {
     /// An image decoded by the cache of this loader.
     #[cfg(test)]
     pub(super) fn decode_now(&self, bytes: Vec<u8>) -> Image {
-        let image = self.0.decode(bytes);
-        image.wait().expect("an image");
-        image
+        self.0.decode(bytes).expect("an image").0
     }
 
     fn start_threads(&self) {
@@ -169,16 +172,16 @@ impl Shared {
             let job = queue.next();
             // A panic in a decoder ends that image alone.
             let load = panic::catch_unwind(AssertUnwindSafe(|| self.load(&job)));
-            let image = load.unwrap_or_else(|_| Err("the decoder panicked".to_owned()));
-            let image = image
+            let loaded = load.unwrap_or_else(|_| Err("the decoder panicked".to_owned()));
+            let loaded = loaded
                 .inspect_err(|err| tracing::debug!("cannot show an image: {err}"))
                 .ok();
-            lock(&self.ended).push((job, image));
+            lock(&self.ended).push((job, loaded));
             (self.wake)();
         }
     }
 
-    fn load(&self, job: &Job) -> Result<Image, String> {
+    fn load(&self, job: &Job) -> Result<Loaded, String> {
         let bytes = match &job.source {
             ImageSource::File(path) => {
                 read_image(path, MAX_BYTES).map_err(|err| err.to_string())?
@@ -188,13 +191,12 @@ impl Shared {
                     .map_err(|err| err.to_string())?
             }
         };
-        let image = self.decode(bytes);
-        image.wait().map_err(ToString::to_string)?;
-        Ok(image)
+        self.decode(bytes)
     }
 
-    /// Starts to decode an image. A photo with more pixels than the page shows is reduced.
-    fn decode(&self, bytes: Vec<u8>) -> Image {
+    /// Decodes an image. A photo with more pixels than the page shows is reduced.
+    fn decode(&self, bytes: Vec<u8>) -> Result<Loaded, String> {
+        let bytes: Arc<[u8]> = bytes.into();
         let limits = ImageLimits::new()
             .with_max_encoded_bytes(MAX_BYTES)
             .with_stream_animations_over(MAX_FRAMES);
@@ -202,14 +204,23 @@ impl Shared {
             let [width, _] = probe.upright_size.unwrap_or(probe.encoded_size);
             width as f32 > WIDEST * PIXELS_PER_POINT
         });
-        if is_wide {
+        let image = if is_wide {
             let room = [WIDEST, TALLEST];
             let fit = SurfaceFit::Fit;
             self.cache
-                .load_resized_with_limits(bytes, room, PIXELS_PER_POINT, fit, limits)
+                .load_resized_with_limits(bytes.clone(), room, PIXELS_PER_POINT, fit, limits)
         } else {
-            self.cache.load_with_limits(bytes, limits)
-        }
+            self.cache.load_with_limits(bytes.clone(), limits)
+        };
+        image.wait().map_err(ToString::to_string)?;
+        let size = image.intrinsic_size().ok_or("the image has no size")?;
+        // An SVG is drawn again if it has text. Only the first time tells its size.
+        let Some((width, height, rgba)) = svg::draw_with_text(&bytes, limits) else {
+            return Ok((image, size));
+        };
+        let image = self.cache.rgba(width, height, rgba);
+        image.wait().map_err(ToString::to_string)?;
+        Ok((image, size))
     }
 }
 

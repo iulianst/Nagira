@@ -2,6 +2,7 @@
 //! load on a thread of the images' own, and the row is built again when it ends.
 
 mod load;
+mod svg;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -110,16 +111,12 @@ impl Images {
         let is_drawable = loader.take_drawable();
         let entries = self.entries.get_mut();
         let mut any = false;
-        for (source, image) in loader.arrived() {
+        for (source, loaded) in loader.arrived() {
             let Some(entry) = entries.get_mut(&source) else {
                 continue;
             };
-            let size = image.as_ref().and_then(Image::intrinsic_size);
-            entry.picture = match (image, size) {
-                (Some(image), Some(_)) => Picture::Ready(image),
-                _ => Picture::Failed,
-            };
-            entry.size = size;
+            entry.size = loaded.as_ref().map(|(_, size)| *size);
+            entry.picture = loaded.map_or(Picture::Failed, |(image, _)| Picture::Ready(image));
             any = true;
         }
         if any {

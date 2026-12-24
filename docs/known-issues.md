@@ -498,3 +498,16 @@ Entry format:
   same with the caret after the `b`, then Ctrl+Shift+Right.
 - **Suggested fix:** replay these steps through `make_and_check` in `crates/ui/src/page/selection_tests.rs`, and compare
   the selection of the field with that of the page after each.
+
+## 48. Some text in SVG images differs from what a browser draws
+
+- **Where:** Rune's `rune-svg` crate (`src/text`)
+- **Severity:** low: most badges and diagrams look right
+- **Found:** 2026-12-24
+- **Problem:** Rune draws each piece of text with one font, so letters which that font does not have, such as Chinese
+  ones or emoji in Arial, show as boxes. It leaves out the short CSS form `font: 12px Arial`, fonts that
+  are inside the SVG, `textLength`, and line breaks in `foreignObject`. An SVG that uses both `sans-serif` and
+  `monospace` gets one font for both.
+- **Reproduce:** show an SVG with `<text y="20" font-family="Arial">漢字</text>`.
+- **Suggested fix:** report it to Rune. For the missing letters, Nagira could also look for a font that has them and
+  hand it over as the first one.
