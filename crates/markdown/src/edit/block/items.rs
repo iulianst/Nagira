@@ -85,7 +85,7 @@ pub(in crate::edit) fn numbered(at: Spot<'_>, level: usize, number: u64) -> Opti
 /// Takes the box of a task that starts in the piece out.
 fn without_box(at: Spot<'_>) -> Option<Part> {
     at.starting_task()?;
-    let (start, content) = (at.first_line(), at.piece().content.start as usize);
+    let (start, content) = (at.block_start(), at.piece().content.start as usize);
     let boxed = start + at.text[start..content].rfind('[')?;
     Some(Part::new(boxed..content, ""))
 }
@@ -412,7 +412,7 @@ struct OwnMarker {
 impl OwnMarker {
     /// The marker of the item at `level`, which starts in the piece. `None` if it is not on the first line.
     fn of(at: Spot<'_>, level: usize) -> Option<Self> {
-        let start = at.first_line();
+        let start = at.block_start();
         let line = &at.text[start..line_end(at.text, start)];
         let levels = &at.piece().levels;
         let mut walk = Walk::new(line);

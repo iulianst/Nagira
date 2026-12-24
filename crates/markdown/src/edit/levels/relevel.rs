@@ -75,24 +75,10 @@ impl Spot<'_> {
         }
     }
 
-    /// Where the first line of the block starts: as [`Spot::block_start`], but blank lines above a quote without text
-    /// are not in it. In that, all lines look blank.
-    pub(in crate::edit) fn first_line(self) -> usize {
-        let start = self.block_start();
-        let end = self.piece().content.start as usize;
-        let line = line_end(self.text, start);
-        let is_quote = self.piece().levels.last() == Some(&Level::Quote);
-        if !is_quote || line > end || !self.text[start..line].trim().is_empty() {
-            return start;
-        }
-        let blank = self.text[start..end].trim_start().len();
-        line_start(self.text, end - blank)
-    }
-
     /// Where the line starts that items start on. In a long block that is cut into pieces, only the first of them has
     /// it.
     pub(in crate::edit) fn opening_line(self) -> Option<usize> {
-        matches!(self.piece().place, Place::Only | Place::First).then(|| self.first_line())
+        matches!(self.piece().place, Place::Only | Place::First).then(|| self.block_start())
     }
 
     /// `line` of the piece in the new level of `change`.
