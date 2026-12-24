@@ -185,13 +185,21 @@ impl<'a> Spot<'a> {
         (spot.block_start() <= caret && caret <= spot.block_end()).then_some(spot)
     }
 
-    /// What a line below the first text of the piece starts with. An item without text is as wide as its marker
-    /// and one space, but with text all spaces there count, up to four.
+    /// What a line below the first text of the piece starts with.
     fn prefix_of_first(self) -> String {
-        let piece = self.piece();
-        let content = piece.content.start as usize;
-        let line = &self.text[line_start(self.text, content)..content];
-        let is_marker = piece.kind == PieceKind::Empty && !is_blank(line);
+        let Piece { kind, content, .. } = self.piece();
+        if *kind == PieceKind::Empty {
+            self.prefix_below(content.start as usize)
+        } else {
+            self.piece().prefix(self.text)
+        }
+    }
+
+    /// What a line below the text starts with that gets written at byte `first`, where the piece has none. An item
+    /// without text is as wide as its marker and one space, but with text all spaces there count, up to four.
+    fn prefix_below(self, first: usize) -> String {
+        let line = &self.text[line_start(self.text, first)..first];
+        let is_marker = !is_blank(line);
         let columns = |end: usize| {
             let mut walk = Walk::new(line);
             walk.go_to(end);
@@ -203,7 +211,7 @@ impl<'a> Spot<'a> {
         } else {
             0
         };
-        piece.prefix(self.text) + &" ".repeat(more)
+        self.piece().prefix(self.text) + &" ".repeat(more)
     }
 
     fn piece(&self) -> &'a Piece {
@@ -233,7 +241,8 @@ fn insert_text(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option
     let piece = at.piece();
     let has_break = new.contains(['\r', '\n']);
     if let Some(above) = kept.above.as_ref().filter(|_| range.is_empty()) {
-        return insert_above(above, at.ending, &at.prefix_of_first(), new, kept);
+        let prefix = at.prefix_below(above.at as usize);
+        return insert_above(above, at.ending, &prefix, new, kept);
     }
     if !is_in_words(piece, range) {
         return Some(insert_plain(at, range, new, kept));

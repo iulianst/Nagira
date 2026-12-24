@@ -164,6 +164,11 @@ fn pasted_text_replaces_what_is_selected() {
     for (before, after) in [
         ("o[ne\r\n\r\ntw|o\r\n", "oa\r\n\r\nb|o\r\n"),
         ("[one\r\n\r\ntwo|\r\n", "a\r\n\r\nb|\r\n"),
+        // The text below in the item is not where its marker is.
+        (
+            "-   [o\r\n\r\n    t|\r\n\r\n    c\r\n",
+            "-   a\r\n\r\n    b|\r\n\r\n    c\r\n",
+        ),
     ] {
         let (mut rt, board) = open_selected(before);
         board.set_text("a\n\nb");
