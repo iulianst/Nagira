@@ -423,8 +423,9 @@ impl Cut<'_> {
                 None => out.push_str(&prefix),
             }
             is_after_marker = start >= from;
-            // A box is only before text.
-            if start >= from && has_words(last.piece()) {
+            // A box is only before text, and not before another marker.
+            let is_innermost = index + 1 == levels.len();
+            if start >= from && is_innermost && has_words(last.piece()) {
                 out.push_str(match item.task {
                     Some(true) => "[x] ",
                     Some(false) => "[ ] ",

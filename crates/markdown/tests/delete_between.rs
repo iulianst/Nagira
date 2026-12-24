@@ -55,6 +55,16 @@ fn a_list_below_the_text_of_an_item_that_goes_stays_one() {
 }
 
 #[test]
+fn a_box_goes_when_a_list_or_quote_takes_the_place_of_its_text() {
+    check(&[
+        ("- [x] «\n  1. »b\n", "- 1. |b\n"),
+        ("- [x] «a\n\n  > »b\n", "- > |b\n"),
+        ("- [x] «\n  - [ ] »b\n", "- - [ ] |b\n"),
+        ("- [x] «a\n\n  »b\n", "- [x] |b\n"),
+    ]);
+}
+
+#[test]
 fn a_line_break_above_the_selection_stays_another_one() {
     // Together, the lone CR and the LF of a new blank line would be one line break.
     assert_eq!(deleted("a\nb\r«***\n\nc»"), "a\nb\r\r\n|");
