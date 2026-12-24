@@ -50,11 +50,14 @@ chosen on the desktop. The last stage, finishing, is open.
 
 ## M4: Rich blocks
 
-Tables as source-editing widgets, images, code highlighting, Mermaid diagrams, math. All lazy, off the UI
+Tables, images, code highlighting, Mermaid diagrams, math. All lazy, off the UI
 thread, with bounded caches.
 
 Images are shown on the desktop since 2026-12-24 ([spec](../specs/2026-12-24-images.md)). In Edit mode, those in a line
 with other text still show their alt text.
+
+Tables are edited on the page in Edit mode, cell by cell, since 2026-12-24 ([spec](../specs/2026-12-24-tables.md)). The
+alignment of a column is not changed there yet.
 
 ## M5: Editor features
 

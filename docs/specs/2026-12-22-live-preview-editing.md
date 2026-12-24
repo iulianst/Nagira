@@ -27,14 +27,14 @@ button.
 
 ## Non-goals (M3)
 
-- Editing tables, images, math and diagrams (M4). Here they show as in Read mode, but an image in a line with other text
-  shows its alt text. The caret goes past them, and they can be selected, copied and deleted whole. Their content is
-  changed in Source Edit.
+- Editing images, math and diagrams (M4). Here they show as in Read mode, but an image in a line with other text shows
+  its alt text. The caret goes past them, and they can be selected, copied and deleted whole. Their content is changed
+  in Source Edit. Tables came later, with [a spec of their own](2026-12-24-tables.md).
 - Editing on Android and iOS. Phones stay read-only until M5 brings touch selection.
 - A faster Source Edit. It keeps its single field, so it still takes about 3 s to show 20k lines
   ([known issue 1](../known-issues.md)). The fields built here can replace it after M3.
 - Find and replace, spellcheck, accessibility work beyond labels (M5).
-- Inserting tables, images, math and diagrams from the toolbar or menu (M4).
+- Inserting images, math and diagrams from the toolbar or menu (M4).
 - An undo history that outlives the session: kept versions belong to
   [version history](2026-12-22-nagira-version-history-and-device-sync.md).
 
@@ -77,7 +77,7 @@ A block is cut into pieces, so that its fields stay small:
   any depth, and two paragraphs in one item or quote are two pieces.
 - Code, raw HTML and source are cut at line breaks too, after 64 lines or 16 KiB, whichever comes first. The fence
   lines do not count.
-- A table is not cut. In M3 it shows as in Read mode and has no field, so there is nothing to keep small.
+- A table is not cut. Each of its cells is a field of its own ([tables](2026-12-24-tables.md)).
 - A paragraph is not cut, because it flows as one. One over 16 KiB shows as source and is cut at line
   breaks. A single line is never cut, so a very long line is the one case where a field can be large.
 - A piece cannot be formatted from its own text: an indented item read alone is a code block. So each piece
@@ -128,9 +128,9 @@ a field. This works ([the trial](../spikes/2026-12-22-live-preview-trial.md)), w
   the next. Text typed there can begin a list, a heading or a quote, and the block then changes as it does for
   any other edit.
 - Text goes to the place in the document where the caret is, also when that place is not shown: after a rule, an image,
-  a table, a closing fence or an underline just typed. So `***` can go on as `***bold***`, `![x](u)` as text, and a
-  line of a table can be finished. The caret is then in an empty row below the block, and Enter begins a paragraph
-  there.
+  the last line of a table, a closing fence or an underline just typed. So `***` can go on as `***bold***`, `![x](u)`
+  as text, and the dashes of a new table can be finished. The caret is then in an empty row below the
+  block, and Enter begins a paragraph there.
 
 ### Hidden syntax
 
@@ -186,7 +186,7 @@ Markdown reads `**x.**b` as plain text with four stars, so showing it as bold wo
 
 ### Editing
 
-- Only the block with the caret is writable. The others are read-only, and draw the same. They are not
+- Only the block or cell with the caret is writable. The others are read-only, and draw the same. They are not
   `selectable`: Rune would draw them as plain text, without tables and images.
 - **Enter** by place:
   - In a paragraph or heading it writes two line breaks. What follows the caret becomes a paragraph.
@@ -259,7 +259,8 @@ deletion is a step alone.
   block, Nagira holds it and paints it in each block it covers.
 - It grows by dragging, Shift with a click or with the movement keys, and Select All. Two clicks select a word and three
   a block. Page Up and Page Down move the caret too.
-- Tables, images, rules and empty items in it are marked whole. It opens no empty row, so nothing on the page moves.
+- Tables, images, rules and empty items in it are marked whole. Inside one cell, a selection is the
+  field's own. It opens no empty row, so nothing on the page moves.
 - Left goes to its start and Right to its end. Esc ends it and leaves the caret.
 - Copy and cut take the source of the range, as Markdown that reads the same when pasted. A block selected whole comes
   with its marker, marks are closed at a cut, the quotes and indent around the first block are taken off every line, and

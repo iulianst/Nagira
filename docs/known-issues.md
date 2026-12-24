@@ -511,3 +511,15 @@ Entry format:
 - **Reproduce:** show an SVG with `<text y="20" font-family="Arial">漢字</text>`.
 - **Suggested fix:** report it to Rune. For the missing letters, Nagira could also look for a font that has them and
   hand it over as the first one.
+
+## 49. In Edit mode, a table of many hundred rows is slow to type in
+
+- **Where:** `Drawn::table` in `crates/ui/src/page/draw.rs`, and Rune's layout of a grid
+- **Severity:** medium, only for very large tables
+- **Found:** 2026-12-24
+- **Problem:** each key lays out all of the table again, because its columns are as wide as their widest cell. A key
+  takes about 2 ms in a table of 20 rows and 5 columns, 15 ms in one of 200 rows and 195 ms in one of 1,000 rows. Nine
+  tenths of that are in Rune. Leaving out the cells that did not change (`rune::memo`) saves only a quarter.
+- **Reproduce:** type in a table of 1,000 rows in Edit mode. Source Edit is not affected.
+- **Suggested fix:** keep the widths of the columns while the caret is in the table, and make each of its rows a row of
+  the page, so that only those in view are laid out.
