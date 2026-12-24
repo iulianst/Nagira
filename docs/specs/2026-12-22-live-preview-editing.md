@@ -310,7 +310,9 @@ Cmd replaces Ctrl on macOS. Edit mode has no shortcut there: Cmd+Shift+3 takes a
     text removes its indent. Inside a quote, a line of the text without its `>` gets it, or the code would end
     there.
   - A blank line is added where a block would otherwise run into its neighbour.
-  - A block stays as it is where the change would alter another block or a link, or hide some of its text.
+  - A block stays as it is where the change would alter another block or a link, or hide some of its text. This is
+    only found when the command is made, so its button can be enabled then
+    ([known issue 44](../known-issues.md)).
 - The numbering commands are in the context menu and the drop-down of block commands, for a numbered list. Nothing
   else renumbers a list: one cut in two by a paragraph keeps its numbers. Both change only the numbers of the
   items at the level of the caret, from the first item of the list to its last, counting up by one, and the indent of
@@ -420,7 +422,7 @@ done, so nobody meets it without undo, input methods, a selection across blocks 
 4. **Selection across blocks** and everything that acts on it, input methods included. Menus on Linux. The check
    by hand with a real input method on Windows. [Built](../plans/2026-12-23-selection.md); the check by hand is open.
 5. **Commands:** formatting from the toolbar, the context menu and the shortcuts, the two numbering commands, and the
-   link form. Then Edit mode can be chosen.
+   link form. [Built](../plans/2026-12-23-commands.md). Edit mode can be chosen once the check of stage 4 has passed.
 6. **Finishing:** the budgets at 20k lines, the gaps found on the way.
 
 ## Acceptance
