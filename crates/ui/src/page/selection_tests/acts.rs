@@ -7,6 +7,7 @@ use super::super::keys::tests::shift;
 use super::super::selected::Selected;
 use super::super::tests::{page, text};
 use super::cuts::places;
+use crate::commands::Command;
 use crate::document::undo::Way;
 use crate::mode::Mode;
 use crate::tests::helpers::{drag, primary};
@@ -33,6 +34,8 @@ pub(super) enum Act {
     Compose(bool),
     ChangeMode,
     Go(Way),
+    /// A command, with the form filled in if it has one.
+    Run(Command),
 }
 
 /// What the input method writes.
@@ -163,6 +166,7 @@ impl Act {
                 }
             }
             Self::Go(way) => go(rt, *way),
+            Self::Run(command) => run(rt, *command),
         }
         finish(rt);
     }
@@ -179,7 +183,12 @@ impl Act {
 
     /// Whether the selection stays.
     pub(super) fn keeps(&self) -> bool {
-        self.is_tab() || matches!(self, Self::ChangeMode)
+        self.is_tab() || self.is_format() || matches!(self, Self::ChangeMode)
+    }
+
+    /// Whether it only changes how text looks.
+    pub(super) fn is_format(&self) -> bool {
+        matches!(self, Self::Run(Command::Text(_)))
     }
 
     pub(super) fn is_tab(&self) -> bool {
@@ -200,4 +209,25 @@ pub(super) fn go(rt: &mut Runtime<State>, way: Way) {
     let shortcut = if way == Way::Undo { 'z' } else { 'y' };
     rt.key(primary(shortcut));
     finish(rt);
+}
+
+/// Commands alone, for more of them than [`act`] has.
+pub(super) fn command() -> impl Strategy<Value = Act> {
+    prop::sample::select(Command::all().collect::<Vec<_>>()).prop_map(Act::Run)
+}
+
+/// Runs `command`, and fills in what its form has the caret in.
+fn run(rt: &mut Runtime<State>, command: Command) {
+    rt.update(move |s: &mut State, tx| command.run(s, tx));
+    finish(rt);
+    for key in [Key::Text("w".to_owned()), Key::Enter, Key::Escape] {
+        if rt.state.dialog.is_none() {
+            return;
+        }
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        finish(rt);
+    }
 }

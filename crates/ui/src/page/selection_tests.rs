@@ -24,7 +24,7 @@ mod cuts;
 #[path = "../../../markdown/tests/common/shown.rs"]
 mod reading;
 
-use acts::{Act, Reach, act, go, reach};
+use acts::{Act, Reach, act, command, go, reach};
 use cuts::{NONE, plain, wrong_around};
 
 /// The document with what is selected, and what the caret is in.
@@ -81,6 +81,10 @@ impl Before {
         let after = text(rt);
         let letters = |text: &str, range| reading::letters(text, &split(text), range);
         let selected = letters(&self.text, self.range);
+        let all = |text: &str| letters(text, ByteRange::new(0, text.len() as u32));
+        if act.is_format() {
+            prop_assert_eq!(all(&self.text), all(after));
+        }
         if act.keeps() {
             // Known issue 37: Tab in one block of code is for the line with the caret.
             let is_line =
@@ -90,7 +94,8 @@ impl Before {
             }
             return Ok(());
         }
-        if self.is_known(rt, act, selected.is_empty()) {
+        // The tests of the commands themselves check what they may change.
+        if matches!(act, Act::Run(_)) || self.is_known(rt, act, selected.is_empty()) {
             return Ok(());
         }
         let before = split(&self.text);
@@ -270,6 +275,24 @@ proptest! {
     fn what_is_done_with_a_selection_changes_nothing_else(
         source in source(),
         acts in prop::collection::vec((reach(), act(), any::<bool>()), 12),
+    ) {
+        let mut rt = open_at(&source, 0);
+        run(&mut rt, acts)?;
+        undo_all(&mut rt);
+        prop_assert_eq!(text(&rt), source);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(12))]
+
+    #[test]
+    fn commands_and_edits_go_with_each_other(
+        source in source(),
+        acts in prop::collection::vec(
+            (reach(), prop_oneof![3 => command(), 1 => act()], any::<bool>()),
+            12,
+        ),
     ) {
         let mut rt = open_at(&source, 0);
         run(&mut rt, acts)?;

@@ -60,7 +60,7 @@ impl Command {
     ];
     const NUMBERING: [Self; 2] = [Self::Restart, Self::Continue];
 
-    fn all() -> impl Iterator<Item = Self> {
+    pub(crate) fn all() -> impl Iterator<Item = Self> {
         let blocks = Self::TYPES.into_iter().chain(Self::AROUND);
         let rare = Self::NUMBERING.into_iter().chain([Self::Language]);
         Self::TEXT.into_iter().chain(blocks).chain(rare)
