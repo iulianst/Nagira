@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 47
+Next number: 48
 
 Entry format:
 
@@ -498,3 +498,14 @@ Entry format:
   same with the caret after the `b`, then Ctrl+Shift+Right.
 - **Suggested fix:** replay these steps through `make_and_check` in `crates/ui/src/page/selection_tests.rs`, and compare
   the selection of the field with that of the page after each.
+
+## 47. The gear icon is Lucide's, without its license notice
+
+- **Where:** `ICON_SETTINGS` in `crates/ui/src/view.rs`
+- **Severity:** low, but to be settled before a release
+- **Found:** 2026-12-24
+- **Problem:** the path of the gear is that of the icon "settings" of Lucide, which has the ISC license. That asks for
+  its copyright notice in copies, and neither the source nor the README names it. The other icons are simple shapes made
+  for the app.
+- **Reproduce:** compare the path with `settings.svg` of Lucide.
+- **Suggested fix:** draw a gear of our own in the 16-unit style of the other icons, or add the notice.
