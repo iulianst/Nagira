@@ -175,6 +175,10 @@ impl Command {
     /// Does it, once the text being composed is written. The keyboard is with the text after it, or with the form.
     pub(crate) fn run(self, s: &mut State, tx: &mut Tx) {
         s.when_written(tx, move |s, tx| {
+            // A question that came up meanwhile has to be answered first.
+            if s.dialog.is_some() {
+                return;
+            }
             let form = match self {
                 Self::Link => form_of(s, Form::for_link),
                 Self::Language => form_of(s, Form::for_language),

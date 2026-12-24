@@ -237,21 +237,31 @@ pub fn answer(s: &mut State, tx: &mut Tx, answer: Answer) {
 /// Returns the leave that was waiting in them.
 pub(crate) fn drop_prompts(s: &mut State) -> Option<Next> {
     let next = waiting_leave(s.dialog.clone());
-    s.dialog = s.dialog.take().and_then(without_prompts);
+    let is_about = |dialog: &Dialog| matches!(dialog, Dialog::Prompt(_) | Dialog::Form(_));
+    s.dialog = s.dialog.take().and_then(|shown| without(shown, is_about));
     next
 }
 
-fn without_prompts(dialog: Dialog) -> Option<Dialog> {
-    match dialog {
-        // What a form is about can be gone.
-        Dialog::Prompt(_) | Dialog::Form(_) => None,
-        Dialog::Error(mut failure) => {
-            let then = failure.then.take().and_then(|then| without_prompts(*then));
-            failure.then = then.map(Box::new);
-            Some(Dialog::Error(failure))
-        }
-        Dialog::Settings => Some(Dialog::Settings),
+/// Closes a form once the text of the document is another one: what it is about can be gone. Returns whether there
+/// was one.
+pub(crate) fn drop_form(s: &mut State) -> bool {
+    let is_shown = matches!(s.dialog, Some(Dialog::Form(_)));
+    let is_form = |dialog: &Dialog| matches!(dialog, Dialog::Form(_));
+    s.dialog = s.dialog.take().and_then(|shown| without(shown, is_form));
+    is_shown
+}
+
+/// `dialog` and those that wait behind it, without the ones that go.
+fn without(dialog: Dialog, goes: impl Fn(&Dialog) -> bool + Copy) -> Option<Dialog> {
+    if goes(&dialog) {
+        return None;
     }
+    let Dialog::Error(mut failure) = dialog else {
+        return Some(dialog);
+    };
+    let then = failure.then.take().and_then(|then| without(*then, goes));
+    failure.then = then.map(Box::new);
+    Some(Dialog::Error(failure))
 }
 
 /// Puts `dialog` below every failure stacked in `slot`, or in `slot` itself when there is none.

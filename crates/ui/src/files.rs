@@ -117,6 +117,11 @@ impl State {
             doc.keep_caret(&earlier);
             self.open_page();
         }
+        if edits::drop_form(self)
+            && let Some(page) = &mut self.page
+        {
+            page.take_focus();
+        }
     }
 
     /// Makes `files[index]` the shown document if it can be read, and reports whether it was, for

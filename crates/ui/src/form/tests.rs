@@ -1,7 +1,10 @@
 use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::*;
+use crate::dialog::{Next, Prompt};
 use crate::edit_tests::{enter, hit, typed};
+use crate::edits::apply_disk;
+use crate::files::Loaded;
 use crate::page::tests::{assert_focused, open, open_at, shown, text};
 use crate::tests::helpers::{click, has_text, primary, settle};
 
@@ -188,4 +191,37 @@ fn the_language_of_code_has_a_form() {
     key(&mut rt, Key::Enter, false);
     assert_eq!(shown(&rt), "```c\na|b\n```\n");
     assert_focused(&rt, "after the form");
+}
+
+#[test]
+fn a_reload_closes_the_form() {
+    let loaded = |text: &str| Loaded {
+        text: text.to_owned(),
+        has_bom: false,
+        items: Vec::new(),
+    };
+    for (before, command, after) in [
+        ("one tw|o three\n", Command::Link, "one changed three\n"),
+        ("```rust\na|\n```\n", Command::Language, "```js\nb\n```\n"),
+    ] {
+        let mut rt = open_form(before, command);
+        write(&mut rt, "a.b");
+        rt.update(move |s: &mut State, _| {
+            apply_disk(s, loaded(after));
+        });
+        settle(&mut rt);
+        assert_eq!(rt.state.dialog, None);
+        assert_focused(&rt, "after the reload");
+        assert_eq!(text(&rt), after);
+    }
+}
+
+#[test]
+fn a_form_does_not_take_the_place_of_a_prompt() {
+    let mut rt = open("on|e\n");
+    let prompt = Dialog::Prompt(Prompt::Unsaved(Next::Quit));
+    rt.state.dialog = Some(prompt.clone());
+    rt.update(|s: &mut State, tx| Command::Link.run(s, tx));
+    settle(&mut rt);
+    assert_eq!(rt.state.dialog, Some(prompt));
 }
