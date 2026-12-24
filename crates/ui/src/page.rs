@@ -16,6 +16,7 @@ mod row;
 mod selected;
 mod vertical;
 
+use crate::document::undo::Stop;
 use commands::Known;
 use draw::{Target, field_key};
 use left::Left;
@@ -588,4 +589,3 @@ mod undo_tests;
 
 #[cfg(test)]
 mod extend_tests;
-use crate::document::undo::Stop;
