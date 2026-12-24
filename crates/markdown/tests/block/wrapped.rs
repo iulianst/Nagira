@@ -1,11 +1,12 @@
 //! Quotes and code blocks around blocks.
 
 use nagira_core::ByteRange;
+use nagira_core::newline::LineEnding;
 use nagira_markdown::edit::BlockType::{BulletList, Code, Paragraph, Quote};
-use nagira_markdown::edit::{block_state, block_type};
+use nagira_markdown::edit::{block_state, block_type, set_block};
 use nagira_markdown::split;
 
-use crate::command::{does_nothing, makes};
+use crate::command::{does_nothing, makes, marked, selected};
 
 #[test]
 fn a_quote_goes_around_all_of_the_blocks() {
@@ -193,4 +194,23 @@ fn the_state_says_what_is_around_all() {
     assert_eq!(state(2, 17, Code), (false, true));
     assert_eq!(state(16, 16, Paragraph), (false, true));
     assert_eq!(block_type(text, &split(text), 16), Some(Code));
+}
+
+#[test]
+fn a_selection_stays_in_a_text_with_mixed_line_endings() {
+    for (before, after) in [
+        ("> a\r> \n> «b»\n", "a\r\r\n«b»\n"),
+        ("> «a\r> \n> b\r> \n> c»\n", "«a\r\r\nb\r\r\nc»\n"),
+        ("> a\r> «\n> b»\n", "a\r«\r\nb»\n"),
+        ("> «a\r> \n>» \n", "«a\r\r\n»\n"),
+        ("> a\r> \n> «b\r> \n»", "a\r\r\n«b\r\n\n»"),
+        ("> a\r> \n«> b»\n", "a\r\r\n«b»\n"),
+    ] {
+        let (text, range) = selected(before);
+        let made = set_block(&text, LineEnding::Lf, &split(&text), range, Quote).map(|shifted| {
+            let made = shifted.edited.made.apply(&text).expect("the range fits");
+            marked(&made, shifted.range)
+        });
+        assert_eq!(made.as_deref(), Some(after), "{before:?}");
+    }
 }

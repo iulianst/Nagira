@@ -318,7 +318,8 @@ fn difference(old: &str, start: usize, new: &str, outer: usize) -> Option<Part> 
 pub(super) struct Written {
     pub text: String,
     pub made: Replacement,
-    /// The ranges that changed: before, after, and as [`Part::is_after`].
+    /// The ranges that changed: before, after, and as [`Part::is_after`]. Also where a break was put in so that two
+    /// that met stay two.
     places: Vec<(Range<usize>, Range<usize>, bool)>,
 }
 
@@ -336,18 +337,30 @@ impl Written {
                 continue;
             }
             let own = part.range.start.max(end)..part.range.end.max(end);
-            push_break_safe(&mut out, &text[..start], &text[end..own.start]);
+            let same = &text[end..own.start];
+            let from = start + out.len();
+            push_break_safe(&mut out, &text[..start], same);
+            let more = start + out.len() - same.len();
+            if more > from {
+                places.push((end..end, from..more, true));
+            }
             let from = start + out.len();
             push_break_safe(&mut out, &text[..start], &part.new);
             last = own.start;
             end = own.end;
             places.push((own, from..start + out.len(), part.is_after));
         }
+        let new_end = start + out.len();
         let made = Replacement {
             range: ByteRange::new(start as u32, end as u32),
             text: out,
         }
         .apart(text);
+        let more = start + made.text.len();
+        if more > new_end {
+            let is_after = places.last().is_some_and(|(_, _, is_after)| *is_after);
+            places.push((end..end, new_end..more, is_after));
+        }
         let text = made.apply(text)?;
         Some(Self { text, made, places })
     }
