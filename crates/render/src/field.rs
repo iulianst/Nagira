@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use nagira_core::ByteRange;
-use nagira_markdown::{Definitions, InlineKind, Piece, PieceKind, inlines};
+use nagira_markdown::{CellText, Definitions, InlineKind, Piece, PieceKind, inlines};
 
 use crate::{Span, Style};
 
@@ -50,26 +50,25 @@ pub enum UnitKind {
 #[must_use]
 pub fn field(text: &str, piece: &Piece, definitions: &Definitions) -> Field {
     let start = piece.content.start as usize;
-    let content = &text[start..piece.content.end as usize];
-    let mut builder = Builder {
-        text: content.to_owned(),
-        shown: vec![false; content.len()],
-        units: Vec::new(),
-        spans: Vec::new(),
-    };
+    let mut builder = Builder::new(&text[start..piece.content.end as usize]);
     match piece.kind {
-        PieceKind::Paragraph | PieceKind::Heading(_) => {
+        PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Cell => {
             builder.words(start, &inlines(text, piece, definitions));
         }
         PieceKind::Code(_) | PieceKind::Html | PieceKind::Source => builder.lines(text, piece),
         PieceKind::Table | PieceKind::Rule | PieceKind::Empty => {}
     }
-    Field {
-        hidden: hidden(&builder.shown),
-        text: builder.text,
-        units: builder.units,
-        spans: builder.spans,
-    }
+    builder.finish()
+}
+
+/// The field for the cell with `content` in `text`. A `|` in it, which is written `\|`, shows without the backslash.
+#[must_use]
+pub fn cell_field(text: &str, content: ByteRange, definitions: &Definitions) -> Field {
+    let cell = CellText::new(text, content);
+    let mut builder = Builder::new(&cell.text);
+    builder.words(0, &inlines(&cell.text, &cell.piece(), definitions));
+    builder.widen(&cell.text);
+    builder.finish()
 }
 
 struct Builder {
@@ -81,6 +80,49 @@ struct Builder {
 }
 
 impl Builder {
+    /// Shows nothing of `content` yet.
+    fn new(content: &str) -> Self {
+        Self {
+            text: content.to_owned(),
+            shown: vec![false; content.len()],
+            units: Vec::new(),
+            spans: Vec::new(),
+        }
+    }
+
+    fn finish(self) -> Field {
+        Field {
+            hidden: hidden(&self.shown),
+            text: self.text,
+            units: self.units,
+            spans: self.spans,
+        }
+    }
+
+    /// Makes place for the backslash of each `|` in `source`, the text of a cell. It is hidden after the `|`.
+    fn widen(&mut self, source: &str) {
+        let pipes: Vec<_> = source.match_indices('|').map(|(at, _)| at).collect();
+        for at in pipes.iter().rev() {
+            self.text.insert(at + 1, ' ');
+            self.shown.insert(at + 1, false);
+            let is_in =
+                |unit: &Unit| unit.range.start as usize <= *at && *at < unit.range.end as usize;
+            if self.shown[*at] && !self.units.iter().any(is_in) {
+                let next = self
+                    .units
+                    .partition_point(|unit| (unit.range.start as usize) < *at);
+                let range = byte_range(&(*at..at + 1));
+                let kind = UnitKind::Character;
+                self.units.insert(next, Unit { range, kind });
+            }
+        }
+        let moved = |at: u32| at + pipes.partition_point(|pipe| (*pipe as u32) < at) as u32;
+        let units = self.units.iter_mut().map(|unit| &mut unit.range);
+        for range in units.chain(self.spans.iter_mut().map(|span| &mut span.range)) {
+            *range = ByteRange::new(moved(range.start), moved(range.end));
+        }
+    }
+
     /// Shows a paragraph or heading, whose content is at `start` of the document.
     fn words(&mut self, start: usize, inlines: &[nagira_markdown::InlineRange]) {
         let place = |range: ByteRange| range.start as usize - start..range.end as usize - start;

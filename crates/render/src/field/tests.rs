@@ -166,3 +166,54 @@ fn a_piece_without_text_shows_nothing() {
         assert_eq!(shows(text), "", "{text:?}");
     }
 }
+
+#[test]
+fn a_cell_shows_its_text() {
+    let table = |cell: &str| format!("| {cell} | b |\n|---|---|\n");
+    for (cell, expected) in [
+        ("a **b**", "a b"),
+        ("a\\|b", "a|b"),
+        ("`a\\|b` c", "a|b c"),
+        ("**a\\|** \\|", "a| |"),
+        ("a\\\\|b", "a|b"),
+        ("[a](b\\|c) d", "a d"),
+        ("![a\\|b](c)\\|", "|"),
+        ("&amp;\\|\\*", "&|*"),
+        ("# a", "# a"),
+        ("- a", "- a"),
+    ] {
+        let text = table(cell);
+        let split = split(&text);
+        let grid = nagira_markdown::Grid::of(&text, &split.pieces[0]).expect("a table");
+        let content = grid.cell(0, 0).expect("a cell").content;
+        let field = cell_field(&text, content, &split.definitions);
+        assert_eq!(field.text.len(), cell.len(), "{cell:?}");
+        assert_eq!(shown(&field), expected, "{cell:?}");
+        let table = crate::table_of(&text, &split.pieces[0], &split.definitions);
+        let read = table.expect("a table").head.remove(0);
+        if read.images.is_empty() {
+            assert_eq!(read.text, expected, "{cell:?}");
+        }
+        for unit in &field.units {
+            let (start, end) = (unit.range.start as usize, unit.range.end as usize);
+            assert!(
+                end - start > 1 && field.text.is_char_boundary(start),
+                "{cell:?}"
+            );
+            assert!(field.text.is_char_boundary(end), "{cell:?}");
+        }
+    }
+}
+
+#[test]
+fn a_pipe_in_a_cell_is_one_unit_with_its_backslash() {
+    let text = "x **a\\|b**";
+    let field = cell_field(
+        text,
+        ByteRange::new(2, text.len() as u32),
+        &Definitions::default(),
+    );
+    let units: Vec<_> = field.units.iter().map(|unit| unit.range).collect();
+    assert_eq!(units, [ByteRange::new(3, 5)]);
+    assert_eq!(styled(&field), [("a| b", Style::Strong)]);
+}

@@ -14,7 +14,7 @@ mod field;
 use nagira_core::ByteRange;
 use nagira_markdown::{Alignment, Block, Definitions, Inline, Piece, Task, parse};
 
-pub use field::{Field, Unit, UnitKind, field};
+pub use field::{Field, Unit, UnitKind, cell_field, field};
 
 /// What a row is; the view layer maps this to fonts, colours and layout.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
