@@ -12,6 +12,7 @@ pub mod edit;
 mod indent;
 mod inline;
 mod pieces;
+mod table;
 
 use std::borrow::Cow;
 
@@ -26,6 +27,7 @@ pub use pieces::{
     Split, split,
 };
 pub use rune_markdown::Alignment;
+pub use table::{Cell, CellText, Grid};
 
 /// A block of the document tree.
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -17,7 +17,7 @@ use crate::pieces::{Level, Piece, PieceKind, Place, line_end, line_start, trim_b
 pub fn backspace_at_start(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
     let piece = at.piece();
     match piece.kind {
-        PieceKind::Table | PieceKind::Rule => return None,
+        PieceKind::Table | PieceKind::Cell | PieceKind::Rule => return None,
         PieceKind::Code(_) | PieceKind::Html | PieceKind::Source => return leave_code(at),
         PieceKind::Heading(_) => return Some(leave_heading(at)),
         PieceKind::Paragraph | PieceKind::Empty => {}
@@ -42,7 +42,7 @@ pub fn backspace_at_start(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
     let above = at.at_piece(before);
     match above.piece().kind {
         PieceKind::Rule => Some(delete_rule(at, above)),
-        PieceKind::Table => None,
+        PieceKind::Table | PieceKind::Cell => None,
         PieceKind::Code(_) | PieceKind::Html | PieceKind::Source => {
             Some(Edited::moved(above.piece().content.end as usize))
         }
@@ -67,7 +67,7 @@ pub fn delete_at_end(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
         )
     };
     match next.kind {
-        PieceKind::Table => None,
+        PieceKind::Table | PieceKind::Cell => None,
         PieceKind::Rule => {
             let caret = at.piece().content.end;
             let edited = delete_lines(after, after.block_start());
@@ -93,7 +93,7 @@ fn leave_code(at: Spot<'_>) -> Option<Edited> {
     }
     let above = at.at_piece(at.piece.checked_sub(1)?);
     match above.piece().kind {
-        PieceKind::Table => None,
+        PieceKind::Table | PieceKind::Cell => None,
         PieceKind::Rule => {
             let edited = delete_rule(at, above);
             Some(edited)

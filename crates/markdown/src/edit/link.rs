@@ -161,10 +161,7 @@ fn put_in(
     let link = Block::of_link(label, address, &split.definitions)?;
     let place = link.place();
     let new = link.source.as_ref();
-    let words = |piece: usize| {
-        let kind = split.pieces[piece].kind;
-        matches!(kind, PieceKind::Paragraph | PieceKind::Heading(_))
-    };
+    let words = |piece: usize| split.pieces[piece].kind.has_words();
     let spot = Spot::find(text, ending, split, caret);
     let edited = match spot {
         Some(at) if words(at.piece) => {
@@ -212,7 +209,7 @@ fn target<'a>(text: &'a str, split: &'a Split, range: ByteRange) -> Option<Targe
         (last == first + 1).then_some(first)?
     };
     match pieces[piece].kind {
-        PieceKind::Paragraph | PieceKind::Heading(_) => {}
+        kind if kind.has_words() => {}
         PieceKind::Empty if range.is_empty() => return Some(Target::Place),
         _ => return None,
     }

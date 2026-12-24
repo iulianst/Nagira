@@ -237,7 +237,11 @@ fn changeable(at: Spot<'_>, range: ByteRange, to: BlockType) -> impl Iterator<It
         PieceKind::Code(_) => {
             !is_front_matter(*block) && !matches!(to, BlockType::Heading(_) | BlockType::TaskList)
         }
-        PieceKind::Html | PieceKind::Table | PieceKind::Rule | PieceKind::Source => {
+        PieceKind::Html
+        | PieceKind::Table
+        | PieceKind::Cell
+        | PieceKind::Rule
+        | PieceKind::Source => {
             matches!(to, BlockType::Quote | BlockType::Code)
         }
     })

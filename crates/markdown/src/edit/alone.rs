@@ -3,9 +3,11 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
+use nagira_core::newline::is_break;
+
 use super::paragraph::Paragraph;
 use crate::indent::Walk;
-use crate::pieces::{Level, Piece, line_end, line_start, split};
+use crate::pieces::{Level, Piece, PieceKind, line_end, line_start, split};
 
 /// A change of a source: what goes, and what comes there.
 pub(super) type Change<'a> = (Range<usize>, Cow<'a, str>);
@@ -28,6 +30,10 @@ pub(super) fn apply(source: &str, mut changes: Vec<Change<'_>>) -> String {
 /// text. What is around the block does not matter: only blocks of text change this way.
 pub(super) fn is_same_block(paragraph: &Paragraph<'_>, source: &str) -> bool {
     let piece = paragraph.piece_in(source);
+    // Whatever a cell starts with, it is no block.
+    if piece.kind == PieceKind::Cell {
+        return !source.contains(is_break);
+    }
     let text = alone(source, &piece);
     let words = |text: &str| text.trim_end().to_owned();
     let alone = split(&text);

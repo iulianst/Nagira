@@ -6,6 +6,7 @@ mod again;
 mod splitter;
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use nagira_core::ByteRange;
 use rune_markdown::{LinkDef, Parser, ReferenceDefinitions};
@@ -69,9 +70,10 @@ impl Front {
 /// How long an address can be to be written out by [`Definitions::to_markdown`], in bytes.
 const LONGEST_ADDRESS: usize = 4096;
 
-/// The link definitions of a document. They do not borrow its text, so they outlive an edit of it.
+/// The link definitions of a document. They do not borrow its text, so they outlive an edit of it. A copy shares
+/// them.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct Definitions(pub(crate) ReferenceDefinitions<'static>);
+pub struct Definitions(pub(crate) Arc<ReferenceDefinitions<'static>>);
 
 /// A part of the document that is edited in one field.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -234,6 +236,15 @@ pub enum PieceKind {
     Source,
     /// A list item or quote without anything in it.
     Empty,
+    /// The text of one cell of a table, read by itself. A document has none: its tables are whole pieces.
+    Cell,
+}
+
+impl PieceKind {
+    /// Whether it is running text, which can have formats.
+    pub(crate) const fn has_words(self) -> bool {
+        matches!(self, Self::Paragraph | Self::Heading(_) | Self::Cell)
+    }
 }
 
 /// How a code block is fenced.
@@ -278,6 +289,18 @@ pub enum Place {
     Middle,
     /// It is the last piece of a block that was cut.
     Last,
+}
+
+impl Split {
+    /// A text that is one piece by itself.
+    pub(crate) fn alone(piece: Piece, definitions: Definitions) -> Self {
+        Self {
+            pieces: vec![piece],
+            definitions,
+            restarts: Vec::new(),
+            front: Front::None,
+        }
+    }
 }
 
 /// Cuts `text` into pieces.
@@ -345,7 +368,7 @@ impl Definitions {
                 },
             );
         }
-        Self(owned)
+        Self(Arc::new(owned))
     }
 }
 

@@ -266,7 +266,9 @@ impl Paragraph<'_> {
             let pieces = split(&words).pieces;
             pieces.len() == 1 && pieces[0].kind == PieceKind::Paragraph
         };
-        is_paragraph(self.source, &self.piece) && !is_paragraph(source, &self.piece_in(source))
+        self.piece.kind != PieceKind::Cell
+            && is_paragraph(self.source, &self.piece)
+            && !is_paragraph(source, &self.piece_in(source))
     }
 
     /// What has to be written again to put the marks at `change` right.

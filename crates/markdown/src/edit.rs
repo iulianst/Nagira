@@ -2,11 +2,13 @@
 //! each edit has to leave them in a form that keeps the format of the text around it.
 //!
 //! A rule takes the text and a place, and gives one replacement of a byte range. It never exchanges
-//! `*` and `_` and never adds a backslash: see the fidelity rule in `docs/round-trip-fidelity.md`.
+//! `*` and `_`, and adds no backslash but the one of a `|` in a table: see the fidelity rule in
+//! `docs/round-trip-fidelity.md`.
 
 mod alone;
 mod between;
 mod block;
+mod cell;
 mod copy;
 mod delete_between;
 mod enter;
@@ -22,6 +24,7 @@ mod rows;
 mod shift;
 mod shown;
 mod state;
+mod table;
 
 use std::ops::Range;
 
@@ -36,6 +39,7 @@ use paragraph::{Paragraph, blank_lines};
 
 pub use between::source_between;
 pub use block::{BlockType, block_state, block_type, set_block, set_block_on_row};
+pub use cell::CellSpot;
 pub use copy::source;
 pub use delete_between::delete_between;
 pub use enter::{enter, hard_break, row_above, row_below};
@@ -49,6 +53,7 @@ pub use shift::{Shifted, indent_between, unindent_between};
 #[doc(hidden)]
 pub use shown::{IMAGE, MarkKind, Marks, Reading, Shown, read};
 pub use state::State;
+pub use table::{NEW_TABLE, TableEdit, change_table};
 
 /// Where an edit is made.
 #[derive(Clone, Copy, Debug)]
@@ -493,10 +498,7 @@ pub fn insert_on_row(
 
 /// Whether an edit of `range` is in the words of a paragraph or heading.
 fn is_in_words(piece: &Piece, range: ByteRange) -> bool {
-    let words = matches!(
-        piece.kind,
-        PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty
-    );
+    let words = piece.kind.has_words() || piece.kind == PieceKind::Empty;
     words && piece.content.start <= range.start && range.end <= piece.content.end
 }
 

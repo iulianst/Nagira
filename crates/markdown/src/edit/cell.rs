@@ -1,0 +1,248 @@
+//! Edits of the text of one cell of a table. They are made as in a paragraph, in the text as its formats are read,
+//! and then written in the table. A `|` gets the backslash that it needs there: it is the only one an edit adds.
+
+use nagira_core::newline::is_break;
+use nagira_core::{ByteRange, Replacement};
+
+use super::format::{Near, set_format_like};
+use super::table::{enclosed, stands};
+use super::{
+    Edited, Format, Formats, Kept, LinkParts, Shifted, Spot, State, delete, format_state,
+    formats_at, has_word_at, insert, link_at, set_link, source,
+};
+use crate::pieces::Split;
+use crate::table::{Cell, CellText, Grid, GridLine, SPACES, escaped};
+
+/// A cell that is edited. The ranges that its methods take and give are in the document.
+#[derive(Clone, Debug)]
+pub struct CellSpot<'a> {
+    table: Spot<'a>,
+    grid: &'a Grid,
+    cell: Cell,
+    inner: CellText,
+    split: Split,
+}
+
+impl<'a> CellSpot<'a> {
+    /// The cell `cell` of `grid`, the cells of the piece of `table`.
+    #[must_use]
+    pub fn new(table: Spot<'a>, grid: &'a Grid, cell: Cell) -> Self {
+        let inner = CellText::new(table.text, cell.content);
+        Self {
+            split: Split::alone(inner.piece(), table.split.definitions.clone()),
+            table,
+            grid,
+            cell,
+            inner,
+        }
+    }
+
+    fn spot(&self) -> Spot<'_> {
+        Spot {
+            text: &self.inner.text,
+            ending: self.table.ending,
+            split: &self.split,
+            piece: 0,
+        }
+    }
+
+    fn range(&self, range: ByteRange) -> ByteRange {
+        ByteRange::new(self.inner.inner(range.start), self.inner.inner(range.end))
+    }
+
+    /// Puts `new` in place of `range`. A cell has one line, so line breaks become spaces. `None` for a space
+    /// that Markdown cannot hold.
+    #[must_use]
+    pub fn insert(&self, range: ByteRange, new: &str, kept: &Kept) -> Option<Edited> {
+        let edited = insert(
+            self.spot(),
+            self.range(range),
+            &one_line(new),
+            &of_text(kept),
+        )?;
+        self.write(edited)
+    }
+
+    /// Deletes the characters shown in `range`. `None` if the table has no form without them.
+    #[must_use]
+    pub fn delete(&self, range: ByteRange, kept: &Kept) -> Option<Edited> {
+        self.write(delete(self.spot(), self.range(range), &of_text(kept)))
+    }
+
+    /// The Markdown of `range`, as [`source`] gives it.
+    #[must_use]
+    pub fn source(&self, range: ByteRange) -> String {
+        source(self.spot(), self.range(range))
+    }
+
+    /// The formats of text typed at `caret`, as [`formats_at`] gives them.
+    #[must_use]
+    pub fn formats_at(&self, caret: u32, kept: &Kept) -> Formats {
+        formats_at(self.spot(), self.inner.inner(caret), kept)
+    }
+
+    /// Whether `caret` is inside a word.
+    #[must_use]
+    pub fn has_word_at(&self, caret: u32) -> bool {
+        has_word_at(&self.inner.text, &self.split, self.inner.inner(caret))
+    }
+
+    /// The state of the command for `format` with `range` selected, as [`format_state`] gives it.
+    #[must_use]
+    pub fn format_state(&self, range: ByteRange, format: Format) -> State {
+        format_state(&self.inner.text, &self.split, self.range(range), format)
+    }
+
+    /// Gives `format` to the text in `range`, or takes it off.
+    #[must_use]
+    pub fn set_format(&self, range: ByteRange, format: Format) -> Option<Shifted> {
+        let Spot { text, split, .. } = self.table;
+        let mark = Near::new(text, split, format).mark(self.table.piece);
+        let near = Near::new(&self.inner.text, &self.split, format).or(mark);
+        self.shifted(set_format_like(self.range(range), near)?)
+    }
+
+    /// The link that `range` is in, or the text there that can become one.
+    #[must_use]
+    pub fn link_at(&self, range: ByteRange) -> Option<LinkParts> {
+        link_at(&self.inner.text, &self.split, self.range(range))
+    }
+
+    /// Makes `label` a link to `address`, as [`set_link`] does.
+    #[must_use]
+    pub fn set_link(&self, range: ByteRange, label: &str, address: &str) -> Option<Shifted> {
+        let Spot { ending, .. } = self.table;
+        let range = self.range(range);
+        let (text, split) = (&self.inner.text, &self.split);
+        self.shifted(set_link(text, ending, split, range, label, address)?)
+    }
+
+    /// An edit of the text of the cell, as one of the document.
+    fn write(&self, edited: Edited) -> Option<Edited> {
+        let (made, [_, caret]) = self.written(&edited.made, [edited.caret; 2])?;
+        Some(Edited {
+            made,
+            caret,
+            kept: edited.kept,
+        })
+    }
+
+    fn shifted(&self, shifted: Shifted) -> Option<Shifted> {
+        let Shifted { edited, range } = shifted;
+        let (made, [start, end]) = self.written(&edited.made, [range.start, range.end])?;
+        Some(Shifted {
+            edited: Edited {
+                made,
+                caret: end,
+                kept: edited.kept,
+            },
+            range: ByteRange::new(start, end),
+        })
+    }
+
+    /// The change of the document for `made`, a change of the text of the cell, and where `places` in the new text
+    /// are then. `None` if the table would not keep its cells.
+    fn written(&self, made: &Replacement, places: [u32; 2]) -> Option<(Replacement, [u32; 2])> {
+        let new = made.apply(&self.inner.text)?;
+        let line = &self.grid.lines[Grid::line_of(self.cell.row)];
+        let source = escaped(&new);
+        let (row, start) = self.row_with(line, &source)?;
+        let mut expected = line.texts(self.table.text);
+        let count = expected.len().max(self.cell.column + 1);
+        expected.resize(count, "");
+        expected[self.cell.column] = source.trim_matches(SPACES);
+        let is_whole = |row: &str, has_lead: bool| {
+            GridLine::read(row, 0..row.len()).is(row, &expected, has_lead) && self.stands(row)
+        };
+        let (row, start) = if is_whole(&row, line.has_lead) {
+            (row, start)
+        } else {
+            // Without a `|` at its ends, a row is not always one.
+            let shift = if line.has_lead { 0 } else { 2 };
+            let row = enclosed(&row, line.has_lead, line.has_trail);
+            is_whole(&row, true).then_some((row, start + shift))?
+        };
+        let text = CellText::new(&source, ByteRange::new(0, source.len() as u32));
+        // Spaces that are left before the text are no part of it.
+        let own = GridLine::read(&row, 0..row.len()).contents[self.cell.column].clone();
+        let places = places.map(|at| {
+            let at = (start + text.outer(at) as usize).max(own.start);
+            (line.start + if own.is_empty() { own.start } else { at }) as u32
+        });
+        Some((
+            self.table.changed(line.start..line.stop, &row, 0).made,
+            places,
+        ))
+    }
+
+    /// The row `line` with `source` as the text of the cell, and where that starts in it. Cells that the row lacks
+    /// up to this one come with it. `None` if nothing comes.
+    fn row_with(&self, line: &GridLine, source: &str) -> Option<(String, usize)> {
+        let text = self.table.text;
+        let content = self.cell.content;
+        let missing = (self.cell.column + 1).saturating_sub(line.slots.len());
+        let (end, next, before, after) = if missing == 0 {
+            let rest = &text[content.end as usize..line.stop];
+            // The `|` after the cell is not text.
+            let is_joined = source.ends_with('\\') && rest.starts_with('|');
+            (
+                content.start,
+                content.end,
+                String::new(),
+                if is_joined { " " } else { "" },
+            )
+        } else if source.is_empty() {
+            return None;
+        } else {
+            let first = if line.has_trail { " " } else { " | " };
+            let last = line.last as u32;
+            (
+                last,
+                last,
+                [first, &"| ".repeat(missing - 1)].concat(),
+                " |",
+            )
+        };
+        let mut row = [&text[line.start..end as usize], &before].concat();
+        let start = row.len();
+        row.extend([source, after, &text[next as usize..line.stop]]);
+        Some((row, start))
+    }
+
+    /// Whether `row` in place of the one with the cell is a row of the table.
+    fn stands(&self, row: &str) -> bool {
+        let text = self.table.text;
+        let dashes = &self.grid.lines[1];
+        stands(
+            row,
+            (self.cell.row == 0).then(|| &text[dashes.start..dashes.stop]),
+        )
+    }
+}
+
+/// What `kept` has for text in a cell. The rest is for blocks.
+fn of_text(kept: &Kept) -> Kept {
+    Kept {
+        formats: kept.formats,
+        before: kept.before.clone(),
+        after: kept.after.clone(),
+        ..Kept::default()
+    }
+}
+
+/// `text` in one line.
+fn one_line(text: &str) -> String {
+    if !text.contains(is_break) {
+        return text.to_owned();
+    }
+    let lines = text.split(is_break).map(|line| line.trim_matches(SPACES));
+    let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
+    if lines.is_empty() {
+        " ".to_owned()
+    } else {
+        lines.join(" ")
+    }
+}
+
+#[cfg(test)]
+mod tests;

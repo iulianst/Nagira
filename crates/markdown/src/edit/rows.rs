@@ -60,7 +60,7 @@ pub fn backspace_on_row(
     let content = above.piece().content.end as usize;
     let end = above.block_end();
     match above.piece().kind {
-        PieceKind::Table => None,
+        PieceKind::Table | PieceKind::Cell => None,
         PieceKind::Code(_) | PieceKind::Html | PieceKind::Source => Some(Edited::moved(content)),
         PieceKind::Rule if above.piece().has_marker() => {
             let start = above.piece().content.start as usize;

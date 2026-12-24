@@ -13,7 +13,7 @@ use super::paragraph::Paragraph;
 use super::shown::{MarkKind, Reading, Shown};
 use super::{Formats, Kept, Shifted, Spot, State};
 use crate::pieces::{PieceKind, Split};
-use near::Near;
+pub(super) use near::Near;
 use restyle::{Restyle, Turn};
 use rewritten::Rewritten;
 
@@ -104,14 +104,18 @@ pub fn has_word_at(text: &str, split: &Split, caret: u32) -> bool {
 /// if nothing changes.
 #[must_use]
 pub fn set_format(text: &str, split: &Split, range: ByteRange, format: Format) -> Option<Shifted> {
+    set_format_like(range, Near::new(text, split, format))
+}
+
+/// As [`set_format`], in the text of `near` and with its marks.
+pub(super) fn set_format_like(range: ByteRange, mut near: Near<'_>) -> Option<Shifted> {
+    let (text, split, format) = (near.text, near.split, near.format);
     let target = target(text, split, range)?;
-    let mut near = Near::new(text, split, format);
-    let state = state(text, split, target, format, &mut near);
+    let state = state(text, split, target, format, &mut near.clone());
     if !state.can_apply {
         return None;
     }
     let turn = if state.is_on { Turn::Off } else { Turn::On };
-    let mut near = Near::new(text, split, format);
     let mut new = Rewritten::new(text, range);
     for piece in words_in(split, target) {
         let paragraph = Paragraph::of(text, split, piece);
@@ -133,10 +137,7 @@ pub fn set_format(text: &str, split: &Split, range: ByteRange, format: Format) -
 /// without formatted text, such as code.
 #[must_use]
 pub fn formats_at(at: Spot<'_>, caret: u32, kept: &Kept) -> Formats {
-    let has_words = matches!(
-        at.piece().kind,
-        PieceKind::Paragraph | PieceKind::Heading(_)
-    );
+    let has_words = at.piece().kind.has_words();
     let has_formats = has_words || at.piece().kind == PieceKind::Empty;
     match kept.formats {
         _ if !has_formats => Formats::default(),
@@ -206,10 +207,8 @@ fn typed_next(text: &str, split: &Split, caret: u32) -> Option<Formats> {
     let Some(at) = Spot::find(text, ending, split, caret) else {
         return Some(Formats::default());
     };
-    let has_formats = matches!(
-        at.piece().kind,
-        PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty
-    );
+    let kind = at.piece().kind;
+    let has_formats = kind.has_words() || kind == PieceKind::Empty;
     has_formats.then(|| formats_at(at, caret, &Kept::default()))
 }
 
@@ -256,8 +255,7 @@ fn words_in(split: &Split, range: ByteRange) -> impl Iterator<Item = usize> {
     let last = pieces.partition_point(|piece| piece.range.start < range.end);
     (first..last.max(first)).filter(move |&piece| {
         let (kind, content) = (pieces[piece].kind, pieces[piece].content);
-        let has_words = matches!(kind, PieceKind::Paragraph | PieceKind::Heading(_));
-        has_words && content.start < range.end && range.start < content.end
+        kind.has_words() && content.start < range.end && range.start < content.end
     })
 }
 

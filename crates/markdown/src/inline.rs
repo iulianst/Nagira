@@ -7,7 +7,7 @@ use nagira_core::ByteRange;
 use rune_markdown::{Event, Parser, Tag, TagEnd};
 
 use crate::options;
-use crate::pieces::{Definitions, Piece, PieceKind, line_end};
+use crate::pieces::{Definitions, Piece, line_end};
 
 /// An inline construct and its source, delimiters included.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -55,11 +55,11 @@ pub enum InlineKind {
     },
 }
 
-/// The inline constructs of `piece`, a paragraph or heading of `text`, each before the ones inside
+/// The inline constructs of `piece`, a paragraph, heading or cell of `text`, each before the ones inside
 /// it. Other pieces have none. The breaks in code and HTML come after it.
 #[must_use]
 pub fn inlines(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<InlineRange> {
-    if !matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_)) {
+    if !piece.kind.has_words() {
         return Vec::new();
     }
     let joined = Joined::new(text, piece);
