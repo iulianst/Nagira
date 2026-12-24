@@ -15,12 +15,12 @@ use crate::indent::Walk;
 use crate::pieces::{Item, Level, PieceKind, line_end, starts_item};
 
 /// How often the text is written again, with more blank lines or without the changes that did harm.
-const ROUNDS: usize = 40;
+const ROUNDS: usize = 48;
 
-/// How many times only the changes that did harm are left out. One can hide the harm of the next one below it, which
-/// needs a round of its own then. If there are many, those below go too, twice as many each time, so that the rounds
-/// always end.
-const EXACT_ROUNDS: u32 = 8;
+/// After this many rounds, more changes than those that did harm are left out: also those below them, twice as many
+/// each time, so that the rounds always end. One change can hide that the next one below it needs a blank line or does
+/// harm, so that each needs a round of its own.
+const EXACT_ROUNDS: usize = 16;
 
 /// A replacement in the text of a block.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -170,8 +170,7 @@ impl<'a> Draft<'a> {
     /// Makes the steps, without those that do harm. The text that is selected in `range` stays selected. `None` if
     /// nothing changes.
     pub fn make(mut self, range: ByteRange) -> Option<Shifted> {
-        let mut left_out = 0;
-        for _ in 0..ROUNDS {
+        for round in 0..ROUNDS {
             if self.steps.is_empty() {
                 return None;
             }
@@ -182,21 +181,25 @@ impl<'a> Draft<'a> {
             }
             let blanks = self.blanks.len();
             self.blanks.extend(found.joined);
-            if self.blanks.len() == blanks {
-                if self.is_whole {
-                    return None;
-                }
-                left_out += 1;
-                let reach = 1 << left_out.max(EXACT_ROUNDS) >> EXACT_ROUNDS;
-                self.leave_out(&found.harmful, reach);
+            let late = round.saturating_sub(EXACT_ROUNDS);
+            if self.blanks.len() > blanks && late == 0 {
+                continue;
             }
+            if self.is_whole {
+                return None;
+            }
+            self.leave_out(&found.harmful, 1 << late);
         }
         None
     }
 
     /// Takes `reach` steps out from each of those at `harmful` on, and the blank lines beside them, which may be there
-    /// only for them.
+    /// only for them. A blank line with no other step beside it goes too.
     fn leave_out(&mut self, harmful: &BTreeSet<usize>, reach: usize) {
+        let beside = |blanks: &BTreeSet<usize>, step: &Step| -> Vec<usize> {
+            let pieces = step.pieces.start..=step.pieces.end;
+            blanks.range(pieces).copied().collect()
+        };
         let mut index = 0_usize;
         let blanks = &mut self.blanks;
         self.steps.retain(|step| {
@@ -204,12 +207,14 @@ impl<'a> Draft<'a> {
             let stays = harmful.range(near).next().is_none();
             index += 1;
             if !stays {
-                let beside = step.pieces.start..=step.pieces.end;
-                let gone: Vec<usize> = blanks.range(beside).copied().collect();
-                blanks.retain(|piece| gone.binary_search(piece).is_err());
+                for piece in beside(blanks, step) {
+                    blanks.remove(&piece);
+                }
             }
             stays
         });
+        let steps = self.steps.iter();
+        self.blanks = steps.flat_map(|step| beside(&self.blanks, step)).collect();
     }
 
     /// The text with the steps made. `None` if they change nothing.
