@@ -2,7 +2,7 @@
 
 use nagira_core::ByteRange;
 use nagira_core::newline::LineEnding;
-use nagira_markdown::edit::BlockType::{self, BulletList, NumberedList, TaskList};
+use nagira_markdown::edit::BlockType::{self, BulletList, NumberedList, Quote, TaskList};
 use nagira_markdown::edit::{Kept, block_state, set_block, set_block_on_row};
 use nagira_markdown::split;
 
@@ -129,6 +129,31 @@ fn code_goes_in_an_item_but_not_in_a_task() {
 }
 
 #[test]
+fn code_that_is_cut_into_pieces_goes_in_an_item() {
+    // The line at which a piece starts is blank in one of them.
+    for blank in [1, 63, 64, 65] {
+        let code = |prefix: &str, first: &str, blank_line: &str| {
+            let line = |line: usize| {
+                if line == blank {
+                    format!("{blank_line}\n")
+                } else {
+                    format!("{prefix}x\n")
+                }
+            };
+            let lines: Vec<String> = (0..150).map(line).collect();
+            format!("{first}```\n{}{prefix}```«»\n", lines.concat())
+        };
+        let plain = code("", "", "");
+        makes(BulletList, &plain, &code("  ", "- ", ""));
+        makes(NumberedList, &plain, &code("   ", "1. ", ""));
+        makes(Quote, &plain, &code("> ", "> ", ">"));
+        makes(BulletList, &code("  ", "- ", ""), &plain);
+        makes(NumberedList, &code("  ", "- ", ""), &code("   ", "1. ", ""));
+        makes(Quote, &code("> ", "> ", ">"), &plain);
+    }
+}
+
+#[test]
 fn an_empty_item_changes_too() {
     makes(NumberedList, "- a\n- «»\n", "- a\n1. «»\n");
     makes(TaskList, "- «»\n", "- [ ] «»\n");
@@ -233,7 +258,7 @@ fn an_empty_row_becomes_an_item() {
     ] {
         assert_eq!(on_row(to, before), after);
     }
-    assert_eq!(on_row(BlockType::Quote, "a\n\n|\n"), "a\n\n> |\n");
+    assert_eq!(on_row(Quote, "a\n\n|\n"), "a\n\n> |\n");
     assert_eq!(on_row(BlockType::Code, "a\n\n|\n"), "a\n\n```\n|\n```\n");
     assert_eq!(
         on_row(BlockType::Code, "> a\n>\n> |\n"),

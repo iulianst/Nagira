@@ -4,11 +4,11 @@ use std::ops::Range;
 
 use super::super::{Spot, is_blank};
 use crate::indent::{TAB, Walk};
-use crate::pieces::{Level, Piece, PieceKind, line_end, line_start, starts_item};
+use crate::pieces::{Level, Piece, PieceKind, Place, line_end, line_start, starts_item};
 
 /// A change of the levels around a piece: `drop` of them, from the one at `at`, go. The line that an
 /// item starts on gets `first` in their place, and the other lines get `rest`. When none go, these are a new
-/// level, and the first line of each piece gets `first`.
+/// level, and the first line of each block gets `first`.
 #[derive(Clone, Debug, Default)]
 pub(in crate::edit) struct Relevel {
     pub at: usize,
@@ -32,7 +32,7 @@ impl Spot<'_> {
         for at in pieces {
             let spot = self.at_piece(at);
             let change = change(spot.piece());
-            let (start, end) = (spot.block_start(), spot.piece().range.end as usize);
+            let end = spot.piece().range.end as usize;
             let mut line = from.max(spot.piece().range.start as usize);
             while line < end {
                 let next = line_end(self.text, line);
@@ -40,7 +40,12 @@ impl Spot<'_> {
                 let written = out.len();
                 if line == line_start(self.text, line) {
                     let levels = &spot.piece().levels;
-                    out.push_str(&spot.relevel_line(source, levels, &change, line == start));
+                    out.push_str(&spot.relevel_line(
+                        source,
+                        levels,
+                        &change,
+                        spot.is_first_line(line),
+                    ));
                 } else {
                     out.push_str(source);
                 }
@@ -68,6 +73,12 @@ impl Spot<'_> {
         } else {
             relevel_line(line, levels, change, is_first)
         }
+    }
+
+    /// Whether `line`, the start of one, is the first line of a block. Items start on it. In a long block that is cut
+    /// into pieces, only the first of them has it.
+    pub(in crate::edit) fn is_first_line(self, line: usize) -> bool {
+        matches!(self.piece().place, Place::Only | Place::First) && line == self.block_start()
     }
 
     /// `line` of the piece in the new level of `change`.

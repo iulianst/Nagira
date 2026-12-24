@@ -269,7 +269,8 @@ impl<'a> Draft<'a> {
                 for (step, change, levels) in &changes {
                     if is_in(step, change, line) {
                         let old = new.as_deref().unwrap_or(source);
-                        new = Some(at.relevel_line(old, levels, &change.lines, line == start));
+                        let is_first = at.is_first_line(line);
+                        new = Some(at.relevel_line(old, levels, &change.lines, is_first));
                     }
                 }
                 let outer = changes.last().map_or(0, |(_, change, _)| {

@@ -298,8 +298,9 @@ impl<'a> Comparison<'a> {
         }
         // Long code can be cut at other lines. The blank lines at the end of open code can be in it or not.
         let all = |text, pieces: &[Piece]| {
-            let lines = pieces.iter().flat_map(|piece| lines(text, piece));
-            let mut lines: Vec<String> = lines.collect();
+            let mut whole = pieces[0].clone();
+            whole.content.end = pieces[pieces.len() - 1].content.end;
+            let mut lines: Vec<String> = lines(text, &whole).collect();
             while lines.pop_if(|line| line.is_empty()).is_some() {}
             lines
         };

@@ -11,7 +11,7 @@ use nagira_markdown::edit::BlockType::{
     self, BulletList, Code, Heading, NumberedList, Paragraph, Quote, TaskList,
 };
 use nagira_markdown::edit::{block_state, block_type, set_block};
-use nagira_markdown::{Piece, PieceKind, Split, split};
+use nagira_markdown::{Piece, PieceKind, Place, Split, split};
 use proptest::prelude::*;
 
 use crate::shown::{letters, shown, words};
@@ -70,9 +70,14 @@ fn is_read_anew(to: BlockType, split: &Split, range: ByteRange) -> bool {
 /// `range` with all of the lists and quotes that it is in.
 fn whole(split: &Split, range: ByteRange) -> ByteRange {
     let pieces = &split.pieces;
-    let is_top = |piece: &&Piece| piece.levels.is_empty();
-    let mut before = pieces.iter().rev().filter(is_top);
-    let mut after = pieces.iter().filter(is_top);
+    let is_top = |piece: &&Piece, end: Place| {
+        piece.levels.is_empty() && (piece.place == Place::Only || piece.place == end)
+    };
+    let mut before = pieces
+        .iter()
+        .rev()
+        .filter(|piece| is_top(piece, Place::Last));
+    let mut after = pieces.iter().filter(|piece| is_top(piece, Place::First));
     // A caret at the end of the text is in the last block.
     let last = pieces.last().map_or(0, |piece| piece.range.end);
     let start = before.find(|piece| piece.range.end <= range.start && piece.range.end < last);
@@ -262,5 +267,16 @@ proptest! {
     #[test]
     fn a_nested_document_keeps_its_text(text in nested(), from in any::<usize>(), to in any::<usize>()) {
         prop_assert_eq!(any_problem(&text, from, to), None);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(200))]
+
+    #[test]
+    fn a_long_block_keeps_its_text(text in nested(), from in any::<usize>(), to in any::<usize>()) {
+        let lines = text.split_inclusive('\n');
+        let lines = lines.map(|line| line.repeat(if line.ends_with("code\n") { 70 } else { 1 }));
+        prop_assert_eq!(any_problem(&lines.collect::<String>(), from, to), None);
     }
 }
