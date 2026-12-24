@@ -162,8 +162,8 @@ fn has_ended_item(text: &str, split: &Split) -> bool {
     })
 }
 
-/// Whether byte `range.end` is in code by indent that comes right below an item without `range`. The indent of
-/// the code can then be that of the item.
+/// Whether byte `range.end` is in code by indent that comes right below an item without `range`, or such code is
+/// further down with nothing but indented lines between. The indent of the code can then be that of the item.
 fn is_code_after_item(text: &str, split: &Split, range: ByteRange) -> bool {
     let place = split
         .pieces
@@ -173,10 +173,13 @@ fn is_code_after_item(text: &str, split: &Split, range: ByteRange) -> bool {
         .pieces
         .iter()
         .filter(|piece| piece.range.start <= range.start);
-    split
-        .pieces
-        .get(place)
-        .is_some_and(|piece| piece.kind == PieceKind::Code(None))
+    let is_indented =
+        |piece: &&Piece| text[piece.range.start as usize..].starts_with([' ', '\t', '\r', '\n']);
+    let mut below = split.pieces[place..]
+        .iter()
+        .enumerate()
+        .take_while(|(index, piece)| *index == 0 || is_indented(piece));
+    below.any(|(_, piece)| piece.kind == PieceKind::Code(None))
         && (above.any(|piece| piece.levels.iter().any(is_item))
             || text[range.end as usize..].starts_with([' ', '\t', '\r', '\n']))
 }
@@ -223,11 +226,14 @@ fn is_far_in_item(text: &str, piece: &Piece) -> bool {
     piece.levels[..around.len()].iter().any(is_item) && column >= around.iter().sum::<usize>() + 4
 }
 
-/// Whether a line of text starts with what is a marker once the text above it is gone.
+/// Whether a line of text starts with what is a marker once the text above it is gone. A box can also start a
+/// paragraph, and is one when that is the first in its item.
 fn has_marker_in_text(text: &str, split: &Split) -> bool {
     split.pieces.iter().any(|piece| {
         let block = &text[piece.content.start as usize..piece.content.end as usize];
-        let lines = block.split(['\r', '\n']).skip(1);
+        let mut lines = block.split(['\r', '\n']);
+        let first = lines.next().unwrap_or_default();
+        let is_box = first.starts_with("[x]") || first.starts_with("[ ]");
         let is_marker = |line: &str| {
             let line = line.trim_start_matches([' ', '\t', '>']);
             let word = line.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -237,7 +243,7 @@ fn has_marker_in_text(text: &str, split: &Split) -> bool {
                     .iter()
                     .any(|mark| line.starts_with(mark))
         };
-        piece.kind == PieceKind::Paragraph && lines.into_iter().any(is_marker)
+        piece.kind == PieceKind::Paragraph && (is_box || lines.any(is_marker))
     })
 }
 
