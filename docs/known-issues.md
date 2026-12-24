@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 48
+Next number: 55
 
 Entry format:
 
@@ -523,3 +523,63 @@ Entry format:
 - **Reproduce:** type in a table of 1,000 rows in Edit mode. Source Edit is not affected.
 - **Suggested fix:** keep the widths of the columns while the caret is in the table, and make each of its rows a row of
   the page, so that only those in view are laid out.
+
+## 50. In Edit mode, text in an empty item can take in the code below it
+
+- **Where:** `insert_first` in `crates/markdown/src/edit.rs` and `Page::new_table` in
+  `crates/ui/src/page/commands/table.rs`
+- **Severity:** low: only for indented code right below an empty item, and no bytes of it change
+- **Found:** 2026-12-24
+- **Problem:** an empty item ends at the first blank line, so indented code after it is a block of its own. Once the
+  item has text or a table, that code is read as a paragraph in the item.
+- **Reproduce:** open `- `, an empty line and `    code` in Edit mode, put the caret in the item and type `x`, or choose
+  "Insert table".
+- **Suggested fix:** compare the blocks below before and after, and grey "Insert table" when they would change. For typed
+  text, decide what should happen first.
+
+## 51. In Edit mode, text typed below HTML that ends in a line of only `>` can join the HTML
+
+- **Where:** `insert_on_row` in `crates/markdown/src/edit`, for the row after the last block
+- **Severity:** low: the text is saved where it was typed, but it is shown as part of the HTML
+- **Found:** 2026-12-24, by the random test `random_keys_and_clicks_keep_the_page_and_the_document_together`
+- **Problem:** `</div>` without a `>` before it ends a quote, so the HTML is only in the item around the quote. A line
+  `>` below it is then text of the HTML and not a blank line of the quote. The row below takes it for one, and writes
+  `>` and the text after it, which goes on with the HTML.
+- **Reproduce:** open these lines in Edit mode, click below the last block and type `a`: `- > b`, `  >`, `  > <div>`,
+  `  </div>` and `  > `.
+- **Suggested fix:** write the line break and the start of the row for the levels that the HTML is in, and not from the
+  last line.
+
+## 52. In Edit mode, deleting from the start of code in an inner quote can take the next line into that quote
+
+- **Where:** `delete_between` in `crates/markdown/src/edit/delete_between.rs`
+- **Severity:** low: only for indented code that is deleted from its start up to the end of a block outside the quote
+- **Found:** 2026-12-24, by the random test `deleting_keeps_all_the_rest`
+- **Problem:** the code is left empty, so its line goes, and with it the line break before the next block. What is below
+  then follows the `> >` of the code and is in the inner quote, when it was in the outer one.
+- **Reproduce:** open these lines in Edit mode, select from the start of `code` to the end of `a`, and press Delete:
+  `> >     code`, an empty line, `a`, and `>x`. That gives `> > x`.
+- **Suggested fix:** keep the line break when the block below has other levels than the line that is left.
+
+## 53. In Edit mode, only dashes typed in the header of a table in an item can make another table
+
+- **Where:** `CellSpot::stands` in `crates/markdown/src/edit/cell.rs`, and `with_columns` in
+  `crates/markdown/src/edit/table.rs`
+- **Severity:** low: it needs a line with as many cells right above the item, and no text is lost
+- **Found:** 2026-12-24
+- **Problem:** `- |-|` is read as the dashes of a table whose header is the line above. So the item and its table are gone
+  from the page. Markdown has no other way to write such a header.
+- **Reproduce:** open the lines `x | y`, `- |a|` and `  |-|` in Edit mode, and type `-` in place of `a`. The same
+  comes with `:-`.
+- **Suggested fix:** none is good. To refuse the dash would also keep `-5` from being typed there.
+
+## 54. In Edit mode, text typed between two lines of `---` at the start of a file can become front matter
+
+- **Where:** `insert` in `crates/markdown/src/edit.rs` and `CellSpot::written` in `crates/markdown/src/edit/cell.rs`
+- **Severity:** low: it needs a file that starts with a line across the page and has another one, and no text is lost
+- **Found:** 2026-12-25
+- **Problem:** `---`, `a: b` and `---` at the start of a file are front matter. So text such as `a: b` that is typed or
+  pasted between the two lines leaves the page with all that is there.
+- **Reproduce:** open the lines `---`, `a` and `---` in Edit mode, and paste `a: b` over `a`.
+- **Suggested fix:** for a table, give the header a `|` at both ends then. A paragraph has no such form without a
+  backslash.

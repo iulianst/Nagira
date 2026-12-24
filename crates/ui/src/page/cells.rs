@@ -1,7 +1,7 @@
 //! The caret in the cells of a table: where it goes, and what the keys do there.
 
 use nagira_core::newline::LineEnding;
-use nagira_core::{BlockId, ByteRange};
+use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_markdown::edit::{CellSpot, ChangedTable, Spot, TableEdit, change_table};
 use nagira_markdown::{Cell, Grid, PieceKind};
 use nagira_render::{Field, cell_field};
@@ -48,10 +48,7 @@ impl Page {
         text: &'a str,
         grid: &'a Grid,
     ) -> impl DoubleEndedIterator<Item = Cell> + 'a {
-        let columns = grid.columns();
-        let all = (0..grid.rows() * columns)
-            .filter_map(move |index| grid.cell(index / columns, index % columns));
-        all.filter(|cell| self.has_cell_text(text, *cell))
+        grid.cells().filter(|cell| self.has_cell_text(text, *cell))
     }
 
     /// The cell of a table that `caret` is in. One that an edit leaves with an image alone keeps the caret.
@@ -81,6 +78,18 @@ impl Page {
         let is_own = |cell: &Cell| (cell.row, cell.column) == (place.row, place.column);
         let own = grid.cell_at(caret).filter(is_own);
         own.or_else(|| grid.cell(place.row, place.column))
+    }
+
+    /// Whether `made` changed the line of dashes of a table, and text goes on there at `caret`.
+    pub(super) fn writes_dashes(
+        &self,
+        text: &str,
+        piece: usize,
+        made: &Replacement,
+        caret: u32,
+    ) -> bool {
+        let grid = self.grid(text, piece);
+        grid.is_some_and(|grid| grid.is_in_dashes(made.range.start) && grid.is_in_dashes(caret))
     }
 
     /// The first cell of a table from `caret` on.
@@ -179,6 +188,21 @@ impl Page {
         self.go_to(text, Where::Cell(place), if at_start { start } else { end });
     }
 
+    /// Goes back to the block or cell that had the caret before an edit of what is selected over it.
+    pub(super) fn go_back_to(&mut self, text: &str, place: Where) {
+        match place {
+            Where::Cell(cell) if self.grid(text, cell.piece).is_some() => {
+                self.go_to_cell(text, cell, true);
+            }
+            _ => {
+                let piece = place.field_piece();
+                if let Some(piece) = piece.and_then(|piece| self.split.pieces.get(piece)) {
+                    self.set_caret(text, piece.content.start);
+                }
+            }
+        }
+    }
+
     /// Puts the caret at `caret` in the field `target`.
     pub(super) fn go_to_target(&mut self, text: &str, target: Target, caret: u32) {
         match self.place_of_cell(text, target) {
@@ -195,6 +219,18 @@ impl Page {
         let piece = self.ids.iter().position(|id| *id == target.id)?;
         self.grid(text, piece)?.cell(row, column)?;
         Some(CellPlace { piece, row, column })
+    }
+
+    /// The cells in the row of the one that `target` shows.
+    pub(super) fn row_of(&self, text: &str, target: Target) -> Vec<Target> {
+        let place = self.place_of_cell(text, target);
+        let grid = place.and_then(|place| Some((place, self.grid(text, place.piece)?)));
+        grid.map_or_else(Vec::new, |(place, grid)| {
+            let columns = 0..grid.columns();
+            columns
+                .map(|column| CellPlace { column, ..place }.target(target.id))
+                .collect()
+        })
     }
 
     /// The first or last cell of a table that the caret can be in.
@@ -281,21 +317,31 @@ impl Page {
         }
     }
 
-    /// Selects as [`Page::select`] does. A selection that leaves a cell takes all of the table.
+    /// Selects as [`Page::select`] does, with whole tables.
     pub(super) fn select_whole(&mut self, text: &str, selected: Selected) {
+        self.select(self.with_whole_tables(text, selected));
+    }
+
+    /// `selected`, with all of a table where it leaves a cell. It has to be asked before the caret goes out of the cell
+    /// that the selection starts in.
+    pub(super) fn with_whole_tables(&self, text: &str, selected: Selected) -> Selected {
         let range = selected.range();
         let whole = match (range.is_empty(), self.cell_of_range(text, range)) {
-            (false, None) => ByteRange::new(
-                self.table_edge(text, range.start, false),
-                self.table_edge(text, range.end, true),
-            ),
+            (false, None) => {
+                let start = self.table_edge(text, range.start, false);
+                let end = self.table_edge(text, range.end, true);
+                let own = self.table_of_anchor(text, selected.anchor);
+                own.map_or(ByteRange::new(start, end), |own| {
+                    ByteRange::new(start.min(own.start), end.max(own.end))
+                })
+            }
             _ => range,
         };
         let is_backward = selected.caret < selected.anchor;
-        self.select(Selected {
+        Selected {
             anchor: if is_backward { whole.end } else { whole.start },
             caret: if is_backward { whole.start } else { whole.end },
-        });
+        }
     }
 
     /// The cell that all of `range` is in.
@@ -303,6 +349,18 @@ impl Page {
         let piece = self.piece_before(range.start)?;
         let first = self.cell_around(text, piece, range.start)?;
         (self.cell_around(text, piece, range.end) == Some(first)).then_some(first)
+    }
+
+    /// The table with the caret, if a selection from `anchor` starts in its cell. That can be right at the edge of
+    /// the table, and then the place alone does not tell.
+    fn table_of_anchor(&self, text: &str, anchor: u32) -> Option<ByteRange> {
+        let Where::Cell(own) = self.active.place else {
+            return None;
+        };
+        let start = self.active.start;
+        let end = start + self.active.field.text.len() as u32;
+        let table = self.bounds(text, own.piece)?;
+        (start <= anchor && anchor <= end).then_some(table)
     }
 
     /// The end or start of the table that `at` is inside of, or `at` elsewhere.

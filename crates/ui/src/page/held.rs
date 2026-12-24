@@ -139,10 +139,12 @@ impl Page {
         self.update(doc.text(), &made, caret);
         // In a row below a block, text goes on in a paragraph of its own.
         match place {
-            Where::Below(_) => self.set_caret(doc.text(), caret),
             Where::End => self.set_caret_at_end(doc.text()),
-            // The cells that a row lacks are all in one place of the text.
-            Where::Cell(_) => self.go_to(doc.text(), place, caret),
+            // The place in the text does not say which cell it is of a row that lacks some, or whether it is the row
+            // below the table. In the dashes of a new table, the caret only stays while they are written.
+            Where::After(_) | Where::Below(_) | Where::Cell(_) => {
+                self.go_to(doc.text(), place, caret);
+            }
             // The mark in the box is one byte before and after, so the row is still where it was.
             Where::New(_) => {
                 self.go_to(doc.text(), place, caret);

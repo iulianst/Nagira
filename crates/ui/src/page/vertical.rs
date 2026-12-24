@@ -1,5 +1,8 @@
 //! The keys that go up and down. They keep their place across the page, which only what is drawn can tell.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use rune::text::Affinity;
 use rune::{Key, KeyEvent, TextLine, Tx};
 
@@ -159,17 +162,45 @@ fn find_line(tx: &mut Tx, target: Target, column: Column, down: bool, tries: u32
     tx.text_offset_on_edge_line(target.key(), down, column.x, found);
 }
 
+impl State {
+    /// The cells in the row of a table that has the cell `target`.
+    fn cells_beside(&self, target: Target) -> Vec<Target> {
+        let page = self.page.as_ref().zip(self.doc.as_ref());
+        page.map_or_else(Vec::new, |(page, doc)| page.row_of(doc.text(), target))
+    }
+}
+
 /// Puts the caret in the row of a table that has the cell `target`, in the cell at the place across the page.
 fn find_row(tx: &mut Tx, target: Target, column: Column, down: bool, tries: u32) {
     let found = move |s: &mut State, line: Option<TextLine>, tx: &mut Tx| match line {
         Some(line) => {
             let [_, y, _, height] = line.rect;
-            let at = [column.x, y + height / 2.0];
-            tx.text_at_in(PAGE_KEY, at[0], at[1], true, move |s, hit, _| {
-                let hit = hit.and_then(|hit| Some((Target::of_key(hit.key()?)?, hit.offset())));
-                let hit = hit.filter(|(other, _)| other.id == target.id);
-                let (target, offset) = hit.unwrap_or((target, 0));
-                go_to_column(s, target, offset, column, down);
+            // Cells can have several lines, so the point tells the cell only. A question for its line asked after
+            // that would come a frame later.
+            let offsets = Rc::new(RefCell::new(Vec::new()));
+            for cell in s.cells_beside(target) {
+                let offsets = Rc::clone(&offsets);
+                let found = move |_: &mut State, offset: Option<usize>, _: &mut Tx| {
+                    offsets
+                        .borrow_mut()
+                        .extend(offset.map(|offset| (cell, offset)));
+                };
+                tx.text_offset_on_edge_line(cell.key(), down, column.x, found);
+            }
+            let y = y + height / 2.0;
+            tx.text_at_in(PAGE_KEY, column.x, y, true, move |s, hit, tx| {
+                let cell = hit.and_then(|hit| Target::of_key(hit.key()?));
+                let offsets = offsets.borrow();
+                let mut found = offsets.iter().copied();
+                match found.find(|(other, _)| Some(*other) == cell) {
+                    Some((target, offset)) => go_to_column(s, target, offset, column, down),
+                    // A row can be built and still be out of view, where no point finds it.
+                    None if tries > 0 => {
+                        tx.scroll_into_view(target.key());
+                        find_row(tx, target, column, down, tries - 1);
+                    }
+                    None => go_to_column(s, target, 0, column, down),
+                }
             });
         }
         None if tries > 0 => {
@@ -192,14 +223,17 @@ fn go_to_column(s: &mut State, target: Target, offset: usize, column: Column, is
         let Some(caret) = page.caret_at(doc.text(), target, offset) else {
             return;
         };
+        let selected = column
+            .anchor
+            .map(|anchor| page.with_whole_tables(doc.text(), Selected { anchor, caret }));
         page.go_to_target(doc.text(), target, caret);
         page.active.edit.affinity = if is_line_end {
             Affinity::Upstream
         } else {
             Affinity::Downstream
         };
-        if let Some(anchor) = column.anchor {
-            page.select_whole(doc.text(), Selected { anchor, caret });
+        if let Some(selected) = selected {
+            page.select(selected);
         }
         page.column = Some(column.x);
         page.take_focus();

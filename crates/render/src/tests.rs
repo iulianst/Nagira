@@ -226,6 +226,11 @@ fn a_table_is_the_same_as_in_the_whole_document() {
         "> - | [b][C d] |\n>   |---|\n>   | e |\n\n[c D]: x",
         "- a\n\n      - | b |\n        |---|\r\n        | e |",
         "| a |\n|---|",
+        "[r]: u\n2. a | [b][r]\n-|-\nc | d\n",
+        "> [r]: u\n> <b>\n> |-|\n> | c |\n",
+        // Rows, since each has four spaces before it.
+        "x | y\n-|-\n    # h\nc | d\n    - e | f",
+        "- a |\n  -|\n      > b\n      ```",
     ] {
         let split = nagira_markdown::split(text);
         let piece = split.pieces.iter();

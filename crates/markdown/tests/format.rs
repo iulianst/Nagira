@@ -331,6 +331,14 @@ fn types(before: &str, format: Format, new: &str, after: &str) {
 fn text_typed_next_gets_the_switched_format() {
     types("a |", Strong, "bc", "a **bc|**");
     types("a |", Strong, "b c", "a **b c|**");
+    let nearest = "**p**\n\n__a__ c __b|__";
+    types("**p**\n\n__a__ c |", Strong, "b", nearest);
+    types(
+        "**p**\n\n|\n\n__a__",
+        Strong,
+        "b",
+        "**p**\n\n**b|**\n\n__a__",
+    );
     types("a |", Strong, "b ", "a **b** |");
     types("a|", Strong, " b", "a **b|**");
     types("a| c", Strikethrough, "bc", "a~~bc|~~ c");

@@ -215,8 +215,9 @@ Markdown reads `**x.**b` as plain text with four stars, so showing it as bold wo
   joins it to the block above. In a heading, which is one line, the line breaks of the joined text become spaces.
   Enter deletes the spaces where it splits text, and joining the same two parts again puts them back.
 - **Backspace after a block without text** deletes a rule. After a table or code nothing is deleted: the caret goes to
-  the end of the code, or stays when it is a table. At the start of code or HTML it goes to the end of the block above.
-  In a code block without text it deletes the block.
+  the end of the code. When it is a table, the caret goes to its last cell from an empty line, and stays at the start of
+  text. At the start of code or HTML it goes to the end of the block above. In a code block without text it deletes the
+  block.
 - **Tab and Shift+Tab** change the indent and never move the focus. In a list, Tab nests the item under the one above
   it, with everything nested in it, and Shift+Tab takes it out one level. The first item of a list cannot be nested.
   An item that changes level takes the kind of the list it comes to: its bullet, or the next number. One that starts a

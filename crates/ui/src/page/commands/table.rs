@@ -2,8 +2,8 @@
 
 use nagira_core::ByteRange;
 use nagira_core::newline::LineEnding;
+use nagira_markdown::PieceKind;
 use nagira_markdown::edit::{Edited, NEW_TABLE};
-use nagira_markdown::{Level, Piece, PieceKind};
 
 use super::Command;
 use crate::document::Document;
@@ -67,21 +67,17 @@ impl Page {
         !self.may_swallow_table(text) || self.new_table(text, LineEnding::Lf).is_some()
     }
 
-    /// Whether a table where the caret is can become text of what is there: open code or HTML, or an empty task.
+    /// Whether a table where the caret is can become text of what is there: open code or HTML, an empty
+    /// task, an item with no space after its marker, or an empty line with the indent of code.
     fn may_swallow_table(&self, text: &str) -> bool {
         let place = self.active.place;
         let Some(piece) = place.piece() else {
-            return matches!(place, Where::New(_));
+            return matches!(place, Where::New(_) | Where::Row);
         };
-        let Piece { kind, levels, .. } = &self.split.pieces[piece];
-        match kind {
+        match &self.split.pieces[piece].kind {
             PieceKind::Code(Some(fence)) => !fence.closed,
             PieceKind::Html => self.split.is_open_html(text, piece),
-            PieceKind::Empty => {
-                let is_task =
-                    |level: &Level| matches!(level, Level::Item(item) if item.task.is_some());
-                levels.iter().any(is_task)
-            }
+            PieceKind::Empty => true,
             _ => false,
         }
     }
@@ -106,7 +102,9 @@ impl Page {
         let mut page = self.clone();
         page.update(&after, &edited.made, edited.caret);
         let own = page.active.place.piece();
-        own.is_some_and(|own| page.is_table(own)).then_some(edited)
+        let grid = own.and_then(|own| page.grid(&after, own))?;
+        // After a marker without a space, its lines can be rows of the table above.
+        ((grid.rows(), grid.columns()) == (3, 3)).then_some(edited)
     }
 
     fn table_source(&self, text: &str, ending: LineEnding) -> Option<Edited> {

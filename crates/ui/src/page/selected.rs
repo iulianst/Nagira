@@ -193,9 +193,13 @@ impl Page {
         }
     }
 
-    /// Whether the selection ends at a block without text, which the caret is not in.
+    /// Whether the selection ends at a block that the caret is not in, or at a table, which it takes whole.
     pub(super) fn is_beyond(&self) -> bool {
         self.selected.is_some_and(|selected| {
+            // The field has what is selected inside its cell. This is the table, which can end where the cell does.
+            if matches!(self.active.place, Where::Cell(_)) {
+                return true;
+            }
             let start = self.active.start;
             let end = start + self.active.field.text.len() as u32;
             selected.caret < start || end < selected.caret
@@ -208,17 +212,11 @@ impl Page {
         if !is_extending {
             return self.beside(text, forward);
         }
-        let pieces = &self.split.pieces;
-        let caret = self.ends().caret;
-        let after = match self
-            .active
-            .place
-            .field_piece()
-            .filter(|_| !self.is_beyond())
-        {
-            Some(own) => own + usize::from(forward),
-            None => pieces.partition_point(|piece| piece.range.start <= caret),
+        let Some(selected) = self.selected.filter(|_| self.is_beyond()) else {
+            return self.beside_with(text, forward, |piece| self.has_line(text, piece));
         };
+        let pieces = &self.split.pieces;
+        let after = pieces.partition_point(|piece| piece.range.start <= selected.caret);
         let has_field = |piece: &usize| self.has_line(text, *piece);
         if forward {
             (after..pieces.len()).find(has_field)
@@ -270,11 +268,13 @@ impl Page {
     }
 
     /// What is selected of the field with the caret. The language of code is, if Delete takes it: with all of
-    /// the code, when the selection goes on in the next block.
+    /// the code, when the selection goes on in the next block. A cell shows nothing, as the tint over its table does.
     pub(super) fn selected_in_active(&self) -> Option<std::ops::Range<usize>> {
         let (start, len) = (self.active.start, self.active.field.text.len());
-        let Where::Language(piece) = self.active.place else {
-            return self.selected_in(start, len);
+        let piece = match self.active.place {
+            Where::Language(piece) => piece,
+            Where::Cell(_) => return None,
+            _ => return self.selected_in(start, len),
         };
         let range = self.selected?.range();
         let mut below = self.split.pieces[piece + 1..].iter();

@@ -2,7 +2,8 @@
 
 use super::Format;
 use crate::edit::shown::read;
-use crate::pieces::Split;
+use crate::pieces::{Piece, PieceKind, Split};
+use crate::table::{Cell, CellText, Grid};
 
 /// Finds the marks of a format near a piece, and keeps them for the pieces after it.
 #[derive(Clone)]
@@ -35,8 +36,8 @@ impl<'a> Near<'a> {
     /// the default ones.
     pub fn mark(&mut self, piece: usize) -> &'static str {
         let found = self.found.unwrap_or_else(|| {
-            let last = |piece| self.marks_in(piece).last();
-            let first = |piece| self.marks_in(piece).next();
+            let last = |piece| self.mark_in(piece, true);
+            let first = |piece| self.mark_in(piece, false);
             let before = (0..piece).rev().find_map(last);
             before
                 .or_else(|| (piece..self.split.pieces.len()).find_map(first))
@@ -46,25 +47,63 @@ impl<'a> Near<'a> {
         found
     }
 
+    /// The marks that the text inside piece `piece` has, or else those of [`Near::mark`].
+    pub fn mark_inside(&mut self, piece: usize) -> &'static str {
+        self.pass(self.mark_in(piece, true));
+        self.mark(piece)
+    }
+
     /// Remembers the last marks of a piece, for the pieces after it.
     pub fn pass(&mut self, mark: Option<&'static str>) {
         self.found = mark.or(self.found);
     }
 
-    /// The marks of the format in a piece, in order.
-    fn marks_in(&self, piece: usize) -> impl Iterator<Item = &'static str> {
+    /// The last marks of the format in a piece, or the first ones. Those in a table are in its cells.
+    fn mark_in(&self, piece: usize, is_last: bool) -> Option<&'static str> {
         let piece = &self.split.pieces[piece];
+        if piece.kind.has_words() {
+            return self.mark_of(self.text, piece, is_last);
+        }
         let content = &self.text[piece.content.start as usize..piece.content.end as usize];
-        let is_words = piece.kind.has_words();
+        if piece.kind != PieceKind::Table || !self.has_marks(content) {
+            return None;
+        }
+        let grid = Grid::of(self.text, piece)?;
+        let mark = |cell: Cell| {
+            let cell = CellText::new(self.text, cell.content);
+            self.mark_of(&cell.text, &cell.piece(), is_last)
+        };
+        let mut cells = grid.cells();
+        if is_last {
+            cells.rev().find_map(mark)
+        } else {
+            cells.find_map(mark)
+        }
+    }
+
+    /// As [`Near::mark_in`], for `piece` of `text`, which has words.
+    fn mark_of(&self, text: &str, piece: &Piece, is_last: bool) -> Option<&'static str> {
         // Reading a piece takes much longer than looking for the characters.
-        let marks = self.format.marks();
-        let has_marks = is_words && marks.iter().any(|mark| content.contains(mark));
-        let reading = has_marks.then(|| read(self.text, piece, &self.split.definitions));
-        let own = reading.into_iter().flat_map(|reading| reading.marks);
-        own.filter(|marks| marks.kind == self.format.kind())
-            .filter_map(move |own| {
-                let open = &self.text[own.open];
+        if !self.has_marks(&text[piece.content.start as usize..piece.content.end as usize]) {
+            return None;
+        }
+        let reading = read(text, piece, &self.split.definitions);
+        let own = reading.marks.into_iter();
+        let mut marks = own
+            .filter(|marks| marks.kind == self.format.kind())
+            .filter_map(|own| {
+                let open = &text[own.open];
+                let marks = self.format.marks();
                 marks.iter().copied().find(|mark| *mark == open)
-            })
+            });
+        if is_last {
+            marks.next_back()
+        } else {
+            marks.next()
+        }
+    }
+
+    fn has_marks(&self, text: &str) -> bool {
+        self.format.marks().iter().any(|mark| text.contains(mark))
     }
 }

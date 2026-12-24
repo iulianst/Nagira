@@ -45,7 +45,10 @@ pub(crate) struct GridLine {
 }
 
 /// The lines between the header and the first row.
-const DASHES: usize = 1;
+pub(crate) const DASHES: usize = 1;
+
+/// The most columns of a table that the parser reads as one.
+pub(crate) const MAX_COLUMNS: usize = 1024;
 
 impl Grid {
     /// The cells of `piece` of `text`. `None` if it is no table.
@@ -67,6 +70,21 @@ impl Grid {
             at = next;
         }
         (lines.len() > DASHES).then_some(Self { lines })
+    }
+
+    /// The table by itself, without what is before its lines in `text`. A row that lacks a `|` at its start gets one:
+    /// without its indent, `# a` would be a heading.
+    #[must_use]
+    pub fn source(&self, text: &str) -> String {
+        let mut source = String::new();
+        for (index, line) in self.lines.iter().enumerate() {
+            if index > DASHES && !line.has_lead {
+                source.push('|');
+            }
+            source.push_str(&text[line.start..line.stop]);
+            source.push('\n');
+        }
+        source
     }
 
     /// How many columns the table has.
@@ -100,6 +118,40 @@ impl Grid {
             column,
             content: byte_range(&content),
         })
+    }
+
+    /// The space around the text of a new cell in line `index`: one if the cells there have any. A line without a
+    /// `|` does not tell, and then the header does.
+    pub(crate) fn pad(&self, text: &str, index: usize) -> &'static str {
+        let own = &self.lines[index];
+        let line = if own.has_lead || own.slots.len() > 1 {
+            own
+        } else {
+            &self.lines[0]
+        };
+        let is_padded = |slot: &Range<usize>| {
+            let slot = &text[slot.clone()];
+            slot.starts_with(SPACES) || slot.ends_with(SPACES)
+        };
+        if line.slots.iter().any(is_padded) {
+            " "
+        } else {
+            ""
+        }
+    }
+
+    /// The cells in reading order.
+    pub fn cells(&self) -> impl DoubleEndedIterator<Item = Cell> + '_ {
+        let columns = self.columns();
+        (0..self.rows() * columns)
+            .filter_map(move |index| self.cell(index / columns, index % columns))
+    }
+
+    /// Whether `caret` is in the line of dashes, which is in no cell.
+    #[must_use]
+    pub fn is_in_dashes(&self, caret: u32) -> bool {
+        let line = &self.lines[DASHES];
+        (line.start..=line.stop).contains(&(caret as usize))
     }
 
     /// The cell that `caret` is in. Spaces before the caret belong to its text then, as they were just typed. After

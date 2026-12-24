@@ -105,16 +105,15 @@ impl Page {
         let moved = |at: u32| if at > blank { at - deleted } else { at };
         let range = ByteRange::new(moved(range.start), moved(range.end));
         // The caret stays in its block, so that the page does not scroll. No block comes or goes.
-        let piece = self.active.place.field_piece();
+        let place = self.active.place;
         self.make(doc, Some(edited));
-        if let Some(piece) = piece.and_then(|piece| self.split.pieces.get(piece)) {
-            self.set_caret(doc.text(), piece.content.start);
-        }
+        self.go_back_to(doc.text(), place);
         let is_backward = selected.caret < selected.anchor;
-        self.select(Selected {
+        let selected = Selected {
             anchor: if is_backward { range.end } else { range.start },
             caret: if is_backward { range.start } else { range.end },
-        });
+        };
+        self.select_whole(doc.text(), selected);
     }
 
     /// `edited`, without the blank line that an edit put above the first item it moves.

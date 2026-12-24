@@ -150,11 +150,12 @@ impl Page {
                 | Command::Table(_)
                 | Command::DeleteTable
         );
-        State {
-            is_on,
+        let can_apply = match command {
+            Command::InsertTable => self.can_change_table(text, command),
             // In a row of a block that goes on, such as HTML, there is no other one.
-            can_apply: !is_idle && !self.kept.is_in_block,
-        }
+            _ => !is_idle && !self.kept.is_in_block,
+        };
+        State { is_on, can_apply }
     }
 
     /// The type of the text in the block with the caret: a paragraph, a heading or code.
@@ -216,20 +217,21 @@ impl Page {
         let Selected { anchor, caret } = self.ends();
         let is_backward = caret < anchor;
         let count = self.split.pieces.len();
-        // In a cell, the edit leaves the caret there.
-        let piece = self.active.place.field_piece();
-        let piece = piece.filter(|piece| !self.is_table(*piece));
+        // An edit in a cell leaves the caret there.
+        let place = self.active.place;
+        let is_in_cell = self.active_cell().is_some();
         self.make(doc, Some(edited));
         if range.is_empty() {
             return;
         }
-        if let Some(piece) = piece.filter(|_| self.split.pieces.len() == count) {
-            self.set_caret(doc.text(), self.split.pieces[piece].content.start);
+        if !is_in_cell && self.split.pieces.len() == count {
+            self.go_back_to(doc.text(), place);
         }
-        self.select(Selected {
+        let selected = Selected {
             anchor: if is_backward { range.end } else { range.start },
             caret: if is_backward { range.start } else { range.end },
-        });
+        };
+        self.select_whole(doc.text(), selected);
     }
 
     /// What is selected, in one block or over several, or the caret.

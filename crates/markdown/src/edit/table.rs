@@ -3,8 +3,8 @@
 use nagira_core::newline::is_break;
 
 use super::{Edited, Spot};
-use crate::pieces::{Piece, PieceKind, split};
-use crate::table::{Cell, Grid, GridLine, SPACES};
+use crate::pieces::{Piece, PieceKind, line_end, split};
+use crate::table::{Cell, DASHES, Grid, GridLine, MAX_COLUMNS, SPACES};
 
 /// A new table: a header with three columns, and two rows.
 pub const NEW_TABLE: &str = "|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |";
@@ -27,13 +27,15 @@ pub enum TableEdit {
 }
 
 impl TableEdit {
-    /// Whether it can be made at `cell`. The header is always the first row, and a table has a column.
+    /// Whether it can be made at `cell`. The header is always the first row, and a table has a column, but not
+    /// more of them than are read.
     #[must_use]
     pub fn can_apply(self, grid: &Grid, cell: Cell) -> bool {
         match self {
             Self::RowAbove | Self::DeleteRow => cell.row > 0,
             Self::DeleteColumn => grid.columns() > 1,
-            Self::RowBelow | Self::ColumnLeft | Self::ColumnRight => true,
+            Self::ColumnLeft | Self::ColumnRight => grid.columns() < MAX_COLUMNS,
+            Self::RowBelow => true,
         }
     }
 }
@@ -76,16 +78,20 @@ pub fn change_table(
         TableEdit::RowAbove => finish(at, grid, with_row(at, grid, row - 1), size, target),
         TableEdit::RowBelow => finish(at, grid, with_row(at, grid, row), size, target),
         TableEdit::DeleteRow => {
-            let mut lines = lines_of(at, grid);
-            lines.remove(Grid::line_of(row));
-            finish(at, grid, lines, size, target)
+            let changed = finish(at, grid, without_row(at, grid, row), size, target)?;
+            let caret = changed.edited.caret;
+            let last = without_last_row(at, grid, caret).filter(|_| row + 1 == rows);
+            Some(ChangedTable {
+                edited: last.unwrap_or(changed.edited),
+                ..changed
+            })
         }
         TableEdit::ColumnLeft | TableEdit::ColumnRight => {
-            let line = |line: &GridLine, cell| with_column(at.text, line, target.1, cell);
+            let line = |index| with_column(at.text, grid, index, target.1);
             with_columns(at, grid, line, size, target)
         }
         TableEdit::DeleteColumn => {
-            let line = |line: &GridLine, _| without_column(at.text, line, column);
+            let line = |index: usize| without_column(at.text, &grid.lines[index], column);
             with_columns(at, grid, line, size, target)
         }
     }
@@ -110,9 +116,35 @@ fn with_row(at: Spot<'_>, grid: &Grid, row: usize) -> Vec<(String, String)> {
     // It starts as the line of dashes does, with the tabs that are there.
     let prefix = lines[1].0.trim_start_matches(is_break);
     let before = [at.ending.as_str(), prefix].concat();
-    let cells = ["|", &"  |".repeat(grid.columns())].concat();
+    let pad = grid.pad(at.text, Grid::line_of(row));
+    let cells = ["|", &[pad, pad, "|"].concat().repeat(grid.columns())].concat();
     lines.insert(line, (before, cells));
     lines
+}
+
+/// The lines without `row`. It goes with the line break after it, so that the line above keeps its own.
+fn without_row(at: Spot<'_>, grid: &Grid, row: usize) -> Vec<(String, String)> {
+    let mut lines = lines_of(at, grid);
+    let line = Grid::line_of(row);
+    let (above, _) = lines.remove(line);
+    if let Some((before, _)) = lines.get_mut(line) {
+        let line_break = above.len() - above.trim_start_matches(is_break).len();
+        *before = [&above[..line_break], before.trim_start_matches(is_break)].concat();
+    }
+    lines
+}
+
+/// The edit that deletes the last row with the line break after it, which is not in the table. `None` if there is no
+/// line break.
+fn without_last_row(at: Spot<'_>, grid: &Grid, caret: u32) -> Option<Edited> {
+    let [.., above, last] = grid.lines.as_slice() else {
+        return None;
+    };
+    let (start, end) = (line_end(at.text, above.stop), line_end(at.text, last.stop));
+    (end > last.stop).then(|| Edited {
+        caret,
+        ..at.changed(start..end, "", 0)
+    })
 }
 
 /// A line with a column more or less, what its cells hold then, and whether a `|` starts and ends it.
@@ -133,22 +165,21 @@ impl Changed<'_> {
     }
 }
 
-/// The edit that changes each line as `change` does. It gets what a new cell of the line holds.
+/// The edit that changes each line as `change` does, which gets its index.
 fn with_columns<'a>(
     at: Spot<'a>,
     grid: &Grid,
-    change: impl Fn(&GridLine, &'static str) -> Option<Changed<'a>>,
+    change: impl Fn(usize) -> Option<Changed<'a>>,
     size: (usize, usize),
     target: (usize, usize),
 ) -> Option<ChangedTable> {
     let mut lines = lines_of(at, grid);
     let mut first = Vec::new();
-    for (index, (line, (_, text))) in grid.lines.iter().zip(&mut lines).enumerate() {
-        let cell = if index == 1 { " --- " } else { "  " };
-        let Some(changed) = change(line, cell) else {
+    for (index, (_, text)) in lines.iter_mut().enumerate() {
+        let Some(changed) = change(index) else {
             continue;
         };
-        let is_first = index < 2;
+        let is_first = index <= DASHES;
         *text = if changed.holds(&changed.line) && (is_first || stands(&changed.line, None)) {
             changed.line.clone()
         } else {
@@ -159,7 +190,7 @@ fn with_columns<'a>(
         }
     }
     // Without a `|` at its ends, the header and its dashes can be something else.
-    if !stands(&lines[0].1, Some(&lines[1].1)) {
+    if !is_header(at, &lines[0].1, &lines[DASHES].1) {
         for (changed, (_, text)) in first.iter().zip(&mut lines) {
             *text = changed.enclosed();
         }
@@ -167,31 +198,52 @@ fn with_columns<'a>(
     finish(at, grid, lines, size, target)
 }
 
-/// `line` with a new cell with `cell` before column `column`. `None` if it ends before that.
-fn with_column<'a>(
-    text: &'a str,
-    line: &GridLine,
-    column: usize,
-    cell: &'static str,
-) -> Option<Changed<'a>> {
+/// Line `index` with a new cell before column `column`. `None` if the line lacks cells before that, as it then
+/// lacks the new one too.
+fn with_column<'a>(text: &'a str, grid: &Grid, index: usize, column: usize) -> Option<Changed<'a>> {
+    let line = &grid.lines[index];
     let mut texts = line.texts(text);
-    if column > texts.len() {
+    if column > texts.len() || column == texts.len() && column < grid.columns() {
         return None;
     }
+    let content = if index == DASHES {
+        dashes_like(texts[column.min(texts.len() - 1)])
+    } else {
+        ""
+    };
+    let pad = grid.pad(text, index);
+    let cell = [pad, content, pad].concat();
     let is_last = column == texts.len();
     let (place, new) = match column {
-        _ if is_last && line.has_trail => (line.last, [cell, "|"].concat()),
-        _ if is_last => (line.last, [" |", cell, "|"].concat()),
-        0 if !line.has_lead => (line.start, ["|", cell, "| "].concat()),
-        _ => (line.slots[column].start, [cell, "|"].concat()),
+        _ if is_last && line.has_trail => (line.last, [&cell, "|"].concat()),
+        _ if is_last => {
+            let space = space_before_end(&text[line.start..line.last], pad);
+            (line.last, [space, "|", &cell, "|"].concat())
+        }
+        0 if !line.has_lead => (line.start, ["|", &cell, "|", pad].concat()),
+        _ => (line.slots[column].start, [&cell, "|"].concat()),
     };
-    texts.insert(column, cell.trim());
+    texts.insert(column, content);
     Some(Changed {
         line: [&text[line.start..place], &new, &text[place..line.stop]].concat(),
         texts,
         has_lead: line.has_lead || column == 0,
         has_trail: line.has_trail || is_last,
     })
+}
+
+/// The dashes of a new column beside the one with `dashes`: as many, but at most three, and without its alignment.
+fn dashes_like(dashes: &str) -> &'static str {
+    match dashes.matches('-').count() {
+        1 => "-",
+        2 => "--",
+        _ => "---",
+    }
+}
+
+/// What goes between `before` and the `|` that ends its cell. After a backslash the `|` would be text.
+pub(super) fn space_before_end(before: &str, pad: &'static str) -> &'static str {
+    if before.ends_with('\\') { " " } else { pad }
 }
 
 /// `line` without its cell in column `column`. `None` if it has none there.
@@ -237,7 +289,12 @@ fn finish(
     (rows, columns): (usize, usize),
     (row, column): (usize, usize),
 ) -> Option<ChangedTable> {
-    let is_table = stands(&lines[0].1, Some(&lines[1].1));
+    let is_kept = |index: usize| {
+        let line = &grid.lines[index];
+        lines[index].1 == at.text[line.start..line.stop]
+    };
+    // A header that stays is one, also if it needs the definition above it for that.
+    let is_table = is_kept(0) && is_kept(DASHES) || stands(&lines[0].1, Some(&lines[DASHES].1));
     let start = at.piece().content.start as usize;
     let end = grid.lines.last()?.stop;
     let new: String = lines
@@ -265,6 +322,47 @@ pub(super) fn enclosed(line: &str, has_lead: bool, has_trail: bool) -> String {
     let lead = if has_lead { "" } else { "| " };
     let trail = if has_trail { "" } else { " |" };
     [lead, line, trail].concat()
+}
+
+/// Whether `line` with `dashes` below it is still the header of the table at `at`, after what is before it there.
+pub(super) fn is_header(at: Spot<'_>, line: &str, dashes: &str) -> bool {
+    !is_other_in_item(at, line) && !is_title(at, line, dashes) && stands(line, Some(dashes))
+}
+
+/// Whether `line` is read as the title of the link definition right above the table, or as the start of one.
+fn is_title(at: Spot<'_>, line: &str, dashes: &str) -> bool {
+    if !line.starts_with(['"', '\'', '(']) || at.piece().has_marker() {
+        return false;
+    }
+    let above = at.piece.checked_sub(1);
+    let Some(above) = above.map(|above| &at.split.pieces[above]) else {
+        return false;
+    };
+    let is_right_above = line_end(at.text, above.content.end as usize) == above.range.end as usize;
+    if above.kind != PieceKind::Source || !is_right_above {
+        return false;
+    }
+    let source = [&above.unprefixed(at.text), "\n", line, "\n", dashes].concat();
+    let pieces = split(&source).pieces;
+    pieces
+        .last()
+        .is_none_or(|last| last.kind != PieceKind::Table)
+}
+
+/// Whether `line`, as the header of the table at `at`, can be something else after the marker of an item: `- |` is read
+/// as the dashes of a table when text is right above, and `- --` as a line across the page.
+fn is_other_in_item(at: Spot<'_>, line: &str) -> bool {
+    if line.trim_matches(SPACES) == "|" {
+        return true;
+    }
+    let before = &at.text[..at.piece().content.start as usize];
+    let before = &before[before.rfind(is_break).map_or(0, |found| found + 1)..];
+    // The marks of a line across the page are all the same, that of the item included.
+    ['-', '*'].into_iter().any(|mark| {
+        let is_other = |c: char| c != mark && !SPACES.contains(&c);
+        let marker = before.rfind(is_other).map_or(before, |at| &before[at..]);
+        !line.contains(is_other) && [marker, line].concat().matches(mark).count() >= 3
+    })
 }
 
 /// Whether `line` is read as a row of a table, or with `dashes`, those of the table, as its header. Without a `|`

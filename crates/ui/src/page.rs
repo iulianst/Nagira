@@ -178,7 +178,12 @@ impl Page {
             .collect();
         self.ids.splice(change.removed, new);
         let (place, caret) = match self.place_of(text, caret) {
-            Where::After(piece) if self.is_table(piece) => self.past_cells(text, piece, caret),
+            // The dashes of a new table can still be written.
+            Where::After(piece)
+                if self.is_table(piece) && !self.writes_dashes(text, piece, made, caret) =>
+            {
+                self.past_cells(text, piece, caret)
+            }
             place => (place, caret),
         };
         let id = self.active.id;

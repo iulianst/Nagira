@@ -12,7 +12,7 @@ use nagira_core::ByteRange;
 use super::paragraph::Paragraph;
 use super::shown::{MarkKind, Reading, Shown};
 use super::{Formats, Kept, Shifted, Spot, State};
-use crate::pieces::{PieceKind, Split};
+use crate::pieces::{Piece, PieceKind, Split};
 pub(super) use near::Near;
 use restyle::{Restyle, Turn};
 use rewritten::Rewritten;
@@ -191,7 +191,13 @@ fn mark_for_typing(format: Format, text: &str, split: &Split, caret: u32) -> &'s
     let next = split
         .pieces
         .partition_point(|piece| piece.range.end <= caret);
-    let mark = Near::new(text, split, format).mark(next);
+    let is_inside = |piece: &Piece| piece.range.start <= caret;
+    let mut near = Near::new(text, split, format);
+    let mark = if split.pieces.get(next).is_some_and(is_inside) {
+        near.mark_inside(next)
+    } else {
+        near.mark(next)
+    };
     let is_in_word = is_letter(before.chars().next_back()) || is_letter(after.chars().next());
     if is_in_word && mark.starts_with('_') {
         format.default_mark()

@@ -107,8 +107,13 @@ fn a_cell_that_the_row_lacks_is_added() {
     for (row, column, expected) in [
         ("| x |", 1, "| x | n^ |"),
         ("| x |", 2, "| x | | n^ |"),
-        ("x", 1, "x | n^ |"),
+        ("|x|", 1, "|x|n^|"),
+        ("|x|", 2, "|x||n^|"),
+        ("x", 1, "x|n^|"),
+        ("x\\", 1, "x\\ |n^|"),
         ("| x", 2, "| x | | n^ |"),
+        // This far in it is a row, but with another `|` it is read as an item if it does not start with one.
+        ("    - x", 1, "    | - x|n^|"),
     ] {
         let text = [head, row].concat();
         let split = split(&text);
@@ -132,11 +137,72 @@ fn a_row_that_would_be_another_block_gets_pipes() {
         ("a | b\n--|--\n^c^ | d", "a | b\n--|--\n| ^ | d |"),
         ("a | b\n--|--\nc | ^d^", "a | b\n--|--\n| c | ^ |"),
         ("^a^ | b\n--|--", "| ^ | b |\n--|--"),
+        // `- |` would be the dashes of a table with the header `x`.
+        ("x\n- |^a^\n  |-|", "x\n- | ^|\n  |-|"),
+        // `- --` would be a line across the page.
+        ("- ^x^--\n  |-|", "- | ^-- |\n  |-|"),
+        // `<b>` would be HTML with all of the table in it.
+        ("^x^<b>\n|-|\n|c|", "| ^<b> |\n|-|\n|c|"),
+        // The HTML would take the row below, or all that follows.
+        ("|a|\n|-|\n^x^<div>\n|c|", "|a|\n|-|\n| ^<div> |\n|c|"),
+        ("|a|\n|-|\n^x^<!--\n\n# h", "|a|\n|-|\n| ^<!-- |\n\n# h"),
+        ("|a|\n|-|\n^x^<div>\n# h", "|a|\n|-|\n| ^<div> |\n# h"),
+        (
+            "- |a|\n  |-|\n  ^x^<div>\n  - |c|\n    |-|",
+            "- |a|\n  |-|\n  | ^<div> |\n  - |c|\n    |-|",
+        ),
     ] {
         assert_eq!(deleted(source).as_deref(), Some(expected), "{source:?}");
     }
     let item = typed("a | b\n--|--\n-^c | d", " ");
     assert_eq!(item.as_deref(), Some("a | b\n--|--\n| - ^c | d |"));
+}
+
+#[test]
+fn a_header_does_not_become_the_title_of_the_definition_above() {
+    for (source, new, expected) in [
+        ("[r]: u\n^a|b\n-|-", "\"", "[r]: u\n| \"^a|b |\n-|-"),
+        ("[r]: u\n^a^\n|-|", "(x)", "[r]: u\n| (x)^ |\n|-|"),
+        (
+            "- [r]: u\n  ^a^\n  |-|",
+            "'x'",
+            "- [r]: u\n  | 'x'^ |\n  |-|",
+        ),
+        // Here it cannot be one.
+        ("[r]: u 't'\n^a^\n|-|", "(x)", "[r]: u 't'\n(x)^\n|-|"),
+        ("[r]: u\n\n^a^\n|-|", "(x)", "[r]: u\n\n(x)^\n|-|"),
+        ("[r]: u\n- ^a^\n  |-|", "(x)", "[r]: u\n- (x)^\n  |-|"),
+    ] {
+        assert_eq!(typed(source, new).as_deref(), Some(expected), "{source:?}");
+    }
+}
+
+#[test]
+fn a_row_that_stays_one_gets_no_pipes() {
+    for (source, new, expected) in [
+        ("^a^\n|-|", "--", "--^\n|-|"),
+        ("^a^\n|-|", "**", "**^\n|-|"),
+        ("> ^a^\n> |-|", "--", "> --^\n> |-|"),
+        ("1. ^a^\n   |-|", "--", "1. --^\n   |-|"),
+        ("- ^a^\n  |-|", "**", "- **^\n  |-|"),
+        ("- ^a^\n  |-|", "--", "- | --^ |\n  |-|"),
+        ("* ^a^\n  |-|", "**", "* | **^ |\n  |-|"),
+    ] {
+        assert_eq!(typed(source, new).as_deref(), Some(expected), "{source:?}");
+    }
+    // Outside of the quote, the HTML ends.
+    let quoted = deleted("> |a|\n> |-|\n> ^x^<div>\n# h");
+    assert_eq!(quoted.as_deref(), Some("> |a|\n> |-|\n> ^<div>\n# h"));
+    // The text below the quote would be HTML too.
+    let quoted = deleted("> |a|\n> |-|\n> ^x^<div>\n<i>\n*b*");
+    assert_eq!(
+        quoted.as_deref(),
+        Some("> |a|\n> |-|\n> | ^<div> |\n<i>\n*b*")
+    );
+    // HTML that takes no more than its own lines is HTML again.
+    let html = "|a|\n|-|\n^x^<div>\n*b*\n</div>\n\n# h";
+    let expected = html.replace("^x^", "^");
+    assert_eq!(deleted(html), Some(expected));
 }
 
 #[test]
@@ -161,6 +227,15 @@ fn a_cell_takes_formats_and_links() {
     );
     let nearby = bold("__x__\n\n| ^a^ b |\n|--|");
     assert_eq!(nearby.as_deref(), Some("__x__\n\n| __^a^__ b |\n|--|"));
+    for source in [
+        "| __x__ | ^a^ |\n|--|--|",
+        "| ^a^ | b |\n|--|--|\n| c | __x__ |",
+        "**p**\n\n| __x__ | ^a^ |\n|--|--|",
+        "**p**\n\n| ^a^ | __x__ |\n|--|--|",
+    ] {
+        let expected = source.replace("^a^", "__^a^__");
+        assert_eq!(bold(source).as_deref(), Some(&*expected), "{source:?}");
+    }
     let code = formatted("| ^a\\|b^ |\n|--|", Format::Code);
     assert_eq!(code.as_deref(), Some("| `^a\\|b^` |\n|--|"));
     for (source, expected) in [

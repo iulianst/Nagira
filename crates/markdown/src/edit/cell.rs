@@ -5,13 +5,13 @@ use nagira_core::newline::is_break;
 use nagira_core::{ByteRange, Replacement};
 
 use super::format::{Near, set_format_like};
-use super::table::{enclosed, stands};
+use super::table::{enclosed, is_header, space_before_end, stands};
 use super::{
     Edited, Format, Formats, Kept, LinkParts, Shifted, Spot, State, delete, format_state,
     formats_at, has_word_at, insert, link_at, set_link, source,
 };
-use crate::pieces::Split;
-use crate::table::{Cell, CellText, Grid, GridLine, SPACES, escaped};
+use crate::pieces::{Piece, PieceKind, Split, split};
+use crate::table::{Cell, CellText, DASHES, Grid, GridLine, SPACES, escaped};
 
 /// A cell that is edited. The ranges that its methods take and give are in the document.
 #[derive(Clone, Debug)]
@@ -97,7 +97,7 @@ impl<'a> CellSpot<'a> {
     #[must_use]
     pub fn set_format(&self, range: ByteRange, format: Format) -> Option<Shifted> {
         let Spot { text, split, .. } = self.table;
-        let mark = Near::new(text, split, format).mark(self.table.piece);
+        let mark = Near::new(text, split, format).mark_inside(self.table.piece);
         let near = Near::new(&self.inner.text, &self.split, format).or(mark);
         self.shifted(set_format_like(self.range(range), near)?)
     }
@@ -156,13 +156,17 @@ impl<'a> CellSpot<'a> {
         };
         // The HTML that a letter before it made a row is HTML again without that, as below a paragraph.
         let is_bare = !line.has_lead && !line.has_trail && line.slots.len() == 1;
-        let is_html = is_bare && made.text.is_empty() && row.starts_with('<');
-        let (row, start) = if is_html || is_whole(&row, line.has_lead) {
+        let is_row = is_bare && self.cell.row > 0;
+        let is_html = || is_row && made.text.is_empty() && self.is_html_alone(line, &row);
+        // That reads the whole document, so a row that stays one does not ask for it.
+        let (row, start) = if is_whole(&row, line.has_lead) || is_html() {
             (row, start)
         } else {
             // Without a `|` at its ends, a row is not always one.
             let shift = if line.has_lead { 0 } else { 2 };
-            let row = enclosed(&row, line.has_lead, line.has_trail);
+            // A cell that the row lacked came with the `|` after it.
+            let has_trail = line.has_trail || self.cell.column >= line.slots.len();
+            let row = enclosed(&row, line.has_lead, has_trail);
             is_whole(&row, true).then_some((row, start + shift))?
         };
         let text = CellText::new(&source, ByteRange::new(0, source.len() as u32));
@@ -197,14 +201,20 @@ impl<'a> CellSpot<'a> {
         } else if source.is_empty() {
             return None;
         } else {
-            let first = if line.has_trail { " " } else { " | " };
+            let pad = self.grid.pad(text, Grid::line_of(self.cell.row));
             let last = line.last as u32;
-            (
-                last,
-                last,
-                [first, &"| ".repeat(missing - 1)].concat(),
-                " |",
-            )
+            let end = if line.has_trail {
+                String::new()
+            } else {
+                [space_before_end(&text[line.start..line.last], pad), "|"].concat()
+            };
+            let empty = [pad, "|"].concat().repeat(missing - 1);
+            let after = if space_before_end(source, pad).is_empty() {
+                "|"
+            } else {
+                " |"
+            };
+            (last, last, [&end, &*empty, pad].concat(), after)
         };
         let mut row = [&text[line.start..end as usize], &before].concat();
         let start = row.len();
@@ -212,14 +222,47 @@ impl<'a> CellSpot<'a> {
         Some((row, start))
     }
 
+    /// Whether `row` in place of `line`, the one with the cell, is HTML that takes nothing but lines of the table without
+    /// a `|`, and HTML right below it. The block after that stays what it is.
+    fn is_html_alone(&self, line: &GridLine, row: &str) -> bool {
+        let text = self.table.text;
+        let table = self.table.piece();
+        if !row.starts_with('<') || text[line.stop..table.content.end as usize].contains('|') {
+            return false;
+        }
+        let made = self.table.changed(line.start..line.stop, row, 0).made;
+        let Some(new) = made.apply(text) else {
+            return false;
+        };
+        // Only the whole document tells what is taken: HTML can go on into the blocks below, some also after a blank line.
+        let split = split(&new);
+        let starts = |piece: &Piece| piece.range.start as usize <= line.start;
+        let Some(own) = split.pieces.partition_point(starts).checked_sub(1) else {
+            return false;
+        };
+        let html = &split.pieces[own];
+        let old = &self.table.split.pieces[self.table.piece..];
+        let rest = new.len() - html.range.end as usize;
+        let is_end = |piece: &Piece| text.len() - piece.range.end as usize == rest;
+        let Some(last) = old.iter().position(is_end) else {
+            return false;
+        };
+        let kind = |piece: Option<&Piece>| piece.map(|piece| piece.kind);
+        html.kind == PieceKind::Html
+            && old[1..=last].iter().all(|piece| piece.kind == PieceKind::Html)
+            // Below a table `<i>` is text, but below HTML it is HTML.
+            && kind(old.get(last + 1)) == kind(split.pieces.get(own + 1))
+            && !split.is_open_html(&new, own)
+    }
+
     /// Whether `row` in place of the one with the cell is a row of the table.
     fn stands(&self, row: &str) -> bool {
         let text = self.table.text;
-        let dashes = &self.grid.lines[1];
-        stands(
-            row,
-            (self.cell.row == 0).then(|| &text[dashes.start..dashes.stop]),
-        )
+        if self.cell.row > 0 {
+            return stands(row, None);
+        }
+        let dashes = &self.grid.lines[DASHES];
+        is_header(self.table, row, &text[dashes.start..dashes.stop])
     }
 }
 

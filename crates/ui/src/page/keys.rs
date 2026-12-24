@@ -4,12 +4,12 @@
 use nagira_core::history::StepKind;
 use nagira_core::newline::LineEnding;
 use nagira_core::{ByteRange, Replacement};
-use nagira_markdown::PieceKind;
 use nagira_markdown::edit::{
     Above, Edited, Kept, Spot, backspace_at_start, backspace_on_row, delete, delete_at_end,
     delete_on_row, enter, enter_on_row, hard_break, indent, indent_item, leave_item, unindent,
     unindent_item,
 };
+use nagira_markdown::{Piece, PieceKind};
 use nagira_render::{Field, UnitKind};
 use rune::{Chord, Key, KeyEvent, KeyPlatform, Tx};
 
@@ -149,7 +149,13 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ => return false,
     };
     s.on_page(|page, doc| {
-        page.recorded(doc, press.step(), |page, doc| page.press(doc, press));
+        // In a table, the only edit of these keys is the row that Tab adds.
+        let step = if page.active_cell().is_some() {
+            StepKind::TableRow
+        } else {
+            press.step()
+        };
+        page.recorded(doc, step, |page, doc| page.press(doc, press));
         if page.has_open_row() {
             doc.end_run();
         }
@@ -270,9 +276,15 @@ impl Page {
 
     /// The table that the caret is in the line below of, while nothing is written there.
     fn table_above(&self, text: &str) -> Option<usize> {
+        let pieces = &self.split.pieces;
         let above = match self.active.place {
             Where::Below(piece) => piece,
-            Where::End => self.split.pieces.len().checked_sub(1)?,
+            Where::End => pieces.len().checked_sub(1)?,
+            // An item without text can be there too, and Backspace leaves that.
+            Where::Row if self.kept.above.is_none() => {
+                let starts = |piece: &Piece| piece.content.start < self.active.caret;
+                pieces.iter().rposition(starts)?
+            }
             _ => return None,
         };
         (self.is_table(above) && self.has_field(text, above)).then_some(above)
@@ -446,6 +458,16 @@ impl Page {
 
     /// The nearest block after or before the caret that the caret can be in.
     pub(super) fn beside(&self, text: &str, forward: bool) -> Option<usize> {
+        self.beside_with(text, forward, |piece| self.has_field(text, piece))
+    }
+
+    /// The nearest block after or before the caret for which `is_wanted` holds.
+    pub(super) fn beside_with(
+        &self,
+        text: &str,
+        forward: bool,
+        is_wanted: impl Fn(usize) -> bool,
+    ) -> Option<usize> {
         let count = self.split.pieces.len();
         let row = self.row_index(text);
         let (before, after) = match self.active.place {
@@ -457,11 +479,10 @@ impl Page {
             }
             _ => (row.unwrap_or(count), row.unwrap_or(count)),
         };
-        let has_field = |piece: &usize| self.has_field(text, *piece);
         if forward {
-            (after..count).find(has_field)
+            (after..count).find(|piece| is_wanted(*piece))
         } else {
-            (0..before).rev().find(has_field)
+            (0..before).rev().find(|piece| is_wanted(*piece))
         }
     }
 

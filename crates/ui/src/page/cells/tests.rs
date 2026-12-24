@@ -1,10 +1,10 @@
-use rune::{Key, Runtime};
+use rune::{Key, KeyEvent, Mods, Runtime};
 
 use crate::State;
 use crate::page::draw::Target;
 use crate::page::keys::tests::{press, press_with, shift};
 use crate::page::mouse::tests::clicks;
-use crate::page::tests::{assert_focused, click_at, open_at, page, rect_of, text};
+use crate::page::tests::{assert_focused, click_at, field_rect, open_at, page, rect_of, text};
 use crate::page::{CellPlace, Selected, Where};
 use crate::tests::helpers::{primary, settle};
 
@@ -80,7 +80,7 @@ fn an_empty_and_a_missing_cell_take_a_click() {
     };
     assert_eq!(page(&rt).active.place, Where::Cell(expected));
     types(&mut rt, "x");
-    assert_eq!(shown(&rt), "|a|b|c|\n|-|-|-|\n|d| | x¦ |\n||e|\n");
+    assert_eq!(shown(&rt), "|a|b|c|\n|-|-|-|\n|d||x¦|\n||e|\n");
 }
 
 #[test]
@@ -208,6 +208,39 @@ fn up_and_down_keep_the_column_of_the_table() {
 }
 
 #[test]
+fn up_and_down_keep_the_column_of_a_table_out_of_view() {
+    let words = "some words\n\n".repeat(120);
+    let table = "| a | b | f |\n|---|---|---|\n| c | d | e |\n\n";
+    let source = format!("{words}above\n\n{table}below\n\n{words}");
+    let place = |row, column| {
+        let piece = 121;
+        Where::Cell(CellPlace { piece, row, column })
+    };
+    for (piece, key, after) in [(122, Key::Up, place(1, 0)), (120, Key::Down, place(0, 0))] {
+        let caret = source.find(if piece == 122 { "below" } else { "above" });
+        let mut rt = open_at(&source, caret.expect("the text") as u32);
+        for _ in 0..4 {
+            rt.update(|s: &mut State, tx| s.reveal_page_caret(tx));
+            settle(&mut rt);
+        }
+        // The text is right at the edge of the view, with the table beyond it.
+        let [_, top, _, height] = field_rect(&rt, piece);
+        let [_, view, _, room] = rect_of(&rt, "doc");
+        let by = if key == Key::Up {
+            top - view
+        } else {
+            top + height - view - room
+        };
+        let y = rt.state.scroll_y + by;
+        rt.update(move |_: &mut State, tx| tx.scroll_to_y("doc", y));
+        settle(&mut rt);
+        press(&mut rt, key.clone());
+        settle(&mut rt);
+        assert_eq!(page(&rt).active.place, after, "{key:?}");
+    }
+}
+
+#[test]
 fn a_selection_that_leaves_a_cell_takes_the_table() {
     let mut rt = open(&TABLE.replace("| b", "| ¦b"));
     press_with(&mut rt, Key::Right, shift());
@@ -242,6 +275,59 @@ fn a_drag_stays_in_a_cell_or_takes_the_table() {
     drag(&mut rt, (x + w - 2.0, y + h / 2.0));
     assert!(shown(&rt).contains("\n\n«| some"), "{}", shown(&rt));
     assert!(shown(&rt).contains("| d |¦\n"), "{}", shown(&rt));
+}
+
+#[test]
+fn a_selection_out_of_a_cell_at_the_edge_of_the_table_takes_it() {
+    let far = |key| KeyEvent {
+        mods: Mods {
+            shift: true,
+            ..primary('a').mods
+        },
+        key,
+    };
+    for (table, last) in [
+        ("a | b\n--|--\nc | d", [1, 1, 1]),
+        ("|a|b|\n|-|-|\n|c|", [1, 1, 1]),
+    ] {
+        let source = format!("one\n\n{table}\n\ntwo\n");
+        for (from, piece, after) in [
+            (last, 2, format!("one\n\n«{table}\n\ntwo¦\n")),
+            ([1, 0, 0], 0, format!("¦one\n\n{table}«\n\ntwo\n")),
+        ] {
+            let mut rt = open_at(&source, 0);
+            let ([x, y, w, h], [left, top, width, height]) =
+                (cell_rect(&rt, from), field_rect(&rt, piece));
+            // From the end of the last cell to the end of the text, or from the start of the first to its start.
+            let (x, to) = if piece == 2 {
+                (x + w - 2.0, left + width - 2.0)
+            } else {
+                (x + 1.0, left)
+            };
+            rt.pointer_move(x, y + h / 2.0);
+            rt.pointer_down(x, y + h / 2.0);
+            rt.frame(0.016);
+            rt.pointer_move(to, top + height / 2.0);
+            rt.frame(0.016);
+            rt.pointer_up(to, top + height / 2.0);
+            settle(&mut rt);
+            assert_eq!(shown(&rt), after);
+        }
+    }
+    let mut rt = open("one\n\na | b\n--|--\nc | d¦\n\ntwo\n");
+    rt.key(far(Key::End));
+    settle(&mut rt);
+    assert_eq!(shown(&rt), "one\n\n«a | b\n--|--\nc | d\n\ntwo¦\n");
+    let long = format!("a | b\n--|--\nc | d¦\n\n{}", "some words\n\n".repeat(300));
+    let mut rt = open(&long);
+    press_with(&mut rt, Key::PageDown, shift());
+    assert!(shown(&rt).starts_with("«a | b"), "{:?}", page(&rt).ends());
+    // From the line below the table, the table is not in it.
+    let mut rt = open("one\n\na | b\n--|--\nc | d¦\n\ntwo\n");
+    press(&mut rt, Key::Enter);
+    rt.key(far(Key::End));
+    settle(&mut rt);
+    assert_eq!(shown(&rt), "one\n\na | b\n--|--\nc | d«\n\ntwo¦\n");
 }
 
 #[test]

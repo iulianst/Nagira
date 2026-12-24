@@ -11,8 +11,10 @@
 
 mod field;
 
+use std::borrow::Cow;
+
 use nagira_core::ByteRange;
-use nagira_markdown::{Alignment, Block, Definitions, Inline, Piece, Task, parse};
+use nagira_markdown::{Alignment, Block, Definitions, Grid, Inline, Piece, Task, parse};
 
 pub use field::{Field, Unit, UnitKind, cell_field, field};
 
@@ -299,31 +301,40 @@ pub fn image_text(alt: &str) -> String {
     }
 }
 
+/// A link definition that shows nothing, with a title so that the next line is no part of it. No document has a link
+/// with this label.
+const DEFINITION: &str = "[\u{e000}]: x 'x'\n";
+
 /// The table that `piece` of `text` is.
 #[must_use]
 pub fn table_of(text: &str, piece: &Piece, definitions: &Definitions) -> Option<Table> {
-    match item_of(text, piece, definitions)? {
+    let table = |source: &str| match item_of(source, definitions)? {
         Item::Table(table) => Some(Table {
             depth: piece.levels.len() as u32,
             source: piece.content,
             ..table
         }),
         Item::Row(_) => None,
-    }
+    };
+    let source = Grid::of(text, piece)?.source(text);
+    // Right below a definition, `2. a | b` can be a header. By itself it is an item.
+    table(&source).or_else(|| table(&[DEFINITION, &source].concat()))
 }
 
 /// The row that `piece` of `text`, a paragraph or heading, is by itself, without the quotes and items around it.
 #[must_use]
 pub fn row_of(text: &str, piece: &Piece, definitions: &Definitions) -> Option<Row> {
-    match item_of(text, piece, definitions)? {
+    match item_of(&piece.unprefixed(text), definitions)? {
         Item::Row(row) => Some(row),
         Item::Table(_) => None,
     }
 }
 
-fn item_of(text: &str, piece: &Piece, definitions: &Definitions) -> Option<Item> {
-    let mut source = piece.unprefixed(text);
+/// The first item of `source`, with the definitions of its document.
+fn item_of(source: &str, definitions: &Definitions) -> Option<Item> {
+    let mut source = Cow::Borrowed(source);
     if source.contains('[') {
+        let source = source.to_mut();
         source.push_str("\n\n");
         source.push_str(&definitions.to_markdown());
     }

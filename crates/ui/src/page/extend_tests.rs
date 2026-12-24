@@ -198,3 +198,28 @@ fn a_place_found_after_an_edit_selects_nothing() {
     press(&mut rt, Key::Text("x".to_owned()));
     assert_eq!(text(&rt).len(), after + 1);
 }
+
+#[test]
+fn a_selection_from_the_language_of_code_goes_into_the_code() {
+    extends(
+        "```rust|\nab\n```\n\nend\n",
+        &[
+            (Key::Right, "```rust[\n|ab\n```\n\nend\n"),
+            (Key::Right, "```rust[\na|b\n```\n\nend\n"),
+        ],
+    );
+    extends(
+        "```rust|\nab\n```\n\nend\n",
+        &[(Key::Down, "```rust[\nab|\n```\n\nend\n")],
+    );
+}
+
+#[test]
+fn a_selection_from_a_row_above_the_text_passes_no_block() {
+    for key in [Key::Right, Key::Down] {
+        extends("|\n\nabc\n\ndef\n", &[(key, "[\n\n|abc\n\ndef\n")]);
+    }
+    let quote = "one\n\n>|\n> b\n\nend\n";
+    extends(quote, &[(Key::Left, "one|\n\n>[\n> b\n\nend\n")]);
+    extends(quote, &[(Key::Right, "one\n\n>[\n> |b\n\nend\n")]);
+}
