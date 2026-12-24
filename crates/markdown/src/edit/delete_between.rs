@@ -359,11 +359,14 @@ impl Cut<'_> {
         new.go_to(markers.len());
         let is_shifted = own.column() % TAB != new.column() % TAB;
         if last.piece().kind != PieceKind::Code(None) || !is_shifted {
-            let indent = if rest > first {
-                last.indent_in_tab(first)
-            } else {
-                String::new()
-            };
+            let mut indent = String::new();
+            if rest > first {
+                // A blank first line can be without the prefix, but not the text that comes there now.
+                if !is_blank(&text[rest..line_end(text, rest)]) {
+                    indent = last.missing_prefix(first);
+                }
+                indent += &last.indent_in_tab(first);
+            }
             let before = [&markers, &text[start..first], &indent].concat();
             let caret = before.len();
             return (before + &text[rest..last.block_end()], caret);

@@ -302,3 +302,15 @@ fn deleting_in_the_fixtures_keeps_all_the_rest() {
         }
     }
 }
+
+#[test]
+fn code_that_starts_with_a_blank_line_stays_in_its_item() {
+    check(&[
+        ("- «b\n  ```\n\n  c»d\n  e\n", "- ```\n  |d\n  e\n"),
+        ("- «b\n  ```\n\n  c»d\n  ```\n", "- ```\n  |d\n  ```\n"),
+        ("- > «b\n  ```\n\n  c»d\n", "- ```\n  |d\n"),
+        ("> - «b\n>   ```\n>\n>   c»d\n", "> - ```\n>   |d\n"),
+        ("a«a\n\n- b\n\n  ```\n\n  c»d\n", "a|\n\n- ```\n  d\n"),
+        ("- «b\n  ```\n\n  c»\n  e\n", "- ```\n|\n  e\n"),
+    ]);
+}
