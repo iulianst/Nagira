@@ -149,5 +149,26 @@ The same harness and PC, `stress-20k.md`, one run. A press or a move is timed to
 
 The undo splits all of the text again, which takes most of its time.
 
+### Commands over the whole document (2026-12-24)
+
+The same harness and PC, `stress-20k.md`, three runs. Each command is given with everything selected.
+
+| Measure | p50 / p95 | Budget |
+| --- | --- | --- |
+| A caret that moves, with the state of all buttons | 0.74 to 0.79 / 0.87 to 0.93 ms | 16 ms |
+| Bold, italic, strikethrough or inline code | 53.3 to 57.9 / 53.4 to 60.3 ms | 16 ms |
+| Select All after one of these | 9.2 to 10.5 / 9.4 to 11.5 ms | 16 ms |
+| Paragraph, heading 1 or 2 | 47.8 to 51.6 / 48.7 to 52.2 ms | 16 ms |
+| Heading 3 to 6 | 56.9 to 60.5 / 57.4 to 65.0 ms | 16 ms |
+| Bulleted, numbered or task list | 59.0 to 65.0 / 59.5 to 67.4 ms | 16 ms |
+| Quote | 37.5 to 39.6 / 37.7 to 39.7 ms | 16 ms |
+| Code block | 7.9 to 8.3 / 22.0 to 24.0 ms | 16 ms |
+| The undo of any of them | 15.0 to 17.5 / 15.1 to 17.9 ms | 16 ms |
+
+A command over all 20,000 lines is over the budget: it takes three or four frames, once. A block command also reads its
+result again, to leave out what would change another block. That is left for stage 6. The rest of Edit mode is as fast as
+before the commands: a steady scroll took 0.97 to 0.99 ms at p50 without them and 1.01 to 1.06 ms with them, measured
+in turns.
+
 Read mode did not change: load 15.7 to 15.8 ms, first frame 29.2 to 29.4 ms, steady scroll 0.41 to 0.42 ms at p50
 and 0.59 to 0.62 ms at p95.
