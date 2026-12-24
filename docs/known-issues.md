@@ -452,8 +452,20 @@ Entry format:
 - **Where:** `Paragraph::insert_lines` in `crates/markdown/src/edit/paragraph.rs`
 - **Severity:** low: no text is lost, and an undo takes it back
 - **Found:** 2026-12-24
-- **Problem:** the spaces before a line in a paragraph do not count, but the pasted line break and the one after it are a
-  blank line, and after that four spaces are code.
+- **Problem:** the spaces before a line in a paragraph do not count, but the pasted line break and the one after it
+  are a blank line, and after that four spaces are code.
 - **Reproduce:** open the lines `a` and `     b` in Edit mode, put the caret after the `a` and paste a word with a line
   break after it.
 - **Suggested fix:** leave the pasted line break out when the text after it already starts on a line of its own.
+
+## 43. In Edit mode, deleting from an item's first text into code with an indented fence can end the item early
+
+- **Where:** `Cut::code_of_last` in `crates/markdown/src/edit/delete_between.rs`
+- **Severity:** low: no text is lost, and an undo takes it back
+- **Found:** 2026-12-24
+- **Problem:** the fence comes right after the marker, and the spaces before it are then the gap of that marker. The
+  item is wider with them, so a paragraph further down that had just enough indent is no longer in it.
+- **Reproduce:** open the lines `1. a`, an empty one, `    ~~~`, `    code`, `    ~~~`, an empty one and `   more` in
+  Edit mode, select from the `a` to the start of the code and press Delete. `more` is below the list.
+- **Suggested fix:** take the indent of the fence off all lines of its code, as an indented code block after a marker
+  already gets another indent.

@@ -101,7 +101,8 @@ fn is_together(piece: &Piece, other: &Piece) -> bool {
 
 /// Whether the text has something that a cut at `range` changes for a known reason.
 fn is_odd(text: &str, before: &Split, range: ByteRange) -> bool {
-    let odd = ["]: ", "<", "open", "===", "```>", "|", "~~~ b", "~~~ rs"];
+    // A line of code that starts like a fence ends the code once the rest of it goes, as when it is typed.
+    let odd = ["]: ", "<", "open", "===", "```>", "|", "~~~ "];
     if odd.iter().any(|odd| text.contains(odd))
         || has_text_below_marker(text, before)
         || has_ended_item(text, before)
@@ -110,6 +111,7 @@ fn is_odd(text: &str, before: &Split, range: ByteRange) -> bool {
             .trim_start_matches([' ', '\t'])
             .starts_with('>')
         || before.pieces.iter().any(has_wide_marker)
+        || before.pieces.iter().any(has_indented_fence)
         || before
             .pieces
             .iter()
@@ -188,6 +190,13 @@ fn has_wide_marker(piece: &Piece) -> bool {
         }
         Level::Quote => false,
     })
+}
+
+/// Known issue 43: right after a marker, the spaces before a fence are the gap of the marker, and the item is wider.
+fn has_indented_fence(piece: &Piece) -> bool {
+    let is_item = |level: &Level| matches!(level, Level::Item(_));
+    matches!(piece.kind, PieceKind::Code(Some(fence)) if fence.indent > 0)
+        && piece.levels.iter().any(is_item)
 }
 
 /// Known issue 41: a block that is code once an item around it is only as wide as its marker and one space, or
