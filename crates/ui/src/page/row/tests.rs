@@ -1,7 +1,7 @@
 use rune::Key;
 
 use super::super::keys::tests::{press, press_all};
-use super::super::tests::{assert_focused, open, page, shown, text};
+use super::super::tests::{assert_focused, open, open_at, page, shown, text};
 use super::Where;
 
 #[test]
@@ -107,5 +107,21 @@ fn an_empty_row_is_drawn_where_its_text_will_be() {
         press_all(&mut rt, "x");
         let place = page(&rt).active.place;
         assert_eq!(place, Where::Piece(row), "{before:?}");
+    }
+}
+
+#[test]
+fn the_caret_in_a_blank_line_of_a_quote_is_after_its_signs() {
+    for (source, at, after) in [
+        ("> a\n>\n> b\n", 4, "> a\n>\n>x|\n>\n> b\n"),
+        ("> a\n> \n> b\n", 4, "> a\n> \n> x|\n>\n> b\n"),
+        ("> > a\n> >\n", 6, "> > a\n> >\n> >x|\n"),
+        ("> > a\r\n> >\r\n", 8, "> > a\r\n> >\r\n> >x|\r\n"),
+        (">\n> b\n", 0, ">x|\n>\n> b\n"),
+        ("> a\n\n> b\n", 4, "> a\n\nx|\n\n> b\n"),
+    ] {
+        let mut rt = open_at(source, at);
+        press(&mut rt, Key::Text("x".to_owned()));
+        assert_eq!(shown(&rt), after, "{source:?} at {at}");
     }
 }

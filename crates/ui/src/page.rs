@@ -193,6 +193,7 @@ impl Page {
                 let end = self.spot(text, piece).map(Spot::block_end);
                 (Where::Below(piece), end.unwrap_or(at) as u32)
             }
+            Where::Row => (Where::Row, (at + quote_signs(&text[at..])) as u32),
             place => (place, at as u32),
         };
         self.go_to(text, place, caret);
@@ -502,6 +503,17 @@ impl Where {
 fn fresh(last: &mut BlockId) -> BlockId {
     *last = last.next();
     *last
+}
+
+/// How long the signs of quotes at the start of `below` are, if nothing else is on that line. Text before them would
+/// be out of the quote.
+fn quote_signs(below: &str) -> usize {
+    let line = below.split(['\r', '\n']).next().unwrap_or_default();
+    let signs = line.trim_end();
+    if !signs.ends_with('>') || !signs.trim_matches(['>', ' ', '\t']).is_empty() {
+        return 0;
+    }
+    signs.len() + usize::from(line[signs.len()..].starts_with(' '))
 }
 
 fn empty_field() -> Field {
