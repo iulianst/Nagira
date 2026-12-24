@@ -9,6 +9,7 @@ use crate::edit::alone::{Change, apply, is_same_block};
 use crate::edit::marks::code_marks;
 use crate::edit::paragraph::Paragraph;
 use crate::edit::shown::{IMAGE, MarkKind, Marks, Shown, read};
+use crate::pieces::{PIECE_BYTES, PieceKind};
 
 /// The mark of the format around each character, or that it gets.
 pub(super) type Wanted<'a> = Vec<Option<&'a str>>;
@@ -271,6 +272,10 @@ impl<'a> Layout<'a> {
     fn read_again(&self, source: &str, has: &[bool]) -> Option<Vec<Range<usize>>> {
         let paragraph = &self.paragraph;
         let piece = paragraph.piece_in(source);
+        if piece.kind == PieceKind::Paragraph && piece.content.len() as usize > PIECE_BYTES {
+            // It would be shown as source. Reading it first takes long, and many tries can end up here.
+            return None;
+        }
         let after = read(source, &piece, paragraph.definitions);
         let before = &paragraph.reading;
         let kinds = [

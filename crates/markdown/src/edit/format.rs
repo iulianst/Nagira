@@ -233,7 +233,7 @@ fn state(
         let coverage = restyle.coverage();
         has_some |= coverage.has_some;
         lacks_some |= coverage.lacks_some;
-        if coverage.lacks_some && restyle.turn(Turn::On, piece, near).is_some() {
+        if coverage.lacks_some && restyle.can_turn(Turn::On, piece, near) {
             return State {
                 is_on: false,
                 can_apply: true,
@@ -241,8 +241,7 @@ fn state(
         }
     }
     let mut pieces = words_in(split, range);
-    let can_apply =
-        has_some && pieces.any(|piece| restyle(piece).turn(Turn::Off, piece, near).is_some());
+    let can_apply = has_some && pieces.any(|piece| restyle(piece).can_turn(Turn::Off, piece, near));
     State {
         // What has no form with the format does not keep the rest from losing it.
         is_on: has_some && (can_apply || !lacks_some),

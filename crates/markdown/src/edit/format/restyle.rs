@@ -37,6 +37,21 @@ struct Style<'a> {
     joins: bool,
 }
 
+/// How much of the text that can change is looked for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Extent {
+    All,
+    /// Any of it, which is found much sooner in a long paragraph.
+    First,
+}
+
+/// How far the search for a form still goes.
+struct Search {
+    /// How many more forms can be read.
+    tries: usize,
+    extent: Extent,
+}
+
 /// The paragraph as far as it is changed.
 struct Form<'a> {
     wanted: Wanted<'a>,
@@ -155,6 +170,21 @@ impl<'a> Restyle<'a> {
 
     /// Makes the change. `None` if there is none that Markdown has a form for.
     pub fn turn(&self, turn: Turn, piece: usize, near: &mut Near<'_>) -> Option<Written> {
+        self.find(turn, piece, near, Extent::All)
+    }
+
+    /// Whether some of the text can change.
+    pub fn can_turn(&self, turn: Turn, piece: usize, near: &mut Near<'_>) -> bool {
+        self.find(turn, piece, near, Extent::First).is_some()
+    }
+
+    fn find(
+        &self,
+        turn: Turn,
+        piece: usize,
+        near: &mut Near<'_>,
+        extent: Extent,
+    ) -> Option<Written> {
         let words = if (self.format, turn) == (Format::Code, Turn::Off) {
             self.codes()
         } else {
@@ -184,8 +214,11 @@ impl<'a> Restyle<'a> {
                 places: Vec::new(),
             },
         };
-        let mut tries = READ_BYTES / source.len().max(1);
-        self.change(&mut form, &words, &styles, &mut tries);
+        let mut search = Search {
+            tries: READ_BYTES / source.len().max(1),
+            extent,
+        };
+        self.change(&mut form, &words, &styles, &mut search);
         (form.written.source != source).then_some(form.written)
     }
 
@@ -222,17 +255,23 @@ impl<'a> Restyle<'a> {
         form: &mut Form<'a>,
         words: &[Range<usize>],
         styles: &[Style<'a>],
-        tries: &mut usize,
+        search: &mut Search,
     ) {
         let (Some(first), Some(last)) = (words.first(), words.last()) else {
             return;
         };
-        if let Some(better) = self.first_form(form, first.start..last.end, styles, tries) {
+        if search.tries == 0 {
+            return;
+        }
+        if let Some(better) = self.first_form(form, first.start..last.end, styles, search) {
             *form = better;
+            if search.extent == Extent::First {
+                search.tries = 0;
+            }
         } else if words.len() > 1 {
             let (left, right) = words.split_at(words.len() / 2);
-            self.change(form, left, styles, tries);
-            self.change(form, right, styles, tries);
+            self.change(form, left, styles, search);
+            self.change(form, right, styles, search);
         }
     }
 
@@ -243,7 +282,7 @@ impl<'a> Restyle<'a> {
         form: &Form<'a>,
         part: Range<usize>,
         styles: &[Style<'a>],
-        tries: &mut usize,
+        search: &mut Search,
     ) -> Option<Form<'a>> {
         let mut ways = Vec::new();
         for style in styles {
@@ -266,7 +305,7 @@ impl<'a> Restyle<'a> {
                 continue;
             }
             for &links in links {
-                *tries = tries.checked_sub(1)?;
+                search.tries = search.tries.checked_sub(1)?;
                 let written = self.layout.write(&wanted, links);
                 let is_other = |written: &Written| written.source != form.written.source;
                 if let Some(written) = written.filter(is_other) {

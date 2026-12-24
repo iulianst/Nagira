@@ -10,7 +10,7 @@ use nagira_markdown::edit::Format::{self, Code, Emphasis, Strikethrough, Strong}
 use nagira_markdown::edit::{
     Formats, Kept, Spot, State, format_state, formats_at, insert, insert_on_row, set_format,
 };
-use nagira_markdown::split;
+use nagira_markdown::{PieceKind, split};
 
 fn becomes(format: Format, before: &str, after: &str) {
     check(before, Some(after), |text, range| {
@@ -360,4 +360,21 @@ fn the_text_of_a_task_gets_a_format() {
     );
     switches(Strikethrough, "- [ ] # «a»\n", "- [ ] # ~~«a»~~\n");
     switches(Strong, "- [ ] a\n\n  «b»\n", "- [ ] a\n\n  **«b»**\n");
+}
+
+#[test]
+fn a_paragraph_does_not_grow_out_of_being_one() {
+    let text = "a **b** ".repeat(1500) + "end\n";
+    let split_before = split(&text);
+    let range = ByteRange::new(0, text.len() as u32);
+    assert_eq!(format_state(&text, &split_before, range, Code), OFF);
+    let made = set_format(&text, &split_before, range, Code).expect("a change");
+    let after = made.edited.made.apply(&text).expect("the text");
+    assert!(after.len() > text.len());
+    let kinds: Vec<_> = split(&after)
+        .pieces
+        .iter()
+        .map(|piece| piece.kind)
+        .collect();
+    assert_eq!(kinds, [PieceKind::Paragraph]);
 }
