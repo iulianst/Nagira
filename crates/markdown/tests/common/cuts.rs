@@ -108,7 +108,7 @@ fn is_odd(text: &str, before: &Split, range: ByteRange) -> bool {
         || has_ended_item(text, before)
         || has_marker_in_text(text, before)
         || text[range.end as usize..]
-            .trim_start_matches([' ', '\t'])
+            .trim_start_matches([' ', '\t', '\r', '\n'])
             .starts_with('>')
         || before.pieces.iter().any(has_wide_marker)
         || before.pieces.iter().any(has_indented_fence)

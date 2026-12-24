@@ -105,24 +105,31 @@ impl Before {
             return true;
         }
         let is_same = self.text == text(rt);
+        // A marker without a space after it is only one while nothing follows.
+        let ends_bare = |kind: Option<PieceKind>, above: &str| match kind {
+            Some(PieceKind::Empty) => !above.ends_with([' ', '\t', '\r', '\n']),
+            Some(PieceKind::Heading(_)) => above.ends_with('#'),
+            _ => false,
+        };
+        let becomes_marker = ends_bare(kind(rt), &text(rt)[..page(rt).caret() as usize]);
         match act {
             // Beside hidden marks nothing that shows is selected, and the letter there goes.
-            Act::Press(Key::Delete | Key::Backspace, _) => !self.is_across && is_empty,
+            Act::Press(Key::Delete | Key::Backspace, _) => {
+                becomes_marker || !self.is_across && is_empty
+            }
+            Act::Cut => becomes_marker,
             // The line of a heading or of code cannot break.
             Act::Press(Key::Enter, true) => is_same,
-            // Known issue 32: the rest of an item goes out of it while its first text is empty.
-            Act::Press(Key::Enter, false) => kind(rt) == Some(PieceKind::Empty),
+            // Known issue 32: the rest of an item goes out of it while its first text is empty. HTML that is none any more
+            // is in the paragraph above it, which Enter splits there.
+            Act::Press(Key::Enter, false) => {
+                kind(rt) == Some(PieceKind::Empty) || self.first == Some(PieceKind::Html)
+            }
             // A field gives its own selection back when the composition over it is cancelled.
             Act::Compose(false) => !self.is_across && is_same,
             _ => {
-                // A marker without a space after it is only one while nothing follows.
                 let above = &self.text[..self.range.start as usize];
-                let is_marker = is_empty
-                    && match self.kind {
-                        Some(PieceKind::Empty) => !above.ends_with([' ', '\t', '\r', '\n']),
-                        Some(PieceKind::Heading(_)) => above.ends_with('#'),
-                        _ => false,
-                    };
+                let is_marker = is_empty && ends_bare(self.kind, above);
                 // Known issue 38: only the first pasted line stays in a heading, but not what ends its text.
                 let is_heading = |piece: &Piece| {
                     let is_touched =
