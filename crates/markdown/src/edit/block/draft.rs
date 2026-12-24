@@ -257,7 +257,7 @@ impl<'a> Draft<'a> {
             sweep.go_to(piece);
             let at = self.at.at_piece(piece);
             let block_end = at.block_end();
-            let start = at.first_line();
+            let (start, opening) = (at.first_line(), at.opening_line());
             // Blank lines above and below a new quote or item are not in it.
             let is_in = |step: &Step, change: &Change, line: usize| {
                 let is_above = piece == step.pieces.start && line < start;
@@ -283,8 +283,12 @@ impl<'a> Draft<'a> {
                 for (step, change, levels) in &changes {
                     if is_in(step, change, line) {
                         let old = new.as_deref().unwrap_or(source);
-                        let is_first = at.is_first_line(line);
-                        new = Some(at.relevel_line(old, levels, &change.lines, is_first));
+                        new = Some(at.relevel_line(
+                            old,
+                            levels,
+                            &change.lines,
+                            opening == Some(line),
+                        ));
                     }
                 }
                 let outer = changes.last().map_or(0, |(_, change, _)| {

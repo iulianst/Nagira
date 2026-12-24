@@ -32,7 +32,7 @@ impl Spot<'_> {
         for at in pieces {
             let spot = self.at_piece(at);
             let change = change(spot.piece());
-            let end = spot.piece().range.end as usize;
+            let (opening, end) = (spot.opening_line(), spot.piece().range.end as usize);
             let mut line = from.max(spot.piece().range.start as usize);
             while line < end {
                 let next = line_end(self.text, line);
@@ -44,7 +44,7 @@ impl Spot<'_> {
                         source,
                         levels,
                         &change,
-                        spot.is_first_line(line),
+                        opening == Some(line),
                     ));
                 } else {
                     out.push_str(source);
@@ -89,10 +89,10 @@ impl Spot<'_> {
         line_start(self.text, end - blank)
     }
 
-    /// Whether `line`, the start of one, is the first line of a block. Items start on it. In a long block that is cut
-    /// into pieces, only the first of them has it.
-    pub(in crate::edit) fn is_first_line(self, line: usize) -> bool {
-        matches!(self.piece().place, Place::Only | Place::First) && line == self.first_line()
+    /// Where the line starts that items start on. In a long block that is cut into pieces, only the first of them has
+    /// it.
+    pub(in crate::edit) fn opening_line(self) -> Option<usize> {
+        matches!(self.piece().place, Place::Only | Place::First).then(|| self.first_line())
     }
 
     /// `line` of the piece in the new level of `change`.
