@@ -8,7 +8,10 @@ use nagira_render::{COLORED_BYTES, Code, Language};
 const USUAL: (&str, &str) = ("rust", "fn main() { let x = \"a\"; } // c\n");
 
 /// What the engine takes longest for, repeated, by language. The tests have the same list.
-const SLOW: [(&str, &str); 6] = [
+const SLOW: [(&str, &str); 9] = [
+    ("scss", r"{#\#"),
+    ("less", "{\"\"@@"),
+    ("css", r"{<'::\'''"),
     ("svelte", "<?php> "),
     ("wolfram", "_a"),
     ("abap", "-a"),

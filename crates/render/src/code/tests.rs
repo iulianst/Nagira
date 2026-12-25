@@ -8,7 +8,10 @@ use super::*;
 use CodeKind::{Comment, Constant, Function, Keyword, String as Text, Type};
 
 /// What the engine takes longest for, repeated, by language. The bench has the same list.
-const SLOW: [(&str, &str); 6] = [
+const SLOW: [(&str, &str); 9] = [
+    ("scss", r"{#\#"),
+    ("less", "{\"\"@@"),
+    ("css", r"{<'::\'''"),
     ("svelte", "<?php> "),
     ("wolfram", "_a"),
     ("abap", "-a"),
@@ -331,7 +334,7 @@ fn the_slowest_inputs_end() {
     for (info, piece) in SLOW {
         let code = code(info, &piece.repeat(COLORED_BYTES / piece.len())).expect("some code");
         check_ranges(&code);
-        let gives_up = ["svelte", "mdx"].contains(&info);
+        let gives_up = ["scss", "less", "css", "svelte", "mdx"].contains(&info);
         assert_eq!(code.spans().is_empty(), gives_up, "{info}");
     }
 }
