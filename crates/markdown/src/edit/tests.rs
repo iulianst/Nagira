@@ -139,6 +139,15 @@ fn deletes(before: &str, old: &str, after: &str) {
 }
 
 #[test]
+fn an_image_whose_text_has_a_line_break_is_no_line_break() {
+    deletes("![a\nb](u)x|", "x", "![a\nb](u)|");
+    deletes("x|![a\nb](u)", "x", "|![a\nb](u)");
+    deletes("![a\nb](u) x|", "x", "![a\nb](u) |");
+    types("![a\nb](u)x|", " ", "![a\nb](u)x |");
+    types("![a\nb](u)|x", " ", "![a\nb](u) |x");
+}
+
+#[test]
 fn text_takes_the_format_before_it_but_not_a_link_or_code() {
     types("**ab|** c", "x", "**abx|** c");
     types("[a|](u)", "x", "[a](u)x|");
