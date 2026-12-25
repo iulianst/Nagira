@@ -64,7 +64,7 @@ pub fn setup(s: &mut State, wake: Waker) {
 pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
     let mut arrived = io::apply_arrived(s, tx) | s.images.take_arrived();
     if s.diagrams.take_arrived() {
-        // Else the labels of an old drawing would glide to their places in the new one.
+        // Else the labels of an old drawing would fade to their colors in the new one.
         tx.instant();
         arrived = true;
     }

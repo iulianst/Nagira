@@ -1,5 +1,6 @@
 //! The window: the toolbar, the file panel, the document area and any dialog over them.
 
+pub(crate) mod diagrams;
 pub(crate) mod items;
 pub(crate) mod options;
 pub(crate) mod panel;
@@ -222,6 +223,9 @@ pub(crate) fn rendered_items(
         .w_full()
         .growth(GrowthSpec::default())
         .gap(ITEM_GAP)
+        // Else each event builds every row of a selection, and those far from view would ask for their diagrams. A copy
+        // still takes them all.
+        .virtual_selection_skip_eager(true)
         .virtual_rows_version((
             s.items_revision,
             scale.to_bits(),

@@ -7,7 +7,8 @@ use crate::State;
 use crate::images::Shown;
 use crate::view::items::INDENT;
 
-/// What it takes to draw images: the state that has them, the zoom, and the width of the page's text in points.
+/// What it takes to draw images and diagrams: the state that has them, the zoom, and the width of the page's text in
+/// points.
 #[derive(Clone, Copy)]
 pub(crate) struct Pictures<'a> {
     pub(crate) s: &'a State,

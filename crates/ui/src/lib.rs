@@ -1,23 +1,18 @@
 //! Nagira UI: the thin view layer over Rune, and the only crate that touches Rune.
 //!
-//! Paints the framework-free display items ([`nagira_render::Item`]) with Rune's light or dark
-//! theme following the system setting. Most items are one text element or a rule; a code block is
-//! a bordered card and a table is a grid of aligned cells. The scrolling viewport lays them out,
-//! Ctrl + mouse wheel zooms the text in small steps, and dropping a file onto the window opens it,
-//! replacing the current document. The shown file reloads when it changes on disk. The text can be
-//! selected and copied with the mouse, Ctrl+A and Ctrl+C, or the right-click menu. The document's
-//! mode, chosen in its toolbar, is Read or Source Edit; Source Edit edits the Markdown text and Ctrl+S
-//! saves it, with unsaved edits asked about before the file is left.
+//! Paints the framework-free display items ([`nagira_render::Item`]) with Rune's light or dark theme following the
+//! system setting. Most items are one text element or a rule; a code block is a bordered card, a table is a grid of
+//! aligned cells, and a Mermaid diagram is drawn. The scrolling viewport lays them out, Ctrl + mouse wheel zooms the
+//! text in small steps, and dropping a file onto the window opens it, replacing the current document. The shown file
+//! reloads when it changes on disk. The text can be selected and copied with the mouse, Ctrl+A and Ctrl+C, or the
+//! right-click menu. The document's mode, chosen in its toolbar, is Read or Source Edit; Source Edit edits the Markdown
+//! text and Ctrl+S saves it, with unsaved edits asked about before the file is left.
 
 #![forbid(unsafe_code)]
 
 mod changes;
 mod commands;
 mod composing;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the page does not show diagrams yet")
-)]
 mod diagrams;
 mod dialog;
 mod document;

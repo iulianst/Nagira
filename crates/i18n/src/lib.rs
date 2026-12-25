@@ -110,11 +110,12 @@ pub enum Message {
     OpenFailed,
     OwnFilesFailed,
     Ok,
+    Diagram,
 }
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 100] = [
+    pub const ALL: [Self; 101] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -215,6 +216,7 @@ impl Message {
         Self::OpenFailed,
         Self::OwnFilesFailed,
         Self::Ok,
+        Self::Diagram,
     ];
 
     /// The message's id in the catalogs.
@@ -322,6 +324,7 @@ impl Message {
             Self::OpenFailed => "open-failed",
             Self::OwnFilesFailed => "own-files-failed",
             Self::Ok => "ok",
+            Self::Diagram => "diagram",
         }
     }
 }
