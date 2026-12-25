@@ -159,13 +159,17 @@ struct Run {
 /// The formulas of `leaf`, in order.
 fn formulas(source: &Source<'_>, leaf: &Leaf<'_>) -> Vec<Formula> {
     let runs = runs(source.text, leaf);
-    let codes: Vec<Range<usize>> = leaf
-        .events
-        .iter()
-        .filter(|(event, _)| matches!(event, Event::Code(_)))
-        .map(|(_, range)| range.clone())
-        .collect();
-    let in_code = code_formulas(&runs, &codes);
+    let (mut codes, mut with_tex) = (Vec::new(), Vec::new());
+    for (event, range) in &leaf.events {
+        if let Event::Code(code) = event {
+            codes.push(range.clone());
+            // A formula of only spaces would show nothing.
+            if !code.trim().is_empty() {
+                with_tex.push(range.clone());
+            }
+        }
+    }
+    let in_code = code_formulas(&runs, &with_tex);
     let mut found = pairs(source, &runs, &codes, &in_code);
     found.extend(in_code.into_iter().map(|range| Formula {
         range,
@@ -259,7 +263,10 @@ fn pairs(
             // The next search starts at the run found here at the earliest, so none is gone past twice.
             2 => (at + 1..free.len())
                 .find(|&next| free[next].range.len() == 2)
-                .filter(|&close| between(close).is_some_and(|range| !is_blank(source, &range)))
+                .filter(|&close| {
+                    between(close)
+                        .is_some_and(|range| !is_blank(source, &range) && !is_one(codes, &range))
+                })
                 .map(|close| (close, Kind::Display)),
             // Three or more are no sign.
             _ => None,
@@ -287,6 +294,13 @@ fn between(open: &Run, close: &Run, in_code: &[Range<usize>]) -> Option<Range<us
 fn overlaps(ranges: &[Range<usize>], range: &Range<usize>) -> bool {
     let next = ranges.partition_point(|one| one.end <= range.start);
     ranges.get(next).is_some_and(|one| one.start < range.end)
+}
+
+/// Whether `range` is one of `ranges`, which are in order and apart. Inline code with signs right beside it is a formula
+/// already, unless it has only spaces: then it is none with `$$` either.
+fn is_one(ranges: &[Range<usize>], range: &Range<usize>) -> bool {
+    let next = ranges.partition_point(|one| one.start < range.start);
+    ranges.get(next) == Some(range)
 }
 
 fn is_blank(source: &Source<'_>, between: &Range<usize>) -> bool {

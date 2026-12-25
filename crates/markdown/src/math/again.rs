@@ -296,6 +296,10 @@ impl<'t> Source<'t> {
     pub(super) fn shown(&self, range: Range<usize>) -> String {
         let mut shown = String::new();
         self.push(range, &mut shown);
+        // As the parser does for all other text.
+        if shown.contains('\0') {
+            shown = shown.replace('\0', "\u{fffd}");
+        }
         shown
     }
 
@@ -319,15 +323,13 @@ impl<'t> Source<'t> {
     }
 }
 
-/// What the inline code `code` holds, as the parser reads it: without one space at each end, if both are there and
-/// something else is too.
+/// What the inline code `code` holds, as the parser reads it: without one space at each end, if both are there. It is
+/// not only spaces, or it would be no formula.
 fn in_backticks(code: &str) -> &str {
     // The code itself cannot start or end with a backtick, since that one would belong to its signs.
     let code = code.trim_matches('`');
-    let stripped = code
-        .strip_prefix(' ')
-        .and_then(|code| code.strip_suffix(' '));
+    let stripped = code.strip_prefix(' ');
     stripped
-        .filter(|_| code.contains(|c| c != ' '))
+        .and_then(|code| code.strip_suffix(' '))
         .unwrap_or(code)
 }

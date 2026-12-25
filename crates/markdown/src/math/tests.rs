@@ -163,7 +163,6 @@ fn formulas_in_inline_code() {
         ("x$`a`$y", "a"),
         ("$``a`b``$", "a`b"),
         ("$` $5 `$", "$5"),
-        ("$`  `$", "  "),
         ("$`a`$`b`$", "a"),
         ("$$`x`$ y$", "x"),
         ("$`x`$y z$", "x"),
@@ -175,6 +174,21 @@ fn formulas_in_inline_code() {
     let text = "$`a % note\nb`$";
     check(text, &["a % note\nb"]);
     assert_eq!(formulas_in(&only(text))[0].1, text);
+}
+
+#[test]
+fn inline_code_of_only_spaces_is_no_formula() {
+    for text in ["$` `$", "$`  `$", "a $`   `$ b", "$`` ``$", "$$` `$$"] {
+        check(text, &[]);
+    }
+    check_display("$$` `$$x$$", "x");
+    check_display("$$a` `$$", "a` `");
+    check("$` `$ and $`x`$", &["x"]);
+}
+
+#[test]
+fn a_formula_shows_no_null_character() {
+    check("$`a\0b`$", &["a\u{fffd}b"]);
 }
 
 #[test]
