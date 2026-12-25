@@ -459,3 +459,53 @@ fn another_document_takes_everything_away() {
     assert_eq!(t.formulas.entries.borrow().capacity(), 0);
     assert_eq!(t.formulas.failed.capacity(), 0);
 }
+
+/// What the tests of the page look at.
+impl Formulas {
+    /// Whether a picture that was asked for is not there yet.
+    pub(crate) fn is_asking(&self) -> bool {
+        let entries = self.entries.borrow();
+        entries.values().any(|entry| entry.asked.is_some())
+    }
+
+    /// The formulas that were asked for and are still known, in order, each with the ink of its picture.
+    pub(crate) fn known(&self) -> Vec<(String, Option<[u8; 3]>)> {
+        let entries = self.entries.borrow();
+        let known = entries.iter().map(|(key, entry)| {
+            let ink = match entry.drawing {
+                Drawing::Ready(look, _) => Some(look.ink),
+                _ => None,
+            };
+            (key.tex.tex.to_string(), ink)
+        });
+        let mut known: Vec<_> = known.collect();
+        known.sort();
+        known
+    }
+
+    /// Whether a thread was ever made for the formulas.
+    pub(crate) fn has_worker(&self) -> bool {
+        self.worker.get().is_some()
+    }
+
+    /// How often the page was built.
+    pub(crate) fn times_built(&self) -> u64 {
+        self.built.get()
+    }
+
+    /// Whether nothing of a document is left: no picture, no failure and no job.
+    pub(crate) fn is_empty(&self) -> bool {
+        let is_idle = self.worker.get().is_none_or(|worker| worker.waiting() == 0);
+        self.entries.borrow().is_empty() && self.failed.is_empty() && is_idle
+    }
+
+    /// Has each picture that is there count as one that takes so many MiB.
+    pub(crate) fn count_as(&mut self, mib: usize) {
+        for entry in self.entries.get_mut().values_mut() {
+            if let Drawing::Ready(_, drawn) = &mut entry.drawing {
+                drawn.bytes = mib * MIB;
+            }
+        }
+        self.trim();
+    }
+}

@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 57
+Next number: 61
 
 Entry format:
 
@@ -594,3 +594,28 @@ Entry format:
 - **Reproduce:** put the caret in the row below the last block of the lines `> x`, `> > ![d](y)  ` and `> ` in Edit mode,
   and type `a`. The image and the `a` are one paragraph then.
 - **Suggested fix:** keep a blank line of the outer quote between the two.
+
+## 59. In Read mode, a long formula in a table can be smaller than it has to be
+
+- **Where:** `table_grid` and `cell_el` in `crates/ui/src/view/items.rs`
+- **Severity:** low: the formula is all there, and the zoom makes it larger
+- **Found:** 2026-12-25
+- **Problem:** a formula in a cell is made smaller to fit an equal share of the width for each column. The columns are not
+  equally wide, so a long formula beside short cells is smaller than the room there is. Images in tables use the same
+  share.
+- **Reproduce:** in Read mode, open a table with four columns, the digits `1`, `2` and `3` in three cells, and
+  `$x+x+x+x+x+x+x+x+x+x+x+x+x+x$` in the last.
+- **Suggested fix:** measure the texts of the table first, and give each column the room that it gets on the page.
+
+## 60. In Read mode, the last columns of a wide table can be cut off
+
+- **Where:** `table_grid` and `LEAST_ROOM` in `crates/ui/src/view/items.rs`
+- **Severity:** medium: what is cut off cannot be reached, but a wider window or a smaller zoom shows it
+- **Found:** 2026-12-25
+- **Problem:** a table is as wide as the page and does not scroll sideways. Its columns can get no narrower than their
+  longest word, or 40 points with a formula. So with many columns the last ones are beyond the edge. A formula with
+  spaces, as `$x + y + z$`, wraps while it shows as source and not when it is drawn, so its table can become too wide
+  then.
+- **Reproduce:** in Read mode, open a table with 20 columns that have `$x + y + z$` in each cell. The last ones are not
+  there once the formulas are drawn.
+- **Suggested fix:** let a table that is wider than the page scroll sideways, as a long formula does.

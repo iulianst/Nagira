@@ -1,6 +1,7 @@
-//! One display item of the rendered page: a row, a code card or a table.
+//! One display item of the rendered page: a row, a code card, a formula or a table.
 
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill, table_head_font};
+use crate::view::formulas::{self, Inks};
 use crate::view::pictures::Pictures;
 use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
@@ -15,7 +16,13 @@ pub(crate) fn item_el(
     pictures: Pictures<'_>,
 ) -> El {
     match item {
-        Item::Row(row) => pictures.in_row(row, row_el(row, t, link, pictures.scale)),
+        Item::Row(row) => {
+            if let Some(math) = formulas::alone(row) {
+                return formulas::alone_el(row, math, t, pictures);
+            }
+            let drawn = row_el(row, t, link, pictures.scale);
+            pictures.in_row(row, formulas::in_row(row, drawn, t, link, pictures))
+        }
         Item::Table(table) => table_el(table, t, link, pictures),
     }
 }
@@ -53,11 +60,16 @@ pub(crate) fn code_el(row: &Row, t: &tok::Theme, scale: f32) -> El {
             .selectable(true)
             .selection_color(selection_fill(t)),
     );
+    indented(card, row)
+}
+
+/// `drawn`, which is as wide as it can be, with the indent of `row`.
+pub(crate) fn indented(drawn: El, row: &Row) -> El {
     let indent = row.depth as f32 * INDENT;
     if indent > 0.0 {
-        el().w_full().pl(indent).child(card)
+        el().w_full().pl(indent).child(drawn)
     } else {
-        card
+        drawn
     }
 }
 
@@ -115,6 +127,7 @@ pub(crate) fn table_grid<'a>(
         .radius(CARD_RADIUS)
         .border(BORDER_WIDTH, t.card_border)
         .clip_rounded(CARD_RADIUS);
+    let mut number = 0;
     for row in 0..rows {
         let header = row == 0;
         let cells = if header {
@@ -131,7 +144,9 @@ pub(crate) fn table_grid<'a>(
                 header,
             };
             let alignment = table.alignments.get(column).copied().unwrap_or_default();
-            grid = grid.child(draw(cell, slot, alignment, pictures));
+            let at = (pictures.at.0, Some(number));
+            number += 1;
+            grid = grid.child(draw(cell, slot, alignment, Pictures { at, ..pictures }));
         }
     }
     wrapper.child(grid)
@@ -167,6 +182,9 @@ pub(crate) fn cell_el(
         .selectable(true)
         .selection_color(selection_fill(t));
     let drawn = in_grid(drawn, slot, alignment, t);
+    let inks = Inks::new(cell_font(slot, 1.0).size, t, link);
+    let room = pictures.within(pictures.width.max(LEAST_ROOM * pictures.scale));
+    let drawn = formulas::in_text(&cell.text, &cell.math, &cell.spans, drawn, inks, room);
     pictures.in_text(&cell.images, drawn)
 }
 
@@ -211,6 +229,10 @@ pub(crate) const INDENT: f32 = 20.0;
 
 /// Table cell horizontal padding, in points.
 pub(crate) const CELL_PAD_X: f32 = 10.0;
+
+/// The least room for a formula in a cell, in points. With many columns there is none left after the padding, and a short
+/// formula would become a dot.
+const LEAST_ROOM: f32 = 20.0;
 
 /// Table cell vertical padding, in points.
 pub(crate) const CELL_PAD_Y: f32 = 6.0;

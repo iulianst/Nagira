@@ -2,6 +2,8 @@
 
 mod files;
 pub(crate) mod helpers;
+#[cfg(feature = "math")]
+mod math;
 mod panel;
 mod phone;
 mod popup;

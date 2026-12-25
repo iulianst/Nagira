@@ -14,6 +14,7 @@ use std::{fmt, mem};
 
 use rune::{Image, ImageCache, Waker};
 
+use super::texts::DrawnTexts;
 use super::{Look, Size};
 use crate::worker::{Ended, Job, Settings, Stopped, Worker};
 use drawing::{Sent, draw};
@@ -36,6 +37,9 @@ const KEPT_BYTES: usize = 32 * MIB;
 
 /// How much memory the pictures near the visible part can take. The formulas beyond that show their source.
 const NEAR_BYTES: usize = 128 * MIB;
+
+/// How long after a scroll the pictures that take too much are let go, in seconds.
+pub(crate) const LET_GO_AFTER: f64 = 1.0;
 
 /// How many pixels a side a picture can have to share a texture with others, as for the images.
 const SHARED_TEXTURE: u32 = 512;
@@ -159,8 +163,12 @@ pub(crate) struct Formulas {
     is_due: Cell<bool>,
     /// Whether the pictures take more than `KEPT_BYTES`.
     is_full: bool,
+    /// When the page is built again because it was scrolled, on the clock of the app.
+    let_go_at: Option<f64>,
     /// Whether a formula has no room. As long as it is, the page has to be built after a scroll too, which can make room.
     pub(crate) is_crowded: bool,
+    /// The texts that show drawn formulas.
+    pub(crate) texts: DrawnTexts,
     /// Counts the changes to what the rows show. They are built again after each one.
     pub(crate) revision: u64,
 }
@@ -187,6 +195,7 @@ impl Formulas {
         // New ones, since an emptied one keeps its memory.
         *self.entries.get_mut() = HashMap::new();
         self.failed = HashSet::new();
+        self.texts.clear();
         // What Rune has not taken yet still has to count, also what has arrived since the last `take_arrived`.
         drop(self.arrived());
         self.undecoded.shrink_to_fit();
@@ -199,8 +208,10 @@ impl Formulas {
         }
     }
 
-    /// Forgets the failures of all but `formulas`, those of the document, each with whether it is a display formula.
+    /// The document was read again and has these `formulas`, each with whether it is a display formula. Forgets the
+    /// failures of all others, and which texts had drawn ones.
     pub(crate) fn keep<'a>(&mut self, formulas: impl IntoIterator<Item = (&'a str, bool)>) {
+        self.texts.clear();
         if self.failed.is_empty() {
             return;
         }
@@ -225,6 +236,22 @@ impl Formulas {
         if self.is_crowded || self.is_full {
             self.wake_to_tidy();
         }
+    }
+
+    /// The page was scrolled at the time `now`. What was scrolled away counts as near until the view is built again. If
+    /// the pictures take too much, returns when to call [`Formulas::is_time_to_let_go`], once for many steps of a scroll.
+    pub(crate) fn scrolled(&mut self, now: f64) -> Option<f64> {
+        if !self.is_full || self.let_go_at.is_some() {
+            return None;
+        }
+        self.let_go_at = Some(now + LET_GO_AFTER);
+        self.let_go_at
+    }
+
+    /// Whether the view has to be built again at the time `now`, to let go of the pictures that were scrolled away.
+    pub(crate) fn is_time_to_let_go(&mut self, now: f64) -> bool {
+        let is_time = self.let_go_at.take_if(|at| *at <= now).is_some();
+        is_time && self.is_full
     }
 
     /// Makes the app call [`Formulas::take_arrived`], though nothing may have arrived.

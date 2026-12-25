@@ -16,6 +16,7 @@ use super::mouse::Under;
 use super::{Page, Slot, Where, edit_of};
 use crate::State;
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill};
+use crate::view::formulas::FEWEST_PIXELS;
 use crate::view::items::{
     CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, CellSlot, INDENT, cell_el, cell_font, code_card, in_grid,
     row_el, rune_decorations, rune_spans, table_el, table_grid,
@@ -126,6 +127,9 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
                     s,
                     scale: look.scale,
                     width: look.width,
+                    // Edit mode shows the source of a formula.
+                    pixels: FEWEST_PIXELS,
+                    at: (index, None),
                 },
                 page,
                 text,

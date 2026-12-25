@@ -8,12 +8,11 @@ use crate::dialog::{Dialog, Failure, Next, Prompt};
 use crate::document::Document;
 use crate::edits::{self, AfterSave};
 use crate::io::{Job, LoadFailure};
-use crate::{FILE_MODES_FILE, OPEN_FILES_FILE, State, window_title};
+use crate::{FILE_MODES_FILE, OPEN_FILES_FILE, State, math, window_title};
 use nagira_core::open_files::{self, OpenFile};
 use nagira_core::{CoreError, Source};
 use nagira_i18n::Message;
-use nagira_markdown::parse;
-use nagira_render::Item;
+use nagira_render::{Item, reading_items};
 use rune::{FileDialogOptions, Tx};
 
 /// A file in the list: what it is, and whether it was last found missing. A missing file stays in
@@ -88,6 +87,7 @@ impl State {
         self.doc = Some(Document::from_text(&loaded.text, loaded.has_bom));
         self.items = loaded.items;
         self.items_revision += 1;
+        self.formulas.keep(math::of_items(&self.items));
         self.open_page();
     }
 
@@ -209,7 +209,7 @@ pub(crate) struct Loaded {
 pub(crate) fn load_file(path: &Path) -> Result<Loaded, CoreError> {
     let source = Source::load(path)?;
     let text = source.text().to_owned();
-    let items = nagira_render::items(&parse(&text));
+    let items = reading_items(&text);
     Ok(Loaded {
         text,
         has_bom: source.has_bom(),
@@ -400,13 +400,14 @@ fn reloaded(
 
 /// Lists `path`, if it is not listed, and shows it as the document, scrolled to its top, in the mode it was last
 /// shown in.
-fn show_opened(s: &mut State, tx: &mut Tx, path: PathBuf, loaded: Loaded) {
+pub(crate) fn show_opened(s: &mut State, tx: &mut Tx, path: PathBuf, loaded: Loaded) {
     s.mode = s.file_modes.of(&path);
     let index = s.join(path);
     s.files[index].missing = false;
     // A prompt about the replaced document would now name this one.
     let waiting = edits::drop_prompts(s);
     s.images.clear();
+    s.formulas.clear();
     s.show_loaded(loaded);
     s.active = Some(index);
     s.mark_opened(index);
@@ -469,6 +470,7 @@ pub(crate) fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
         s.page = None;
         s.items.clear();
         s.images.clear();
+        s.formulas.clear();
         watch_shown(s);
         tx.set_title(window_title(s));
         tx.scroll_to_y("doc", 0.0);

@@ -472,3 +472,14 @@ fn ui_text_line_height_adds_extra_spacing_over_rune_default() {
         );
     }
 }
+
+#[cfg(not(feature = "math"))]
+#[test]
+fn a_formula_shows_its_source_without_the_engine() {
+    let mut s = state_of("a $x$ b\n\n$$\n\\foo\n$$\n");
+    s.formulas.start(std::sync::Arc::new(|| {}));
+    let mut rt = Runtime::new(s, view, (480.0, 320.0), env());
+    settle(&mut rt);
+    assert!(has_text(&rt, "a $x$ b") && has_text(&rt, "$$\n\\foo\n$$"));
+    assert!(!rt.state.formulas.take_arrived());
+}

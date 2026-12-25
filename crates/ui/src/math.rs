@@ -6,9 +6,16 @@ mod engine;
 #[cfg(not(feature = "math"))]
 #[path = "math/no_engine.rs"]
 mod engine;
+mod texts;
 
+use nagira_render::Item;
 use rune::Color;
 use rune::color::srgb_encode;
+
+#[cfg(all(test, feature = "math"))]
+pub(crate) use cache::LET_GO_AFTER;
+pub(crate) use cache::{Drawn, Formulas, Key, Shown};
+pub(crate) use texts::TextAt;
 
 /// The clear margin around a formula in its picture, in em. Some letters reach beyond the room they take.
 pub(crate) const MARGIN: f32 = 0.1;
@@ -47,4 +54,19 @@ pub(super) struct Bitmap {
     height: u32,
     rgba: Vec<u8>,
     size: Size,
+}
+
+/// The formulas of these display items, each with whether it is a display formula.
+pub(crate) fn of_items(items: &[Item]) -> impl Iterator<Item = (&str, bool)> {
+    let formulas = items.iter().flat_map(|item| {
+        let (row, table) = match item {
+            Item::Row(row) => (Some(row), None),
+            Item::Table(table) => (None, Some(table)),
+        };
+        let cells = table.into_iter();
+        let cells = cells.flat_map(|table| table.head.iter().chain(table.rows.iter().flatten()));
+        let in_row = row.into_iter().flat_map(|row| &row.math);
+        in_row.chain(cells.flat_map(|cell| &cell.math))
+    });
+    formulas.map(|math| (math.tex.as_str(), math.is_display))
 }

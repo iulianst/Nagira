@@ -23,10 +23,6 @@ mod icons;
 mod images;
 mod io;
 mod language;
-#[cfg_attr(
-    not(all(test, feature = "math")),
-    expect(dead_code, reason = "used by the next tasks")
-)]
 mod math;
 #[cfg(feature = "measure")]
 pub mod measure;
@@ -41,10 +37,6 @@ mod tasks;
 mod undo;
 mod view;
 mod watch;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "drawing in the background comes next")
-)]
 mod worker;
 mod zoom;
 
@@ -58,14 +50,14 @@ use edits::AfterSave;
 use files::{Listed, Loaded, Pending, file_name, load_file, run_next};
 use images::Images;
 use io::{Inbox, Io};
+use math::Formulas;
 use mode::Mode;
 use nagira_core::file_modes::{self, FileModes};
 use nagira_core::open_files::{self, PathBytes};
 use nagira_core::save::Replacer;
 use nagira_core::settings::{self, Settings};
 use nagira_i18n::{Localizer, Message};
-use nagira_markdown::parse;
-use nagira_render::Item;
+use nagira_render::{Item, reading_items};
 use page::Page;
 use preferences::use_language;
 use rune::{KeyEvent, Live, PopupMenuRequest, Tx};
@@ -115,6 +107,8 @@ pub struct State {
     items_revision: u64,
     /// The images of the shown document.
     images: Images,
+    /// The formulas of the shown document.
+    formulas: Formulas,
     /// Counts the pages of Edit mode, whose rows carry it in their keys for the same reason.
     page_count: u64,
     /// The shown document's text as the editor holds it, with its unsaved edits. `None` when nothing
@@ -191,6 +185,7 @@ impl Default for State {
             items: Vec::new(),
             items_revision: 0,
             images: Images::default(),
+            formulas: Formulas::default(),
             page_count: 0,
             doc: None,
             mode: Mode::default(),
@@ -311,7 +306,7 @@ impl State {
             panel_open: false,
             phone: Some(Phone::default()),
             system_tag: system_tag.map(str::to_owned),
-            ..Self::new(nagira_render::items(&parse(markdown)))
+            ..Self::new(reading_items(markdown))
         };
         use_language(&mut s);
         s
@@ -376,11 +371,13 @@ fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
         }
         doc.end_run();
     }
+    s.formulas.drop_waiting();
     if mode == Mode::Read
         && let Some(doc) = &s.doc
     {
-        s.items = nagira_render::items(&parse(doc.text()));
+        s.items = reading_items(doc.text());
         s.items_revision += 1;
+        s.formulas.keep(math::of_items(&s.items));
     }
     s.mode = mode;
     s.remember_mode();
