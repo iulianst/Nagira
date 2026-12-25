@@ -119,6 +119,10 @@ pub const COLORED_BYTES: usize = 16 * 1024;
 /// it starts with. The language of a block is looked for as far.
 const SEEN_OF_LINE: usize = 2 * COLORED_BYTES;
 
+/// How far a block of pieces is looked at, in bytes. Each of its fields does it, and lines without code can have many marks
+/// of quotes and items. Other code fits well before this.
+const SEEN_OF_BLOCK: usize = 8 * COLORED_BYTES;
+
 /// The part of a code block that gets colors, as the engine reads it.
 #[derive(Clone, Debug)]
 pub struct Code {
@@ -162,6 +166,8 @@ impl Code {
             text: String::new(),
             starts: Vec::new(),
         };
+        let seen = pieces[first].content.start as usize + SEEN_OF_BLOCK;
+        let text = &text[..text.floor_char_boundary(seen)];
         for piece in &pieces[first..] {
             let fits = code.push_piece(text, piece);
             if !fits || matches!(piece.place, Place::Only | Place::Last) {
@@ -171,7 +177,8 @@ impl Code {
         (!code.text.is_empty()).then_some(code)
     }
 
-    /// Adds the lines of `piece` of `text`, without the marks and indents around the block. `false` if one does not fit.
+    /// Adds the lines of `piece` of `text`, without the marks and indents around the block. `false` if one does not fit, or
+    /// is not all in `text`, which can end before the piece does.
     fn push_piece(&mut self, text: &str, piece: &Piece) -> bool {
         let end = piece.content.end as usize;
         let mut at = piece.content.start as usize;
@@ -179,7 +186,10 @@ impl Code {
             // Nothing looks further than this, so a long line costs no more than a short one.
             let seen = &text[..text.floor_char_boundary(end.min(at + SEEN_OF_LINE))];
             // After the last line break there is one more line, which can be empty.
-            let (line, ending) = newline::lines(&seen[at..]).next().unwrap_or_default();
+            let Some(rest) = seen.get(at..) else {
+                return false;
+            };
+            let (line, ending) = newline::lines(rest).next().unwrap_or_default();
             let next = at + line.len() + ending.len();
             if next == seen.len() && next < end {
                 return false;

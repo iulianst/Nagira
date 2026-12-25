@@ -452,6 +452,28 @@ fn a_line_that_does_not_fit_ends_the_code_of_a_piece() {
     }
 }
 
+#[test]
+fn the_marks_around_a_block_are_looked_at_only_so_far() {
+    // 40 bytes of marks for each byte of code. The cut is at each place in a line, and at 2497 also at the end of a piece.
+    let marks = "> ".repeat(20);
+    for first in 2480..=2520 {
+        let lines = format!("{marks}\n").repeat(COLORED_BYTES / 4);
+        let text = format!(
+            "{marks}```js\n{marks}{}\n{lines}{marks}```",
+            "a".repeat(first)
+        );
+        let pieces = split(&text).pieces;
+        let code = Code::of_piece(&text, &pieces, 0).expect("some code");
+        let seen = code.text().len() * (marks.len() + 1);
+        assert!(
+            seen > SEEN_OF_BLOCK / 2 && seen < 2 * SEEN_OF_BLOCK,
+            "{seen}"
+        );
+        let last = Code::of_piece(&text, &pieces, pieces.len() - 1).expect("some code");
+        assert_eq!(last.text(), code.text());
+    }
+}
+
 /// Text that means something in many languages, and any other characters.
 fn hostile() -> impl Strategy<Value = String> {
     let known = vec![
