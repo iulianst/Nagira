@@ -5,6 +5,7 @@
 //! whole.
 
 mod commands;
+mod edit;
 mod read;
 mod scan;
 #[cfg(test)]
@@ -13,6 +14,7 @@ mod tests;
 use nagira_core::ByteRange;
 
 pub use commands::commands;
+pub use edit::{Deletion, TexEdited, delete, delete_part, type_sign};
 
 use read::Reader;
 
@@ -74,6 +76,8 @@ pub struct TexBox {
     pub is_text: bool,
     /// What is in it, without gaps.
     pub parts: Vec<PartId>,
+    /// Whether it is one sign or command without braces, as in `x^2`.
+    is_bare: bool,
 }
 
 /// What a [`TexBox`] is for.

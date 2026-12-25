@@ -154,7 +154,13 @@ fn a_blank_before_a_box_without_braces() {
 fn a_mark_stands_only_on_a_letter() {
     check("\\alpha\u{301}", "Sign 0..6, Sign 6..8");
     // The engine takes both as one sign, so this is no brace and no power.
-    refused(&["{a}\u{301}b}", "{a}\u{301}", "x^\u{301}", "1\u{301}"]);
+    refused(&[
+        "{a}\u{301}b}",
+        "{a}\u{301}",
+        "x^\u{301}",
+        "1\u{301}",
+        "\u{301}",
+    ]);
     // It cannot draw this mark on a letter.
     refused(&["x\u{305}", "\\text{x\u{301}\u{305}}"]);
 }

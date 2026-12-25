@@ -725,3 +725,16 @@ Entry format:
   between the two, and what is typed is not code.
 - **Reproduce:** open `>~~~` and an empty line in Edit mode, press Enter in the code and type `b`.
 - **Suggested fix:** write the `>` on both lines.
+
+## 79. In a root such as `\sqrt[{a}^2]{x}`, no key works in the small 2
+
+- **Where:** `in_braces` in `crates/markdown/src/tex/edit/attempt.rs`
+- **Severity:** low: only where what is in the `[..]` starts with a `{` and ends with a power, an index or a fraction
+  without braces
+- **Found:** 2026-12-26
+- **Problem:** a second sign in the power needs braces around it. Then the `[..]` starts with a `{` and ends with the `}`
+  of another pair. The engine takes both off as if they were one pair, so the edit is refused. The same holds for a
+  sign that stands between two such pairs and is deleted.
+- **Reproduce:** put the caret behind the 2 in `\sqrt[{a}^2]{x}` and type `c`, or press Backspace.
+- **Suggested fix:** when an edit in a `[..]` is refused, try it again with braces around all that is in it:
+  `\sqrt[{{a}^{2c}}]{x}`. All boxes in it get another number then, and the edit is no longer only in the box of the caret.

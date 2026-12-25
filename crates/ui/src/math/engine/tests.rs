@@ -1,3 +1,5 @@
+mod scripts;
+
 use std::thread;
 
 use proptest::prelude::*;

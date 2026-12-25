@@ -8,6 +8,7 @@ mod fits;
 use nagira_core::ByteRange;
 
 use self::fits::has_marked_sign;
+pub(super) use self::fits::{holds_scripts, is_command, reaches_on};
 use super::commands::{
     Argument, can_be_in_a_piece, find, is_bracket, is_environment, sign_is_for_text,
     sign_stands_alone,
@@ -107,6 +108,7 @@ impl<'a> Reader<'a> {
             name,
             is_text,
             parts: Vec::new(),
+            is_bare: false,
         });
         self.stop(id, true);
         Some(id)
@@ -299,6 +301,7 @@ impl<'a> Reader<'a> {
             _ => {}
         }
         let within = self.open_box(name, is_text)?;
+        self.boxes[within.index()].is_bare = true;
         self.parts[part.index()].boxes.push(within);
         let inner = self.open_part(within, PartKind::Sign);
         let kind = self.read_base(inner, is_text)?;

@@ -1,7 +1,7 @@
 //! What the engine cannot read although each piece of it is right, or reads in another way than the reader does.
 
 use super::Reader;
-use crate::tex::commands::sign_makes_dots_high;
+use crate::tex::commands::{find, sign_makes_dots_high, sign_stands_alone};
 use crate::tex::scan::{Scanner, is_blank, is_mark};
 use crate::tex::{BoxId, Part, PartId, PartKind};
 
@@ -29,13 +29,13 @@ impl Reader<'_> {
         let parts = boxes.flat_map(|id| &self.boxes[id.index()].parts);
         let mut has_scripts = false;
         for part in parts {
-            let Part { range, kind, .. } = &self.parts[part.index()];
-            let command = Scanner::new(&self.scan.tex[range.start as usize..]).command_ahead();
-            if *kind == PartKind::Switch || command == Some(r"\color") {
+            let part = &self.parts[part.index()];
+            if reaches_on(self.scan.tex, part) {
                 return false;
             }
             // Those in the box of a `\mod` within this one count too.
-            has_scripts |= *kind == PartKind::Scripts || command == Some(r"\mod");
+            has_scripts |=
+                part.kind == PartKind::Scripts || is_command(self.scan.tex, part, r"\mod");
         }
         if name != r"\mod" {
             return true;
@@ -67,12 +67,36 @@ impl Reader<'_> {
     }
 }
 
+/// Whether `part` changes all that follows it in its box: a switch or a `\color`.
+pub(in crate::tex) fn reaches_on(tex: &str, part: &Part) -> bool {
+    part.kind == PartKind::Switch || is_command(tex, part, r"\color")
+}
+
+/// Whether a power behind `part` is surely of all of it and beside it: a plain sign, or braces. The engine takes many
+/// commands for several signs, or puts the power over or under them.
+pub(in crate::tex) fn holds_scripts(tex: &str, part: &Part) -> bool {
+    let part_tex = &tex[part.range.start as usize..part.range.end as usize];
+    let is_sign = part.kind == PartKind::Sign;
+    match Scanner::new(part_tex).command_ahead() {
+        // Anything behind the name is a `\limits`.
+        Some(name) => {
+            is_sign && name == part_tex && find(name).is_some_and(|command| command.stands_alone)
+        }
+        None if is_sign => !part_tex.contains('\\') && part_tex.chars().all(sign_stands_alone),
+        None => part_tex.starts_with('{') && part_tex.ends_with('}'),
+    }
+}
+
+/// Whether `part` is the command `name`, with all that it takes.
+pub(in crate::tex) fn is_command(tex: &str, part: &Part, name: &str) -> bool {
+    Scanner::new(&tex[part.range.start as usize..]).command_ahead() == Some(name)
+}
+
 /// Whether a mark stands on a digit or a sign, such as a `}`. The engine takes both as one sign, and knows none like
-/// it.
+/// it. What is before the formula there ends with a `}` too.
 pub(super) fn has_marked_sign(tex: &str) -> bool {
     let is_sign = |sign: char| sign.is_ascii_digit() || sign.is_ascii_punctuation();
     let after = tex.chars().skip(1);
-    tex.chars()
-        .zip(after)
-        .any(|(sign, next)| is_mark(next) && is_sign(sign))
+    let mut pairs = tex.chars().zip(after);
+    tex.starts_with(is_mark) || pairs.any(|(sign, next)| is_mark(next) && is_sign(sign))
 }
