@@ -10,7 +10,8 @@ use rune::{El, InlineImage, Mark, MarkRange, TextEdit};
 
 use super::cells::CellPlace;
 use super::draw::{Part, Target};
-use super::{Page, Where};
+use super::origin::Origin;
+use super::{Active, Page, Where};
 use crate::math::{Drawn, Formulas, Key, Shown};
 use crate::style::{body_font, font, table_head_font};
 use crate::view::formulas::{EM, Inks, MOST_IN_TEXT, mark, one_line};
@@ -386,10 +387,10 @@ impl Page {
         }
     }
 
-    /// The field of `target` as it is now, and where it starts in the document.
-    fn field_of(&self, text: &str, target: Target) -> Option<(u32, Field)> {
+    /// The field of `target` as it is now, and where it comes from.
+    fn field_of(&self, text: &str, target: Target) -> Option<(Origin, Field)> {
         if target == self.active_target() {
-            return Some((self.active.start, self.active.field.clone()));
+            return Some((self.active.origin, self.active.field.clone()));
         }
         let piece = self.ids.iter().position(|id| *id == target.id)?;
         let place = match target.part {
@@ -447,19 +448,16 @@ impl Page {
 
     /// Selects the formula right before the caret, or right after it. Returns whether there is one.
     pub(super) fn select_formula(&mut self, text: &str, forward: bool) -> bool {
-        let caret = (self.caret() - self.active.start) as usize;
+        let Active { origin, field, .. } = &self.active;
+        let Some(caret) = origin.byte(self.caret(), field.text.len()) else {
+            return false;
+        };
         let beside = |formula: &Formula<'_>| {
             let Range { start, end } = formula.range;
             let gap = if forward { caret..start } else { end..caret };
-            gap.start <= gap.end && !shows(&self.active.field, &gap)
+            gap.start <= gap.end && !shows(field, &gap)
         };
-        if self.active.place.field_piece().is_none() {
-            return false;
-        }
-        let Some(range) = formulas(&self.active.field)
-            .find(beside)
-            .map(|formula| formula.range)
-        else {
+        let Some(range) = formulas(field).find(beside).map(|formula| formula.range) else {
             return false;
         };
         self.active.edit.set_selection(range.start, range.end);

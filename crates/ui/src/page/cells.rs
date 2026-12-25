@@ -126,11 +126,10 @@ impl Page {
         };
         let at = self.table_spot(text, ending, place.piece)?;
         let grid = self.grid(text, place.piece)?;
-        let start = self.active.start;
         let cell = Cell {
             row: place.row,
             column: place.column,
-            content: ByteRange::new(start, start + self.active.field.text.len() as u32),
+            content: self.active.origin.whole(&self.active.field)?,
         };
         Some(act(&CellSpot::new(at, &grid, cell)))
     }
@@ -368,10 +367,9 @@ impl Page {
         let Where::Cell(own) = self.active.place else {
             return None;
         };
-        let start = self.active.start;
-        let end = start + self.active.field.text.len() as u32;
-        let table = self.bounds(text, own.piece)?;
-        (start <= anchor && anchor <= end).then_some(table)
+        let active = &self.active;
+        active.origin.byte(anchor, active.field.text.len())?;
+        self.bounds(text, own.piece)
     }
 
     /// The end or start of the table or formula that `at` is inside of, or `at` elsewhere. An end in the empty item above

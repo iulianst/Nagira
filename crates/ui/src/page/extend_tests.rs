@@ -5,9 +5,9 @@ use rune::{Key, KeyEvent, KeyPlatform, Mods, PhysicalInput, Runtime};
 use super::Where;
 use super::keys::tests::{press, press_with, shift};
 use super::mouse::tests::selected;
-use super::tests::{click_at, field_rect, open, open_at, page, shown, text};
-use crate::State;
-use crate::tests::helpers::{primary, settle};
+use super::tests::{click_at, field_rect, open, open_at, page, shown, state, text};
+use crate::tests::helpers::{env, primary, settle};
+use crate::{State, view};
 
 /// Presses keys with Shift, and checks what is selected after each. No key changes the document.
 fn extends(before: &str, steps: &[(Key, &str)]) {
@@ -73,6 +73,21 @@ fn a_table_and_a_rule_are_taken_along() {
     assert_eq!(page(&rt).active.place, Where::Piece(0));
     press_with(&mut rt, Key::Left, shift());
     assert_eq!(selected(&rt), "one|[\n\n---\n");
+}
+
+#[test]
+fn a_selection_up_to_the_empty_row_at_the_top_goes_back_into_the_first_block() {
+    for key in [Key::Right, Key::Down] {
+        let mut s = state("\n\none\n\ntwo\n", 0);
+        let doc = s.doc.as_mut().expect("the document");
+        doc.edit.set_selection(10, 0);
+        s.open_page();
+        let mut rt = Runtime::new(s, view, (900.0, 1400.0), env());
+        settle(&mut rt);
+        assert_eq!(selected(&rt), "|\n\none\n\ntwo[\n");
+        press_with(&mut rt, key, shift());
+        assert_eq!(selected(&rt), "\n\n|one\n\ntwo[\n");
+    }
 }
 
 #[test]

@@ -36,10 +36,9 @@ impl Page {
     pub(super) fn stop(&self) -> Stop {
         let active = &self.active;
         let caret = active.caret as usize;
-        let anchor = if active.from == active.placed {
-            caret
-        } else {
-            active.start as usize + active.from
+        let anchor = match active.origin.place(active.from) {
+            Some(anchor) if active.from != active.placed => anchor as usize,
+            _ => caret,
         };
         let directed = |start, end| {
             if active.is_backward {

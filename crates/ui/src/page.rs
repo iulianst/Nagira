@@ -15,6 +15,7 @@ mod left;
 mod menu;
 pub(crate) mod mouse;
 mod on_block;
+mod origin;
 mod pictures;
 mod reading;
 mod replaced;
@@ -37,6 +38,7 @@ use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_markdown::edit::{Kept, Spot};
 use nagira_markdown::{Piece, PieceKind, Place, Split, split};
 use nagira_render::{Field, Unit, UnitKind, field};
+use origin::Origin;
 use pictures::{Showing, edit_of};
 use row::NewRow;
 use rune::TextEdit;
@@ -107,8 +109,7 @@ struct Active {
     from: usize,
     /// Whether the caret is at the start of the selection.
     is_backward: bool,
-    /// Where in the document the text of the field starts.
-    start: u32,
+    origin: Origin,
     field: Field,
     /// How the formulas of the field are shown.
     showing: Vec<Showing>,
@@ -164,7 +165,7 @@ impl Page {
                 placed: 0,
                 from: 0,
                 is_backward: false,
-                start: 0,
+                origin: Origin::Own,
                 field: empty_field(),
                 showing: Vec::new(),
                 edit: TextEdit::new(""),
@@ -340,21 +341,20 @@ impl Page {
             ..
         } = &self.active;
         let shown = edit.range().1;
-        if self.active.place.field_piece().is_none() || shown == *placed {
-            *caret
-        } else {
-            self.place_in_field(shown)
+        if shown == *placed {
+            return *caret;
         }
+        self.place_in_field(shown).unwrap_or(*caret)
     }
 
     /// The place in the document of byte `at` of the field with the caret. The caret can be drawn before the
     /// hidden rest of what stands for one character.
-    fn place_in_field(&self, at: usize) -> u32 {
-        let Active { start, field, .. } = &self.active;
+    fn place_in_field(&self, at: usize) -> Option<u32> {
+        let Active { origin, field, .. } = &self.active;
         let place = at as u32;
         let inside = |unit: &&Unit| unit.range.start < place && place < unit.range.end;
         let unit = field.units.iter().find(inside);
-        start + unit.map_or(place, |unit| unit.range.end)
+        origin.place(unit.map_or(at, |unit| unit.range.end as usize))
     }
 
     /// The key of the field with the caret.
@@ -395,9 +395,10 @@ impl Page {
     fn caret_at(&self, text: &str, target: Target, offset: usize) -> Option<u32> {
         let piece = self.ids.iter().position(|other| *other == target.id)?;
         let offset = self.out_of_formula(text, target, offset);
-        Some(if self.has_active_field(piece, target) {
-            self.active.start + offset as u32
-        } else if let Part::Cell { row, column } = target.part {
+        if self.has_active_field(piece, target) {
+            return self.active.origin.place(offset);
+        }
+        Some(if let Part::Cell { row, column } = target.part {
             let cell = self.grid(text, piece)?.cell(row, column)?;
             cell.content.start + offset as u32
         } else {
@@ -441,17 +442,16 @@ impl Page {
     fn activate(&mut self, text: &str, id: BlockId, place: Where, caret: u32) {
         let row = self.row_index(text);
         let focused = self.active.edit.focused;
-        let (start, field) = self.field_at(text, place, caret);
-        let caret = match place {
-            Where::Piece(_) | Where::Language(_) | Where::Cell(_) | Where::On(_) => {
-                caret.clamp(start, start + field.text.len() as u32)
-            }
-            _ => caret,
-        };
+        let (origin, field) = self.field_at(text, place, caret);
         let mut edit = edit_of(&field, &[]);
-        if place.field_piece().is_some() {
-            edit.set_caret((caret - start) as usize);
-        }
+        let caret = match origin.whole(&field) {
+            Some(shown) => {
+                let caret = caret.clamp(shown.start, shown.end);
+                edit.set_caret((caret - shown.start) as usize);
+                caret
+            }
+            None => caret,
+        };
         edit.focused = focused;
         let before = (row, self.active.id);
         self.active = Active {
@@ -461,7 +461,7 @@ impl Page {
             placed: edit.range().1,
             from: edit.range().0,
             is_backward: false,
-            start,
+            origin,
             field,
             // The caller puts in the drawings, since the page does not have them.
             showing: Vec::new(),
@@ -473,27 +473,33 @@ impl Page {
         }
     }
 
-    /// The text that the field in `place` shows, and where it starts. In a cell, spaces before `caret` show too.
-    fn field_at(&self, text: &str, place: Where, caret: u32) -> (u32, Field) {
+    /// The text that the field in `place` shows, and where it comes from. In a cell, spaces before `caret` show too.
+    fn field_at(&self, text: &str, place: Where, caret: u32) -> (Origin, Field) {
         let piece = match place {
             Where::Piece(piece) | Where::Language(piece) => &self.split.pieces[piece],
             Where::Cell(cell) => {
                 let cell = self.cell_with(text, cell, caret);
                 return cell.map_or_else(
-                    || (0, empty_field()),
-                    |cell| (cell.content.start, self.field_of_cell(text, cell)),
+                    || (Origin::Own, empty_field()),
+                    |cell| {
+                        let origin = Origin::Document(cell.content.start);
+                        (origin, self.field_of_cell(text, cell))
+                    },
                 );
             }
-            Where::On(piece) => return (self.split.pieces[piece].content.start, empty_field()),
-            _ => return (0, empty_field()),
+            Where::On(piece) => {
+                let start = self.split.pieces[piece].content.start;
+                return (Origin::Document(start), empty_field());
+            }
+            _ => return (Origin::Own, empty_field()),
         };
         if let (Where::Language(_), Some(range)) = (place, piece.language(text)) {
             let mut field = empty_field();
             text[range.start as usize..range.end as usize].clone_into(&mut field.text);
-            return (range.start, field);
+            return (Origin::Document(range.start), field);
         }
         let field = field(text, piece, &self.split.definitions);
-        (piece.content.start, field)
+        (Origin::Document(piece.content.start), field)
     }
 
     /// What the place `caret` is in.

@@ -4,6 +4,7 @@ use nagira_core::{BlockId, ByteRange};
 use nagira_markdown::{Piece, PieceKind, Place};
 
 use super::keys::is_right_to_left;
+use super::origin::Origin;
 use super::{CellPlace, Page, Where};
 
 /// A selection over several blocks, as places in the document.
@@ -27,12 +28,8 @@ impl Page {
         self.has_moved = true;
         self.started_in = self.start_block();
         let active = &mut self.active;
-        let (start, len) = (active.start, active.field.text.len());
-        let has_field = active.place.field_piece().is_some();
-        let place = |at: u32| {
-            let at = at.checked_sub(start).map(|at| at as usize);
-            at.filter(|at| has_field && *at <= len)
-        };
+        let (origin, len) = (active.origin, active.field.text.len());
+        let place = |at: u32| origin.byte(at, len);
         let caret = place(selected.caret);
         let own = place(selected.anchor).zip(caret);
         let stays = caret.unwrap_or(active.edit.focus);
@@ -123,19 +120,11 @@ impl Page {
     pub(crate) fn ends(&self) -> Selected {
         self.selected.unwrap_or_else(|| {
             let active = &self.active;
-            let caret = self.caret();
             let (from, to) = active.edit.range();
-            if from == to || active.place.field_piece().is_none() {
-                return Selected {
-                    anchor: caret,
-                    caret,
-                };
-            }
-            let (anchor, caret) = (active.edit.anchor, active.edit.focus);
-            Selected {
-                anchor: self.place_in_field(anchor),
-                caret: self.place_in_field(caret),
-            }
+            let place = |at| self.place_in_field(at).filter(|_| from != to);
+            let ends = place(active.edit.anchor).zip(place(active.edit.focus));
+            let (anchor, caret) = ends.unwrap_or_else(|| (self.caret(), self.caret()));
+            Selected { anchor, caret }
         })
     }
 
@@ -253,9 +242,11 @@ impl Page {
             if matches!(self.active.place, Where::Cell(_) | Where::On(_)) {
                 return true;
             }
-            let start = self.active.start;
-            let end = start + self.active.field.text.len() as u32;
-            selected.caret < start || end < selected.caret
+            let active = &self.active;
+            let len = active.field.text.len();
+            // The empty row at the top of the text is before the first block, though both start at 0.
+            let is_at_top = active.origin == Origin::Own && selected.caret == 0;
+            !is_at_top && active.origin.byte(selected.caret, len).is_none()
         })
     }
 
@@ -308,7 +299,10 @@ impl Page {
         let far = self.far_end(text, to_end);
         let caret = match self.active.place {
             // The tag of code at the top of the page is above the text of the page.
-            Where::Language(_) if !to_end => far.min(self.active.start),
+            Where::Language(_) if !to_end => {
+                let start = self.active.origin.place(0);
+                start.map_or(far, |start| far.min(start))
+            }
             _ => far,
         };
         if caret == anchor {
@@ -331,11 +325,12 @@ impl Page {
     /// the code, when the selection goes on in the next block, and with a formula, which it takes whole. A cell shows
     /// nothing, as the tint over its table does.
     pub(super) fn selected_in_active(&self, text: &str) -> Option<std::ops::Range<usize>> {
-        let (start, len) = (self.active.start, self.active.field.text.len());
+        let len = self.active.field.text.len();
+        let own = self.active.origin.whole(&self.active.field)?;
         let piece = match self.active.place {
             Where::Language(piece) => piece,
             Where::Cell(_) => return None,
-            _ => return self.selected_in(start, len),
+            _ => return self.selected_in(own.start, len),
         };
         let range = self.selected?.range();
         let is_taken = if self.is_whole(text, piece) {
@@ -344,7 +339,7 @@ impl Page {
         } else {
             let mut below = self.split.pieces[piece + 1..].iter();
             let next = below.find(|piece| matches!(piece.place, Place::Only | Place::First))?;
-            range.start <= start + len as u32 && next.content.start <= range.end
+            range.start <= own.end && next.content.start <= range.end
         };
         (is_taken && len > 0).then_some(0..len)
     }

@@ -520,8 +520,11 @@ impl Page {
         let content = self.split.pieces[piece].content;
         let caret = if at_start { content.start } else { content.end };
         self.set_caret(text, self.caret_in(text, piece, caret));
-        if at_start && self.active.place == Where::Language(piece) {
-            self.set_caret(text, self.active.start);
+        if at_start
+            && self.active.place == Where::Language(piece)
+            && let Some(start) = self.active.origin.place(0)
+        {
+            self.set_caret(text, start);
         }
     }
 

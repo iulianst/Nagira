@@ -95,12 +95,15 @@ impl Page {
     /// Whether nothing is selected outside of `line`.
     fn has_only_selected(&self, line: ByteRange) -> bool {
         let Active {
-            start,
+            origin,
             from,
             placed,
             ..
         } = self.active;
-        let is_inside = || line.start <= start + from as u32 && start + placed as u32 <= line.end;
+        let is_inside = || {
+            let selected = origin.range(ByteRange::new(from as u32, placed as u32));
+            selected.is_some_and(|at| line.start <= at.start && at.end <= line.end)
+        };
         self.selected.is_none() && (from == placed || is_inside())
     }
 

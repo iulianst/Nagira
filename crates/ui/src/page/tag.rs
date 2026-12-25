@@ -10,7 +10,7 @@ use rune::{Key, KeyEvent, Tx};
 
 use super::keys::Press;
 use super::selected::Selected;
-use super::{Page, Where, near};
+use super::{Active, Page, Where, near};
 use crate::State;
 use crate::document::Document;
 
@@ -232,9 +232,11 @@ impl Page {
     }
 
     fn select_tag(&mut self, text: &str) {
-        let anchor = self.active.start;
-        let caret = anchor + self.active.field.text.len() as u32;
-        self.select(text, Selected { anchor, caret });
+        let Active { origin, field, .. } = &self.active;
+        if let Some(ByteRange { start, end }) = origin.whole(field) {
+            let (anchor, caret) = (start, end);
+            self.select(text, Selected { anchor, caret });
+        }
     }
 
     /// Goes to the start of the code, with a line for it if it has none.
@@ -259,15 +261,14 @@ impl Page {
         let before = before.filter(|before| **before != self.active.field.text);
         self.recorded(doc, StepKind::Other, |page, doc| {
             page.unselect(doc.text());
-            if let Some(before) = before {
-                let start = page.active.start;
-                let end = start + page.active.field.text.len() as u32;
+            let whole = page.active.origin.whole(&page.active.field);
+            if let Some((before, range)) = before.zip(whole) {
                 let edited = Edited {
                     made: Replacement {
-                        range: ByteRange::new(start, end),
+                        range,
                         text: before.as_ref().to_owned(),
                     },
-                    caret: start + before.len() as u32,
+                    caret: range.start + before.len() as u32,
                     kept: Kept::default(),
                 };
                 page.make(doc, Some(edited));
