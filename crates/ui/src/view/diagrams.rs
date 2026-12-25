@@ -108,10 +108,11 @@ fn drawn_scale(width: f32, scale: f32, room: f32) -> f32 {
 
 /// The code as a text that is not seen, so that a selection that goes over the drawing copies it. It has the content and
 /// the place in the row that it has in the code card. Else Rune would drop a selection when the drawing arrives. However
-/// many lines it has, it is as high as one. Else a drag to the top of the drawing would end within the code.
+/// many lines it has, it is as high as one. Else a drag to the top of the drawing would end within the code. The family
+/// makes it code in a copy with formats, which keeps its indents.
 fn copied(code: &str) -> El {
     text(code)
-        .font(TextStyle::new(UNSEEN, 400.0).lh(UNSEEN))
+        .font(TextStyle::new(UNSEEN, 400.0).lh(UNSEEN).mono())
         .color(Color::TRANSPARENT)
         .selectable(true)
         .selection_color(Color::TRANSPARENT)

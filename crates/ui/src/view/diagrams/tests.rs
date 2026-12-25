@@ -120,15 +120,23 @@ impl Page {
         self.rt.selected_text().expect("a selection")
     }
 
-    /// What Select All and Copy put on an empty clipboard.
+    /// The text that Select All and Copy put on an empty clipboard.
     fn copy_all(&mut self) -> String {
+        self.copy_all_with_html().0
+    }
+
+    /// The text and the HTML that Select All and Copy put on an empty clipboard. Rune gives no
+    /// HTML for a selection that goes over rows that are not built.
+    fn copy_all_with_html(&mut self) -> (String, String) {
         let board = rune::clipboard::memory();
         self.rt.use_clipboard(&board);
         self.rt.key(primary('a'));
         self.rt.frame(0.1);
         self.rt.key(primary('c'));
         self.rt.frame(0.1);
-        board.content().expect("a copy").text().to_owned()
+        let text = board.content().expect("a copy").text().to_owned();
+        let html = board.read_format("text/html").unwrap_or_default();
+        (text, String::from_utf8(html).expect("UTF-8"))
     }
 
     /// Checks that no diagram, worker or thread of a document is left.
@@ -458,13 +466,14 @@ fn select_all_copies_the_code_of_a_diagram() {
     let list = "- One.\n\n  ```mermaid\n  graph LR\n  A-->B\n  ```\n- ```mermaid\n  graph TD\n  A\n  ```\n";
     for markdown in [BETWEEN, FENCE, &format!("{FENCE}{BETWEEN}{STEPS}"), list] {
         let mut page = shown(markdown);
-        let before = page.copy_all();
+        let before = page.copy_all_with_html();
         if markdown == BETWEEN {
-            assert_eq!(before, COPIED);
+            assert_eq!(before.0, COPIED);
+            assert!(before.1.contains("<pre>"));
         }
         page.wait();
         assert_ne!(page.figures().len(), 0);
-        assert_eq!(page.copy_all(), before);
+        assert_eq!(page.copy_all_with_html(), before);
     }
 }
 
