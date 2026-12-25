@@ -122,6 +122,13 @@ fn front_matter_and_html_have_colors() {
 }
 
 #[test]
+fn diagrams_and_formulas_have_the_colors_of_code() {
+    let mut rt = open_at(&format!("{DIAGRAM}\n{FORMULA}"), 0);
+    assert_eq!(ink(&mut rt, "graph"), color(CodeKind::Keyword));
+    assert_eq!(ink(&mut rt, "\\frac"), color(CodeKind::Function));
+}
+
+#[test]
 fn colors_stay_around_a_composed_text() {
     let markdown = format!("```rust\n{LINE}\n```\n");
     let mut rt = open_at(&markdown, place(&markdown, "let"));

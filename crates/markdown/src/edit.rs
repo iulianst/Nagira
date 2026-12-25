@@ -519,9 +519,11 @@ fn insert_plain(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Edite
         String::new()
     } else {
         let start = removed.start as usize;
-        let is_indent = new.starts_with([' ', '\t']);
-        let space = is_indent.then(|| at.missing_space(start));
-        [at.missing_prefix(start), space.unwrap_or_default().into()].concat()
+        if new.starts_with([' ', '\t']) {
+            at.missing_before_indent(start)
+        } else {
+            at.missing_prefix(start)
+        }
     };
     let new = if new.contains(['\r', '\n']) {
         with_prefix(new, at.ending, &at.prefix_of_first())

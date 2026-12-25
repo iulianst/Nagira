@@ -40,6 +40,47 @@ fn markdown() -> impl Strategy<Value = String> {
     prop::collection::vec(piece, 0..60).prop_map(|pieces| pieces.concat())
 }
 
+/// Lines that open, close or fill a fenced block, some after the marker of a quote or an item. None is
+/// HTML, which `parse` gives an info string too.
+fn fences() -> impl Strategy<Value = String> {
+    let marker = prop::sample::select(vec!["", "", "", "> ", "> > ", "- ", "1. ", "  ", "\t"]);
+    let line = prop::sample::select(vec![
+        "```", "```", "~~~", "~~~~  ", "    ```", "x ```", "A", "    A", "text", "", "---", "a: b",
+    ]);
+    let ending = prop::sample::select(vec!["\n", "\r\n", "\r"]);
+    let lines = prop::collection::vec((marker, line, ending), 1..=7);
+    (lines, any::<bool>()).prop_map(|(lines, ends)| {
+        let last = lines.len() - 1;
+        let lines = lines.iter().enumerate();
+        lines
+            .flat_map(|(at, &(marker, line, ending))| {
+                let ending = if at < last || ends { ending } else { "" };
+                [marker, line, ending]
+            })
+            .collect()
+    })
+}
+
+/// Whether each code block with an info string is closed, in order.
+fn closed_in(blocks: &[Block<'_>], out: &mut Vec<bool>) {
+    for block in blocks {
+        match block {
+            Block::CodeBlock {
+                info: Some(_),
+                closed,
+                ..
+            } => out.push(*closed),
+            Block::Quote { blocks, .. } => closed_in(blocks, out),
+            Block::List { items, .. } => {
+                for item in items {
+                    closed_in(&item.blocks, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Checks that the pieces of `text` cover it in whole lines, each with its content inside.
 fn check_pieces(text: &str) -> Result<(), String> {
     let pieces = split(text).pieces;
@@ -281,5 +322,20 @@ proptest! {
             let (start, end) = (range.start as usize, range.end as usize);
             prop_assert!(text.get(start..end).is_some(), "{range:?} of {text:?}");
         }
+    }
+
+    #[test]
+    fn closed_agrees_with_the_splitter(text in fences()) {
+        let mut parsed = Vec::new();
+        closed_in(&parse(&text), &mut parsed);
+        let pieces = split(&text).pieces;
+        let split: Vec<bool> = pieces
+            .iter()
+            .filter_map(|piece| match piece.kind {
+                PieceKind::Code(Some(fence)) => Some(fence.closed),
+                _ => None,
+            })
+            .collect();
+        prop_assert_eq!(parsed, split);
     }
 }

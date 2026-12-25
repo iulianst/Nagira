@@ -1,5 +1,7 @@
 //! The window: the toolbar, the file panel, the document area and any dialog over them.
 
+pub(crate) mod diagrams;
+pub(crate) mod formulas;
 pub(crate) mod items;
 pub(crate) mod options;
 pub(crate) mod panel;
@@ -36,6 +38,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme(dark);
     let link = accent_color(s.settings.accent, dark, system_accent);
     let scale = s.font_scale();
+    let pixels = formulas::pixels(cx.env().scale);
     // A phone's status bar, navigation bar and cutout; all zero on a desktop.
     let [top, right, bottom, left] = cx.safe_area();
     let mut width = cx.window_width() - left - right;
@@ -62,7 +65,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_wheel(wheel_zoom)
         .on_drop_files(drop_open)
         .child(toolbar(s, &t))
-        .child(body.child(doc_area(s, &t, link, scale, width)));
+        .child(body.child(doc_area(s, &t, link, scale, width, pixels)));
     match &s.dialog {
         Some(Dialog::Settings) => root = root.child(settings_scrim(s, &t, dark, system_accent)),
         Some(Dialog::Prompt(prompt)) => {
@@ -110,8 +113,16 @@ pub(crate) fn toolbar(s: &State, t: &tok::Theme) -> El {
         )
 }
 
-/// The document area, `width` points wide: its toolbar over the scrolling page column and the scroll track.
-pub(crate) fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32, width: f32) -> El {
+/// The document area, `width` points wide: its toolbar over the scrolling page column and the scroll track. A formula
+/// gets so many `pixels` for a point.
+pub(crate) fn doc_area(
+    s: &State,
+    t: &tok::Theme,
+    link: rune::Color,
+    scale: f32,
+    width: f32,
+    pixels: f32,
+) -> El {
     col()
         .key("doc-column")
         .w_full()
@@ -128,10 +139,12 @@ pub(crate) fn doc_area(s: &State, t: &tok::Theme, link: rune::Color, scale: f32,
                 .child(
                     col()
                         .key("doc-area")
+                        // Not wider than that either, whatever a table with many columns would need.
+                        .min_w(0.0)
                         .grow(1.0)
                         .h_full()
                         .items_center()
-                        .child(doc_viewport(s, t, link, scale, text_width(width)))
+                        .child(doc_viewport(s, t, link, scale, text_width(width), pixels))
                         .child(s.page.as_ref().map_or_else(el, page::mouse::layer)),
                 )
                 .child(scroll_track(s, t)),
@@ -180,6 +193,7 @@ pub(crate) fn doc_viewport(
     link: rune::Color,
     scale: f32,
     width: f32,
+    pixels: f32,
 ) -> El {
     let content = match (s.mode, &s.doc) {
         (Mode::Source, Some(doc)) => source::editor(doc, t, scale),
@@ -187,7 +201,7 @@ pub(crate) fn doc_viewport(
             Some(page) => page::draw::page_el(s, page, t, link, scale, width),
             None => el(),
         },
-        _ => rendered_items(s, t, link, scale, width),
+        _ => rendered_items(s, t, link, scale, width, pixels),
     };
     col()
         .key("doc")
@@ -215,27 +229,44 @@ pub(crate) fn rendered_items(
     link: rune::Color,
     scale: f32,
     width: f32,
+    pixels: f32,
 ) -> El {
     let t = *t;
     let prefix = format!("{}-{}-", s.items_revision, scale.to_bits());
+    s.formulas.page_is_built();
+    let texts = s.formulas.texts.clone();
     col()
         .w_full()
         .growth(GrowthSpec::default())
         .gap(ITEM_GAP)
-        // A copy still builds all rows of a selection. At each event that would read the code of all of them.
+        // Else each event builds every row of a selection. Those far from view would have their code read, and would ask
+        // for their formulas and diagrams. A copy still takes them all.
         .virtual_selection_skip_eager(true)
+        .selection_copy(move |selection| texts.copy(selection))
+        // Asked only when a copy takes more than what is selected, which the formatted text would not have.
+        .selection_copy_html(|_| None)
         .virtual_rows_version((
             s.items_revision,
             scale.to_bits(),
             s.images.revision,
+            s.diagrams.revision,
+            s.formulas.revision,
             width.to_bits(),
+            pixels.to_bits(),
         ))
         .virtual_rows(
             s.items.len(),
             ESTIMATED_ITEM_HEIGHT * scale,
             move |_: &State, i| Cow::Owned(format!("{prefix}{i}")),
             move |s: &State, i| {
-                let pictures = Pictures { s, scale, width };
+                s.diagrams.row_built();
+                let pictures = Pictures {
+                    s,
+                    scale,
+                    width,
+                    pixels,
+                    at: (i, None),
+                };
                 tasks::with_boxes(s, &s.items[i], item_el(&s.items[i], &t, link, pictures))
             },
         )

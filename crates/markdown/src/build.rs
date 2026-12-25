@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use nagira_core::ByteRange;
 use rune_markdown::{Alignment, CodeBlockKind, Tag, TagEnd};
 
-use crate::{Block, Inline, ListItem, Task, flatten_text};
+use crate::{Block, Inline, ListItem, Task, flatten_text, is_closed};
 
 /// One open frame of the block stack while walking the events.
 pub(crate) enum Frame<'a> {
@@ -54,8 +54,15 @@ pub(crate) enum LeafKind<'a> {
     Heading(u8),
     /// Paragraph.
     Paragraph,
-    /// Fenced or indented code block, with its info string.
-    Code(Option<Cow<'a, str>>),
+    /// Fenced or indented code block, or HTML.
+    Code {
+        /// The info string, when fenced, or `html`.
+        info: Option<Cow<'a, str>>,
+        /// Whether it is fenced.
+        is_fenced: bool,
+        /// Where its code ends so far, in the parsed text.
+        code_end: Option<u32>,
+    },
     /// Table cell.
     Cell,
 }
@@ -111,7 +118,11 @@ pub(crate) fn start<'a>(tag: Tag<'a>, range: ByteRange, stack: &mut Vec<Frame<'a
             range,
         }),
         Tag::CodeBlock(kind) => stack.push(Frame::Leaf {
-            kind: LeafKind::Code(info_of(kind)),
+            kind: LeafKind::Code {
+                is_fenced: matches!(kind, CodeBlockKind::Fenced(_)),
+                info: info_of(kind),
+                code_end: None,
+            },
             inlines: Vec::new(),
             range,
         }),
@@ -152,7 +163,11 @@ pub(crate) fn start<'a>(tag: Tag<'a>, range: ByteRange, stack: &mut Vec<Frame<'a
         // Header cells sit directly under TableHead; rows are flushed by their End events.
         Tag::TableHead | Tag::TableRow | Tag::FootnoteDefinition(_) => {}
         Tag::HtmlBlock => stack.push(Frame::Leaf {
-            kind: LeafKind::Code(Some(Cow::Borrowed("html"))),
+            kind: LeafKind::Code {
+                info: Some(Cow::Borrowed("html")),
+                is_fenced: false,
+                code_end: None,
+            },
             inlines: Vec::new(),
             range,
         }),
@@ -196,9 +211,11 @@ fn info_of(kind: CodeBlockKind<'_>) -> Option<Cow<'_, str>> {
     }
 }
 
+/// Closes what `end` ends. `source` is the parsed text.
 pub(crate) fn end<'a>(
     end: TagEnd,
     range: ByteRange,
+    source: &str,
     stack: &mut Vec<Frame<'a>>,
     root: &mut Vec<Block<'a>>,
 ) {
@@ -208,7 +225,7 @@ pub(crate) fn end<'a>(
         | TagEnd::CodeBlock
         | TagEnd::HtmlBlock
         | TagEnd::TableCell => {
-            end_leaf(stack, root);
+            end_leaf(source, stack, root);
         }
         TagEnd::Emphasis
         | TagEnd::Strong
@@ -234,7 +251,7 @@ pub(crate) fn end<'a>(
 }
 
 /// Closes the leaf frame of a paragraph, heading, code block or table cell.
-fn end_leaf<'a>(stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
+fn end_leaf<'a>(source: &str, stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
     let Some(Frame::Leaf {
         kind,
         inlines,
@@ -254,12 +271,19 @@ fn end_leaf<'a>(stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
             root,
         ),
         LeafKind::Paragraph => push_block(Block::Paragraph { range, inlines }, stack, root),
-        LeafKind::Code(info) => {
+        LeafKind::Code {
+            info,
+            is_fenced,
+            code_end,
+        } => {
+            let source = source.get(range.start as usize..range.end as usize);
+            let code_end = code_end.map(|end| end.saturating_sub(range.start) as usize);
             // The code content arrives as Text events while the leaf is open; the block range
             // keys the whole fenced source (fences included).
             let block = Block::CodeBlock {
                 range,
                 info,
+                closed: is_fenced && source.is_some_and(|source| is_closed(source, code_end)),
                 text: flatten_text(&inlines),
             };
             push_block(block, stack, root);
@@ -441,9 +465,13 @@ pub(crate) fn push_text<'a>(
     stack: &mut Vec<Frame<'a>>,
 ) {
     match stack.last_mut() {
-        Some(Frame::Leaf { inlines, .. } | Frame::InlineOpen { inlines, .. }) => {
+        Some(Frame::Leaf { kind, inlines, .. }) => {
+            if let LeafKind::Code { code_end, .. } = kind {
+                *code_end = Some(range.end);
+            }
             inlines.push(Inline::Text(text));
         }
+        Some(Frame::InlineOpen { inlines, .. }) => inlines.push(Inline::Text(text)),
         Some(Frame::Container {
             loose, loose_range, ..
         }) => {

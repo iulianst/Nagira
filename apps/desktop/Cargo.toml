@@ -5,6 +5,10 @@ edition = "2024"
 license = "MIT"
 
 [features]
+default = ["math", "mhchem"]
+# Formulas, and those of chemistry.
+math = ["nagira-ui/math"]
+mhchem = ["nagira-ui/mhchem"]
 # Rune's developer flags (`--snap`, `--tree`, ...). Release builds ignore them unless this is on.
 tooling = ["rune/tooling"]
 

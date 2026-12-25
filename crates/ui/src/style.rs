@@ -116,7 +116,7 @@ pub(crate) fn code_color(kind: CodeKind, t: &tok::Theme) -> Color {
 }
 
 /// Whether `t` is a dark theme: one with text that is lighter than what is behind it. Rune's theme does not say it.
-fn is_dark_theme(t: &tok::Theme) -> bool {
+pub(crate) fn is_dark_theme(t: &tok::Theme) -> bool {
     let light = |color: Color| color.r + color.g + color.b;
     light(t.text) > light(t.bg)
 }

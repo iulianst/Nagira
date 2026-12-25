@@ -7,7 +7,7 @@ use nagira_markdown::{Cell, Level, Piece, PieceKind, Place};
 use nagira_render::{Field, Role, Row, Style, Table, field, item_marker, row_of, table_of};
 use rune::tok::{self, TextStyle};
 use rune::{
-    El, GrowthSpec, TextEdit, TextHighlight, col, edit_access_opt, el, row, text, text_input,
+    El, GrowthSpec, TextEdit, TextHighlight, Tx, col, edit_access_opt, el, row, text, text_input,
 };
 
 use super::cells::place_of;
@@ -16,9 +16,10 @@ use super::mouse::Under;
 use super::{Page, Slot, Where, edit_of};
 use crate::State;
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill};
+use crate::view::formulas::FEWEST_PIXELS;
 use crate::view::items::{
     CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, CellSlot, INDENT, cell_el, cell_font, code_card, in_grid,
-    row_el, rune_decorations, rune_spans, table_el, table_grid,
+    row_el, rune_decorations, rune_spans, table_grid,
 };
 use crate::view::pictures::Pictures;
 use crate::view::{ESTIMATED_ITEM_HEIGHT, ITEM_GAP, PAGE_PAD_Y};
@@ -130,6 +131,9 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
                     s,
                     scale: look.scale,
                     width: look.width,
+                    // Edit mode shows the source of a formula.
+                    pixels: FEWEST_PIXELS,
+                    at: (index, None),
                 },
                 page,
                 text,
@@ -341,15 +345,15 @@ impl Drawn<'_> {
     fn table(&self, table: &Table) -> El {
         let Look { t, link, .. } = *self.look;
         let grid = self.page.grid(self.text, self.index);
-        let Some(grid) = grid.filter(|_| self.page.has_cells(self.text, self.index)) else {
-            return self.without_field(table_el(table, &t, link, self.pictures));
-        };
+        let grid = grid.filter(|_| self.page.has_cells(self.text, self.index));
         let cells = table_grid(
             table,
             &t,
             self.pictures,
             |cell, slot, alignment, pictures| {
-                let own = grid.cell(slot.row, slot.column);
+                let own = grid
+                    .as_ref()
+                    .and_then(|grid| grid.cell(slot.row, slot.column));
                 let is_field =
                     |own: &Cell| self.is_active(*own) || self.page.has_cell_text(self.text, *own);
                 match own.filter(is_field) {
@@ -377,7 +381,15 @@ impl Drawn<'_> {
             ..*self.look
         };
         if self.is_active(cell) {
-            return active_el(self.page, style, look);
+            let target = place_of(self.index, cell).target(self.id);
+            let follow = move |s: &mut State, [left, ..]: [f32; 4], tx: &mut Tx| {
+                // It changes nothing that is drawn.
+                tx.live_only();
+                if let Some(page) = &mut s.page {
+                    page.follow_cell(target, left);
+                }
+            };
+            return active_el(self.page, style, look).on_layout_tx(follow);
         }
         let field = self.page.field_of_cell(self.text, cell);
         let selected = self
@@ -457,6 +469,7 @@ fn rule(depth: u32) -> Row {
         text: String::new(),
         spans: Vec::new(),
         images: Vec::new(),
+        math: Vec::new(),
         source: nagira_core::ByteRange::default(),
         boxes: Vec::new(),
         language: None,

@@ -310,3 +310,43 @@ fn a_task_item_says_whether_it_is_checked() {
         assert_eq!(tasks.collect::<Vec<_>>(), expected, "{text:?}");
     }
 }
+
+/// The first code block in `blocks`, also in a quote or an item.
+fn first_code<'a, 'b>(blocks: &'b [Block<'a>]) -> Option<&'b Block<'a>> {
+    blocks.iter().find_map(|block| match block {
+        Block::CodeBlock { .. } => Some(block),
+        Block::Quote { blocks, .. } => first_code(blocks),
+        Block::List { items, .. } => items.iter().find_map(|item| first_code(&item.blocks)),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_code_block_knows_whether_it_is_closed() {
+    for (text, expected) in [
+        ("```\nA\n```\n", true),
+        ("```\r\nA\r\n```\r\n", true),
+        ("```\rA\r```\r", true),
+        ("```\n```", true),
+        ("~~~\nA\n~~~~  \n", true),
+        ("> ```\n> A\n> ```\n", true),
+        ("- a\n\n  ```\n  A\n  ```\n", true),
+        ("---\na: b\n---\n", true),
+        ("```", false),
+        ("```\nA", false),
+        ("```\nA\n\n", false),
+        ("```\nA\n    ```\n", false),
+        ("```\nA\n~~~\n", false),
+        ("> ```\n> A\n\ntext\n", false),
+        ("```\nA\n> ```\n", false),
+        ("```\nx ```\n", false),
+        ("    A\n", false),
+        ("<pre>\nA\n</pre>\n", false),
+    ] {
+        let blocks = parse(text);
+        let Some(Block::CodeBlock { closed, .. }) = first_code(&blocks) else {
+            panic!("no code block in {text:?}");
+        };
+        assert_eq!(*closed, expected, "{text:?}");
+    }
+}

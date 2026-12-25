@@ -1,0 +1,72 @@
+//! The formulas of Read mode.
+
+mod cache;
+#[cfg(feature = "math")]
+mod engine;
+#[cfg(not(feature = "math"))]
+#[path = "math/no_engine.rs"]
+mod engine;
+mod texts;
+
+use nagira_render::Item;
+use rune::Color;
+use rune::color::srgb_encode;
+
+#[cfg(all(test, feature = "math"))]
+pub(crate) use cache::LET_GO_AFTER;
+pub(crate) use cache::{Drawn, Formulas, Key, Shown};
+pub(crate) use texts::TextAt;
+
+/// The clear margin around a formula in its picture, in em. Some letters reach beyond the room they take.
+pub(crate) const MARGIN: f32 = 0.1;
+
+/// What a formula is drawn for. Both are kept as whole numbers, so that a look can be compared.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Look {
+    /// Pixels for one em, as the bits of an `f32`.
+    em: u32,
+    /// In sRGB.
+    ink: [u8; 3],
+}
+
+impl Look {
+    /// `em` is in pixels.
+    pub(crate) fn new(em: f32, ink: Color) -> Self {
+        let encode = |channel: f32| (srgb_encode(channel).clamp(0.0, 1.0) * 255.0).round() as u8;
+        Self {
+            em: em.to_bits(),
+            ink: [ink.r, ink.g, ink.b].map(encode),
+        }
+    }
+}
+
+/// How much room a formula takes, in em. The baseline is `ascent` below its top.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Size {
+    pub(crate) width: f32,
+    pub(crate) ascent: f32,
+    pub(crate) descent: f32,
+}
+
+/// A drawn formula with its margin: `width * height` pixels with straight alpha.
+pub(super) struct Bitmap {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    size: Size,
+}
+
+/// The formulas of these display items, each with whether it is a display formula.
+pub(crate) fn of_items(items: &[Item]) -> impl Iterator<Item = (&str, bool)> {
+    let formulas = items.iter().flat_map(|item| {
+        let (row, table) = match item {
+            Item::Row(row) => (Some(row), None),
+            Item::Table(table) => (None, Some(table)),
+        };
+        let cells = table.into_iter();
+        let cells = cells.flat_map(|table| table.head.iter().chain(table.rows.iter().flatten()));
+        let in_row = row.into_iter().flat_map(|row| &row.math);
+        in_row.chain(cells.flat_map(|cell| &cell.math))
+    });
+    formulas.map(|math| (math.tex.as_str(), math.is_display))
+}

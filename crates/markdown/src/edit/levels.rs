@@ -297,9 +297,15 @@ impl<'a> Spot<'a> {
         if let Some(missing) = prefix.strip_prefix(own) {
             return missing.to_owned();
         }
-        let mut walk = Walk::new(own);
-        walk.go_to(own.len());
-        " ".repeat(prefix.len().saturating_sub(walk.column()))
+        // The `>` can be at another column than on the line that the prefix is from, so only what is after it counts.
+        let indent = |line: &str| {
+            let mut walk = Walk::new(line);
+            walk.go_to(line.rfind('>').map_or(0, |sign| sign + 1));
+            let start = walk.column();
+            walk.go_to(line.len());
+            walk.column() - start
+        };
+        " ".repeat(indent(&prefix).saturating_sub(indent(own)))
     }
 
     /// The indent that code still needs before byte `at` when what comes after it goes: a tab there is partly
@@ -320,16 +326,31 @@ impl<'a> Spot<'a> {
         " ".repeat(walk.column() - own.column())
     }
 
+    /// What the line that byte `at` is on lacks before an indent typed there.
+    pub(super) fn missing_before_indent(self, at: usize) -> String {
+        let prefix = self.missing_prefix(at);
+        // The prefix has the space after a bare `>` already.
+        if prefix.is_empty() {
+            self.missing_space(at).to_owned()
+        } else {
+            prefix
+        }
+    }
+
     /// The space that a bare `>` before byte `at` lacks. Markdown takes the first space after it for a
     /// part of the marker, so one typed there would not show.
-    pub(super) fn missing_space(self, at: usize) -> &'static str {
+    fn missing_space(self, at: usize) -> &'static str {
         let own = &self.text[line_start(self.text, at)..at];
-        let prefix = self.piece().prefix(self.text);
+        // The line can have tabs where a new one gets spaces. One that lacks the indent of an item gets the space
+        // with that.
+        let mut walk = Walk::new(own);
+        let is_prefix =
+            walk.levels(self.piece().levels.iter().copied(), false) && walk.bytes() == own.len();
         let is_plain = matches!(
             self.piece().kind,
             PieceKind::Code(_) | PieceKind::Html | PieceKind::Source
         );
-        let is_bare = is_plain && own.ends_with('>') && prefix.trim_end() == own && prefix != own;
+        let is_bare = is_plain && own.ends_with('>') && is_prefix;
         if is_bare { " " } else { "" }
     }
 

@@ -18,7 +18,7 @@ const SANS_SERIF: &[&str] = &[
 ];
 
 /// What stands for `serif`.
-const SERIF: &[&str] = &[
+pub(crate) const SERIF: &[&str] = &[
     "Times New Roman",
     "Times",
     "DejaVu Serif",
@@ -113,7 +113,7 @@ fn fonts(svg: &str) -> Vec<Vec<u8>> {
 }
 
 /// The files of the first of `names` that is installed.
-fn first_installed(names: &[&str]) -> Vec<PathBuf> {
+pub(crate) fn first_installed(names: &[&str]) -> Vec<PathBuf> {
     let mut files = names.iter().map(|name| installed_family_files(name));
     files.find(|files| !files.is_empty()).unwrap_or_default()
 }

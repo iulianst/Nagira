@@ -1,7 +1,9 @@
-//! One display item of the rendered page: a row, a code card or a table.
+//! One display item of the rendered page: a row, a code card, a diagram, a formula or a table.
 
 use crate::colors::Colors;
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill, table_head_font};
+use crate::view::diagrams::diagram_el;
+use crate::view::formulas::{self, Inks};
 use crate::view::pictures::Pictures;
 use nagira_core::ByteRange;
 use nagira_render::{Cell, Code, ColumnAlign, Item, Language, Role, Row, Span, Style, Table};
@@ -17,9 +19,13 @@ pub(crate) fn item_el(
     pictures: Pictures<'_>,
 ) -> El {
     match item {
+        Item::Row(row) if row.role == Role::Diagram => diagram_el(row, t, pictures),
         Item::Row(row) => {
+            if let Some(math) = formulas::alone(row) {
+                return formulas::alone_el(row, math, t, pictures);
+            }
             let drawn = row_el(row, t, link, pictures.scale, &pictures.s.colors);
-            pictures.in_row(row, drawn)
+            pictures.in_row(row, formulas::in_row(row, drawn, t, link, pictures))
         }
         Item::Table(table) => table_el(table, t, link, pictures),
     }
@@ -39,7 +45,9 @@ pub(crate) fn row_el(
             .h(1.0)
             .fill(t.separator)
             .pl(row.depth as f32 * INDENT),
-        Role::CodeBlock => indented(code_el(&row.text, row.language, t, scale, colors), row),
+        Role::CodeBlock | Role::Diagram => {
+            indented(code_el(&row.text, row.language, t, scale, colors), row)
+        }
         _ => text(row.text.as_str())
             .font(font(row.role, scale))
             .color(t.text)
@@ -53,8 +61,8 @@ pub(crate) fn row_el(
     }
 }
 
-/// Paints a code block in a bordered card whose text wraps inside it, in the colors of its language. The caller indents
-/// it.
+/// Paints a code block in a bordered card whose text wraps inside it, in the colors of its language. The caller
+/// indents it.
 pub(crate) fn code_el(
     code: &str,
     language: Option<Language>,
@@ -69,13 +77,24 @@ pub(crate) fn code_el(
         .wrap()
         .selectable(true)
         .selection_color(selection_fill(t));
+    code_card(t).child(in_colors(drawn, code, language, t, colors))
+}
+
+/// `drawn`, which shows `code`, in the colors of its language.
+pub(crate) fn in_colors(
+    drawn: El,
+    code: &str,
+    language: Option<Language>,
+    t: &tok::Theme,
+    colors: &Colors,
+) -> El {
     let whole = ByteRange::new(0, code.len() as u32);
     let read = language.and_then(|language| Code::of_text(language, code));
-    code_card(t).child(colors.paint(drawn, read.as_ref(), whole, t))
+    colors.paint(drawn, read.as_ref(), whole, t)
 }
 
 /// `drawn`, which is as wide as it can be, with the indent of `row`.
-fn indented(drawn: El, row: &Row) -> El {
+pub(crate) fn indented(drawn: El, row: &Row) -> El {
     let indent = row.depth as f32 * INDENT;
     if indent > 0.0 {
         el().w_full().pl(indent).child(drawn)
@@ -124,20 +143,17 @@ pub(crate) fn table_grid<'a>(
     if columns == 0 {
         return wrapper;
     }
-    let room = (pictures.width - table.depth as f32 * INDENT) / columns as f32;
-    let pictures = pictures.within(room - 2.0 * CELL_PAD_X);
+    let width = (pictures.width - table.depth as f32 * INDENT).max(0.0);
+    let pictures = pictures.within(width / columns as f32 - 2.0 * CELL_PAD_X);
     let rows = table.rows.len() + 1;
     let tracks = vec![GridTrack::auto(); columns];
     let mut grid = el()
         .role("table")
-        .w_full()
         .grid_columns(&tracks)
         .row_count(rows)
         .column_count(columns)
-        .fill(t.card)
-        .radius(CARD_RADIUS)
-        .border(BORDER_WIDTH, t.card_border)
-        .clip_rounded(CARD_RADIUS);
+        .fill(t.card);
+    let mut number = 0;
     for row in 0..rows {
         let header = row == 0;
         let cells = if header {
@@ -154,10 +170,22 @@ pub(crate) fn table_grid<'a>(
                 header,
             };
             let alignment = table.alignments.get(column).copied().unwrap_or_default();
-            grid = grid.child(draw(cell, slot, alignment, pictures));
+            let at = (pictures.at.0, Some(number));
+            number += 1;
+            grid = grid.child(draw(cell, slot, alignment, Pictures { at, ..pictures }));
         }
     }
-    wrapper.child(grid)
+    // As wide as the page, or as its longest words need it, and then it scrolls.
+    let track = GridTrack::minmax(GridTrack::min_content(), GridTrack::fixed(width));
+    let frame = el()
+        .w_full()
+        .radius(CARD_RADIUS)
+        .border(BORDER_WIDTH, t.card_border)
+        .clip_rounded(CARD_RADIUS)
+        .grid_columns(&[track])
+        .scroll_x()
+        .scroll_margin(CARET_MARGIN);
+    wrapper.child(frame.child(grid))
 }
 
 /// Where one cell sits in the table grid, for accessible indices and grid lines.
@@ -190,6 +218,9 @@ pub(crate) fn cell_el(
         .selectable(true)
         .selection_color(selection_fill(t));
     let drawn = in_grid(drawn, slot, alignment, t);
+    let inks = Inks::new(cell_font(slot, 1.0).size, t, link);
+    let room = pictures.within(pictures.width.max(LEAST_ROOM * pictures.scale));
+    let drawn = formulas::in_text(&cell.text, &cell.math, &cell.spans, drawn, inks, room);
     pictures.in_text(&cell.images, drawn)
 }
 
@@ -234,6 +265,12 @@ pub(crate) const INDENT: f32 = 20.0;
 
 /// Table cell horizontal padding, in points.
 pub(crate) const CELL_PAD_X: f32 = 10.0;
+
+/// How much of a table that scrolls stays in view beside the caret, in points. So one sees the cell, not its end alone.
+const CARET_MARGIN: f32 = 48.0;
+
+/// The least room for a formula in a cell, in points. One that fits keeps its size, however many columns there are.
+const LEAST_ROOM: f32 = 120.0;
 
 /// Table cell vertical padding, in points.
 pub(crate) const CELL_PAD_Y: f32 = 6.0;

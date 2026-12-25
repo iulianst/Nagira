@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 55
+Next number: 69
 
 Entry format:
 
@@ -52,14 +52,11 @@ Entry format:
 
 ## 3. RaTeX draws `\tag` inline instead of as an equation number
 
-- **Where:** upstream `ratex-layout` 0.1.16 (math engine chosen in spike 3); Nagira's math renderer when it
-  exists (M4)
+- **Where:** upstream `ratex-layout` 0.1.16
 - **Severity:** medium
 - **Found:** 2026-12-21
-- **Problem:** `\tag{1}` is placed right after the formula, as `x(1)`, instead of right-aligned as an
-  equation number. Formulas with `\tag` look wrong, and the rest of the formula renders correctly.
-- **Reproduce:** render `x \tag{1}` with `ratex-layout` 0.1.16 (`spikes/math-render`, `--png`), see
-  `43.png`.
+- **Problem:** the number of `\tag{1}` stands beside the formula, as `x (1)`, and not at the edge of the page.
+- **Reproduce:** `$$x \tag{1}$$` in Read mode.
 - **Suggested fix:** report upstream first. Until fixed, Nagira's pre-processing can move `\tag{n}` into the
   `gather`/`aligned` equation-number form before layout (an inline `\tag` in display math only).
 
@@ -583,3 +580,148 @@ Entry format:
 - **Reproduce:** open the lines `---`, `a` and `---` in Edit mode, and paste `a: b` over `a`.
 - **Suggested fix:** for a table, give the header a `|` at both ends then. A paragraph has no such form without a
   backslash.
+
+## 55. In Edit mode, deleting from an empty line of code in an item into the text below it can end the item
+
+- **Where:** `delete` in `crates/markdown/src/edit.rs`
+- **Severity:** medium: no text is lost, and an undo takes it back, but the rest of the code goes out of the item
+- **Found:** 2026-12-25, by `what_is_done_with_a_selection_changes_nothing_else`, which rarely comes upon it
+- **Problem:** an empty line of the code can stand without the indent of the item. A deletion that starts there and ends
+  inside the text of a later line leaves the rest of that text on the line, without an indent. That ends the item and
+  its code, and what is below shows as other blocks.
+- **Reproduce:** open the lines `` - ``` ``, `  a`, an empty one, `  bc` and ```   ``` ``` in Edit mode, select from the
+  empty line to between the `b` and the `c` and press Delete. The `c` is at the start of its line, below the item.
+- **Suggested fix:** put the prefix that the line is missing (`Spot::missing_prefix`) before the text that is left, as
+  is done already when the deletion ends at the start of a line.
+
+## 56. In Edit mode, text typed below a paragraph in an inner quote can join the paragraph
+
+- **Where:** `insert_on_row` in `crates/markdown/src/edit.rs`, for the row after the last block
+- **Severity:** low: no text is lost, but it is shown as part of the paragraph
+- **Found:** 2026-12-25, by the random test `random_keys_and_clicks_keep_the_page_and_the_document_together`
+- **Problem:** the last line of the file is `> `, below a paragraph in a quote within that quote. The text is written on
+  that line. Markdown takes a line with fewer `>` than the paragraph above it for the next line of that paragraph.
+- **Reproduce:** put the caret in the row below the last block of the lines `> x`, `> > ![d](y)  ` and `> ` in Edit mode,
+  and type `a`. The image and the `a` are one paragraph then.
+- **Suggested fix:** keep a blank line of the outer quote between the two.
+
+## 57. A line that a diagram has wrong is left out without a word
+
+- **Where:** Rune's `rune-mermaid` crate (`src/parser.rs`), and `draw` in `crates/ui/src/diagrams/engine.rs`
+- **Severity:** low: the rest is drawn, and Source Edit shows the line
+- **Found:** 2026-12-24
+- **Problem:** the engine leaves out a line that it cannot read, and does not say so. The drawing looks complete, but
+  what the line says is missing. Mermaid shows an error instead.
+- **Reproduce:** open a closed `mermaid` fence with the lines `flowchart TD`, `A[One] --> B[Two]` and
+  `this is not a line` in Read mode. The two boxes are drawn, and nothing tells of the last line.
+- **Suggested fix:** ask Rune to report the lines that were left out. Then show them under the drawing, like the reason
+  why a diagram is not drawn.
+
+## 58. Inline code in the labels of a diagram has no tint behind it
+
+- **Where:** Rune's `rune-mermaid` crate (`src/canvas/svg.rs`)
+- **Severity:** low: the code is still in the monospaced font
+- **Found:** 2026-12-24
+- **Problem:** the engine's own drawing has a tint behind inline code in a label, but the SVG that it writes does not.
+  Nagira reads the SVG, so it cannot draw the tint.
+- **Reproduce:** open a closed `mermaid` fence with the lines `graph LR` and ``A["call `run` now"]`` in Read mode, and
+  compare `run` with inline code in a paragraph.
+- **Suggested fix:** ask Rune to write the tint into the SVG, as a shape that `crates/ui/src/diagrams/picture.rs` reads
+  already.
+
+## 59. In Read mode, a long formula in a table can be smaller than it has to be
+
+- **Where:** `table_grid` and `cell_el` in `crates/ui/src/view/items.rs`
+- **Severity:** low: the formula is all there, and the zoom makes it larger
+- **Found:** 2026-12-25
+- **Problem:** a formula in a cell is made smaller to fit an equal share of the width for each column. The columns are not
+  equally wide, so a long formula beside short cells is smaller than the room there is. Images in tables use the same
+  share.
+- **Reproduce:** in Read mode, open a table with four columns, the digits `1`, `2` and `3` in three cells, and
+  `$x+x+x+x+x+x+x+x+x+x+x+x+x+x$` in the last.
+- **Suggested fix:** measure the texts of the table first, and give each column the room that it gets on the page.
+
+## 61. In Read mode, End can stop before the end of a document with diagrams or images
+
+- **Where:** the heights of rows that were not shown yet, in `crates/ui/src/view.rs`
+- **Severity:** low: End again, or the wheel, reaches the end
+- **Found:** 2026-12-25
+- **Problem:** End goes to the end as it is known then. The diagrams and images there are drawn after it and are taller
+  than the room they had. What is at the top of the window stays where it is, so the end moves down, out of view.
+- **Reproduce:** open `tests/fixtures/markdown/diagrams.md` in Read mode and press End once.
+- **Suggested fix:** as long as nobody scrolls after End, stay at the end when what is above it grows.
+
+## 62. The sign of a root is too short for tall content
+
+- **Where:** upstream `ratex-layout` 0.1.16
+- **Severity:** medium: such a root looks wrong, though all of its content is there
+- **Found:** 2026-12-24
+- **Problem:** the sign grows to about two and a half lines and no further. Over a matrix of three rows or more it ends
+  beside the second one.
+- **Reproduce:** `$$\sqrt{\begin{matrix}a\\b\\c\\d\end{matrix}}$$` in Read mode.
+- **Suggested fix:** report upstream. KaTeX puts the sign together from pieces when it has to be taller.
+
+## 63. Some letters in a formula are not drawn, or never bold
+
+- **Where:** `crates/ui/src/math/engine/borrowed.rs`
+- **Severity:** low: the source shows in place of the formula
+- **Found:** 2026-12-24
+- **Problem:** letters that the KaTeX fonts lack come from the fonts of the system, one by one. So a formula with Arabic,
+  Hebrew, Hindi, Thai or emoji in it is not drawn. The others are upright and not bold, also in a `\textbf`, since the
+  engine does not say which style they have.
+- **Reproduce:** `$\text{שלום}$` and `$\textbf{și}$` in Read mode.
+- **Suggested fix:** report the style upstream (`layout_symbol` in `ratex-layout`). For the scripts, let Rune shape the
+  whole text.
+
+## 64. `multline` is drawn with all lines centred
+
+- **Where:** upstream `ratex-layout` 0.1.16
+- **Severity:** low
+- **Found:** 2026-12-24
+- **Problem:** in LaTeX the first line of a `multline` stands at the left and the last one at the right.
+- **Reproduce:** `$$\begin{multline} a + b \\ + c \end{multline}$$` in Read mode.
+- **Suggested fix:** report upstream.
+
+## 65. On a screen at 100 %, formulas are a little softer than the text around them
+
+- **Where:** the pictures of formulas in `crates/ui/src/math`
+- **Severity:** low: on a screen at 150 % or more, and zoomed in, they are sharp
+- **Found:** 2026-12-25
+- **Problem:** a picture has two pixels for each one of such a screen and is made smaller when it is drawn, and its place
+  need not be a whole pixel. So thin lines can be spread over two pixels.
+- **Reproduce:** open `tests/fixtures/markdown/math.md` on a screen at 100 %.
+- **Suggested fix:** draw one pixel for each of the screen, and move the picture to a whole pixel. Rune would have to say
+  where in a line of text the picture goes.
+
+## 66. A full stop or comma after a formula can go to the next line alone
+
+- **Where:** formulas and images in a text, which Rune breaks lines around
+- **Severity:** low
+- **Found:** 2026-12-25
+- **Problem:** Rune allows a line break on both sides of a picture in a text. If only the sign after it does not fit, the
+  sign goes to the next line without the formula. A word would take it along.
+- **Reproduce:** make the window as wide that a line ends right after a formula with a full stop.
+- **Suggested fix:** ask Rune for the rule of Unicode, which has no break before such a sign.
+
+## 67. In Edit mode, a space or an Enter in code or beside a tab can count for more or less than it should
+
+- **Where:** `missing_before_indent` in `crates/markdown/src/edit/levels.rs`, and `crates/markdown/src/edit/enter.rs`
+- **Severity:** low: only for lines that lack a part of their indent, or that have a tab beside the caret
+- **Found:** 2026-12-25
+- **Problem:** Markdown takes some of the blanks at the start of a line for a part of the block around it. Three cases
+  do not make up for that. A space that is typed is lost where the fence of the code is indented and the line is not. A
+  space before text that stands left of its item takes the text into the item. A paragraph that is cut before a tab
+  makes code of the text behind it.
+- **Reproduce:** in Edit mode, type a space and `b` in the second of the lines `>  ~~~`, `>` and `>  ~~~`. Type a space
+  before `w` in `0.   ~~~` and `    w`. Press Enter before the tab in `> > y`, a tab, `x`.
+- **Suggested fix:** put in the indent of the fence too, refuse the space that moves the text, and take away the tab.
+
+## 68. In Edit mode, Enter in open code at the end of a quote can start a second quote
+
+- **Where:** `crates/markdown/src/edit/enter.rs`
+- **Severity:** low: only for a fence without an end on the last line of a quote that is written without spaces
+- **Found:** 2026-12-25
+- **Problem:** the line below the fence has no `>`. Enter leaves it so and writes `>` on the next one, so the quote ends
+  between the two, and what is typed is not code.
+- **Reproduce:** open `>~~~` and an empty line in Edit mode, press Enter in the code and type `b`.
+- **Suggested fix:** write the `>` on both lines.

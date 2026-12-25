@@ -32,6 +32,7 @@ use nagira_render::{Field, Unit, UnitKind, field, image_text};
 use row::NewRow;
 use rune::TextEdit;
 use selected::Selected;
+use vertical::Slide;
 
 pub(crate) use held::Held;
 
@@ -61,6 +62,8 @@ pub(crate) struct Page {
     mouse: Mouse,
     /// Where across the page Up and Down go, in points, while one follows the other.
     column: Option<f32>,
+    /// How far its table moved the caret since then.
+    slide: Slide,
     /// The states of the commands, for the toolbar.
     known: Known,
     /// Counts the changes of what the rows are, so that Rune asks for their keys again.
@@ -146,6 +149,7 @@ impl Page {
             before_composing: None,
             mouse: Mouse::default(),
             column: None,
+            slide: Slide::default(),
             known: Known::default(),
             revision: 0,
             has_moved: false,

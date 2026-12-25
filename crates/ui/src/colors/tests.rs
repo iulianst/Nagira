@@ -4,7 +4,9 @@ mod edit;
 mod time;
 
 use std::path::PathBuf;
+use std::sync::mpsc;
 
+use nagira_i18n::Message;
 use nagira_markdown::parse;
 use nagira_render::{COLORED_BYTES, CodeKind};
 use rune::{Color, PaintCommand, Runtime};
@@ -14,7 +16,7 @@ use crate::document::Document;
 use crate::files::{Loaded, close_file};
 use crate::mode::Mode;
 use crate::style::theme;
-use crate::tests::helpers::{copying_runtime, env, primary, settle, state_of};
+use crate::tests::helpers::{copying_runtime, env, has_text, primary, settle, state_of};
 use crate::{State, poll, set_mode, view};
 
 /// How long a frame takes, in seconds.
@@ -25,6 +27,15 @@ const FADED: usize = 40;
 
 /// How many blocks the long documents have.
 const MANY: usize = 300;
+
+/// How long a test waits for a diagram or a formula.
+const LONG: Duration = Duration::from_secs(20);
+
+/// A diagram with a second line that cannot be read.
+const DIAGRAM: &str = "```mermaid\ngraph LR\n???\n```\n";
+
+/// A formula without its end.
+const FORMULA: &str = "```math\n\\frac{a}{\n```\n";
 
 fn runtime(markdown: &str) -> Runtime<State> {
     let mut rt = Runtime::new(state_of(markdown), view, (900.0, 1400.0), env());
@@ -108,6 +119,50 @@ fn code_has_its_colors() {
     let mut rt = runtime("---\r\nab: 1\r\ncd: \"e\"\r\n---\r\n");
     assert_eq!(ink(&mut rt, "cd"), code_color(CodeKind::Function, &t));
     assert_eq!(ink(&mut rt, "\"e\""), code_color(CodeKind::String, &t));
+}
+
+/// The page of `markdown`, which is one diagram or formula, once it is known what comes of it.
+fn answered(markdown: &str) -> Runtime<State> {
+    let (woken, wakes) = mpsc::channel();
+    let wake: Waker = Arc::new(move || {
+        // The test waits for the first only.
+        let _ = woken.send(());
+    });
+    let mut state = state_of(markdown);
+    state.diagrams.start(wake.clone());
+    state.formulas.start(wake);
+    let mut rt = polled(state);
+    wakes.recv_timeout(LONG).expect("the work ends");
+    settle(&mut rt);
+    rt
+}
+
+#[test]
+fn a_diagram_that_is_not_drawn_has_the_colors_of_code() {
+    let keyword = code_color(CodeKind::Keyword, &theme(false));
+    // It waits as long as the app has not started.
+    let mut rt = runtime(DIAGRAM);
+    assert_eq!(ink(&mut rt, "graph"), keyword);
+    let mut rt = answered(DIAGRAM);
+    let localizer = &rt.state.localizer;
+    let why = localizer.text_with(Message::DiagramLine, &[("line", "2")]);
+    assert!(has_text(&rt, &why));
+    assert_eq!(ink(&mut rt, "graph"), keyword);
+}
+
+#[test]
+fn a_formula_that_cannot_be_drawn_has_the_colors_of_code() {
+    let function = code_color(CodeKind::Function, &theme(false));
+    // It waits as long as the app has not started.
+    let mut rt = runtime(FORMULA);
+    assert_eq!(ink(&mut rt, "\\frac"), function);
+    // A build that draws no formulas leaves it so.
+    if cfg!(feature = "math") {
+        let waiting = rt.instances().len();
+        let mut rt = answered(FORMULA);
+        assert!(rt.instances().len() > waiting, "no mark is drawn");
+        assert_eq!(ink(&mut rt, "\\frac"), function);
+    }
 }
 
 #[test]

@@ -86,6 +86,48 @@ fn code_blocks_keep_their_text_and_role() {
 }
 
 #[test]
+fn a_closed_mermaid_fence_is_a_diagram() {
+    let code = "graph LR\nA-->B";
+    for (markdown, depth) in [
+        (format!("```mermaid\n{code}\n```\n"), 0),
+        (format!("```Mermaid\n{code}\n```\n"), 0),
+        (format!("``` MERMAID title=x\n{code}\n```\n"), 0),
+        (format!("~~~mermaid\n{code}\n~~~\n"), 0),
+        ("> ```mermaid\n> graph LR\n> A-->B\n> ```\n".to_owned(), 1),
+    ] {
+        let rows = row_items(&markdown);
+        assert_eq!(rows.len(), 1, "{markdown:?}");
+        assert_eq!(rows[0].role, Role::Diagram, "{markdown:?}");
+        assert_eq!(rows[0].text, code, "{markdown:?}");
+        assert_eq!(rows[0].depth, depth, "{markdown:?}");
+    }
+    for markdown in [
+        "```mmd\nA\n```\n",
+        "```mermaidx\nA\n```\n",
+        "```{mermaid}\nA\n```\n",
+        "```\nA\n```\n",
+        "```mermaid\nA\n",
+        "    ```mermaid\n    A\n    ```\n",
+    ] {
+        let rows = row_items(markdown);
+        assert_eq!(rows.len(), 1, "{markdown:?}");
+        assert_eq!(rows[0].role, Role::CodeBlock, "{markdown:?}");
+    }
+}
+
+#[test]
+fn a_diagram_in_a_list_has_its_marker_in_a_row_of_its_own() {
+    // As long as each other, so that the ranges are the same too.
+    let diagram = row_items("- ```mermaid\n  A\n  ```\n- b\n");
+    let mut code = row_items("- ```rs     \n  A\n  ```\n- b\n");
+    assert_eq!(diagram[1].role, Role::Diagram);
+    assert_eq!(code[1].role, Role::CodeBlock);
+    code[1].role = Role::Diagram;
+    code[1].language = Language::of_info("mermaid");
+    assert_eq!(diagram, code);
+}
+
+#[test]
 fn a_marker_before_code_a_table_or_a_rule_has_its_own_row() {
     for markdown in [
         "- ```\n  cargo build\n  ```\n",
@@ -315,6 +357,8 @@ fn a_row_says_its_language() {
         ("+++\na = 1\n+++\n", "toml"),
         ("<div>\n</div>\n", "html"),
         ("```rust\na\n```\n", "rust"),
+        ("```mermaid\na\n```\n", "mermaid"),
+        ("```math\na\n```\n", "math"),
     ] {
         let expected = Language::of_info(info).expect("a language");
         assert_eq!(language(markdown), Some(expected), "{markdown:?}");

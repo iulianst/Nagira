@@ -144,7 +144,8 @@ pub(crate) fn wheel_zoom(s: &mut State, e: WheelEvent, tx: &mut Tx) -> bool {
 
 /// Records where the document viewport is scrolled, so a zoom can keep its center anchored, and
 /// moves the scroll thumb. The view never reads these, so `live_only` keeps a scroll from
-/// rebuilding the whole document; the thumb moves through live values instead.
+/// rebuilding the whole document; the thumb moves through live values instead. The pictures of the
+/// formulas that were scrolled away go a while later.
 pub(crate) fn track_scroll(s: &mut State, pos: ScrollPos, tx: &mut Tx) {
     s.scroll_y = pos.offset[1];
     s.viewport_h = pos.viewport[1];
@@ -152,7 +153,13 @@ pub(crate) fn track_scroll(s: &mut State, pos: ScrollPos, tx: &mut Tx) {
     let (top, len) = thumb_geometry(s.scroll_y, s.scroll_max_y, s.viewport_h);
     s.thumb_top.set(top);
     s.thumb_len.set(len);
-    tx.live_only();
+    if let Some(at) = s.formulas.scrolled(tx.clock()) {
+        tx.wake_at(at);
+    }
+    // A scroll can make room for a formula that has none.
+    if !s.formulas.is_crowded {
+        tx.live_only();
+    }
 }
 
 /// Keeps the viewport center fixed when a zoom changed the font scale: the text the reader is

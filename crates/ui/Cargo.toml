@@ -11,7 +11,14 @@ nagira-markdown = { workspace = true }
 nagira-platform = { workspace = true }
 nagira-render = { workspace = true }
 notify = { workspace = true }
+ratex-font = { workspace = true, optional = true }
+ratex-katex-fonts = { workspace = true, optional = true }
+ratex-layout = { workspace = true, optional = true }
+ratex-parser = { workspace = true, optional = true }
+ratex-types = { workspace = true, optional = true }
 rune = { workspace = true, features = ["native-file-dialog", "svg-text"] }
+rune-font = { workspace = true, optional = true }
+rune-mermaid = { workspace = true }
 tracing = { workspace = true }
 
 # Draws the pop-up menus on Linux, where Rune has no native ones. The tests draw them on every system.
@@ -23,6 +30,17 @@ proptest = { workspace = true }
 rune-kit = { workspace = true }
 
 [features]
+# Draws formulas. Without it they show their source.
+math = [
+    "dep:ratex-font",
+    "dep:ratex-katex-fonts",
+    "dep:ratex-layout",
+    "dep:ratex-parser",
+    "dep:ratex-types",
+    "dep:rune-font",
+]
+# The chemistry of `\ce` and `\pu`, apart because its tables take 2.4 MB.
+mhchem = ["math", "ratex-layout/mhchem", "ratex-parser/mhchem"]
 # The headless timing harness (`nagira_ui::measure`) and the example that runs it.
 measure = []
 

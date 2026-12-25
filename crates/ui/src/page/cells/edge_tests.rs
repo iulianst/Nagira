@@ -3,17 +3,17 @@
 use nagira_core::BlockId;
 use nagira_core::history::StepKind;
 use nagira_markdown::edit::{BlockType, Format, TableEdit};
-use rune::{Key, Runtime};
+use rune::{Key, Runtime, WheelEvent};
 
-use super::tests::{goes_back, open, shown, types};
+use super::tests::{cell_rect, goes_back, open, shown, types};
 use crate::State;
 use crate::commands::Command;
 use crate::page::commands::tests::{can_apply, run};
 use crate::page::keys::tests::{press, press_with, shift};
 use crate::page::replaced::tests::steps;
-use crate::page::tests::{assert_focused, click_box, page, rect_of, text};
+use crate::page::tests::{assert_focused, click_at, click_box, open_at, page, rect_of, text};
 use crate::page::{CellPlace, Where};
-use crate::tests::helpers::{primary, settle};
+use crate::tests::helpers::{centre, primary, settle};
 
 fn column_of(rt: &Runtime<State>) -> usize {
     match page(rt).active.place {
@@ -399,4 +399,128 @@ fn a_table_with_a_header_that_needs_the_line_above_takes_text_and_rows() {
     let after = "[r]: u\n2. a | b\n-|-\nc | dx\n| e¦ |  |\n";
     assert_eq!(shown(&rt), after);
     assert_focused(&rt, after);
+}
+
+#[test]
+fn a_table_too_wide_for_the_page_follows_the_caret() {
+    const LAST: usize = 39;
+    let row = |cell: &str| format!("|{}\n", format!(" {cell} |").repeat(LAST + 1));
+    let mut rt = open_at(&[row("word"), row("---"), row("text")].concat(), 2);
+    let is_seen = |rt: &Runtime<State>, column: usize| {
+        let [x, _, width, _] = cell_rect(rt, [0, 0, column]);
+        let [left, _, room, _] = rect_of(rt, "doc-area");
+        x >= left && x + width <= left + room
+    };
+    assert!(is_seen(&rt, 0) && !is_seen(&rt, LAST));
+    for column in 1..=LAST {
+        press(&mut rt, Key::Tab);
+        assert!(is_seen(&rt, column), "{column}");
+    }
+    types(&mut rt, "s");
+    assert!(is_seen(&rt, LAST) && !is_seen(&rt, 0));
+    // A click goes to the cell that is seen there.
+    let (x, y) = centre(cell_rect(&rt, [0, 1, LAST - 2]));
+    click_at(&mut rt, x, y);
+    let place = CellPlace {
+        piece: 0,
+        row: 1,
+        column: LAST - 2,
+    };
+    assert_eq!(page(&rt).active.place, Where::Cell(place));
+    assert!(is_seen(&rt, LAST - 2));
+    for column in (0..LAST - 2).rev() {
+        press_with(&mut rt, Key::Tab, shift());
+        assert!(is_seen(&rt, column), "{column}");
+    }
+    let turn = WheelEvent::new(-300.0, 0.0).at(x, y);
+    rt.wheel_event(turn.precise(true));
+    settle(&mut rt);
+    assert!(!is_seen(&rt, 0), "the wheel moves the table");
+}
+
+#[test]
+fn up_and_down_keep_their_place_in_a_table_that_scrolls() {
+    let row = |cell: &str| format!("|{}\n", format!(" {cell} |").repeat(40));
+    let words = row("words");
+    let table = [row("head"), row("---"), words.repeat(3)].concat();
+    let caret = table.find("words").expect("a cell") + 20 * "words | ".len() + 2;
+    let mut rt = open_at(&table, caret as u32);
+    // The caret is out of view, and the first key brings it back.
+    let (_, y) = centre(cell_rect(&rt, [0, 1, 0]));
+    let turn = WheelEvent::new(3000.0, 0.0).at(400.0, y);
+    rt.wheel_event(turn.precise(true));
+    settle(&mut rt);
+    for (key, rows) in [(Key::Down, 1), (Key::Down, 2), (Key::Up, 1), (Key::Up, 0)] {
+        press(&mut rt, key);
+        assert_eq!(page(&rt).caret() as usize, caret + rows * words.len());
+    }
+}
+
+#[test]
+fn up_and_down_keep_their_place_when_the_table_scrolls_as_they_come_to_it() {
+    let row = |cell: &str| format!("|{}\n", format!(" {cell} |").repeat(40));
+    let letters = "i".repeat(200);
+    let table = [row("mmmmmm"), row("---"), row("mmmmmm").repeat(3)].concat();
+    let mut is_moved = false;
+    for caret in (150..letters.len() as u32).step_by(3) {
+        let mut rt = open_at(&format!("{letters}\n\n{table}"), caret);
+        let before = cell_rect(&rt, [1, 0, 0])[0];
+        press(&mut rt, Key::Down);
+        if !matches!(page(&rt).active.place, Where::Cell(_)) {
+            // The letters have a second line, and the caret came to that.
+            break;
+        }
+        is_moved |= cell_rect(&rt, [1, 0, 0])[0] < before - 10.0;
+        let first = page(&rt).caret();
+        press(&mut rt, Key::Down);
+        press(&mut rt, Key::Up);
+        assert_eq!(page(&rt).caret(), first, "from {caret}");
+    }
+    assert!(is_moved, "the table follows the caret");
+}
+
+#[test]
+fn up_goes_to_the_cell_above_in_a_wide_table_out_of_view() {
+    let row = |cell: &str| format!("|{}\n", format!(" {cell} |").repeat(40));
+    let table = [row("head"), row("---"), row("words").repeat(3)].concat();
+    let text = format!("{table}\n{}", "word word word\n\n".repeat(80));
+    let caret = text.find("word word").expect("a paragraph") + 12;
+    let mut rt = open_at(&text, caret as u32);
+    let left = cell_rect(&rt, [0, 0, 0])[0];
+    // The table is just above the window then, and still built.
+    let [_, top, ..] = rect_of(&rt, "doc-area");
+    let [_, last, _, height] = cell_rect(&rt, [0, 3, 0]);
+    let turn = WheelEvent::new(0.0, top - last - height - 1.0).at(400.0, 700.0);
+    rt.wheel_event(turn.precise(true));
+    settle(&mut rt);
+    press(&mut rt, Key::Up);
+    let place = CellPlace {
+        piece: 0,
+        row: 3,
+        column: 1,
+    };
+    assert_eq!(page(&rt).active.place, Where::Cell(place));
+    assert_eq!(cell_rect(&rt, [0, 0, 0])[0], left, "it does not scroll");
+    let [_, y, ..] = cell_rect(&rt, [0, 3, 1]);
+    assert!(y + height > top, "the caret is in view");
+}
+
+#[test]
+fn a_wide_table_of_images_scrolls_in_edit_mode() {
+    let row = |cell: &str| format!("|{}\n", format!(" {cell} |").repeat(40));
+    let table = [row("![word](u)"), row("---"), row("![word](u)")].concat();
+    let mut rt = open_at(&format!("a\n\n{table}"), 0);
+    let table = |rt: &Runtime<State>| {
+        let elements = rt.elements();
+        elements
+            .iter()
+            .find(|e| e.role == "table")
+            .expect("it")
+            .rect
+    };
+    let [left, top, ..] = table(&rt);
+    let turn = WheelEvent::new(-300.0, 0.0).at(left + 20.0, top + 10.0);
+    rt.wheel_event(turn.precise(true));
+    settle(&mut rt);
+    assert!(table(&rt)[0] < left - 100.0);
 }

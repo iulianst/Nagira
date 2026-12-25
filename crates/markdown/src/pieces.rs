@@ -11,7 +11,7 @@ use std::sync::Arc;
 use nagira_core::ByteRange;
 use rune_markdown::{LinkDef, Parser, ReferenceDefinitions};
 
-use crate::indent::{CODE_INDENT, Walk};
+use crate::indent::{CODE_INDENT, TAB, Walk};
 use crate::{front_matter, options};
 use splitter::Splitter;
 
@@ -161,14 +161,21 @@ impl Piece {
         let source = &text[line..line_end(text, line)];
         let mut walk = Walk::new(source);
         for (at, level) in self.levels[..count].iter().enumerate() {
-            let from = walk.taken(source).len();
+            let before = walk;
             let is_there = walk.levels([*level], self.has_marker());
             match level {
                 Level::Item(item) => prefix.push_str(&" ".repeat(item.width)),
                 Level::Quote if !is_there => prefix.push_str("> "),
                 Level::Quote => {
-                    let taken = walk.taken(source);
-                    let marker = taken[from..].trim_end_matches(['\r', '\n']);
+                    let mut taken = before.taken_to(walk, source);
+                    let mut place = Walk::new(&prefix);
+                    place.go_to(prefix.len());
+                    // A tab before the `>` is as wide as its place says, and an outer `>` can be wider here.
+                    if place.column() % TAB != before.column() % TAB {
+                        let width = walk.column() - before.column();
+                        taken = format!("{:>width$}", taken.trim_start());
+                    }
+                    let marker = taken.trim_end_matches(['\r', '\n']);
                     let alone = source[walk.bytes()..].trim().is_empty();
                     prefix.push_str(marker.strip_suffix('\t').unwrap_or(marker));
                     // A space after a bare `>` belongs to it, so an indent needs one more.

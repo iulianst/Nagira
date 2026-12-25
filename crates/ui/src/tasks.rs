@@ -2,7 +2,7 @@
 
 use nagira_core::history::StepKind;
 use nagira_core::{ByteRange, Replacement};
-use nagira_render::Item;
+use nagira_render::{Item, reading_items};
 use rune::{El, Link, Tx};
 
 use crate::{State, edits};
@@ -42,7 +42,7 @@ fn toggle(s: &mut State, start: u32, tx: &mut Tx) {
     doc.record(StepKind::TaskBox);
     doc.set_selection(selection.0, selection.1);
     // The rows keep their places and heights, so they are not measured again.
-    s.items = nagira_render::items(&nagira_markdown::parse(doc.text()));
+    s.items = reading_items(doc.text());
     edits::save(s, tx);
 }
 

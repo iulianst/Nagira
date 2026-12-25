@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use nagira_core::{CoreError, Source};
 use nagira_i18n::Message;
-use nagira_markdown::parse;
+use nagira_render::reading_items;
 use rune::{FileDialogOptions, FileHandle, Tx};
 
 use crate::State;
@@ -43,7 +43,7 @@ pub(crate) fn read(handle: &FileHandle) -> Result<Loaded, CoreError> {
     })?;
     let source = Source::from_bytes(&name, bytes)?;
     let text = source.text().to_owned();
-    let items = nagira_render::items(&parse(&text));
+    let items = reading_items(&text);
     Ok(Loaded {
         text,
         has_bom: source.has_bom(),
@@ -80,6 +80,8 @@ pub(crate) fn picked(
             s.page = None;
             s.mode = Mode::Read;
             s.images.clear();
+            s.formulas.clear();
+            s.diagrams.clear();
             s.items = loaded.items;
             s.items_revision += 1;
             if let Some(phone) = &mut s.phone {

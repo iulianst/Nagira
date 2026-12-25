@@ -3,14 +3,13 @@
 use crate::changes::*;
 use crate::view::panel::*;
 use crate::*;
-use nagira_markdown::parse;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use std::fs;
 use std::thread;
 use std::time::{Duration, Instant};
 
 pub(crate) fn state_of(markdown: &str) -> State {
-    State::new(nagira_render::items(&parse(markdown)))
+    State::new(reading_items(markdown))
 }
 
 pub(crate) fn env() -> Env {
