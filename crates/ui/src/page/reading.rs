@@ -1,22 +1,19 @@
-//! Turns what a field holds after an edit into one replacement in the document.
+//! Turns what a field holds after an edit into one replacement in it.
 
-use nagira_core::{ByteRange, Replacement};
+use std::ops::Range;
+
 use nagira_render::{Field, Unit};
 
-/// The edit that made `new` of the text shown, with the caret of the field at `caret` after it. The
-/// field starts at `start` in the document. `None` if nothing changed.
-pub(super) fn edit_of(shown: &Field, start: u32, new: &str, caret: usize) -> Option<Replacement> {
+/// The bytes of the field that an edit replaced, and with what. It made `new` of the text shown, with the caret of the
+/// field at `caret` after it. `None` if nothing changed.
+pub(super) fn edit_of(shown: &Field, new: &str, caret: usize) -> Option<(Range<usize>, String)> {
     let (range, text) = edit_between(&shown.text, new, caret)?;
-    let range = whole_units(range, &shown.units);
-    Some(Replacement {
-        range: ByteRange::new(start + range.start, start + range.end),
-        text,
-    })
+    Some((whole_units(range, &shown.units), text))
 }
 
 /// The one replacement that turns `old` into `new`, given the caret after it. A plain comparison
 /// cannot tell which of two equal characters was typed or deleted; the caret can.
-fn edit_between(old: &str, new: &str, caret: usize) -> Option<(ByteRange, String)> {
+fn edit_between(old: &str, new: &str, caret: usize) -> Option<(Range<usize>, String)> {
     if old == new {
         return None;
     }
@@ -34,15 +31,15 @@ fn edit_between(old: &str, new: &str, caret: usize) -> Option<(ByteRange, String
     let same = pairs.take_while(|(a, b)| a == b).count();
     let is_whole = |at: &usize| old.is_char_boundary(*at) && new.is_char_boundary(*at);
     let start = (0..=same).rev().find(is_whole).unwrap_or(0);
-    let range = ByteRange::new(start as u32, old_end as u32);
-    Some((range, new[start..new_end].to_owned()))
+    Some((start..old_end, new[start..new_end].to_owned()))
 }
 
 /// Keeps an edit from cutting apart what stands for one character: deleting any of it deletes all of
 /// it, and text typed inside it goes after it.
-pub(super) fn whole_units(range: ByteRange, units: &[Unit]) -> ByteRange {
-    let ByteRange { mut start, mut end } = range;
+pub(super) fn whole_units(range: Range<usize>, units: &[Unit]) -> Range<usize> {
+    let Range { mut start, mut end } = range;
     for unit in units.iter().map(|unit| unit.range) {
+        let unit = unit.start as usize..unit.end as usize;
         if unit.start < end.max(start + 1) && start < unit.end {
             if start < end {
                 (start, end) = (start.min(unit.start), end.max(unit.end));
@@ -51,7 +48,7 @@ pub(super) fn whole_units(range: ByteRange, units: &[Unit]) -> ByteRange {
             }
         }
     }
-    ByteRange::new(start, end)
+    start..end
 }
 
 #[cfg(test)]
@@ -67,8 +64,9 @@ mod tests {
         let field = field(text, piece, &split.definitions);
         let caret = new.find('|').expect("a caret");
         let new = new.replacen('|', "", 1);
-        let made = edit_of(&field, piece.content.start, &new, caret)?;
-        Some((made.range.start, made.range.end, made.text))
+        let (range, text) = edit_of(&field, &new, caret)?;
+        let start = piece.content.start;
+        Some((start + range.start as u32, start + range.end as u32, text))
     }
 
     fn made(start: u32, end: u32, text: &str) -> (u32, u32, String) {

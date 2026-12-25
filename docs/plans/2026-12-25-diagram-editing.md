@@ -764,13 +764,15 @@ impl Origin {
 | `activate` | Only with `Document` the caret is moved into the text and set in the field. Else it stays, and that of the field is at its start |
 | `caret_at` | `None` for `Own`, so a click there leaves the caret where it is (`Aim::Stay`) |
 | `stop`, `select`, `is_beyond`, `selected_in_active`, `on_cell`, `table_of_anchor`, `go_into`, `found` | `place`, `range` or `byte` in place of their own sums |
+| `is_beyond` | Besides, a selection that ends at 0 is not beyond a field with `Own`. That is the empty row at the top of the text, from where Shift and an arrow go into the first block |
 | `edit_of` and `whole_units` in `reading.rs`, `shown_deletion` | Bytes of the field, as `Range<usize>`. `take_edit` alone goes to the document, in its last step |
 | `follow_caret` | With `Own`, the caret was moved if that of the field was. So a run of typing ends there too |
 
 This was built on a copy of the branch, and all 691 tests of the crate pass. Only two helpers follow the new signatures:
 `check` in `page/whole_tests.rs` and `edit` in `page/reading.rs`.
 
-**Tests:** `a_place_goes_there_and_back`, for both origins, at the start, at the end and beyond it.
+**Tests:** `a_place_goes_there_and_back`, for both origins, at the start, at the end and beyond it. For `is_beyond`,
+`a_selection_up_to_the_empty_row_at_the_top_goes_back_into_the_first_block`.
 
 **Commit:** `refactor(ui): tell the bytes of a field from those of the document`
 

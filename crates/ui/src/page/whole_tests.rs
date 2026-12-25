@@ -65,9 +65,9 @@ pub(super) fn check(rt: &Runtime<State>) -> Result<(), TestCaseError> {
     prop_assert_eq!(&page.split.pieces, &nagira_markdown::split(text).pieces);
     prop_assert_eq!(page.ids.len(), page.split.pieces.len());
     // Spaces typed at the end of a cell show as long as the caret is in it.
-    let end = active.start + active.field.text.len() as u32;
-    let (start, field) = page.field_at(text, active.place, end);
-    prop_assert_eq!(start, active.start);
+    let end = active.origin.place(active.field.text.len());
+    let (origin, field) = page.field_at(text, active.place, end.unwrap_or(active.caret));
+    prop_assert_eq!(origin, active.origin);
     prop_assert_eq!(&field.text, &active.field.text);
     prop_assert_eq!(&field.text, &active.edit.text);
     Ok(())

@@ -1,8 +1,10 @@
 //! Text typed, pasted, composed and deleted in the field with the caret.
 
+use std::ops::Range;
+
+use nagira_core::ByteRange;
 use nagira_core::history::StepKind;
 use nagira_core::newline::{LineEnding, normalize};
-use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::edit::{
     Edited, Kept, Spot, delete, insert, insert_on_row, source, source_between,
 };
@@ -10,6 +12,7 @@ use rune::{ClipboardContent, El, Key, KeyEvent, Mods, Tx};
 
 use super::keys::page_key;
 use super::menu;
+use super::origin::Origin;
 use super::reading::{edit_of, whole_units};
 use super::selected::Selected;
 use super::{Active, Page, Where};
@@ -93,30 +96,29 @@ impl Page {
         if edit.is_composing() || edit.text == active.field.text {
             return;
         }
-        let made = edit_of(&active.field, active.start, &edit.text, edit.range().1);
-        let made = made.map(|made| self.shown_deletion(&made).unwrap_or(made));
-        let Some(made) = made else {
+        let made = edit_of(&active.field, &edit.text, edit.range().1);
+        let made =
+            made.map(|(range, new)| self.shown_deletion(&range, &new).unwrap_or((range, new)));
+        let Some((range, new)) = made else {
             return;
         };
         // The field has none of a selection over several blocks, so it only put in text at its caret.
         // Text that an assistive tool put in place of other text goes there.
-        if self.selected.is_some() && (made.range.is_empty() || made.text.is_empty()) {
-            self.replace_selected(doc, &made.text);
+        if self.selected.is_some() && (range.is_empty() || new.is_empty()) {
+            self.replace_selected(doc, &new);
             return;
         }
-        let mut range = made.range;
         // The field cannot say on which side of hidden text its caret is.
-        if range.is_empty() && range.start == active.start + active.placed as u32 {
-            range = ByteRange::new(active.caret, active.caret);
-        }
-        self.write(doc, range, &made.text);
+        let is_at_caret = range.is_empty() && range.start == active.placed;
+        let place = active.origin.range(range).filter(|_| !is_at_caret);
+        let place = place.unwrap_or(ByteRange::new(active.caret, active.caret));
+        self.write(doc, place, &new);
     }
 
-    /// The deletion meant by `made`, if that one only took hidden text beside the caret.
-    fn shown_deletion(&self, made: &Replacement) -> Option<Replacement> {
+    /// The deletion meant by one of `range` in the field, if that one only took hidden text beside the caret.
+    fn shown_deletion(&self, range: &Range<usize>, new: &str) -> Option<(Range<usize>, String)> {
         let Active {
             field,
-            start,
             placed,
             from,
             ..
@@ -125,14 +127,13 @@ impl Page {
         if from != placed {
             return None;
         }
-        let (from, to) = (made.range.start - start, made.range.end - start);
-        let hidden = super::concealed(field)
-            .into_iter()
-            .find(|hidden| hidden.start <= from && to <= hidden.end)?;
-        if !made.text.is_empty() || from == to {
+        let hidden = super::concealed(field).into_iter().find(|hidden| {
+            hidden.start as usize <= range.start && range.end <= hidden.end as usize
+        })?;
+        if !new.is_empty() || range.is_empty() {
             return None;
         }
-        let (caret, key) = if (from as usize) < *placed {
+        let (caret, key) = if range.start < *placed {
             (hidden.start, Key::Backspace)
         } else {
             (hidden.end, Key::Delete)
@@ -141,7 +142,7 @@ impl Page {
         edit.set_caret(caret as usize);
         let mods = Mods::default();
         edit.key(&KeyEvent { key, mods }, None);
-        edit_of(field, *start, &edit.text, edit.range().1)
+        edit_of(field, &edit.text, edit.range().1)
     }
 
     /// Puts `new` in place of `range`, as the rules for hidden marks say.
@@ -221,10 +222,11 @@ impl Page {
         }
         if let Some(selected) = self.selected {
             let edit = &self.active.edit;
-            if edit.anchor != edit.focus {
+            if edit.anchor != edit.focus
+                && let Some(caret) = self.place_in_field(edit.focus)
+            {
                 // Shift and a key took the end of the selection along.
                 self.kept = Kept::default();
-                let caret = self.place_in_field(edit.focus);
                 self.select_whole(text, Selected { caret, ..selected });
                 return true;
             }
@@ -234,7 +236,10 @@ impl Page {
             self.selected = None;
         }
         let caret = self.caret();
-        let has_moved = caret != self.active.caret;
+        // In a text of its own, the caret of the document stays when that of the field moves.
+        let has_moved_apart =
+            self.active.origin == Origin::Own && self.active.edit.range().1 != self.active.placed;
+        let has_moved = caret != self.active.caret || has_moved_apart;
         self.active.from = self.active.edit.range().0;
         self.active.is_backward = self.active.edit.anchor > self.active.edit.focus;
         if has_moved {
@@ -249,14 +254,9 @@ impl Page {
     pub(super) fn selection(&self) -> ByteRange {
         let active = &self.active;
         let (start, end) = active.edit.range();
-        if start == end || active.place.field_piece().is_none() {
-            return ByteRange::new(self.caret(), self.caret());
-        }
-        let range = whole_units(
-            ByteRange::new(start as u32, end as u32),
-            &active.field.units,
-        );
-        ByteRange::new(active.start + range.start, active.start + range.end)
+        let range = whole_units(start..end, &active.field.units);
+        let place = active.origin.range(range).filter(|_| start != end);
+        place.unwrap_or_else(|| ByteRange::new(self.caret(), self.caret()))
     }
 
     /// The Markdown of what is selected.

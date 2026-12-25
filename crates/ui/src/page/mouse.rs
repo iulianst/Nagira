@@ -414,7 +414,7 @@ impl Page {
                 _ => Where::Piece(piece),
             }
         };
-        let (start, field) = self.field_at(text, place_of_field, at);
+        let (origin, field) = self.field_at(text, place_of_field, at);
         let mut edit = edit_of(&field);
         if grain == Grain::Word {
             edit.set_caret(hit.offset());
@@ -423,10 +423,7 @@ impl Page {
             edit.set_selection(0, field.text.len());
         }
         let (from, to) = edit.range();
-        Some((
-            ByteRange::new(start + from as u32, start + to as u32),
-            place,
-        ))
+        Some((origin.range(from..to)?, place))
     }
 }
 
