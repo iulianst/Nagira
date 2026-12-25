@@ -119,6 +119,24 @@ impl<'a> Walk<'a> {
         true
     }
 
+    /// Takes any characters up to `column`.
+    pub(crate) fn go_to_column(&mut self, column: usize) {
+        while self.column < column && self.step(true) {}
+    }
+
+    /// Whether a tab is taken in part.
+    pub(crate) fn is_in_tab(self) -> bool {
+        self.left > 0
+    }
+
+    /// Which byte of the line byte `at` of [`Walk::rest`] is. One in a part of a tab is before that tab.
+    pub(crate) fn place_in_rest(self, at: usize) -> usize {
+        match at.checked_sub(self.left) {
+            Some(at) => self.at + at,
+            None => self.bytes(),
+        }
+    }
+
     /// Takes up to `columns` of indent. Returns how many there were.
     pub(crate) fn indent(&mut self, columns: usize) -> usize {
         (0..columns).take_while(|_| self.step(false)).count()

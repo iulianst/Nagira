@@ -172,15 +172,15 @@ fn indent_code(at: Spot<'_>, caret: usize) -> Option<Edited> {
         start = line_end(at.text, start);
     }
     let new = if has_tabs { "\t" } else { INDENT };
+    let place = ByteRange::new(line as u32, line as u32);
     // A tab that starts here can be the last of the indent and the first of the code. It stays so behind the new one.
-    let lacking = if at.text[line..].starts_with('\t') {
-        String::new()
+    let mut edited = if at.text[line..].starts_with('\t') {
+        at.changed(line..line, new, new.len())
     } else {
-        at.missing_before_indent(line)
+        at.write_code(place, new, "")
     };
-    let new = lacking + new;
-    let mut edited = at.changed(line..line, &new, new.len());
-    edited.caret = (caret.max(line) + new.len()) as u32;
+    let added = edited.made.text.len() - edited.made.range.len() as usize;
+    edited.caret = (caret.max(line) + added) as u32;
     keeps_the_blocks(at, &edited).then_some(edited)
 }
 
