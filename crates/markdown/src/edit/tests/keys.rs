@@ -223,6 +223,16 @@ fn a_line_with_other_tabs_gets_only_the_indent_it_lacks() {
 }
 
 #[test]
+fn a_space_typed_in_a_quote_without_spaces_shows() {
+    types(">~~~\n>|x\n>~~~", " ", ">~~~\n>  |x\n>~~~");
+    types(">~~~\n>|\n>~~~", " a", ">~~~\n>  a|\n>~~~");
+    types("><!--\n>|\n>-->", " a", "><!--\n>  a|\n>-->");
+    types(">~~~\n>|\n>~~~", "a\n b", ">~~~\n>a\n>  b|\n>~~~");
+    types(">~~~\n>|x\n>~~~", "a", ">~~~\n>a|x\n>~~~");
+    presses(Tab, ">~~~\n>|x\n>~~~", ">~~~\n>     |x\n>~~~");
+}
+
+#[test]
 fn enter_goes_out_of_an_empty_item_or_quote() {
     presses(Enter, "> a|", "> a\n>\n> |");
     presses(Enter, "- a\n- |", "- a\n\n|");

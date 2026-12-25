@@ -341,7 +341,6 @@ impl<'a> Spot<'a> {
     /// part of the marker, so one typed there would not show.
     fn missing_space(self, at: usize) -> &'static str {
         let own = &self.text[line_start(self.text, at)..at];
-        let prefix = self.piece().prefix(self.text);
         // The line can have tabs where a new one gets spaces. One that lacks the indent of an item gets the space
         // with that.
         let mut walk = Walk::new(own);
@@ -351,7 +350,7 @@ impl<'a> Spot<'a> {
             self.piece().kind,
             PieceKind::Code(_) | PieceKind::Html | PieceKind::Source
         );
-        let is_bare = is_plain && own.ends_with('>') && is_prefix && !prefix.ends_with('>');
+        let is_bare = is_plain && own.ends_with('>') && is_prefix;
         if is_bare { " " } else { "" }
     }
 
