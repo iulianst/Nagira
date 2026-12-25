@@ -149,9 +149,9 @@ pub enum InlineKind { /* … */ Math { /** Without signs and prefixes. */ tex: S
 pub fn inlines_with_math(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<InlineRange>;
 
 // math.rs
-pub(crate) struct Found { pub(crate) range: Range<usize>, pub(crate) tex: String, pub(crate) signs: Signs }
-/// The formulas of `text`, one paragraph, heading or cell without prefixes.
-pub(crate) fn find(text: &str, definitions: &Definitions) -> Vec<Found>;
+/// All parts of `text`, one paragraph, heading or cell without prefixes, each with where it is. The formulas are
+/// among them: a list of these alone would not say where the text beside them is.
+pub(crate) fn find(text: &str, …) -> Vec<(Part, Range<usize>)>;
 ```
 
 - `find` and `parts` share `runs`, `pairs`, `is_money` and `code_formulas`. There is no second set of rules.

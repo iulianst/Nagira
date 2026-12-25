@@ -6,8 +6,8 @@ use std::ops::Range;
 use nagira_core::ByteRange;
 use rune_markdown::{Event, Parser, Tag, TagEnd};
 
-use crate::options;
 use crate::pieces::{Definitions, Piece, PieceKind, line_end};
+use crate::{Part, math, options};
 
 /// An inline construct and its source, delimiters included.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -53,6 +53,24 @@ pub enum InlineKind {
         /// Its text, for when it is not shown.
         alt: String,
     },
+    /// A formula. Only [`inlines_with_math`] finds them; [`inlines`] leaves them as text.
+    Math {
+        /// Its LaTeX, without the signs around it and the prefixes of its lines.
+        tex: String,
+        /// The signs around it.
+        signs: Signs,
+    },
+}
+
+/// The signs around a formula.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Signs {
+    /// `$…$`
+    Dollar,
+    /// `$$…$$`
+    Dollars,
+    /// `` $`…`$ ``, with this many backticks on each side.
+    Ticks(u32),
 }
 
 /// The inline constructs of `piece`, a paragraph, heading or cell of `text`, each before the ones inside
@@ -63,16 +81,47 @@ pub fn inlines(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<Inli
         return Vec::new();
     }
     let joined = Joined::new(text, piece);
+    let events =
+        Parser::new_inline_with_refs(&joined.text, options(), &definitions.0).into_offset_iter();
+    list(
+        &joined,
+        events.map(|(event, range)| (Part::Event(event), range)),
+    )
+}
+
+/// As [`inlines`], with the formulas of `piece`. What is inside one is not listed.
+#[must_use]
+pub fn inlines_with_math(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<InlineRange> {
+    if !piece.kind.has_words() {
+        return Vec::new();
+    }
+    let joined = Joined::new(text, piece);
+    list(&joined, math::find(&joined.text, definitions).into_iter())
+}
+
+/// The constructs that `parts` of `joined` are.
+fn list<'a>(
+    joined: &Joined,
+    parts: impl Iterator<Item = (Part<'a>, Range<usize>)>,
+) -> Vec<InlineRange> {
     let mut found = Found {
-        joined: &joined,
+        joined,
         out: Vec::new(),
         covered: 0,
     };
     let mut alt: Option<(usize, String)> = None;
     let mut images = 0;
-    for (event, range) in
-        Parser::new_inline_with_refs(&joined.text, options(), &definitions.0).into_offset_iter()
-    {
+    for (part, range) in parts {
+        let event = match part {
+            Part::Event(event) => event,
+            Part::Formula { tex, source, signs } => {
+                match &mut alt {
+                    Some((_, words)) => words.push_str(&source.replace('\n', " ")),
+                    None => found.push(range, InlineKind::Math { tex, signs }),
+                }
+                continue;
+            }
+        };
         if let Some((start, words)) = &mut alt {
             match event {
                 Event::Start(Tag::Image { .. }) => images += 1,

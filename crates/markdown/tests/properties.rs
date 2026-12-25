@@ -175,6 +175,7 @@ fn seen_alone(text: &str, piece: &Piece, definitions: &nagira_markdown::Definiti
             InlineKind::Strikethrough => "strike".into(),
             InlineKind::Link { dest } => format!("link {dest}"),
             InlineKind::Image { alt } => format!("image {alt}"),
+            InlineKind::Math { tex, .. } => format!("math {tex}"),
         };
         seen.push(Seen::Construct(name, range));
     }

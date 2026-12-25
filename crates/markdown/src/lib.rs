@@ -23,7 +23,7 @@ use rune_markdown::{Event, Options, Parser};
 
 use build::{Frame, end, mark_task, push_block, push_inline, push_text, start};
 
-pub use inline::{InlineKind, InlineRange, inlines};
+pub use inline::{InlineKind, InlineRange, Signs, inlines, inlines_with_math};
 pub use pieces::{
     Definitions, Fence, Item, Level, PIECE_BYTES, PIECE_LINES, Piece, PieceKind, Place, Resplit,
     Split, split,
@@ -168,7 +168,7 @@ enum Part<'a> {
     Formula {
         tex: String,
         source: String,
-        is_display: bool,
+        signs: Signs,
     },
 }
 
@@ -212,16 +212,12 @@ fn build<'a>(
         let range = ByteRange::from_range(range.start + body..range.end + body).unwrap_or_default();
         let event = match part {
             Part::Event(event) => event,
-            Part::Formula {
-                tex,
-                source,
-                is_display,
-            } => {
+            Part::Formula { tex, source, signs } => {
                 push_inline(
                     Inline::Math {
                         tex,
                         source,
-                        is_display,
+                        is_display: signs == Signs::Dollars,
                     },
                     range,
                     &mut stack,

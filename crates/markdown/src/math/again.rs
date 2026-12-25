@@ -6,8 +6,8 @@ use std::ops::Range;
 use rune_markdown::{Event, LinkDef, LinkType, Parser, ReferenceDefinitions, Tag, TagEnd};
 
 use super::containers::text_start;
-use super::{Formula, Kind, Leaf, Placed, is_escaped, overlaps, place};
-use crate::{Part, options};
+use super::{Formula, Leaf, Placed, is_escaped, overlaps, place};
+use crate::{Part, Signs, options};
 
 /// Starts the name of each link, and is in the one of each formula. A leaf that has it itself is not read again.
 pub(super) const MARK: char = '\u{1}';
@@ -23,7 +23,7 @@ pub(super) fn read_again<'a>(
     formulas: &[Formula],
 ) -> Option<Vec<Placed<'a>>> {
     let links = named_links(source.text, leaf, formulas);
-    let copy = copy(source, formulas, &links);
+    let copy = Copied::new(source, formulas, &links);
     let names: Vec<String> = (0..links.len()).map(name).collect();
     let mut definitions = ReferenceDefinitions::new();
     for name in &names {
@@ -37,35 +37,33 @@ pub(super) fn read_again<'a>(
 
     let mut left = formulas.iter();
     let mut parts = Vec::new();
-    for event in Parser::new_inline_with_refs(&copy, options(), &definitions) {
+    let events = Parser::new_inline_with_refs(&copy.text, options(), &definitions);
+    for (event, range) in events.into_offset_iter() {
         let Event::Text(text) = event else {
-            parts.push(Part::Event(owned(event, &links)?));
+            parts.push((Part::Event(owned(event, &links)?), copy.place(&range)));
             continue;
         };
-        for (index, text) in text.split(FORMULA).enumerate() {
+        // The text can be longer than it is written: a null character is shown as another one.
+        let written = copy.text[range.clone()].split(FORMULA);
+        let mut at = range.start;
+        for (index, (text, written)) in text.split(FORMULA).zip(written).enumerate() {
             if index > 0 {
-                parts.push(source.formula(left.next()?));
+                let formula = left.next()?;
+                parts.push((source.formula(formula), formula.range.clone()));
+                at += FORMULA.len();
             }
             if text.contains(MARK) {
                 return None;
             }
+            let end = at + written.len();
             if !text.is_empty() {
-                parts.push(Part::Event(Event::Text(Cow::Owned(text.to_owned()))));
+                let text = Event::Text(Cow::Owned(text.to_owned()));
+                parts.push((Part::Event(text), copy.place(&(at..end))));
             }
+            at = end;
         }
     }
-    if left.next().is_some() {
-        return None;
-    }
-    // The first event can start after the `\` before it, which the source has.
-    let (_, first) = leaf.events.first()?;
-    let range = first.start..source.range.end;
-    Some(
-        parts
-            .into_iter()
-            .map(|part| (part, range.clone()))
-            .collect(),
-    )
+    left.next().is_none().then_some(parts)
 }
 
 /// The name that link `number` has in the copy.
@@ -128,26 +126,66 @@ fn label_start(text: &str, range: &Range<usize>) -> usize {
 }
 
 /// The source with a name for each formula and each link.
-fn copy(source: &Source<'_>, formulas: &[Formula], links: &[Named<'_>]) -> String {
-    let formulas = formulas
-        .iter()
-        .map(|formula| (formula.range.clone(), Cow::Borrowed(FORMULA)));
-    let links = links.iter().enumerate().map(|(number, link)| {
-        let label = format!("[{}]", name(number));
-        (link.label.clone(), Cow::Owned(label))
-    });
-    let mut changes: Vec<(Range<usize>, Cow<'_, str>)> = formulas.chain(links).collect();
-    changes.sort_by_key(|(range, _)| (range.start, range.end));
+struct Copied {
+    text: String,
+    /// What it is made of, in order: where each stretch is here, and what it stands for in the source.
+    stretches: Vec<(Range<usize>, Range<usize>)>,
+}
 
-    let mut copy = String::with_capacity(source.range.len());
-    let mut at = source.range.start;
-    for (range, new) in changes {
-        source.push(at..range.start, &mut copy);
-        copy.push_str(&new);
-        at = range.end;
+impl Copied {
+    fn new(source: &Source<'_>, formulas: &[Formula], links: &[Named<'_>]) -> Self {
+        let formulas = formulas
+            .iter()
+            .map(|formula| (formula.range.clone(), Cow::Borrowed(FORMULA)));
+        let links = links.iter().enumerate().map(|(number, link)| {
+            let label = format!("[{}]", name(number));
+            (link.label.clone(), Cow::Owned(label))
+        });
+        let mut changes: Vec<(Range<usize>, Cow<'_, str>)> = formulas.chain(links).collect();
+        changes.sort_by_key(|(range, _)| (range.start, range.end));
+
+        let mut copy = Self {
+            text: String::with_capacity(source.range.len()),
+            stretches: Vec::new(),
+        };
+        let mut at = source.range.start;
+        for (range, new) in changes {
+            source.each(at..range.start, |text, range| copy.push(text, range));
+            at = range.end;
+            copy.push(&new, range);
+        }
+        source.each(at..source.range.end, |text, range| copy.push(text, range));
+        copy
     }
-    source.push(at..source.range.end, &mut copy);
-    copy
+
+    fn push(&mut self, text: &str, source: Range<usize>) {
+        if !text.is_empty() {
+            let start = self.text.len();
+            self.text.push_str(text);
+            self.stretches.push((start..self.text.len(), source));
+        }
+    }
+
+    /// Where `range` of the copy is in the source. At a line break it leaves out what is before the next line.
+    fn place(&self, range: &Range<usize>) -> Range<usize> {
+        let of = |index: usize, at: usize| {
+            let (here, source) = self.stretches.get(index).or(self.stretches.last())?;
+            // Where a stretch ends is not as far from its start in both, when it is a name or a line break.
+            Some(if at >= here.end {
+                source.end
+            } else {
+                source.end.min(source.start + (at - here.start))
+            })
+        };
+        let first = self
+            .stretches
+            .partition_point(|(here, _)| here.end <= range.start);
+        let last = self
+            .stretches
+            .partition_point(|(here, _)| here.end < range.end);
+        let start = of(first, range.start).unwrap_or_default();
+        start..of(last, range.end).map_or(start, |end| end.max(start))
+    }
 }
 
 /// An inline event of the copy that borrows nothing from it. `None` for any other event, and for one with the name of a
@@ -265,8 +303,9 @@ impl<'t> Source<'t> {
         }
     }
 
-    /// Appends what is in `range`, with `\n` for each line break and without what is before the lines.
-    fn push(&self, range: Range<usize>, out: &mut String) {
+    /// Gives `add` what is in `range` bit by bit, each with where it is: `\n` for a line break, and nothing for what is
+    /// before the lines.
+    fn each(&self, range: Range<usize>, mut add: impl FnMut(&str, Range<usize>)) {
         let first = self
             .breaks
             .partition_point(|(found, _)| found.start < range.start);
@@ -275,27 +314,34 @@ impl<'t> Source<'t> {
             if found.start >= range.end {
                 break;
             }
-            self.push_line(at..found.start, out);
-            out.push('\n');
+            self.each_in_line(at..found.start, &mut add);
+            add("\n", found.clone());
             at = *line;
         }
-        self.push_line(at..range.end, out);
+        self.each_in_line(at..range.end, &mut add);
     }
 
-    /// Appends what is in `range`, which has no line break. It is empty when its end is before the text of its line.
-    fn push_line(&self, range: Range<usize>, out: &mut String) {
-        let line = self.text.get(range).unwrap_or_default();
-        if self.is_cell {
-            out.push_str(&line.replace("\\|", "|"));
-        } else {
-            out.push_str(line);
+    /// As [`Source::each`], for a `range` without a line break. It is empty when its end is before the text of its line.
+    fn each_in_line(&self, range: Range<usize>, add: &mut impl FnMut(&str, Range<usize>)) {
+        let line = self.text.get(range.clone()).unwrap_or_default();
+        let mut at = range.start;
+        let pipes = line.match_indices("\\|").filter(|_| self.is_cell);
+        for (pipe, written) in pipes {
+            let pipe = range.start + pipe;
+            add(&self.text[at..pipe], at..pipe);
+            at = pipe + written.len();
+            add("|", pipe..at);
         }
+        add(
+            self.text.get(at..range.end).unwrap_or_default(),
+            at..range.end,
+        );
     }
 
     /// What is in `range` as a formula has it.
     pub(super) fn shown(&self, range: Range<usize>) -> String {
         let mut shown = String::new();
-        self.push(range, &mut shown);
+        self.each(range, |text, _| shown.push_str(text));
         // As the parser does for all other text.
         if shown.contains('\0') {
             shown = shown.replace('\0', "\u{fffd}");
@@ -305,19 +351,21 @@ impl<'t> Source<'t> {
 
     fn formula<'a>(&self, formula: &Formula) -> Part<'a> {
         let source = self.shown(formula.range.clone());
-        let is_display = formula.kind == Kind::Display;
-        let sign = if is_display { "$$" } else { "$" };
+        let sign = match formula.signs {
+            Signs::Dollars => "$$",
+            Signs::Dollar | Signs::Ticks(_) => "$",
+        };
         let tex = source
             .strip_prefix(sign)
             .and_then(|rest| rest.strip_suffix(sign))
             .unwrap_or(&source);
-        let tex = match formula.kind {
-            Kind::Inline | Kind::Display => tex,
-            Kind::Code => in_backticks(tex),
+        let tex = match formula.signs {
+            Signs::Dollar | Signs::Dollars => tex,
+            Signs::Ticks(_) => in_backticks(tex),
         };
         Part::Formula {
             tex: tex.to_owned(),
-            is_display,
+            signs: formula.signs,
             source,
         }
     }

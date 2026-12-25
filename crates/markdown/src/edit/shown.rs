@@ -6,7 +6,7 @@ use std::ops::Range;
 use crate::inline::{InlineKind, InlineRange, inlines};
 use crate::pieces::{Definitions, Piece};
 
-/// Stands for an image, which shows no text of its own.
+/// Stands for an image or a formula, which show no text of their own.
 pub const IMAGE: &str = "\u{fffc}";
 
 /// How many formats there are: bold, italic and struck.
@@ -116,7 +116,9 @@ pub fn read<'a>(text: &'a str, piece: &Piece, definitions: &Definitions) -> Read
                 push_characters(&mut shown, text, range);
             }
             InlineKind::Character(character) => shown.push((range, character.clone().into())),
-            InlineKind::Image { .. } => shown.push((range, IMAGE.into())),
+            InlineKind::Image { .. } | InlineKind::Math { .. } => {
+                shown.push((range, IMAGE.into()));
+            }
             InlineKind::SoftBreak => {
                 let end = shown.last().map_or(content.start, |(range, _)| range.end);
                 if let Some(before) = text.get(end..range.start) {

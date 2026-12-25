@@ -10,11 +10,11 @@ use std::ops::Range;
 
 use rune_markdown::{Event, LinkType, Parser, Tag, TagEnd};
 
-use crate::{Part, options};
+use crate::{Definitions, Part, Signs, options};
 use again::Source;
 use containers::Container;
 
-/// A part of the document, and where it is.
+/// A part of a text, and where it is.
 type Placed<'a> = (Part<'a>, Range<usize>);
 
 /// The inline events of one paragraph, heading or table cell.
@@ -28,17 +28,7 @@ struct Leaf<'a> {
 struct Formula {
     /// With its signs.
     range: Range<usize>,
-    kind: Kind,
-}
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum Kind {
-    /// `$…$`
-    Inline,
-    /// `$$…$$`
-    Display,
-    /// `` $`…`$ ``
-    Code,
+    signs: Signs,
 }
 
 /// The parts of `text`, which is without its front matter, with those of each paragraph, heading and cell that has a
@@ -74,6 +64,19 @@ pub(crate) fn parts(text: &str) -> Vec<Placed<'_>> {
         }
         parts.push((Part::Event(event), range));
     }
+    finish(text, &mut leaf, &mut parts);
+    parts
+}
+
+/// The parts of `text`, one paragraph, heading or cell without prefixes, with its formulas.
+pub(crate) fn find<'a>(text: &'a str, definitions: &Definitions) -> Vec<Placed<'a>> {
+    let events = Parser::new_inline_with_refs(text, options(), &definitions.0);
+    let mut leaf = Leaf {
+        events: events.into_offset_iter().collect(),
+        containers: Vec::new(),
+        is_cell: false,
+    };
+    let mut parts = Vec::new();
     finish(text, &mut leaf, &mut parts);
     parts
 }
@@ -171,9 +174,11 @@ fn formulas(source: &Source<'_>, leaf: &Leaf<'_>) -> Vec<Formula> {
     }
     let in_code = code_formulas(&runs, &with_tex);
     let mut found = pairs(source, &runs, &codes, &in_code);
-    found.extend(in_code.into_iter().map(|range| Formula {
-        range,
-        kind: Kind::Code,
+    found.extend(in_code.into_iter().map(|range| {
+        let code = source.text[range.clone()].trim_start_matches('$');
+        let ticks = code.len() - code.trim_start_matches('`').len();
+        let signs = Signs::Ticks(ticks as u32);
+        Formula { range, signs }
     }));
     found.sort_by_key(|formula| formula.range.start);
     found
@@ -196,7 +201,7 @@ fn runs(text: &str, leaf: &Leaf<'_>) -> Vec<Run> {
                 open.pop();
             }
             // A text that is not as it is written has no signs: it comes from an entity.
-            Event::Text(found) if **found == text[range.clone()] => match open.last() {
+            Event::Text(found) if is_written(found, &text[range.clone()]) => match open.last() {
                 Some((_, true)) => {}
                 link => add_runs(text, range, link.map(|&(number, _)| number), &mut runs),
             },
@@ -204,6 +209,11 @@ fn runs(text: &str, leaf: &Leaf<'_>) -> Vec<Run> {
         }
     }
     runs
+}
+
+/// Whether `shown` is the text of `source`, in which only a null character shows as another one.
+fn is_written(shown: &str, source: &str) -> bool {
+    shown == source || source.contains('\0') && shown == source.replace('\0', "\u{fffd}")
 }
 
 /// Adds the `$` in `range`, which is in `link`, to `runs`. The first can go on with the last run there.
@@ -259,7 +269,7 @@ fn pairs(
             1 => between(at + 1)
                 .filter(|range| free[at + 1].range.len() == 1 && !overlaps(codes, range))
                 .filter(|range| !is_money(source, range))
-                .map(|_| (at + 1, Kind::Inline)),
+                .map(|_| (at + 1, Signs::Dollar)),
             // The next search starts at the run found here at the earliest, so none is gone past twice.
             2 => (at + 1..free.len())
                 .find(|&next| free[next].range.len() == 2)
@@ -267,17 +277,17 @@ fn pairs(
                     between(close)
                         .is_some_and(|range| !is_blank(source, &range) && !is_one(codes, &range))
                 })
-                .map(|close| (close, Kind::Display)),
+                .map(|close| (close, Signs::Dollars)),
             // Three or more are no sign.
             _ => None,
         };
-        let Some((close, kind)) = pair else {
+        let Some((close, signs)) = pair else {
             at += 1;
             continue;
         };
         found.push(Formula {
             range: open.range.start..free[close].range.end,
-            kind,
+            signs,
         });
         at = close + 1;
     }

@@ -132,7 +132,10 @@ impl Builder {
         for inline in inlines {
             let range = place(inline.range);
             match &inline.kind {
-                InlineKind::Text | InlineKind::Html => self.shown[range].fill(true),
+                // `inlines` gives no formula.
+                InlineKind::Text | InlineKind::Html | InlineKind::Math { .. } => {
+                    self.shown[range].fill(true);
+                }
                 InlineKind::Code { content } => self.shown[place(*content)].fill(true),
                 // One that does not fit in the bytes of its source shows as written.
                 InlineKind::Character(shown) if shown.len() > range.len() => {

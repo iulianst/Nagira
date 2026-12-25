@@ -5,6 +5,8 @@ use proptest::prelude::*;
 
 use crate::{Block, Inline, flatten_text, parse, parse_with_math};
 
+mod alone;
+
 /// The inlines of every paragraph, heading and cell.
 fn leaves<'b, 'a>(blocks: &'b [Block<'a>]) -> Vec<&'b [Inline<'a>]> {
     let of_one = |block: &'b Block<'a>| match block {
@@ -189,6 +191,7 @@ fn inline_code_of_only_spaces_is_no_formula() {
 #[test]
 fn a_formula_shows_no_null_character() {
     check("$`a\0b`$", &["a\u{fffd}b"]);
+    check("$a\0b$ \0 $x$", &["a\u{fffd}b", "x"]);
 }
 
 #[test]
