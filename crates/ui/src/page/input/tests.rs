@@ -59,7 +59,7 @@ fn select(rt: &mut Runtime<State>, from: usize, to: usize) {
 /// Selects as the mouse does, from one place in the document to another.
 fn select_in_page(rt: &mut Runtime<State>, anchor: u32, caret: u32) {
     rt.update(move |s, _| {
-        s.on_page(|page, _| page.select(Selected { anchor, caret }));
+        s.on_page(|page, doc| page.select(doc.text(), Selected { anchor, caret }));
     });
     settle(rt);
 }

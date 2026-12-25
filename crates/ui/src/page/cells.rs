@@ -319,7 +319,7 @@ impl Page {
 
     /// Selects as [`Page::select`] does, with whole tables.
     pub(super) fn select_whole(&mut self, text: &str, selected: Selected) {
-        self.select(self.with_whole_tables(text, selected));
+        self.select(text, self.with_whole_tables(text, selected));
     }
 
     /// `selected`, with all of a table where it leaves a cell. It has to be asked before the caret goes out of the cell
@@ -390,10 +390,13 @@ impl Page {
         let Some(ByteRange { start, end }) = block.flatten() else {
             return false;
         };
-        self.select(Selected {
-            anchor: if forward { start } else { end },
-            caret: if forward { end } else { start },
-        });
+        self.select(
+            text,
+            Selected {
+                anchor: if forward { start } else { end },
+                caret: if forward { end } else { start },
+            },
+        );
         true
     }
 
@@ -418,10 +421,13 @@ impl Page {
         let next = self.next_text(text, forward, true);
         let is_past = next.is_none_or(|next| (next > table) == forward);
         if is_past {
-            self.select(Selected {
-                caret: far,
-                ..selected
-            });
+            self.select(
+                text,
+                Selected {
+                    caret: far,
+                    ..selected
+                },
+            );
         }
         is_past
     }

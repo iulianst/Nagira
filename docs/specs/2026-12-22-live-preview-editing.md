@@ -153,7 +153,8 @@ What is hidden is still in the document, so each edit has a rule for it:
 - **Marks are never exchanged and nothing is escaped.** An edit does not write `*` for `_`, or a `\` the person did
   not type. So a few edits lose format: see below.
 - **Typing Markdown** works: `**word**` or `# ` formats as soon as it is complete, and its symbols are then
-  hidden. Until then the characters show as typed.
+  hidden. Until then the characters show as typed. The fence of a code block makes code of all below it, up to the
+  next fence, until Enter adds its end.
 - **Links:** Ctrl+K on a link, or Edit link in its context menu, opens a small form with its text and address. An
   empty address takes the link off. Text with a single bracket cannot be written without a `\`, so it is not taken.
 - **Code blocks:** the fence lines are hidden. The context menu of the block sets its language. It can be typed
@@ -201,6 +202,16 @@ Markdown reads `**x.**b` as plain text with four stars, so showing it as bold wo
   - On an empty item or an empty row in a quote it goes out one level. What is nested in the item goes out with it. On
     any other empty row it does nothing.
   - In a code block, raw HTML and source it adds one line. On the line of an opening fence it goes to the code.
+  - On the line of an opening fence that was just typed, it writes an empty line of code and the closing fence below it,
+    in one step. So the text below is what it was before. The caret goes to the empty line. A fence is just typed as
+    long as the caret has not left its line. One that is in the file, was pasted with other lines, or came back with an
+    undo is not: it can have code below it. If the line right below is its end already, there is no second one.
+    Shift+Enter does the same there.
+  - A closing fence that is typed, composed or pasted on the last line of code that has an end already ends the code
+    too. Its line goes, the end that was there stays as it is, and the caret is behind it. With both, the second one
+    would make code of the text below. A paste can have a line break behind the fence. Undo brings the line back as it
+    was before the last key. Backspace does not: it deletes from the end that is left, as in code that had none.
+    Where that end was meant to open other code, both are wanted. A blank line of code between the two keeps both.
   - In a link or inline code it ends it before the break and starts it again after, as for bold.
   - In a heading an underline and closing `#`s stay with the heading.
   - At the end of an item with others nested in it, those go with the new item.

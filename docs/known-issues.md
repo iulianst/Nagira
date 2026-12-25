@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 72
+Next number: 99
 
 Entry format:
 
@@ -757,3 +757,40 @@ Entry format:
   Mermaid's drawing and none here. After `direction LR` or `accTitle:` Mermaid does not read the rest of the line.
 - **Reproduce:** open a flowchart with the line `A&B --> C`, and compare it with the same one on mermaid.live.
 - **Suggested fix:** report it to Rune.
+
+## 96. A block of the file gets a second closing line after its opening line was damaged and typed again
+
+- **Where:** `see_line` in `crates/ui/src/page/fence.rs`
+- **Severity:** medium: the text below the first closing line changes what it is, but it can be seen at once, and Undo
+  takes the second one back
+- **Found:** 2026-12-26
+- **Problem:** the page knows what a line was only while the caret is on it. A fence that lost a mark is text, or gone.
+  When the caret leaves that line and comes back, or an empty row was opened above it, the fence that is typed there
+  again counts as just typed. So Enter ends its code at once, above the code that is there. While the caret stays on the
+  line, the fence stays an old one.
+- **Reproduce:** open a block whose first line of code is empty, with the caret behind the three opening backticks.
+  Press Backspace, Down, Up, End, backtick and Enter. Or press Backspace, Home, Enter, Backspace, End, backtick and
+  Enter. Or delete all three, leave the line, come back and type them again.
+- **Suggested fix:** follow the marks that were typed, not the line. A fence is new only if each of its marks was typed
+  since the caret came there, so one old mark makes it an old one. That does not help where all marks were deleted.
+
+## 97. In Edit mode, Backspace does not delete a code block without text in an item or quote
+
+- **Where:** `leave_code` in `crates/markdown/src/edit/join.rs`
+- **Severity:** low: nothing is lost, and the block can be selected and deleted
+- **Found:** 2026-12-25
+- **Problem:** in a code block without text, Backspace deletes the block. In an item or quote the empty line has the
+  indent or the `>` of what is around it. That counts as text, so the caret goes to the block above and the code stays.
+- **Reproduce:** open `- a` in Edit mode, press Enter, type three backticks, and press Enter and Backspace.
+- **Suggested fix:** take the block for empty also when its one line has only that prefix (`Piece::line_prefix`), and
+  check what the item needs then without a first block.
+
+## 98. In Edit mode, a second `~` typed behind text between single ones deletes the first
+
+- **Where:** `insert` in `crates/markdown/src/edit/paragraph.rs`
+- **Severity:** medium: a character that was typed is gone, but it can be seen, and Undo brings it back
+- **Found:** 2026-12-26
+- **Problem:** `~a~` is struck text. A `~` typed behind it gives `a~`, where `~a~~` is wanted. So the edit takes a `~`
+  away in front of the text, which it does not have to. `*a*` with another `*` stays as it is typed.
+- **Reproduce:** in Edit mode, type `~a~~` in an empty document.
+- **Suggested fix:** where the typed mark cannot be written inside the marks, write it behind them.

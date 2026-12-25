@@ -6,8 +6,8 @@ use nagira_core::newline::LineEnding;
 use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::edit::{
     Above, Edited, Kept, Spot, backspace_at_start, backspace_on_row, delete, delete_at_end,
-    delete_on_row, enter, enter_on_row, hard_break, indent, indent_item, leave_item, unindent,
-    unindent_item,
+    delete_on_row, end_code, enter, enter_on_row, hard_break, indent, indent_item, leave_item,
+    unindent, unindent_item,
 };
 use nagira_markdown::{Piece, PieceKind};
 use nagira_render::{Field, UnitKind};
@@ -105,7 +105,9 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return s.on_page(|page, doc| page.select_all(doc.text())).is_some();
     }
     if ev.key == Key::Escape {
-        return page.unselect();
+        return s
+            .on_page(|page, doc| page.unselect(doc.text()))
+            .unwrap_or(false);
     }
     let has_blocks = page.selected.is_some();
     if has_blocks && edit_selection(s, ev, tx) {
@@ -148,6 +150,11 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ if is_vertical => return go_vertically(s, tx, ev.clone()),
         _ => return false,
     };
+    let text = s.doc.as_ref().map(Document::text);
+    if text.is_some_and(|text| page.is_on_new_fence(text)) {
+        // What the fence made code of comes back at once, and does not slide up from below that code.
+        tx.instant();
+    }
     s.on_page(|page, doc| {
         // In a table, the only edit of these keys is the row that Tab adds.
         let step = if page.active_cell().is_some() {
@@ -194,7 +201,7 @@ fn leave_selection(s: &mut State, ev: &KeyEvent, tx: &mut Tx, is_mac_end: bool) 
     let has_mods = ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || is_mac_end;
     s.on_page(|page, doc| {
         if is_end || has_mods {
-            page.unselect();
+            page.unselect(doc.text());
         } else {
             page.leave_selection(doc.text(), to_end);
         }
@@ -304,7 +311,7 @@ impl Page {
         breaks().is_some()
     }
 
-    fn is_in_code(&self) -> bool {
+    pub(super) fn is_in_code(&self) -> bool {
         let piece = self.active.place.field_piece();
         piece.is_some_and(|piece| matches!(self.split.pieces[piece].kind, PieceKind::Code(_)))
     }
@@ -365,6 +372,9 @@ impl Page {
         let (text, caret) = (at.text, self.caret());
         match (self.active.place, press) {
             (Where::End, Press::Enter) | (Where::End | Where::Language(_), Press::Delete) => None,
+            (_, Press::Enter | Press::HardBreak) if self.is_on_new_fence(text) => {
+                end_code(at).or_else(|| enter(at, caret))
+            }
             (_, Press::Enter) => enter(at, caret),
             (Where::End | Where::Below(_), Press::Backspace) => self.backspace_below(at),
             (Where::After(_) | Where::Language(_), Press::Backspace) => {

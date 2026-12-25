@@ -402,14 +402,12 @@ impl Page {
             text: name.to_owned(),
         };
         let caret = made.moved(self.caret());
-        self.make(
-            doc,
-            Some(Edited {
-                made,
-                caret,
-                kept: Kept::default(),
-            }),
-        );
+        let edited = Edited {
+            made,
+            caret,
+            kept: Kept::default(),
+        };
+        self.make(doc, Some(edited));
         true
     }
 }

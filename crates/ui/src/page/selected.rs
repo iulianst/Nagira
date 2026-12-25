@@ -23,7 +23,7 @@ impl Selected {
 impl Page {
     /// Selects, and leaves the caret in the block that has it. So no row opens or closes, and nothing
     /// moves under the pointer.
-    pub(super) fn select(&mut self, selected: Selected) {
+    pub(super) fn select(&mut self, text: &str, selected: Selected) {
         self.has_moved = true;
         let active = &mut self.active;
         let (start, len) = (active.start, active.field.text.len());
@@ -46,6 +46,7 @@ impl Page {
         }
         let is_empty = selected.anchor == selected.caret;
         self.selected = (own.is_none() && !is_empty).then_some(selected);
+        self.see_line(text, self.same_line());
     }
 
     /// Gives the caret to the block where the selection ends, or to the nearest one in it that has text.
@@ -56,7 +57,7 @@ impl Page {
         let range = selected.range();
         if let Some(cell) = self.cell_of_range(text, range) {
             self.go_to(text, Where::Cell(cell), selected.caret);
-            self.select(selected);
+            self.select(text, selected);
             return;
         }
         let is_backward = selected.caret < selected.anchor;
@@ -80,7 +81,7 @@ impl Page {
         let content = self.split.pieces[piece].content;
         let caret = selected.caret.clamp(content.start, content.end);
         self.set_caret(text, self.caret_in(text, piece, caret));
-        self.select(selected);
+        self.select(text, selected);
     }
 
     /// Where the selection was started and where the caret is, which are the same without one.
@@ -106,7 +107,7 @@ impl Page {
     /// Selects all of the page. The caret stays in its block, so that the page does not scroll.
     pub(super) fn select_all(&mut self, text: &str) {
         let (anchor, caret) = (self.far_end(text, false), self.far_end(text, true));
-        self.select(Selected { anchor, caret });
+        self.select(text, Selected { anchor, caret });
     }
 
     /// Puts the caret at `caret`, and selects what the source editor has selected from `anchor` to there. A
@@ -164,13 +165,16 @@ impl Page {
     }
 
     /// Ends the selection and leaves the caret where it is. Returns whether there was one.
-    pub(super) fn unselect(&mut self) -> bool {
+    pub(super) fn unselect(&mut self, text: &str) -> bool {
         let Selected { anchor, caret } = self.ends();
         if self.selected.take().is_none() && anchor != caret {
-            self.select(Selected {
-                anchor: caret,
-                caret,
-            });
+            self.select(
+                text,
+                Selected {
+                    anchor: caret,
+                    caret,
+                },
+            );
         }
         anchor != caret
     }
@@ -240,7 +244,7 @@ impl Page {
             Some(piece) => {
                 self.go_into(text, piece, forward);
                 let caret = self.caret();
-                self.select(Selected { anchor, caret });
+                self.select(text, Selected { anchor, caret });
             }
             None => self.extend_far(text, forward),
         }

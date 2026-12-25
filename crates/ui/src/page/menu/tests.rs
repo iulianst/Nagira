@@ -28,9 +28,10 @@ fn open_selected(text: &str, held: &str) -> (Runtime<State>, MemoryClipboard) {
     let (anchor, caret) = anchor.zip(caret).expect("a selection");
     let anchor = (anchor - usize::from(caret < anchor)) as u32;
     rt.update(move |s: &mut State, _| {
+        let text = s.doc.as_ref().expect("the document").text();
         let page = s.page.as_mut().expect("the page");
         let caret = page.caret();
-        page.select(Selected { anchor, caret });
+        page.select(text, Selected { anchor, caret });
     });
     settle(&mut rt);
     (rt, board)

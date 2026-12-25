@@ -5,6 +5,7 @@ mod cells;
 mod commands;
 mod composed;
 pub(crate) mod draw;
+mod fence;
 mod held;
 mod input;
 mod keys;
@@ -21,6 +22,7 @@ use crate::document::undo::Stop;
 use cells::CellPlace;
 use commands::Known;
 use draw::{Part, Target};
+use fence::Line;
 use left::Left;
 use mouse::Mouse;
 use nagira_core::newline::LineEnding;
@@ -70,6 +72,8 @@ pub(crate) struct Page {
     revision: u64,
     /// Whether the caret was put somewhere since the last edit, even if it came back.
     has_moved: bool,
+    /// The line with the caret, for Enter on the line of a fence. `None` until it is looked at.
+    line: Option<Line>,
 }
 
 /// The field with the caret.
@@ -153,6 +157,7 @@ impl Page {
             known: Known::default(),
             revision: 0,
             has_moved: false,
+            line: None,
         };
         page.last_id = last_id;
         page.set_caret(text, caret);
@@ -162,6 +167,12 @@ impl Page {
     /// Takes over an edit of the document, whose text is now `text`, and puts the caret at `caret`. The
     /// field with the caret stays the one with the caret.
     pub(crate) fn update(&mut self, text: &str, made: &Replacement, caret: u32) {
+        self.update_by(text, made, caret, None);
+    }
+
+    /// As [`Page::update`]. `typed` is where the text is that was typed, if it is one line.
+    fn update_by(&mut self, text: &str, made: &Replacement, caret: u32, typed: Option<ByteRange>) {
+        let line = self.moved_line(made, typed);
         self.kept = Kept::default();
         self.selected = None;
         self.column = None;
@@ -203,6 +214,7 @@ impl Page {
         }
         self.revision += 1;
         self.activate(text, id, place, caret);
+        self.see_line(text, line);
     }
 
     /// Puts the caret at `caret`, or beside it where it cannot be.
@@ -376,6 +388,7 @@ impl Page {
             None => fresh(&mut self.last_id),
         };
         self.activate(text, id, place, caret);
+        self.see_line(text, self.same_line());
     }
 
     fn activate(&mut self, text: &str, id: BlockId, place: Where, caret: u32) {

@@ -5,6 +5,7 @@ use nagira_core::history::StepKind;
 use nagira_core::{BlockId, Replacement};
 use nagira_markdown::edit::{Kept, toggle_task};
 
+use super::fence::Fence;
 use super::left::Left;
 use super::row::NewRow;
 use super::selected::Selected;
@@ -25,6 +26,7 @@ pub(crate) struct Held {
     kept: Kept,
     left: Left,
     row: Option<NewRow>,
+    fence: Fence,
 }
 
 impl Page {
@@ -57,6 +59,7 @@ impl Page {
                 kept: self.kept.clone(),
                 left: self.left.clone(),
                 row: self.row.clone(),
+                fence: self.fence_undone(),
             }),
         }
     }
@@ -73,7 +76,11 @@ impl Page {
             doc.end_run();
         }
         let before = self.before_composing.take();
-        let before = before.unwrap_or_else(|| self.stop());
+        let mut before = before.unwrap_or_else(|| self.stop());
+        // Enter leaves the line of a fence as it is, so after an undo of that a new one is still new.
+        if let Some(held) = before.held.as_mut().filter(|_| kind == StepKind::LineBreak) {
+            held.fence = self.fence();
+        }
         let made = edit(self, doc);
         doc.record_between(kind, before, self.stop());
         self.has_moved = false;
@@ -84,6 +91,7 @@ impl Page {
     /// was in.
     pub(crate) fn restore(&mut self, text: &str, made: &Replacement, stop: Stop) {
         let (anchor, caret) = stop.selection;
+        self.line = None;
         self.update(text, made, caret as u32);
         let count = self.split.pieces.len();
         let is_there = |held: &Held| held.place.piece().is_none_or(|piece| piece < count);
@@ -95,6 +103,7 @@ impl Page {
         self.kept = held.kept;
         self.left = held.left;
         self.row = held.row;
+        self.set_fence(text, held.fence);
         let (from, to) = held.selected;
         self.active.edit.set_selection(from, to);
         (self.active.from, self.active.placed) = self.active.edit.range();
@@ -153,7 +162,7 @@ impl Page {
             _ => {}
         }
         if !selected.range().is_empty() {
-            self.select(selected);
+            self.select(doc.text(), selected);
         }
     }
 }

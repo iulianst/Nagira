@@ -148,7 +148,13 @@ impl Page {
     pub(super) fn write(&mut self, doc: &mut Document, range: ByteRange, new: &str) {
         let new = normalize(new, doc.ending());
         let edited = self.edited(doc.text(), doc.ending(), range, &new);
-        self.make(doc, edited);
+        let takes_text = |edited: &Edited| range.is_empty() && !edited.made.range.is_empty();
+        if self.is_in_code() && edited.as_ref().is_some_and(takes_text) {
+            // The end of the code took the place of the line of a typed one. An undo brings back just that line.
+            doc.end_run();
+        }
+        let is_typed = !new.is_empty() && !new.contains(['\r', '\n']);
+        self.make_by(doc, edited, is_typed);
     }
 
     /// The edit that puts `new` in place of `range`, as the rules for hidden marks say.
@@ -192,6 +198,16 @@ impl Page {
     /// Makes an edit in the document. Without one, the field shows again what it showed. One that
     /// changes nothing only moves the caret.
     pub(super) fn make(&mut self, doc: &mut Document, edited: Option<Edited>) {
+        self.make_by(doc, edited, false);
+    }
+
+    /// As [`Page::make`]. `is_typed` says whether it writes text that was typed, in one line.
+    fn make_by(&mut self, doc: &mut Document, edited: Option<Edited>, is_typed: bool) {
+        // The document makes the edit as small as it can be, without marks that were there.
+        let typed = edited.as_ref().filter(|_| is_typed).map(|edited| {
+            let start = edited.made.range.start;
+            ByteRange::new(start, start + edited.made.text.len() as u32)
+        });
         let made = edited.and_then(|edited| {
             let (made, caret) = doc.replace_at(edited.made, edited.caret)?;
             Some((made, caret, edited.kept))
@@ -208,7 +224,7 @@ impl Page {
             self.activate(doc.text(), id, place, caret);
             return;
         };
-        self.update(doc.text(), &made, caret);
+        self.update_by(doc.text(), &made, caret, typed);
         self.left.add(&kept);
         self.kept = kept;
     }
@@ -241,6 +257,7 @@ impl Page {
             self.active.caret = caret;
             self.active.placed = self.active.edit.range().1;
             self.kept = Kept::default();
+            self.see_line(text, self.same_line());
         }
         has_moved
     }

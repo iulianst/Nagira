@@ -32,10 +32,13 @@ impl Page {
             Command::InsertTable => self.insert_table(doc),
             Command::DeleteTable => {
                 if let Some(table) = self.own_table(doc.text()) {
-                    self.select(Selected {
-                        anchor: table.start,
-                        caret: table.end,
-                    });
+                    self.select(
+                        doc.text(),
+                        Selected {
+                            anchor: table.start,
+                            caret: table.end,
+                        },
+                    );
                     self.delete_selected(doc);
                 }
             }

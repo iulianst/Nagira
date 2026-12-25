@@ -11,6 +11,7 @@ mod block;
 mod cell;
 mod copy;
 mod delete_between;
+mod end_code;
 mod enter;
 mod format;
 mod join;
@@ -34,6 +35,7 @@ use nagira_core::{ByteRange, Replacement};
 
 use crate::indent::{TAB, Walk};
 use crate::pieces::{Piece, PieceKind, Split, line_end, line_start, trim_break};
+use end_code::insert_end;
 use marks::code_marks;
 use paragraph::{Paragraph, blank_lines};
 
@@ -42,6 +44,7 @@ pub use block::{BlockType, block_state, block_type, set_block, set_block_on_row}
 pub use cell::CellSpot;
 pub use copy::source;
 pub use delete_between::delete_between;
+pub use end_code::end_code;
 pub use enter::{enter, hard_break, row_above, row_below};
 pub use format::{Format, format_state, formats_at, has_word_at, set_format};
 pub use join::{backspace_at_start, delete_at_end};
@@ -274,7 +277,8 @@ fn insert_text(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option
         return insert_above(above, at.ending, &prefix, new, kept);
     }
     if !is_in_words(piece, range) {
-        return Some(insert_plain(at, range, new, kept));
+        let ended = insert_end(at, range, new, kept);
+        return Some(ended.unwrap_or_else(|| insert_plain(at, range, new, kept)));
     }
     if piece.content.is_empty() {
         return insert_first(at, range.start, new, kept);
