@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 61
+Next number: 67
 
 Entry format:
 
@@ -52,14 +52,11 @@ Entry format:
 
 ## 3. RaTeX draws `\tag` inline instead of as an equation number
 
-- **Where:** upstream `ratex-layout` 0.1.16 (math engine chosen in spike 3); Nagira's math renderer when it
-  exists (M4)
+- **Where:** upstream `ratex-layout` 0.1.16
 - **Severity:** medium
 - **Found:** 2026-12-21
-- **Problem:** `\tag{1}` is placed right after the formula, as `x(1)`, instead of right-aligned as an
-  equation number. Formulas with `\tag` look wrong, and the rest of the formula renders correctly.
-- **Reproduce:** render `x \tag{1}` with `ratex-layout` 0.1.16 (`spikes/math-render`, `--png`), see
-  `43.png`.
+- **Problem:** the number of `\tag{1}` stands beside the formula, as `x (1)`, and not at the edge of the page.
+- **Reproduce:** `$$x \tag{1}$$` in Read mode.
 - **Suggested fix:** report upstream first. Until fixed, Nagira's pre-processing can move `\tag{n}` into the
   `gather`/`aligned` equation-number form before layout (an inline `\tag` in display math only).
 
@@ -619,3 +616,53 @@ Entry format:
 - **Reproduce:** in Read mode, open a table with 20 columns that have `$x + y + z$` in each cell. The last ones are not
   there once the formulas are drawn.
 - **Suggested fix:** let a table that is wider than the page scroll sideways, as a long formula does.
+
+## 62. The sign of a root is too short for tall content
+
+- **Where:** upstream `ratex-layout` 0.1.16
+- **Severity:** medium: such a root looks wrong, though all of its content is there
+- **Found:** 2026-12-24
+- **Problem:** the sign grows to about two and a half lines and no further. Over a matrix of three rows or more it ends
+  beside the second one.
+- **Reproduce:** `$$\sqrt{\begin{matrix}a\\b\\c\\d\end{matrix}}$$` in Read mode.
+- **Suggested fix:** report upstream. KaTeX puts the sign together from pieces when it has to be taller.
+
+## 63. A formula with letters that the KaTeX fonts lack is not drawn
+
+- **Where:** `crates/ui/src/math`, with the fonts of `ratex-katex-fonts`
+- **Severity:** medium: the source shows in place of the formula
+- **Found:** 2026-12-24
+- **Problem:** the fonts have no Cyrillic, Chinese or Japanese letters, and none of `ș`, `ț`, `ł`, `€`, `«` and `¿`. One
+  of them, also in a `\text`, keeps the whole formula from being drawn.
+- **Reproduce:** `$\text{și}$` or `$цена$` in Read mode.
+- **Suggested fix:** take the outlines of such letters from the font of the page.
+
+## 64. `multline` is drawn with all lines centred
+
+- **Where:** upstream `ratex-layout` 0.1.16
+- **Severity:** low
+- **Found:** 2026-12-24
+- **Problem:** in LaTeX the first line of a `multline` stands at the left and the last one at the right.
+- **Reproduce:** `$$\begin{multline} a + b \\ + c \end{multline}$$` in Read mode.
+- **Suggested fix:** report upstream.
+
+## 65. On a screen at 100 %, formulas are a little softer than the text around them
+
+- **Where:** the pictures of formulas in `crates/ui/src/math`
+- **Severity:** low: on a screen at 150 % or more, and zoomed in, they are sharp
+- **Found:** 2026-12-25
+- **Problem:** a picture has two pixels for each one of such a screen and is made smaller when it is drawn, and its place
+  need not be a whole pixel. So thin lines can be spread over two pixels.
+- **Reproduce:** open `tests/fixtures/markdown/math.md` on a screen at 100 %.
+- **Suggested fix:** draw one pixel for each of the screen, and move the picture to a whole pixel. Rune would have to say
+  where in a line of text the picture goes.
+
+## 66. A full stop or comma after a formula can go to the next line alone
+
+- **Where:** formulas and images in a text, which Rune breaks lines around
+- **Severity:** low
+- **Found:** 2026-12-25
+- **Problem:** Rune allows a line break on both sides of a picture in a text. If only the sign after it does not fit, the
+  sign goes to the next line without the formula. A word would take it along.
+- **Reproduce:** make the window as wide that a line ends right after a formula with a full stop.
+- **Suggested fix:** ask Rune for the rule of Unicode, which has no break before such a sign.

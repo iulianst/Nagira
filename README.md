@@ -29,10 +29,11 @@ styles and table padding stay as they were. See [round-trip fidelity](docs/round
 - Reloads a file that changes on disk, and asks first if you have unsaved edits.
 - Keeps your open files in a side panel and reopens them at the next start.
 - Shows images, animated ones too. Those from the web load only when you turn that on in Settings.
+- Shows LaTeX formulas and chemistry when you read a document: `$…$`, `$$…$$` and `math` code blocks.
 - Light and dark themes that follow the system, with a choice of accent colour.
 - English (US and UK), Spanish and French.
 
-Planned: math, diagrams, find and replace, spellcheck, and version history with
+Planned: diagrams, find and replace, spellcheck, and version history with
 device-to-device sync. See the [roadmap](docs/plans/2026-12-19-development-roadmap.md).
 
 ## Platforms

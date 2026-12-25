@@ -172,3 +172,23 @@ in turns.
 
 Read mode did not change: load 15.7 to 15.8 ms, first frame 29.2 to 29.4 ms, steady scroll 0.41 to 0.42 ms at p50
 and 0.59 to 0.62 ms at p95.
+
+## Math (2026-12-25)
+
+Method: release builds before the branch and after it, on the dev PC, three runs each, one after the other in turns.
+`stress-20k.md` has no formula, so the numbers have to stay within the spread of those before.
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Load (parse and build the items) | 18.9 to 24.4 ms | 19.1 to 20.4 ms |
+| First frame, including setup | 34.0 to 39.2 ms | 33.4 to 36.7 ms |
+| Drawn idle frame, p50 / p95 | 0.02 / 0.05 to 0.07 ms | 0.02 to 0.03 / 0.05 ms |
+| Steady scroll, p50 / p95 | 0.43 / 0.60 to 0.64 ms | 0.43 to 0.44 / 0.62 to 0.65 ms |
+| Fling, p50 / p95 | 1.15 to 1.20 / 1.36 to 1.42 ms | 1.16 to 1.25 / 1.35 to 1.45 ms |
+| Working set, peak sampled | 32.5 to 33.1 MB | 33.0 MB |
+
+Reading for Read mode, which looks for formulas, takes 10.6 ms for this document, and 10.5 ms without looking. For
+10,000 short paragraphs with two formulas each it takes 28 ms in place of 10.
+
+The slowest formulas found that are drawn, on the thread that draws: 100 areas as large as a picture of 1,806 by 1,806
+pixels, one over the other, 0.5 s; a matrix of 3,000 letters, 0.06 s.

@@ -59,6 +59,9 @@ with other text still show their alt text.
 Tables are edited on the page in Edit mode, cell by cell, since 2026-12-24 ([spec](../specs/2026-12-24-tables.md)). The
 alignment of a column is not changed there yet.
 
+Formulas and chemistry are drawn in Read mode since 2026-12-25 ([spec](../specs/2026-12-24-math.md)). In Edit mode they
+show as their source.
+
 ## M5: Editor features
 
 Find/replace, spellcheck, accessibility, keyboard shortcuts, touch selection on mobile.
