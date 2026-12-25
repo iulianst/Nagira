@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rune::a11y::{Action, ActionData};
-use rune::{Ime, Key, KeyEvent, Mods, QuitResponse, Runtime};
+use rune::{Ime, Key, KeyEvent, KeyPlatform, Mods, QuitResponse, Runtime};
 
 use crate::dialog::{Dialog, Next, Prompt};
 use crate::document::Document;
@@ -92,10 +92,22 @@ fn typing_at_the_end_of_a_line_of_code_with_crlf_is_kept() {
             "- ```\r\n  a\r\n  x|\r\n  b\r\n  ```",
         ),
     ] {
-        let mut rt = open(before);
-        key(&mut rt, Key::End);
-        types(&mut rt, "x");
-        assert_eq!(shown(&rt), after);
+        // On a Mac, End goes to the end of the whole text.
+        let command = Mods {
+            cmd: true,
+            ..Mods::default()
+        };
+        for (platform, key, mods) in [
+            (KeyPlatform::Windows, Key::End, Mods::default()),
+            (KeyPlatform::Mac, Key::Right, command),
+        ] {
+            let mut rt = open(before);
+            rt.set_key_platform(platform);
+            rt.key(KeyEvent { key, mods });
+            settle(&mut rt);
+            types(&mut rt, "x");
+            assert_eq!(shown(&rt), after, "{platform:?}");
+        }
     }
     let mut rt = open("```\r\na\r\n|cd\r\n```");
     for (pressed, after) in [
