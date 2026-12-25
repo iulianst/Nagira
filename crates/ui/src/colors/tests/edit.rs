@@ -293,3 +293,26 @@ fn each_frame_reads_one_more_block_in_edit_mode() {
     slow.rt.frame(FRAME);
     slow.rest();
 }
+
+#[test]
+fn a_block_is_looked_through_once_for_all_its_fields() {
+    let block = format!("```rust\n{}```\n\n", "let a = 1;\n".repeat(1000));
+    let markdown = block.repeat(2);
+    let mut rt = open_at(&markdown, place(&markdown, "let"));
+    rt.poll = Some(poll);
+    rt.frame(FRAME);
+    let mut looks = |change: &dyn Fn(&mut Runtime<State>)| {
+        rt.state.colors.looks.set(0);
+        change(&mut rt);
+        rt.frame(FRAME);
+        rt.state.colors.looks.get()
+    };
+    // The rows are built twice in the frame of a key: before its text is in the document, and after.
+    let key = looks(&|rt| type_in(rt, "x"));
+    assert!((1..=2).contains(&key), "{key}");
+    let update = looks(&|rt| rt.update(|_, _| {}));
+    assert_eq!(update, 1);
+    // The end of the page has fields of the second block, and the caret is in the first.
+    let jump = looks(&|rt| rt.update(|s, tx| tx.scroll_to_y("doc", s.scroll_max_y)));
+    assert!((1..=3).contains(&jump), "{jump}");
+}

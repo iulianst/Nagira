@@ -26,11 +26,31 @@ const MOST_UNCHECKED: usize = 64;
 /// What the parts of a block are.
 type Kinds = Arc<[CodeSpan]>;
 
+/// The text of the page of Edit mode, and its pieces.
+#[derive(Clone, Copy)]
+pub(crate) struct PageText<'a> {
+    /// Which page it is, and how often it changed. Another text always has another version.
+    pub(crate) version: (u64, u64),
+    pub(crate) text: &'a str,
+    pub(crate) pieces: &'a [Piece],
+}
+
+/// The code of a block of the page of Edit mode.
+struct Looked {
+    version: (u64, u64),
+    /// The first piece of the block.
+    first: usize,
+    code: Rc<Code>,
+}
+
 /// What the code on the page is, as long as a built row has it.
 pub(crate) struct Colors {
     /// By language, then by the part of the code that gets colors. Building a row, which leaves the state as it is, adds
     /// to it.
     kept: RefCell<HashMap<Language, HashMap<Box<str>, Kept>>>,
+    /// The block that was last looked through in this frame. All of its fields need its code, and no limit on time counts
+    /// how long it takes to find it.
+    looked: RefCell<Option<Looked>>,
     /// How many blocks were read since those that no row has were last dropped.
     unchecked: Cell<usize>,
     /// [`TIME_IN_FRAME`], except in tests.
@@ -46,6 +66,9 @@ pub(crate) struct Colors {
     /// How many blocks were read.
     #[cfg(test)]
     reads: Cell<usize>,
+    /// How many times a block was looked through for its code.
+    #[cfg(test)]
+    looks: Cell<usize>,
 }
 
 #[derive(Debug)]
@@ -74,6 +97,7 @@ impl Default for Colors {
     fn default() -> Self {
         Self {
             kept: RefCell::default(),
+            looked: RefCell::default(),
             unchecked: Cell::default(),
             // No test depends on the clock.
             limit: if cfg!(test) {
@@ -87,6 +111,8 @@ impl Default for Colors {
             wake: None,
             #[cfg(test)]
             reads: Cell::default(),
+            #[cfg(test)]
+            looks: Cell::default(),
         }
     }
 }
@@ -110,6 +136,7 @@ impl Colors {
     /// blocks were left, so that all rows have to be built again.
     pub(crate) fn next_frame(&mut self) -> bool {
         self.unchecked.set(0);
+        *self.looked.get_mut() = None;
         // The mark goes in any case, so that it is only ever about the last frame.
         retain(self.kept.get_mut(), |kept| {
             kept.is_asked.take() || kept.has_row()
@@ -178,25 +205,44 @@ impl Colors {
         drawn.color_spans_shared(spans).data(kinds)
     }
 
-    /// Gives `drawn`, the field of `pieces[index]` of `text`, the colors of its part of the block. Only code and HTML have
-    /// some.
+    /// Gives `drawn`, the field of the piece at `index`, the colors of its part of the block. Only code and HTML have some.
     pub(crate) fn paint_piece(
         &self,
         drawn: El,
-        text: &str,
-        pieces: &[Piece],
+        of: PageText<'_>,
         index: usize,
         t: &tok::Theme,
     ) -> El {
-        let code = Code::of_piece(text, pieces, index);
-        self.paint(drawn, code.as_ref(), pieces[index].content, t)
+        let code = self.code_of(of, index);
+        self.paint(drawn, code.as_deref(), of.pieces[index].content, t)
     }
 
-    /// Reads the block that `pieces[index]` of `text` belongs to, if it is code or HTML and not kept.
-    pub(crate) fn read_piece(&self, text: &str, pieces: &[Piece], index: usize) {
-        if let Some(code) = Code::of_piece(text, pieces, index) {
+    /// Reads the block that the piece at `index` belongs to, if it is code or HTML and not kept.
+    pub(crate) fn read_piece(&self, of: PageText<'_>, index: usize) {
+        if let Some(code) = self.code_of(of, index) {
             self.get(&code);
         }
+    }
+
+    /// The code of the block that the piece at `index` belongs to. The fields of a block are built one after the other,
+    /// so it is looked through once for all of them.
+    fn code_of(&self, of: PageText<'_>, index: usize) -> Option<Rc<Code>> {
+        let first = Code::first_piece(of.pieces, index)?;
+        let mut looked = self.looked.borrow_mut();
+        if let Some(looked) = &*looked
+            && (looked.version, looked.first) == (of.version, first)
+        {
+            return Some(Rc::clone(&looked.code));
+        }
+        let code = Rc::new(Code::of_piece(of.text, of.pieces, first)?);
+        #[cfg(test)]
+        self.looks.set(self.looks.get() + 1);
+        *looked = Some(Looked {
+            version: of.version,
+            first,
+            code: Rc::clone(&code),
+        });
+        Some(code)
     }
 }
 

@@ -141,8 +141,9 @@ The tokens of the engine, where a name stands for all that start with it and a d
 above it, so the block is read once, from its start, and each field takes its part. The language is that of the first
 field. The engine gets the same text as in Read mode, without the quote marks and indents around the block and with
 `\n` for each line break. A field has these marks as hidden text, so the ranges are moved to their places in it. No
-range goes over a line break, so none has to be cut. As each field looks through the block, it does so for 128 KB of the
-document at most, marks and indents included. Only code with far more marks than letters gets fewer colors by that.
+range goes over a line break, so none has to be cut. The block is looked through for 128 KB of the document at most,
+marks and indents included, and once in a frame for all of its fields that are built one after the other. Only code with
+far more marks than letters gets fewer colors by the 128 KB.
 
 ## Measured
 

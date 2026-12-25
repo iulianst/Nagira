@@ -119,8 +119,8 @@ pub const COLORED_BYTES: usize = 16 * 1024;
 /// it starts with. The language of a block is looked for as far.
 const SEEN_OF_LINE: usize = 2 * COLORED_BYTES;
 
-/// How far a block of pieces is looked at, in bytes. Each of its fields does it, and lines without code can have many marks
-/// of quotes and items. Other code fits well before this.
+/// How far a block of pieces is looked at, in bytes. Lines without code can have many marks of quotes and items. Other
+/// code fits well before this.
 const SEEN_OF_BLOCK: usize = 8 * COLORED_BYTES;
 
 /// The part of a code block that gets colors, as the engine reads it.
@@ -155,12 +155,18 @@ impl Code {
         (!code.text.is_empty()).then_some(code)
     }
 
+    /// The index of the first piece of the block that `pieces[index]` belongs to.
+    #[must_use]
+    pub fn first_piece(pieces: &[Piece], index: usize) -> Option<usize> {
+        let starts_block = |piece: &Piece| matches!(piece.place, Place::Only | Place::First);
+        pieces.get(..=index)?.iter().rposition(starts_block)
+    }
+
     /// The code of the whole block that `pieces[index]` of `text` belongs to. `None` if it is not code or HTML, or if no
     /// part of it can have colors.
     #[must_use]
     pub fn of_piece(text: &str, pieces: &[Piece], index: usize) -> Option<Self> {
-        let starts_block = |piece: &Piece| matches!(piece.place, Place::Only | Place::First);
-        let first = pieces.get(..=index)?.iter().rposition(starts_block)?;
+        let first = Self::first_piece(pieces, index)?;
         let mut code = Self {
             language: Language::of_first_piece(text, &pieces[first])?,
             text: String::new(),

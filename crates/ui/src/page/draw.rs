@@ -15,6 +15,7 @@ use super::input::with_input;
 use super::mouse::Under;
 use super::{Page, Slot, Where, edit_of};
 use crate::State;
+use crate::colors::PageText;
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill};
 use crate::view::formulas::FEWEST_PIXELS;
 use crate::view::items::{
@@ -60,7 +61,7 @@ pub(crate) fn page_el(
     };
     // Before any row is built, so that its colors come with the key, also while other blocks are left.
     if let Where::Piece(at) | Where::Language(at) = page.active.place {
-        s.colors.read_piece(text_of(s), &page.split.pieces, at);
+        s.colors.read_piece(page_text(s, page), at);
     }
     let count = page.row_count(text_of(s));
     let rows = col()
@@ -100,6 +101,15 @@ pub(crate) fn field_key(id: BlockId) -> String {
 
 fn text_of(s: &State) -> &str {
     s.doc.as_ref().map_or("", |doc| doc.text())
+}
+
+/// The text and pieces of `page`, for the colors of its code.
+fn page_text<'a>(s: &'a State, page: &'a Page) -> PageText<'a> {
+    PageText {
+        version: (s.page_count, page.revision),
+        text: text_of(s),
+        pieces: &page.split.pieces,
+    }
 }
 
 impl State {
@@ -334,10 +344,9 @@ impl Drawn<'_> {
             let target = self.page.target(self.index);
             passive_el(&field, selected, target, style, self.look)
         };
-        let Drawn { text, index, .. } = *self;
-        let colors = &self.pictures.s.colors;
-        colors
-            .paint_piece(drawn, text, &self.page.split.pieces, index, &self.look.t)
+        let s = self.pictures.s;
+        s.colors
+            .paint_piece(drawn, page_text(s, self.page), self.index, &self.look.t)
             .w_full()
     }
 
