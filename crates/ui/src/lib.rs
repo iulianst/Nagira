@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 mod changes;
+mod colors;
 mod commands;
 mod composing;
 mod dialog;
@@ -42,6 +43,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use changes::Change;
+use colors::Colors;
 use dialog::Dialog;
 use document::Document;
 use edits::AfterSave;
@@ -105,6 +107,8 @@ pub struct State {
     items_revision: u64,
     /// The images of the shown document.
     images: Images,
+    /// The colors of the code on the page.
+    colors: Colors,
     /// Counts the pages of Edit mode, whose rows carry it in their keys for the same reason.
     page_count: u64,
     /// The shown document's text as the editor holds it, with its unsaved edits. `None` when nothing
@@ -181,6 +185,7 @@ impl Default for State {
             items: Vec::new(),
             items_revision: 0,
             images: Images::default(),
+            colors: Colors::default(),
             page_count: 0,
             doc: None,
             mode: Mode::default(),

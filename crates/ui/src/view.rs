@@ -222,6 +222,8 @@ pub(crate) fn rendered_items(
         .w_full()
         .growth(GrowthSpec::default())
         .gap(ITEM_GAP)
+        // A copy still builds all rows of a selection. At each event that would read the code of all of them.
+        .virtual_selection_skip_eager(true)
         .virtual_rows_version((
             s.items_revision,
             scale.to_bits(),

@@ -59,8 +59,10 @@ pub fn setup(s: &mut State, wake: Waker) {
 }
 
 /// Applies what the file worker, the loading of images and the watcher thread have found. Runs on the UI thread at each
-/// app poll. The worker goes first: the watcher may be reporting a write it made.
+/// app poll. The worker goes first: the watcher may be reporting a write it made. Each poll also starts a frame for the
+/// colors of code, whatever has arrived.
 pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
+    s.colors.next_frame();
     let arrived = io::apply_arrived(s, tx) | s.images.take_arrived();
     if s.is_composing() && changes_document(s) {
         // The text being composed is an edit too, once it is written.

@@ -1,9 +1,9 @@
 //! Colors, fonts and the small shared pieces the views are built from.
 
 use crate::view::options::CHOICE_HEIGHT;
-use nagira_render::Role;
+use nagira_render::{CodeKind, Role};
 use rune::tok::{self, type_};
-use rune::{Cursor, El, Icon, el, icon, row, text};
+use rune::{Color, Cursor, El, Icon, el, icon, row, text};
 
 /// A scrim over the whole window, dimming it, with `card` centered on it.
 pub(crate) fn scrim(key: &str, card: El) -> El {
@@ -100,6 +100,25 @@ pub(crate) fn marked(button: El, is_on: bool, t: &tok::Theme) -> El {
 /// light on the dark theme and dark-gray-tinted on the light one.
 pub(crate) fn selection_fill(t: &tok::Theme) -> rune::Color {
     t.text.alpha(SELECTION_ALPHA)
+}
+
+/// The color of a part of code on a card.
+pub(crate) fn code_color(kind: CodeKind, t: &tok::Theme) -> Color {
+    let (light, dark) = match kind {
+        CodeKind::Comment => (0x5b_5e_63, 0x9b_9e_a5),
+        CodeKind::Keyword => (0x61_15_97, 0xb8_8e_e8),
+        CodeKind::String => (0x20_6b_38, 0x86_d7_97),
+        CodeKind::Constant => (0x75_35_15, 0xe8_99_60),
+        CodeKind::Function => (0x14_5d_b8, 0x8b_bf_f6),
+        CodeKind::Type => (0x01_65_69, 0x8a_db_db),
+    };
+    Color::srgb(if is_dark_theme(t) { dark } else { light })
+}
+
+/// Whether `t` is a dark theme: one with text that is lighter than what is behind it. Rune's theme does not say it.
+fn is_dark_theme(t: &tok::Theme) -> bool {
+    let light = |color: Color| color.r + color.g + color.b;
+    light(t.text) > light(t.bg)
 }
 
 /// Width of card borders and table grid lines, in points.
