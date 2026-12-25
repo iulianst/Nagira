@@ -23,14 +23,15 @@ pub(crate) enum Change {
 }
 
 /// Starts the file worker, the loading of images and the watch on the shown file. The app calls this once, at startup,
-/// with its waker. When the
-/// file changes, the watcher thread reads and parses it, and wakes the app so [`poll`] applies it.
+/// with its waker, which the colors of code get too. When the file changes, the watcher thread reads and parses it, and
+/// wakes the app so [`poll`] applies it.
 pub fn setup(s: &mut State, wake: Waker) {
     match Io::spawn(s.done.clone(), wake.clone()) {
         Ok(io) => s.io = io,
         Err(err) => tracing::warn!("file work stays on the UI thread: {err}"),
     }
     s.images.start(wake.clone());
+    s.colors.start(wake.clone());
     let changes = s.changes.clone();
     let watch = Watch::spawn(move |path| {
         let change = match load_file(path) {
@@ -60,10 +61,9 @@ pub fn setup(s: &mut State, wake: Waker) {
 
 /// Applies what the file worker, the loading of images and the watcher thread have found. Runs on the UI thread at each
 /// app poll. The worker goes first: the watcher may be reporting a write it made. Each poll also starts a frame for the
-/// colors of code, whatever has arrived.
+/// colors of code, whatever has arrived. All rows are built again if the last frame left some of it plain.
 pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
-    s.colors.next_frame();
-    let arrived = io::apply_arrived(s, tx) | s.images.take_arrived();
+    let arrived = s.colors.next_frame() | io::apply_arrived(s, tx) | s.images.take_arrived();
     if s.is_composing() && changes_document(s) {
         // The text being composed is an edit too, once it is written.
         s.when_written(tx, |s, _| {

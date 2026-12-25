@@ -1,5 +1,7 @@
 //! Headless tests of the colors of code in Read mode.
 
+mod time;
+
 use std::path::PathBuf;
 
 use nagira_markdown::parse;
@@ -217,13 +219,26 @@ fn only_built_rows_keep_their_colors() {
     assert!(built.iter().all(|code| is_kept(&rt, code)));
 }
 
-/// The app with a file open that has a block of code.
-fn opened_code() -> Runtime<State> {
-    let markdown = "```rust\nlet a = 1;\n```\n";
+/// The state of the app with a file open that has the text `markdown`.
+fn opened(markdown: &str) -> State {
     let mut s = state_of(markdown);
     s.doc = Some(Document::from_text(markdown, false));
     s.active = Some(s.join(PathBuf::from("a.md")));
-    let rt = polled(s);
+    s
+}
+
+/// What a file with the text `text` gives when it is read.
+fn loaded(text: &str) -> Loaded {
+    Loaded {
+        text: text.to_owned(),
+        has_bom: false,
+        items: nagira_render::items(&parse(text)),
+    }
+}
+
+/// The app with a file open that has a block of code.
+fn opened_code() -> Runtime<State> {
+    let rt = polled(opened("```rust\nlet a = 1;\n```\n"));
     assert_eq!(kept(&rt), 1);
     rt
 }
@@ -241,15 +256,7 @@ fn nothing_is_kept_without_code() {
     assert_comes_to_nothing(rt);
 
     let mut rt = opened_code();
-    rt.update(|s, _| {
-        let text = "No code.\n".to_owned();
-        let items = nagira_render::items(&parse(&text));
-        s.show_loaded(Loaded {
-            text,
-            has_bom: false,
-            items,
-        });
-    });
+    rt.update(|s, _| s.show_loaded(loaded("No code.\n")));
     assert_comes_to_nothing(rt);
 
     let mut rt = opened_code();
