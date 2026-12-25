@@ -1,505 +1,470 @@
 # Diagrams in Edit mode
 
-Date: 2026-12-25. Status: **decided, not built yet**. Milestone M4 of
+Date: 2026-12-25. Status: **approved**, not built yet. Milestone M4 of
 [the roadmap](../plans/2026-12-19-development-roadmap.md). It builds on [diagrams](2026-12-24-diagrams.md) in Read
-mode, which has to be done first, and on [Edit mode](2026-12-22-live-preview-editing.md).
+mode and on [Edit mode](2026-12-22-live-preview-editing.md).
 
 ## Intent
 
-Someone who writes a document can add a Mermaid diagram and change it without leaving the formatted page. The diagram
-stays drawn there. Its code opens in a small editor with a picture that follows what is typed.
+Someone who writes a document can add a diagram and change it on its picture: click a box and type, pull an arrow to
+another box, delete. No knowledge of Mermaid is needed. The Mermaid code in the file stays as its writer wrote it.
 
 ## Goals
 
-- A diagram shows in Edit mode as in Read mode. The ```` ``` ```` fences never show, not even at the caret.
-- A click on it, or Enter with the caret on it, opens the editor.
-- The text above the diagram never moves, and the text below moves at most once, when the editor closes.
-- Everything typed is in the document at once. There is one undo history, and nothing to apply or to lose.
-- An edit changes only the bytes it has to ([round-trip fidelity](../round-trip-fidelity.md)).
-- "Insert diagram" offers a starting example for each type.
+- A diagram shows in Edit mode as in Read mode. Its code and its fences never show there, not even at the caret.
+- The boxes, arrows and labels of a flowchart are changed on the picture, with the mouse or the keys alone.
+- An edit changes only the bytes it has to ([round-trip fidelity](../round-trip-fidelity.md)). What the editor does not
+  understand stays byte for byte.
+- Everything is in the document at once. There is one undo history, and nothing to apply or to lose.
+- The box one works on stays in its place on the screen.
+- It is built in stages, flowcharts first. A type that cannot be edited yet is drawn as in Read mode, and is changed in
+  Source Edit.
 
-**Not a goal:** formulas and chemistry (a spec of their own), dragging boxes, changing a label on the drawing, coloring
-or completing Mermaid code, saving a picture as a file, types that the engine does not draw.
+**Not a goal:** placing boxes freely, since Mermaid lays them out. Colors and styles, links in a diagram, selecting
+several boxes, names (ids) of boxes, repairing broken code, types that the engine does not draw, formulas (a spec of
+their own).
 
-**Anti-goals:** a second copy of the code that can differ from the document. Formatting the code. Correcting it.
+**Anti-goals:** a model of the diagram that is written back as code. Tidying the code. Showing code in Edit mode as a
+way out. Guessing: an edit that would come out wrong is not made.
 
 ## What was tried
 
-With small programs outside the repository, in release builds on the dev PC, without a window. They used the drawing
-code of the app, its editing rules and Rune, but not the page itself. So the times have to be measured again when it is
-built.
+**First trial,** outside the repository, without a window and without the page. It had a reader for flowcharts, edits as
+small byte changes, and three ways to find the boxes. 43 usual charts were written from memory, not collected, so read
+"40 of 43" as "most".
 
 | Question | Result |
 |---|---|
-| Time for a usual diagram | The 17 examples below: 0.03 to 0.27 ms in the median, 3.5 ms at most. The first one on a new thread: 4.4 ms |
-| Larger flowcharts | 25 boxes 1.6 ms, 50 boxes 3.7 ms, 150 boxes with 240 links 17 ms |
-| A sequence with 90 messages | 2 ms |
-| Typing the examples letter by letter | 2,104 steps. 664 have no drawing, nearly all before the first line that can be drawn. After the first drawing, 33 have none |
-| How often the size changes then | Up to 38 times for one example. In the page, the text below would move each time |
-| A key in a field with 32 KB of code (400 lines) | 0.3 ms with its frame, 0.6 ms at most |
-| Opening a panel over the page | No row of the page moved: in a wide window, a narrow one and one of 360 × 420 points |
-| Rune's own anchoring | Low on the page, the panel ran out of the window, or was 9 points high. With the diagram scrolled far away it was not drawn, but still took the keys |
-| A panel that is placed by its own rule | Stays whole and visible in all these cases |
-| Input methods, Escape, screen reader | Text composes and is written. Escape closes once. The code has its name and text, the picture is a figure |
-| 29,006 random edits of code in 528 documents, with today's rules, not counting spaces at the end of a line | None touched a byte outside the code. 81 broke the block, and 459 changed an indent: see [faults to fix first](#faults-to-fix-first) |
-| Insert diagram with today's rule for new blocks, in 12 places | Right in all: in quotes, items, with CRLF, at the end without a line break |
-| Deleting a diagram with today's rules, in 11 documents | Left an empty block in 6, so it needs [another rule](#how-the-source-changes) |
-| Deleting it with that rule, in 262,836 documents | The diagram goes in all. In 97 % the blocks around it read as before. In the others one of them reads otherwise, as it does today when a table is deleted |
+| Where is each box and arrow? | The engine's tree of elements has 39,320 of 39,320 boxes and all arrows that are drawn, in 6,002 drawings. Looking for labels or for colors misses some |
+| Can a reader of our own cover the code? | In 7 sets of charts, most of 20,000, it never differed from the engine. 40 of 43 usual charts are understood whole, the others but for a line or two |
+| Random edits | 437,109 on 100,000 charts: 0 wrong, 132 refused. The median edit changes 4 to 23 bytes |
+| Times for 5, 25 and 150 boxes, release | Reader 0.004, 0.03 and 0.2 ms. Tree 0.01, 0.1 and 0.8 ms. Drawing 0.07, 1.3 and 40 ms |
+| How much moves? | Typing and adding are calm. Deleting moves the median box by about 90 points |
 
-The phone in [performance](../performance.md) takes about seven times as long, so most usual diagrams stay under a
-frame there too, and the slowest of them take one or two.
+**Second trial,** in the app's own page of Edit mode, in debug builds and without a window. The code was thrown away.
+
+| Question | Result |
+|---|---|
+| Click on a box, an arrow, a label | Right at three zooms, in quotes, in items and in a narrow window. The page's own mouse layer lies over everything and takes all presses. It can stay: it asks Rune what is under the pointer and gets the point in the drawing. No second layer is needed |
+| Drag from a handle | The line ends exactly at the pointer in each frame, 4 to 12 ms with the frame. Dropped on a box it connects, dropped beside it makes a new box |
+| A handle at the edge of the drawing | Was outside it, and the press went to the text. The drawing needs 8 points of room around it |
+| Text field over a box, a key at a time | At zooms of 70, 100 and 150 %, in quotes, in a wide diagram that scrolls: never more than 0.01 points off the middle of its box, with as many lines as the picture. 10 ms for a key with its frame in a chart of 4 boxes, 17 at most |
+| Same text in the field and in the picture | 159 of 159 boxes |
+| The keys alone | Next box, edit, connected box, delete and undo all work |
+| Touch, as events and not on a device | A tap selects, a finger pulls an arrow |
+| Screen reader, from Rune's tree | A text field with name, text, selection and focus, such as "Arrow Ready? to Wait" |
+| Input method, as events | Composes in the field, also on a box that is only selected. Nothing is written before it is done. One undo takes it back |
+| Keeping the box in its place | Works in height by scrolling. In width by scrolling the diagram, or by shifting it in its free room: see [below](#nothing-jumps) |
+| 22,486 random edits in quotes, items, both, with CRLF, `~~~`, and no final line break | The diagram stays one block with the wanted code in all but 7, and turning an edit around gives the first bytes. In the 7, a line after a bare `>` lost its first space. The chart was the same. The [rule for prefixes](#quotes-items-line-endings) covers that |
+| Buttons beside the selected box | They lay over other boxes and took their clicks: a click on a label deleted an arrow. So the bar is at the edge of the diagram |
+| Rune's own anchoring for the bar | Changes sides by itself, but knows only the window. It can lie over the app's toolbar, and it stays when the diagram is scrolled away |
+
+**Only read:** how a handle can take a finger at once. **Not tried:** a real window, input method, screen reader or
+phone, and pictures that come from the thread for diagrams. The trial drew at once, on the UI thread.
 
 ## Ways to build it
 
 | Way | For | Against |
 |---|---|---|
-| **A. A card in the page,** below or beside the drawing | The least work. It scrolls with the page | It pushes the text down when it opens, and again with each new size of the picture. Beside a drawing of 750 points there is no room, and Gantt, XY and Sankey are that wide |
-| **B. A form in front of the page,** like the one for links, with Apply and Cancel | Simple. The page stands still | A second copy of the code, with its own undo. What is typed is lost when the file changes on disk ([known issue 45](../known-issues.md)). It has to write the prefixes of quotes and items itself |
-| **C. A panel over the page that holds the page's own field** | One text, one undo. The rules for quotes, line endings, paste and input methods are there already. The page stands still | The panel has to be placed by our own code. It covers some text while it is open |
+| **A. The picture, with a reader of our own that keeps every byte** | One edits what one sees. The code in the file is the only copy. What is not understood stays | A reader and edit rules for each type. The places come from hidden parts of Rune |
+| **B. A panel with the code and a live picture** | Works for all types, and needs no reader | One has to write code. Rejected by the owner |
+| **C. A model of the chart, written back as code** | Simple to edit | Loses comments, order, spaces and all that it does not know. Breaks the fidelity rule |
+| **D. Rune's node graph** | Has handles, lines and keys | Draws its own boxes at free places. The picture would not be the one of Read mode, and the places cannot be saved in Mermaid |
 
-**Taken: C.** It is the only one where the page stands still and nothing typed can be lost. It costs more than B in the
-drawing code, and less in the editing code. No new dependency is needed.
+**Taken: A.** Only A meets both the wish of the owner and the fidelity rule. No new dependency is needed.
 
 ## What one sees and does
 
 ### On the page
 
-A `mermaid` block with a closing fence is a diagram, as in Read mode, and looks the same. While it is worked out, or
-when it cannot be drawn, its code shows, with the reason under it.
+A `mermaid` block with a closing fence is a diagram, as in Read mode, and looks the same. A `math` block that is not
+open follows these rules too ([formulas](2026-12-25-formula-editing.md)).
 
 - **The arrow keys** stop on a diagram. It then has a frame in the accent color, and no text caret shows. The next arrow
-  goes on to the block after it. At the end of the document, Down opens the empty row below, as after a table.
-- **Enter** opens the editor, with the caret at the end of the code. So does one **click**.
-- **Backspace and Delete** delete the diagram: the whole block with its fences, in one step. Backspace at the start of
-  the text below goes onto the diagram first and deletes nothing. So does Delete at the end of the text above.
-- **Typing or pasting** on a diagram goes below it, as in an empty row there: typed text begins a paragraph. It never
-  replaces the diagram. Tab does nothing.
-- **Copy and cut** take the block with its fences, so that it is a diagram where it is pasted.
-- **A selection over several blocks** takes a diagram whole and marks it, as it does a table.
-- **Commands for blocks:** on a diagram only Quote, Bulleted list and Numbered list work. They go around the whole block
-  or come off it, as with code today, and the caret stays on it. Paragraph, the headings and Code block are greyed. So
-  is Task list, since Markdown has no box before a block of code. The commands for text and links are greyed as in code.
-  Insert table, Insert diagram and the numbering of a list work as elsewhere. The button with the type of the block says
-  "Diagram". Where a command would change another block, nothing happens, as today
-  ([known issue 44](../known-issues.md)).
-- **The same commands over several blocks:** Quote and the two lists take a diagram along. Paragraph, the headings and
-  Task list leave it as it is. Code block puts its source in the code with the rest, as it does with a table.
-- **The right-click menu** has Edit diagram, Delete diagram and Code language.
+  goes on to the block after it. At the end of the document, Down opens the empty row below, as after a table. Tab does
+  nothing.
+- **Enter** goes into it and selects the first box. A **click** on a box, an arrow or a label selects that, and a click
+  beside them puts the caret on the diagram.
+- **Backspace and Delete** on the framed diagram delete the whole block, in one step. Backspace at the start of the text
+  below goes onto the diagram first and deletes nothing. So does Delete at the end of the text above. From an empty row
+  they go onto it as they go into code: Backspace leaves the row, and Delete takes it away. Either key held down stops
+  on the diagram: only a new press deletes it, and holding that one deletes nothing more.
+- **Typing or pasting** on the framed diagram begins a paragraph below it. It never replaces the diagram.
+- **Copy and cut** on the framed diagram take the block with its fences. **A selection over several blocks** takes a
+  diagram whole, also one that is dragged from a box out of the diagram.
+- **Commands for blocks:** Quote, Bulleted list and Numbered list go around the whole block or come off it. Paragraph,
+  headings, Task list, Code block and the commands for text and links are greyed. With a part of the diagram selected
+  all of them are, and so are Insert table and Insert flowchart. Over several blocks, Quote and the two lists take a
+  diagram along, Code block takes its source in with the rest, and the others leave it as it is.
+- **The right-click menu** has Delete diagram and Show in Source Edit, and what the bar has for the selected part.
+- **Until the picture is there** the row is an empty room, and not the code as in Read mode.
 
-### The editor
+### A selected box
 
-A panel over the page, as wide as the text of the page. The picture is on top, where the drawing is on the page, and the
-code is below it. This is the same in a wide window and in a narrow one: many drawings need the whole width, and the
-drawing does not jump when the panel opens.
+```text
+ [ Shape ▾ ]  [ + Box ]  [ Connect ]  [ Delete ]     [ Direction ▾ ]
+┌───────────────────────────────────────────────────────────────────┐
+│          ┌─────────┐                                              │
+│          │  Start  │                                              │
+│          └────┬────┘                                              │
+│        ╔══════▼══════╗                                            │
+│        ║   Ready?    ║  selected: frame in the accent color       │
+│        ╚══════⊕══════╝  ⊕ the handle, where the chart goes on     │
+│       Yes  ╱     ╲  No                                            │
+│      ┌────┐       ┌──────┐                                        │
+│      │ Go │       │ Wait │                                        │
+│      └────┘       └──────┘                                        │
+└───────────────────────────────────────────────────────────────────┘
+ 1 line is not shown.
+```
 
-- **Place.** The top of the panel is at the top of the drawing. If there is no room below, the panel is as much higher
-  as it needs. It keeps 8 points from the edges of the page area. The wheel beside it scrolls the page, and the panel
-  goes along until it is at an edge. It stays there and stays visible, since it has the caret.
-- **Size.** The picture gets the height of the drawing, but at least 240 and at most 300 points, and never more than
-  half of the room. This height is set on opening and stays. A larger picture shrinks to fit. The code gets up to 220
-  points and then scrolls. The room for it is reserved, so the panel does not move when lines are added.
-- **The page behind** keeps the old drawing until the panel closes. Then the row changes once.
-- **Closing:** Escape, the button Done, or a click on the page beside the panel. A click on the toolbar, such as on
-  Undo, leaves it open. With Escape and Done the caret is on the diagram. With a click it goes where the click was. All
-  that was typed stays. Undo takes it back.
+- **The bar** is above the diagram. If there is no room it is below, and else at the upper edge of the page area. It is
+  placed by our own code, stays 8 points from the edges, goes along with a scroll, and is hidden when the diagram is out
+  of view. A click on it leaves the keyboard where it is.
+- **What it has:** for a box Shape, Box, Connect, Delete. For an arrow Kind, Text, Delete. Direction always. With
+  nothing selected it has Box and Direction.
+- **The handle** is on the side to which the chart runs as it is drawn. The engine turns a wide chart around, so the
+  code alone does not tell. If a click could mean two things, the handle goes first, then boxes, labels and lines. The
+  second click of a double-click goes to the box, not to the handle that the first one brought. At most a quarter of the
+  box is under the handle, at a small zoom too. A line is hit within 6 points on the screen.
+- **Room for it:** the drawing always has 8 points around it in Edit mode, so nothing moves when a box is selected.
 
-### Typing
+### Actions
 
-- The picture follows each key. There is no delay: usual diagrams take less than a frame. A slow one is worked out off
-  the UI thread, and only the last code waits for it.
-- **A very large diagram,** with more than 500 lines of text in its drawing, gets its new picture once typing pauses for
-  0.3 seconds. The first frame with such a drawing can take 40 ms, and each key makes a new one. It is the new drawing
-  that counts: one with fewer lines shows at once, and so does a reason. Until the pause the old picture stays as it is.
-- Text that an input method is still composing is not in the document yet, so the picture waits for it.
-- Enter, Tab, the arrows and paste do what they do in a code block today.
-- **The caret stays in the code.** No key that moves it, and no drag that starts in the code, takes it or a selection
-  out of the panel. The arrows stop at the ends. Home and End go to the ends of the line, and with Ctrl to the ends of
-  the code. On a Mac, Cmd does that, with Up and Down too. Page Up and Page Down move the caret by as many lines as are
-  seen, and never scroll the page. Ctrl+A selects the code.
-- Backspace at the start of the code and Delete at its end do nothing, unlike in other code, also in an empty diagram.
-  Else holding Backspace down to clear the code would delete the diagram too, and Delete would go on to the block below.
-- The commands for blocks are greyed in the panel, and so are Insert table and the numbering.
-- **Paste of a whole block:** if the pasted text is one fenced `mermaid` block and nothing else, only its code goes in.
-  People copy diagrams with their fences.
+| Action | Mouse | Keys | Touch (M5) |
+|---|---|---|---|
+| Select | Click | Enter on the diagram, then Tab and Shift+Tab through boxes and then arrows in the order of the code. The arrow keys go to the nearest box on that side | Tap |
+| Change a text | Click again, or double-click: the caret is where the click was | Type: the text is replaced. Enter: the caret is at its end | Tap again |
+| End the text | Click elsewhere | Enter or Escape. Tab goes to the next part, Shift+Tab to the one before | Tap elsewhere |
+| Line break in a text | | Shift+Enter | Key of the keyboard |
+| Connect two | Drag from ⊕ to a box, or Connect and a click on it | Connect in the bar (F6), then the arrow keys and Enter | As with the mouse |
+| New connected box | Click on ⊕, or drag it to an empty place, or Box | Ctrl+Enter | As with the mouse |
+| New box alone | Box, with nothing selected | The same with F6 | The same |
+| Shape, kind, direction | The lists in the bar | F6, then the arrow keys | The same |
+| Delete | Delete in the bar | Backspace or Delete | The bar |
+| Leave | Click beside it | Escape: from text to box, from box to diagram | Tap beside it |
 
-### When the code is wrong
+- **Connecting:** a line goes from the box to the pointer, and the box under it gets a frame. Escape drops it, and so
+  does a change of the file on disk. A box can be connected with itself. Two boxes can have several arrows.
+- **In an open text** no key that moves the caret leaves it, and Ctrl+A selects the text. Backspace at its start and
+  Delete at its end do nothing. A pasted line break becomes a `<br>`.
+- **F6** goes into the bar, and Escape from there back to the diagram.
+- **A new box** has the text "New", selected, so that typing replaces it. It goes where Mermaid puts it, not where the
+  mouse was. It is in the subgraph of the box that it was made from.
+- **An arrow without a text** gets one in the middle of its line: select it and type. A text that is deleted whole takes
+  its marks (`|yes|`) along. A box without a text stays an empty box. The small shapes that show no text, such as start,
+  stop and junction, take none.
+- **A link that draws nothing** (`~~~` without a text) is not selected. It goes with its boxes.
+- **`A & B --> C`** has two arrows. Text and kind change the clicked one only.
+- **Shapes offered:** rectangle, rounded, pill, diamond, circle, hexagon, cylinder, slanted. Others stay as they are
+  until one is chosen. A box with an icon or a picture keeps its shape.
+- **Kinds offered:** line, dotted, thick; arrow at the end, at both ends, none. Round and crossed ends stay as they are.
+- **After Delete** the nearest box that is left is selected. Deleting a box takes its arrows along. Those before and
+  behind it are not joined: without B, A → B → C is A and C, each by itself.
+- **Backspace or Delete held down** takes one part. The next one needs the key to be let go first. That holds for the
+  diagram too that is left after the last box.
+- **Tab after the last part,** an arrow if there is one, goes to the diagram with its frame, and so does Shift+Tab
+  before the first box.
+- **An arrow dropped outside the diagram** makes nothing. The diagram ends where its frame is drawn.
+- **Copy, cut and paste** with a box or an arrow selected act on its text, never on the whole diagram. Copy takes all of
+  the text as it shows, so with a line break and not with `<br>`. Cut also deletes it, as any text that is deleted
+  whole. Paste replaces it with the plain text of the clipboard, and gives one to an arrow without. After both the text
+  is open, with the caret at its end, as after typing. So Backspace after a cut does not delete the box. Without a text,
+  or with only spaces, copy and cut do nothing. Nor does paste where a part takes no text, or when the clipboard has no
+  plain text. The right-click menu has the same.
+- **Ctrl+A** with a part selected selects the diagram, which then has its frame as with the caret on it. Once more, it
+  selects the document, as in a formula.
 
-- The last good picture stays, at half strength. Under it is the reason, with the texts of Read mode, such as "Line 2 of
-  this diagram cannot be read." It is announced to a screen reader once typing pauses for a second.
-- A click on a reason or a hint with a line puts the caret at the end of that line.
-- If there was no picture yet, the room for it is empty, with the reason in it.
-- Saving writes the code as it is. After closing, the page shows the code with the reason.
-- **Lines the engine leaves out.** The engine skips many lines that it cannot read, and says nothing. Of 324 wrong lines
-  tried, 278 could be found by drawing the diagram again without the line: the drawing is the same. Mindmap and timeline
-  take any line, so nothing is wrong there. Of 91 right lines, 2 change nothing either: a closing `}` and
-  `dateFormat YYYY-MM-DD`. So a hint says "Line 3 changes nothing in the drawing." If there are several such lines, it
-  names the first. It is announced like the reason. The lines changed since the panel opened are checked, 20 at most,
-  once typing pauses for a second, and only if the diagram takes less than 10 ms. That is done on the thread for
-  diagrams, and stops when newer code comes. Not checked are empty lines, comments (`%%`), lines that hold only
-  brackets, and `dateFormat`.
+### Nothing jumps
 
-### Undo
+After each edit the selected box is held in its place, or the nearest one left after a delete. In height the page
+scrolls. In width a diagram that scrolls sideways does so, and another one is shifted within its free room. It is the
+left edge of the box that is held, so that a box grows to the right as text does.
 
-- Each step is a step of the document. Opening and closing the panel end a run of typing.
-- While the panel is open, undo of a step in this diagram leaves it open, and the page does not scroll. Undo of a step
-  elsewhere closes it, and the caret goes there.
-- Undo never opens the panel. If a step in a closed diagram is undone, the caret goes on the diagram and the drawing
-  changes on the page.
-- Insert diagram, Delete diagram and a paste are one step each.
+Worked out for about 155 edits of each kind on the usual charts: the movement in width that is left at 50, 75 and 90 %
+of them is 0, 0 and 9 points after some words more, 0, 19 and 57 after a new box, and 0, 0 and 37 after a deleted one.
+The page itself was only tried with the middle of the box held. At the very top of the document the page cannot scroll
+up, so the box can move in height there.
 
-### Special cases
+The other boxes may rearrange, above all after a delete. A real cure needs Rune. When the diagram is left, the shift
+goes back to nothing.
 
-| Case | What happens |
+### Diagrams that are not edited, or not whole
+
+| Case | What shows and what works |
 |---|---|
-| Empty diagram | A frame 48 points high with the text "Empty diagram". It opens like any other |
-| It cannot be drawn: a type that is not supported, a mistake, or a drawing over a [limit of Read mode](2026-12-24-diagrams.md#limits) | The code with the reason on the page. It opens in the panel like any other, so that it can be corrected there |
-| The code itself is over a limit for its size there, or has more than 1,000 lines | Code with the reason, edited in the page as today. If typing takes a diagram over the limit, the panel closes and the caret stays at its place in the code |
-| Fence without an end | Code, edited in the page as today |
-| The language is changed to another one | It is code. The panel closes, and the caret stays at its place in the code |
-| The language of code becomes `mermaid` | It is a diagram. If the caret was in the code, the panel opens |
-| The file changes on disk | As today. The panel stays open if the caret is still in a diagram, and closes if not |
-| Change of mode | The panel closes. The caret stays at its place in the text |
+| Some lines are not understood | The chart is edited. A note under it: "1 line is not shown." A click on the note goes to that line in Source Edit. The lines stay as they are. This softens [known issue 57](../known-issues.md) |
+| A text, `@{ }`, `accDescr { }` or a chain of arrows goes over several lines, or the engine cuts it in two | Drawn, but not edited, with the note "This diagram can only be changed in Source Edit." Mermaid reads on, but the engine reads each line alone and can take a line of a text for a box. A new line could land in the middle. The reader tells it by a quote, bracket, bar or arrow that a line leaves open, an arrow at its start, or a keyword without its rest, such as `accDescr:` or `click A`. The `>` of `A>flag]` is a bracket. A mark within another text does not count, nor do comments, front matter, init directives, and lines of `accTitle:` and `accDescr:`. The same holds for what only the engine leaves open: it ends a statement at the `;` in `A -- x; y --> B`, and reads on after `"C:\"`. An edit would lose what follows. A forgotten closing quote looks the same. It is 1 of the 43 usual charts |
+| Our reader and the engine do not find the same boxes | The same |
+| No line of a flowchart is understood | The engine draws nothing then, so it is the next case |
+| It cannot be drawn: a mistake, a limit, a type that is not supported | A frame with the reason, with the texts of Read mode, and a button to Source Edit at that line. No code shows |
+| A type that is not built yet | Drawn, with the caret, copy and delete as above. The same note once the caret is on it |
+| A flowchart without boxes and without lines that are not understood | The engine draws nothing. The app shows a frame of 48 points, "Empty flowchart", with a ⊕ for the first box |
+| The last box is deleted | It is an empty flowchart, or has the reason if a line is not understood, and stays. The caret is on it, so a new press of Backspace deletes the block |
+| A `mermaid` block without any code | "Empty diagram" with a ⊕. The first box writes `flowchart TD` and the box |
+| Fence without an end | Code, as today |
+| Code gets the language `mermaid`, or loses it | It is a diagram, or code, once the caret leaves the field of the language |
 
-### Insert diagram
+Subgraphs are shown and kept in the first version. Their boxes and arrows are edited like others. A click on the title
+or the frame of one selects nothing. An arrow to a subgraph is drawn to a box in it, but is not an arrow of that box: it
+is named after the subgraph, and stays when the box is deleted. A subgraph without boxes is not drawn. Its code stays,
+and an arrow to it then ends at a box with its name, which takes no text and no shape.
 
-A button on the toolbar and an item in the right-click menu. Both open a list of the 17 types, by name in the language
-of the app. A choice writes the example and opens the editor with the caret at the end of the code.
+### Insert
 
-It goes below the block with the caret, or in the empty row that has it: the same place as a new table. It is greyed
-where Insert table is: in code or HTML without an end, in an empty task, in an item with no space after its marker, and
-in an empty line that is indented as code is. It is greyed in the editor of a diagram too. The toolbar needs one more
-button, so the width under which it becomes one menu (650 points) grows by about 30.
+As long as only flowcharts can be edited, the command is **Insert flowchart**, and it inserts one at once. When a
+second type can be edited it becomes **Insert diagram** with a list of the types that can be edited.
+
+- The example is `flowchart TD`, and below it `A[Start] --> B[End]` with an indent of four spaces. The text "Start" is
+  selected. It is in English in all languages of the app, and so is the "New" of a new box.
+- It is in the toolbar and in the right-click menu. It goes below the block with the caret or in the empty row that has
+  it, as a new table does, and is greyed where Insert table is. The width under which the toolbar becomes one menu grows
+  by about 30 points.
 
 ## How the source changes
 
-- **An edit of the code** changes the bytes of the code only. The fences, the info string (`Mermaid title=x`), the
-  spaces before the fence and all other lines stay.
-- **A new line** gets the line ending of the document, and the quote marks or indent of its block. An empty line in
-  pasted text gets them without spaces at the end. The line that Enter opens has them whole, as today.
-- **The last line break** before the closing fence belongs to the block. The first text in a block without any line
-  brings one along.
-- **Fences.** `~~~` stays `~~~`, and backticks stay backticks. A line of code can close the block too early: after the
-  quote marks and indent of the block, less than four columns of spaces or tabs, then at least as many marks of the same
-  kind as the opening fence has, then only spaces or tabs. If an edit makes such a line, the same edit makes the fences
-  one mark longer than the longest such line. A closing fence that is that long already stays. That is one replacement,
-  from the opening fence to the closing one, with the bytes in between as they were. It is one step to undo. The fences
-  do not get shorter again by themselves. Code that is not a diagram keeps today's rules for now, and gets this one
-  later.
-- **Marks that cannot close it** change nothing: backticks in a `~~~` block, a shorter run, or a run with text after it.
-- **Deleting a diagram** goes as Delete table does today, or as deleting a selected line across the page (`***`). For
-  the rules of deletion, a closed diagram counts as such a block, one without text of its own, unless its code is over a
-  limit for its size. Today it counts as code. Of eleven documents tried, that left an empty `mermaid` block in six: in
-  quotes, in items, at the end of the document, and before another block of code.
-  - The block goes, from its opening fence to its closing one. An empty line with the caret takes its place, with the
-    quote marks, the indent of its item and the marker that were there. All else is as for a table: the empty line that
-    an item without text needs above it, what stays between the blocks around, and what typed text does there.
-  - The same holds for a diagram that a selection takes whole, alone or with other blocks. The blocks that go leave one
-    such line together, or none if a block at an end of the selection keeps some of its text. The caret is there then.
-    What was nested in an item that goes comes out one level, as today.
-  - **It is always deleted,** also where a block beside it then reads otherwise. No character of the other blocks
-    changes, but the diagram kept them apart. Text or code with an indent, below a diagram that is below a list, goes
-    into the last item of the list. Two numbered lists become one, so the numbers of the second go on from the first.
-    Two blocks of indented code become one. In an item with more than one space after its marker, what is below the
-    diagram can change its type or indent, or go into the item ([known issue 41](../known-issues.md)). Undo brings the
-    diagram back, and the blocks as they were. So does text typed on the empty line, which keeps them apart again.
-  - If the blocks above and below touched the diagram, up to three empty lines are between them afterwards.
-- **Insert diagram** writes an opening fence with `mermaid`, the example, and a closing fence. The fence has three
-  marks, of the kind that the nearest fence above has, or else the nearest below, or backticks. There is a blank line on
-  each side where other text is. No line break is added at the end of the document. The edit is tried on a copy first,
-  and made only if it gives one more diagram, with this code, and leaves the others as they are.
+### In a flowchart
 
-For example:
+`⏎` is a line break. All but three rows ran through the second trial, with the fences and the quote around them. The
+deleted text and the last two rows were run on the code alone. The indent is left out where it does not matter.
 
-| Before | After Insert diagram |
-|---|---|
-| `a`, caret in it, no line break at the end | `a`, empty line, block, no line break at the end |
-| `> a` | `> a`, `>`, then the block with `> ` before each line and `>` for its empty lines |
-| `- a`, `- b`, caret in `a` | `- a`, empty line, the block with two spaces before each line, empty line, `- b` |
-| `a`, three empty lines, `b`, caret in the middle | `a`, empty line, block, empty line, `b` |
-| A document with CRLF | The same, and all new lines end with CRLF |
+| Action | Before | After |
+|---|---|---|
+| Text | `A[One] --> B` | `A[Two] --> B` |
+| Text of a box that has only its name | `A --> B` | `A --> B[Bee]` |
+| Text that needs quotes | `A[One]` | `A["f(x)"]` |
+| All of a text deleted | `A[One]` | `A[" "]`, since `A[]` is an error in Mermaid |
+| Text of one arrow of a list | `> A & B --> C` | `> A & B⏎> A --> C⏎> B -->\|yes\| C` |
+| Shape | `A[One]` | `A{One}` |
+| Kind | `A --> B` | `A -.-> B` |
+| Direction | `flowchart TD` | `flowchart LR` |
+| Connect B with C, in a quote | `> A --> B⏎> A --> C⏎` | `> A --> B⏎> A --> C⏎> B --> C⏎` |
+| New box from B, in an item, CRLF | `  A --> B⏎` | `  A --> B⏎  B --> C[New]⏎`, with CRLF |
+| New box, after a bare `>` | `>    A --> B⏎` | `>    A --> B⏎>    B --> C[New]⏎` |
+| Delete B from a chain | `A --> B --> C⏎style B fill:#eee` | `A⏎C` |
+| Delete the arrow from A to B | `> A --> B --> C` | `> A⏎> B --> C` |
+| Delete the only box | `flowchart TD⏎A[One]⏎` | `flowchart TD⏎` |
+| New box in a subgraph; `linkStyle` counts on | `A --> B⏎end⏎A --> C⏎linkStyle 1 …` | `A --> B⏎B --> D[New]⏎end⏎A --> C⏎linkStyle 2 …` |
+| Delete one of a list | `A & B & C --> D⏎linkStyle 2 …` | `A & C --> D⏎linkStyle 1 …` |
+
+- **Text:** the last mention with a text counts, and only that one changes. Quotes come only when they are needed, and
+  stay. `"` is `#quot;`, and a line break is the kind of `<br>` that the code has. A label with Markdown
+  (`` "`**a**`" ``) shows and keeps its marks.
+- **New lines** have the indent of their neighbour. A new box goes after the last statement of the subgraph of the box
+  that it was made from. A box made alone, and an arrow between two boxes, go after the last statement outside all
+  subgraphs, which can be an `end` or the header, but not a `subgraph`: named within one, a box from outside would move
+  into it. If more code follows on that line, as in `subgraph s; A-->B; end`, the new statement goes there too, after a
+  `;`. A new name is the next free capital letter if all names are such, else `n1`, `n2` and so on. It is never a word
+  in the code.
+- **Deleting** a box takes its `style`, `class` and `click` along, and an arrow its `e1@{…}`, which would else become a
+  box. A box that would be lost with an arrow gets a line of its own. A subgraph needs none. Comments stay.
+- **Numbers of `linkStyle`:** a line that is not understood can be an arrow for Mermaid, which counts it. So in a chart
+  with such a line and such a number, no arrow is added, deleted or put in another order.
+
+### Each edit is checked
+
+An edit is made on a copy. The copy is read again, and has to give exactly the chart that is wanted, in one diagram
+block at the same place. Only then does it count. If no way of writing it does, nothing changes, and a note says so,
+such as "This text cannot be written in a flowchart." In the trials that was, but for broken code, a text
+like `` `x` `` in backticks alone.
+
+An edit that takes the chart over a limit that can be counted is not made, with a note: size of the code, length of a
+line, items, dotted arrows. If the engine can still not draw what an edit gave, the last picture stays at half strength
+with the reason. Then only typing on, Undo and leaving work.
+
+### Quotes, items, line endings
+
+- Fences, info string and all other lines stay. `~~~` stays `~~~`.
+- A new line gets the line ending of the document, and the quote marks and indent of its block. After a bare `>`, the
+  first space belongs to the quote. So a line whose code begins with a space gets one more there.
+- A deletion of whole lines takes their own prefixes along, and the next line keeps its own. One that joins two lines
+  takes the prefix of the second. The first and the last line of each edit have to read as they should.
+- **Longer fences.** If an edit makes a line of code that would close the block, the same edit makes both fences one
+  mark longer than that line. No edit of a flowchart can make one, since each label stands within a line. The rule is
+  for `math` blocks and for later types, and is built with the first of them.
+
+### Deleting the block
+
+A closed diagram counts for the rules of deletion as a block without text of its own, as `***` does, and not as code.
+
+- The block goes, from fence to fence. One empty line with the caret takes its place, with the quote marks, indent and
+  marker that were there. The same holds for a diagram that a selection takes whole.
+- It is always deleted, also where the blocks beside it then read otherwise, since the diagram kept them apart: two
+  numbered lists can become one, and indented text below can go into a list above
+  ([known issue 41](../known-issues.md)). That was so for 3 % of 262,836 documents tried, as with a table today. Undo
+  brings all back.
+
+### Insert
+
+An opening fence with `mermaid`, the example, and a closing fence, with an empty line on each side where other text is.
+The marks are of the kind that the nearest fence has, else backticks. No line break is added at the end of the document.
 
 ### Faults to fix first
 
-The trial found two faults in today's rules for code. They are not only about diagrams, but a diagram would break
-without a sign of why. The first is also known issue 55.
+Two faults in today's rules for code can break a block in an item. `math` blocks and code need this too.
 
-1. **The block falls out of its item.** In a list item, an empty line of code often has no indent. A deletion from such
-   a line into the next one leaves a line without the indent, which ends the item, and the block with it. Smallest case:
-   `- a`, empty line, then with two spaces before them ```` ``` ````, `x`, an empty line without spaces, `yz` and
-   ```` ``` ````. Delete from the empty line up to before `z`.
-2. **An indent changes.** After a bare `>`, the first space belongs to the quote. Text with an indent that is typed
-   there, or comes there by a deletion, reads one space shorter. On an empty line without the indent of its item or its
-   fence, it reads shorter by that indent. In an item in a quote it can read one space longer. A mindmap reads its
-   levels from the indent.
+1. **The block falls out of its item** when one deletes from an empty line without an indent into the next line. This is
+   [known issue 55](../known-issues.md).
+2. **An indent changes** when text is typed after a bare `>`, or on an empty line without the indent of its item.
 
-One rule mends both. It looks at the first and the last line that an edit writes text into or joins. If such a line
-would read otherwise than wanted, it gets what it lacks of the quote marks, the space after a `>`, and the indent of its
-item and fence, and nothing more. A line that reads right keeps its start: a letter typed in `>x` adds no space there.
-No other line is touched. In a second trial, with more kinds of quotes and fences, 1,235 of 38,217 edits needed the
-rule, and all of them came out right with it.
+One rule mends both: the first and the last line that an edit writes text into get what they lack of their prefix, and
+nothing more. In a trial of 38,217 edits, 1,235 needed it, and all came out right with it.
 
-## The starting examples
+## Typing, saving and undo
 
-All 17 are drawn by the engine, in the wide and in the narrow layout. A test keeps it so. They are in English in
-all languages of the app. The `%%` lines are the names here and not part of the examples.
+- **Each key** changes the document, and the picture follows. The text of the box is drawn by the field, and the picture
+  leaves it out, so nothing shows twice.
+- **What waits:** spaces and line breaks at the ends of a text have no effect in Mermaid. They stay in the field until a
+  letter follows, and are dropped when it closes. So does a `\` at the end where it cannot be written yet. Text that an
+  input method composes waits too.
+- **Saving,** Undo, a click elsewhere and a change of mode write composed text first, as elsewhere in Edit mode. Saving
+  writes the document as it is, in the middle of a word too, and leaves the field open.
+- **A very large diagram,** whose new drawing has more than 500 lines of text, gets it once typing pauses for 0.3
+  seconds. Until then the field grows over the old one, on a plain ground. A smaller drawing, a reason, and what other
+  actions than typing give show at once. A slow diagram works the same: only the last code waits for the thread.
+- **While the picture is behind the code,** a box that it lacks has its field at the handle it came from, else at the
+  upper left of the diagram. A click finds a box by its name, and an arrow by its ends and its place among those with
+  the same ends. If it is gone, or one with these ends came or went, the click does nothing. No click or key waits for
+  the new picture.
+- **Undo steps:** the typing in one text is one step, with the ends that a run has in a paragraph: the caret is moved, 2
+  seconds pass, a save. Deleting letters is a run of its own, as there. A new box with the text that is typed into it at
+  once is two. Cut, paste, connect, shape, kind, direction and delete are one each, and so are Insert and Delete
+  diagram. Typing after a cut or a paste is a new step.
+- **After Undo or Redo** of an edit in the open text it stays open, with the caret where it was, or at its end if the
+  edit had replaced all of it. After another step in the same diagram its box or arrow is selected if it is there,
+  else the nearest, else the diagram. A step elsewhere takes the caret there, onto a diagram but not into it.
+- **When the file changes on disk** the selection or open text stays if the box is still there, or an arrow with the
+  same number and ends. A change of mode ends both.
 
-```text
-%% Flowchart
-flowchart TD
-    A[Start] --> B{Ready?}
-    B -->|Yes| C[Go]
-    B -->|No| D[Wait]
-    D --> B
+## Errors
 
-%% Sequence
-sequenceDiagram
-    participant A as Ann
-    participant B as Ben
-    A->>B: Question
-    B-->>A: Answer
+| Error | What happens |
+|---|---|
+| The edit is refused | Nothing changes. The note is announced and goes with the next key |
+| A place is missing in the tree | That box or arrow cannot be selected with the mouse. Tab still reaches it, with the frame around the diagram |
+| A Rune update changes the tree | A test fails before it is taken in. If it still happened, the diagram is drawn and not edited |
+| The engine takes over 2 seconds, or panics | As in Read mode: the last picture stays, with the reason |
 
-%% Class
-classDiagram
-    class Animal {
-        +String name
-        +move()
-    }
-    Animal <|-- Dog
-    Animal <|-- Bird
+## Design
 
-%% State
-stateDiagram-v2
-    [*] --> Open
-    Open --> Closed: close
-    Closed --> Open: open
-    Closed --> [*]
-
-%% Entity relationship
-erDiagram
-    CUSTOMER ||--o{ ORDER : places
-    ORDER ||--|{ ITEM : contains
-    CUSTOMER {
-        int id
-        string name
-    }
-
-%% Gantt
-gantt
-    title Plan
-    dateFormat YYYY-MM-DD
-    section First part
-    Design :a, 2026-01-05, 5d
-    Build :b, after a, 10d
-    section Second part
-    Test :after b, 5d
-
-%% Pie
-pie title Time
-    "Work" : 50
-    "Rest" : 30
-    "Play" : 20
-
-%% Mindmap
-mindmap
-  root((Topic))
-    First idea
-      Detail
-    Second idea
-
-%% Timeline
-timeline
-    title History
-    2024 : Idea
-    2025 : First version
-    2026 : Second version : New team
-
-%% User journey
-journey
-    title My day
-    section Morning
-      Get up: 2: Me
-      Coffee: 5: Me
-    section Work
-      Meeting: 3: Me, Team
-
-%% Git graph
-gitGraph
-    commit
-    branch feature
-    commit
-    commit
-    checkout main
-    merge feature
-    commit
-
-%% Quadrant
-quadrantChart
-    title Tasks
-    x-axis Not urgent --> Urgent
-    y-axis Not important --> Important
-    quadrant-1 Do now
-    quadrant-2 Plan
-    quadrant-3 Drop
-    quadrant-4 Hand over
-    Report: [0.8, 0.9]
-    Email: [0.7, 0.2]
-
-%% XY chart
-xychart-beta
-    title "Sales"
-    x-axis [Jan, Feb, Mar, Apr]
-    y-axis "Pieces" 0 --> 100
-    bar [30, 50, 40, 80]
-    line [30, 50, 40, 80]
-
-%% Sankey
-sankey-beta
-Income,Rent,40
-Income,Food,25
-Income,Savings,35
-
-%% Block
-block-beta
-    columns 3
-    a["One"] b["Two"] c["Three"]
-    d["All of them"]:3
-
-%% Requirement
-requirementDiagram
-    requirement speed {
-        id: 1
-        text: Opens within a second
-        risk: medium
-        verifymethod: test
-    }
-    element app {
-        type: program
-    }
-    app - satisfies -> speed
-
-%% C4
-C4Context
-    title Shop
-    Person(customer, "Customer")
-    System(shop, "Shop")
-    System_Ext(bank, "Bank")
-    Rel(customer, shop, "Orders")
-    Rel(shop, bank, "Pays with")
-```
-
-## The parts of code
-
-- **`nagira-markdown`, the split.** A diagram is one piece, unless its code is over a limit for its size. Other code is
-  still cut after 64 lines or 16 KiB. The rule for what a diagram is stands in one place, for Read mode and Edit mode.
-- **`nagira-markdown`, the edit rules.** The two faults above, longer fences, deleting a diagram, and the code of a
-  pasted block.
-- **`nagira-core`, the history.** Two kinds of step: a diagram was inserted, a diagram was deleted.
-- **`nagira-ui`, the page.** A new place of the caret: on a diagram. An empty field without a visible caret takes the
-  keys and the input method there, as in the empty row below a table. Text goes through the same path as that row, so it
-  begins a paragraph below. When an input method starts to compose there, that row opens, so that its text can be seen.
-- **`nagira-ui`, the panel.** It is open while the caret is in the code of a diagram, so there is no second state that
-  could differ. Only a plain click, Enter, Edit diagram, Insert diagram, or code around the caret that becomes a diagram
-  brings the caret there. A click counts once the button is up, so that a drag from a diagram selects. Anything else
-  that would, such as a right-click, Ctrl+Home, an undo, a change of mode, or a document that starts with a diagram,
-  puts it on the diagram. Nothing lies behind the panel: the layer that takes the mouse on the page does so
-  beside it too, and lets the wheel through. In the trial, a layer of its own stopped the wheel. The panel holds the
-  field that the page would show, the picture, the reason and Done. On opening it keeps the old drawing for the page,
-  the last good picture and the height for it. It takes Page Up and Page Down itself: when all of the code is seen, Rune
-  gives these keys to the page behind. Its place comes from where the row was in the last frame. If the row is
-  not built, the last known place counts.
-- **`nagira-ui`, the drawings.** The cache of Read mode, with one more rule for the open editor, see below.
-- **`nagira-ui`, the commands.** Insert diagram, next to Insert table, and the examples as text in one file.
-- **`nagira-i18n`.** All new texts in all four catalogs: the types, the commands, the panel with its hint, and the two
-  steps of undo.
+- **`nagira-markdown`, `flowchart.rs`:** the reader. Each statement, box, arrow, label and subgraph has its byte range.
+  Lines that are not understood are kept as such. About 900 lines in the trial. It knows nothing of the UI or the
+  engine.
+- **`nagira-markdown`, `flowchart/edit.rs`:** from chart and action to a list of byte changes, or nothing. It
+  reads the result again. About 1,250 lines in the trial.
+- **`nagira-markdown`, `edit/fenced.rs`:** the code of a fenced block without prefixes, and changes in it as one
+  replacement in the document. Prefixes, line endings, longer fences and the check of the block are here. Shared with
+  `math` blocks. The function that takes prefixes off today also takes indents off, so it does not fit.
+- **`nagira-markdown`, the split:** a diagram is one piece of the page, however long.
+- **`nagira-core`:** the steps of undo with their names, and the place "on a diagram, on this part".
+- **`nagira-ui`, `diagrams/places.rs`:** the only module that reads the hidden fields of Rune's tree. It runs on the
+  thread for diagrams, right after the drawing and from the same layout. It gives plain data: for each box and arrow
+  its rectangle, outline, line and label. An arrow is found by its number in the code. Boxes and arrows are compared
+  with those of the reader. The places belong to the drawing of a flowchart and count in its bytes, so that the first
+  click on a diagram finds its box.
+- **`nagira-ui`, `page/diagram.rs`:** what is under the pointer, frame, handle and line, the field and the keys. The
+  field is a real Rune text field, and it is there as soon as a part is selected, still clear. So typing, input methods
+  and screen readers need no extra path. While it is clear, all of its text is selected in it, since Rune copies and
+  cuts nothing without a selection, and the keys for the part, such as Backspace, Tab and Ctrl+A, are taken before the
+  field has them. Once the text is open, the field has Backspace, Delete and Ctrl+A, held down too. The field lies in
+  the row over the drawing and not within what is scaled, with the font size of the zoom.
+- **Backspace and Delete held down.** Rune tells the repeats of a held key from a press (`Tx::key_repeat`). With a part
+  selected or the frame on the diagram they are taken and do nothing, else they would delete the text of the next box.
+  Once a press has deleted the diagram, the caret is in a row for text, where repeats do count. So the page remembers
+  that this press is used up, and takes its repeats until the next press.
+- **The page's mouse layer** stays the only one. It asks what is under the pointer and passes on the point in the
+  drawing.
+- **`nagira-ui`, `page/bar.rs`:** the bar and its place.
+- **`nagira-i18n`:** all texts of the app in all four catalogs: bar, menus, notes, names for screen readers, steps of
+  undo.
+- **Shared with formulas,** whichever is built first: the caret on a block with its frame, deleting such a block, the
+  rules in `edit/fenced.rs`, the two faults, and the bar with its place, its focus with F6 and its way back.
+- **Speed.** Reading, editing and checking are on the UI thread. For 150 boxes one reading takes 0.2 ms. An edit has at
+  most four ways to be written, and each is read once, so about 1 ms is expected for all of it. Which boxes of a split
+  list need a line of their own is told from the chart: the trial read again for each of them, some 600 times for one
+  arrow of a list of 180. Picture and places come together and are swapped in one frame. A pasted text that takes the
+  code over its limit is refused before the field has it, so that Rune never lays out megabytes. The spaces and line
+  breaks at its ends count for this, although they are not written.
 
 ## Limits, memory, and nothing while idle
 
-- The limits are those of [Read mode](2026-12-24-diagrams.md#limits), for the code and for the drawing. In Edit mode a
-  block of more than 1,000 lines is code too, since it would be one field. The trial went up to 400 lines, so this one
-  is measured in stage 1, which makes it one field.
-- **Codes typed on the way are not kept.** For an open editor there are two drawings: the last good one and the new one.
-  When a newer code comes, a waiting one is dropped, and what is known about the old one goes, unless a row of the page
-  shows the same code. An undo on the page, and typing in the page in stage 2, drop the old code in the same way.
-- **A slow diagram while typing.** Three threads can be left behind, and then no diagram is drawn. An editor may leave
-  only one behind. Until that one ends, the editor shows the last good picture and the reason, and then draws the last
-  code. So the other diagrams of the page go on.
-- The thread for diagrams stays while the panel is open, so that a key does not start a new one. It ends when the panel
-  closes.
-- Nothing runs while nobody types: no timer, no blinking of our own, no check of lines. The pauses of a second
-  and of 0.3 seconds are one timer after the last key.
-- A document without diagrams starts no thread and holds no panel, as today.
+- The limits are those of [Read mode](2026-12-24-diagrams.md#limits). The reader is given those for size, lines, items
+  and depth, and stops at them. Without the one for items, 32 KB of `a&a&… --> b&b&…` gave it 1.9 million arrows.
+- Chart and field are kept for the one diagram with the caret. For another one there is only the drawing.
+- Codes typed on the way are not kept: there is the last good drawing and the new one. A selected diagram leaves at most
+  one slow thread behind, so that others are still drawn. While one is selected, the thread for diagrams stays, so that
+  a key does not start a new one.
+- Nothing runs while nobody types, but for the blinking caret of Rune. A document without diagrams costs nothing.
 
 ## Phones
 
-Edit mode is not on phones before M5, so nothing here shows there yet. The design is ready for it: the panel is then a
-sheet over the whole page area, above the keyboard, with the picture on top, the code below, and Done. Rune gives the
-height of the keyboard and the safe edges. In 360 × 420 points the picture had 182 points, and there was as much
-for the code and Done, about nine lines of code. A tap opens it, and the back gesture closes it.
+Edit mode is not on phones before M5. A tap and a pull from ⊕ worked with the events of Rune. There the handle has to be
+an element of its own, 44 points large, that takes the finger at once. Else the page scrolls first. The bar goes above
+the keyboard. Backspace held down on a keyboard on the screen reaches the page as presses, not as repeats. So stopping
+on the diagram needs another sign there, such as the time between them.
 
 ## Accessibility
 
-- With the caret on it, a diagram is read as "Diagram", with its code as the description, and that Enter edits it.
-- The panel is a group named "Diagram editor". The code is a text field named "Code of the diagram", the picture a
-  figure, and Done a button.
-- The focus goes into the code on opening, and back to the page on closing.
-- Tab indents the code, so it does not go to Done. Escape does the same as Done, and the description of the field says
-  so.
-- The frame around a diagram has a contrast of at least 3:1 in both themes. A wrong state is told in words, not only by
-  the paler picture.
+- The diagram is a group named "Flowchart, 4 boxes, 4 arrows". With the caret on it, it says that Enter edits it.
+- A selected box is a text field named "Box Ready?", with "2 of 4. Arrows to Go, Wait." as its description. An arrow is
+  "Arrow Ready? to Wait" with its text.
+- Each action is announced: connected, deleted, not possible. The bar is a toolbar, and its buttons have names.
+- All can be done with the keys alone. The frame has a contrast of 3:1 in both themes, and handle and target are told by
+  their form too.
 
 ## Stages
 
-Each can be merged by itself. The sizes are guesses, with tests.
+Each is merged by itself. Stages 1 to 4 are released together, so that nobody has a version that draws a flowchart in
+Edit mode and cannot change it there. The sizes are guesses in lines, with tests.
 
 | Stage | What it brings | Lines |
 |---|---|---|
-| 1. Rules | The two faults, longer fences, a diagram as one piece and what a key in it costs. Nothing new shows | 500 |
-| 2. Drawn in Edit mode | Drawings on the page, the reasons under code that is not drawn, the caret on them, delete with its rule, copy, selection, the commands for blocks. Until stage 3, Enter or a click shows the code in the page, and it is drawn again when the caret leaves | 1,000 |
-| 3. The editor | The panel with the picture, its keys, its reasons, undo, the rules for slow and for very large diagrams | 1,000 |
-| 4. Lines that change nothing | The hint under the picture | 250 |
-| 5. Insert diagram | The commands, the examples, the names | 500 |
-| 6. Phones | The sheet, together with Edit mode on phones in M5 | 300 |
+| 1. Rules | The two faults, prefixes. A diagram is still code on the page | 400 |
+| 2. Drawn in Edit mode | A diagram as one piece, pictures, the caret on them, deleting the block, reasons, copy, selection, commands, Show in Source Edit. A diagram without boxes has a reason until stage 4. From here on, diagrams are changed in Source Edit only | 1,300 |
+| 3. Texts of a flowchart | Reader, changes in the code, places, selecting, field, keys, copy, cut and paste of a text, screen reader, keeping the place, the note for lines. Backspace and Delete on a part do nothing yet | 3,000 |
+| 4. Boxes and arrows | Handle, connect, new box, delete, the bar with shape, kind and direction, the empty flowchart | 2,500 |
+| 5. Insert flowchart | The command and the example | 300 |
+| 6. Subgraphs | Title, new, delete, moving a box in and out. Not tried yet | 1,000 |
 
-Stage 5 needs stage 2 only. Stage 2 also corrects the sentences on Edit mode in the specs for diagrams and live-preview
-editing. One of them says that the blocks below a deleted selection keep their type and level, which is not always so.
+Later, each with a design of its own:
 
-## Done when
+| Types | What the first trial says (one example each) |
+|---|---|
+| State | Closest to flowcharts. Places are there. Start and end have made-up names |
+| Sequence | Places are there. The order in time matters, so "insert between" is the main action |
+| Class, entity relationship, requirement, C4 | Places are there. Lists of members or fields in a box, so a small table in it |
+| Mindmap, block, Git graph | No places: one single shape. A mindmap is easy to write, as it is a tree of indents. Needs Rune |
+| Pie, Gantt, timeline, XY, quadrant, journey, Sankey | A small table beside the live picture. Places are not needed. Not tried |
 
-1. The test corpus, which has no diagram yet, gets documents with them: in quotes and items, with both fences, with
-   CRLF, and without a line break at the end. Each opens in Edit mode and is written with the same bytes. Opening and
-   closing the editor changes no byte and adds no step to undo.
-2. A random test edits code in quotes, items and both, with all line endings, both fences, empty lines without a prefix
-   and lines that would close the fence. The block stays one diagram with the wanted code, and no byte outside the
-   block changes. No line that already reads right gets a prefix. Undo of all steps gives the first bytes.
-3. No fence shows in Edit mode, at any place of the caret, also after an undo, a reload and a change of mode.
-   Deleting a diagram takes it away in all combinations of blocks above, below and around it, and undo gives the first
-   bytes. No line of another block changes, and one reads otherwise only in the cases that the rule names. Quote and the
-   lists on a diagram change nothing in its code.
-4. When the editor opens, and at each key in it, no row of the page moves, also with Page Up and Page Down. When it
-   closes, no row above the diagram moves.
-5. In windows of 1100 × 760, 480 × 640 and 360 × 420 points the panel is whole and inside the page area, with the
-   diagram at the top, at the bottom, and scrolled away.
-6. All in the tables above works with the keys alone. Text composed with an input method is written right.
-7. While the code is wrong, the last good picture shows, with the reason, and the line where there is one.
-8. In a release build on the dev PC, a key in the editor takes less than 16 ms with its frame, also with the longest
-   code allowed and in a document of 20,000 lines. For a flowchart with 50 boxes, the picture follows by the second
-   frame. Only the frame that shows a very large diagram after a pause can take up to 45 ms.
-9. With the slowest diagram known being typed, the window goes on, and other diagrams are still drawn.
-10. An open editor that nobody types in uses no processor time. After 1,000 keys, as many drawings and codes are kept as
-    after 100.
-11. All 17 examples are drawn, in both layouts. Insert diagram gives exactly one diagram at each place where it is not
-    greyed.
+Stage 2 also corrects what the specs for diagrams and Edit mode say of diagrams.
+
+## Tests and measures
+
+1. Opening, selecting and leaving changes no byte and adds no step, for the corpus and for documents with diagrams in
+   quotes and items, with both fences, CRLF, and no final line break.
+2. Random edits in all these surroundings: the block stays one diagram, the chart is the wanted one, no byte outside
+   the changes differs, lines that are not understood are the same, and undo gives the first bytes.
+3. Reader and engine agree on the examples and on generated charts, with and without faults.
+4. The places of all shapes and arrows are found in a chart that has all of them. This fails when Rune changes.
+5. A click in the middle of each box, label and line selects it, at zooms of 50, 100 and 300 %, scrolled sideways too.
+6. The field is within half a point of its box, and has the lines of the picture, for each key of a long text.
+7. The selected box moves by less than 1 point in height in the middle of a document, for all actions.
+8. All of the table of actions works with the keys alone. No code and no fence shows at any place of the caret.
+   Backspace held down deletes one part, and no text of the next. Held down in the text below, it stops on the diagram,
+   as Delete does from above. The press that deletes the diagram deletes nothing more while it is held.
+9. In a release build, a key takes less than 16 ms with its frame with 150 boxes and in a document of 20,000 lines, and
+   so does a move while an arrow is pulled. For 50 boxes the picture follows by the second frame.
+10. After 1,000 keys as much memory is held as after 100, and an open diagram uses no processor time.
+11. By hand: Japanese input on Windows, Narrator, both themes, a trackpad.
 
 ## Risks
 
-- **Read mode comes first.** Its last steps are being built. If its cache changes, stage 3 changes with it.
-- **The page's field in a panel.** The trial had a field in a panel, but not the page's own one, with its mouse layer
-  and its rows that are built only near the visible part. Stage 3 starts with that.
-- **The place comes from the last frame,** so the panel can lag one frame behind while the page scrolls. If that can be
-  seen, the page stands still while the panel is open.
-- **A long field.** One field with 1,000 lines has not been tried. If it is slow, the limit goes down to 400 lines.
-  [Known issue 29](../known-issues.md), a crash with input methods in long code, can come up in it too.
-- **The engine is not Mermaid.** A diagram that looks right here can fail or look different elsewhere. Read mode has the
-  same limit. Stage 4 makes it smaller.
-- **Longer fences change two lines** that the user did not type in. Without that the rest of the diagram would become
-  text, so the edit has to.
+- **Hidden fields of Rune.** Each update can break the places. The module is small and has its test, but an update may
+  have to wait. A public function in Rune would end that.
+- **Deleting rearranges.** The held box helps the eye, but a large chart can look new. Only Rune can keep a layout.
+- **Typing can turn a chart.** The engine lays out a wide chart from top to bottom. Some words more did that, or the
+  opposite, for 9 of 159 boxes. If it disturbs, the last picture stays until the text is done.
+- **Pictures from the thread** come a frame or more later than in the trial. Field and picture could part for that time.
+  Stage 3 starts with this.
+- **The engine is not Mermaid.** All checks are against the engine. What GitHub makes of an edit was not run, above all
+  for `\` in a text and for shapes. A set of results is looked at by hand there.
