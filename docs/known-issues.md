@@ -614,15 +614,17 @@ Entry format:
 - **Reproduce:** `$$\sqrt{\begin{matrix}a\\b\\c\\d\end{matrix}}$$` in Read mode.
 - **Suggested fix:** report upstream. KaTeX puts the sign together from pieces when it has to be taller.
 
-## 63. A formula with letters that the KaTeX fonts lack is not drawn
+## 63. Some letters in a formula are not drawn, or never bold
 
-- **Where:** `crates/ui/src/math`, with the fonts of `ratex-katex-fonts`
-- **Severity:** medium: the source shows in place of the formula
+- **Where:** `crates/ui/src/math/engine/borrowed.rs`
+- **Severity:** low: the source shows in place of the formula
 - **Found:** 2026-12-24
-- **Problem:** the fonts have no Cyrillic, Chinese or Japanese letters, and none of `ș`, `ț`, `ł`, `€`, `«` and `¿`. One
-  of them, also in a `\text`, keeps the whole formula from being drawn.
-- **Reproduce:** `$\text{și}$` or `$цена$` in Read mode.
-- **Suggested fix:** take the outlines of such letters from the font of the page.
+- **Problem:** letters that the KaTeX fonts lack come from the fonts of the system, one by one. So a formula with Arabic,
+  Hebrew, Hindi, Thai or emoji in it is not drawn. The others are upright and not bold, also in a `\textbf`, since the
+  engine does not say which style they have.
+- **Reproduce:** `$\text{שלום}$` and `$\textbf{și}$` in Read mode.
+- **Suggested fix:** report the style upstream (`layout_symbol` in `ratex-layout`). For the scripts, let Rune shape the
+  whole text.
 
 ## 64. `multline` is drawn with all lines centred
 

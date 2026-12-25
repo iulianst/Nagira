@@ -2,7 +2,7 @@
 //! load on a thread of the images' own, and the row is built again when it ends.
 
 mod load;
-mod svg;
+pub(crate) mod svg;
 
 use std::cell::RefCell;
 use std::collections::HashMap;

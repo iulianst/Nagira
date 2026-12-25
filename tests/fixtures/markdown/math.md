@@ -409,3 +409,12 @@ In a line: ${}}}}$ and more text.
 $$
 {}}}}
 $$
+
+## Letters of other fonts
+
+Romanian: $\text{preț} = 5\,€$ and $v_{\text{ieșire}} = \frac{\text{distanță}}{\text{timp}}$. Cyrillic: $\text{если } x > 0$.
+Chinese: $\text{面积} = \pi r^2$. Bold: $\textbf{și}$. Hebrew stays as it is: $\text{שלום}$.
+
+| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| $x + y + z$ | $x + y + z$ | $x + y + z$ | $x + y + z$ | $x + y + z$ | $x + y + z$ | $x + y + z$ | $x + y + z$ | $x + y + z$ | $x + y + z$ | $x + y + z$ | $x + y + z$ | $x + y + z$ | the last |

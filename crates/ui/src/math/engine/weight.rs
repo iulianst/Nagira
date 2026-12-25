@@ -3,8 +3,9 @@
 
 use std::mem;
 
+use ratex_font::{FontId, get_char_metrics};
 use ratex_parser::ParseNode;
-use ratex_parser::parse_node::{ArrayTag, ProofBranch};
+use ratex_parser::parse_node::{ArrayTag, Mode, ProofBranch};
 use ratex_types::Color;
 
 /// How many pieces of any kind a formula can have.
@@ -18,6 +19,8 @@ pub(super) struct Count {
     pub(super) pieces: usize,
     /// Braces, long arrows and wide accents.
     pub(super) stretched: usize,
+    /// Whether a letter has a mark, such as an accent, that the engine would leave out.
+    pub(super) loses_mark: bool,
 }
 
 impl Count {
@@ -30,8 +33,9 @@ impl Count {
 /// `\pmb` or beside the arrow of a diagram.
 ///
 /// On the way, a link becomes a group with its text, since a click on it does nothing. The engine would draw it blue and
-/// underlined. In the TeX not every link can be found, as a macro can make one. And black behind letters becomes
-/// `almost_black`.
+/// underlined. In the TeX not every link can be found, as a macro can make one. Black behind letters becomes
+/// `almost_black`. Letters that the `KaTeX` fonts lack go where the engine asks how wide they are. And signs that it would
+/// leave out or take for another one become what it draws.
 pub(super) fn count_and_adapt(nodes: &mut [ParseNode]) -> Count {
     let mut total = Count::default();
     // A list of its own, since a call for each level could overflow the stack.
@@ -48,6 +52,7 @@ pub(super) fn count_and_adapt(nodes: &mut [ParseNode]) -> Count {
         if total.is_too_much() {
             break;
         }
+        total.loses_mark |= loses_mark(node);
         adapt(node);
         waiting.copies = copies;
         waiting.within(node);
@@ -55,15 +60,69 @@ pub(super) fn count_and_adapt(nodes: &mut [ParseNode]) -> Count {
     total
 }
 
+/// The parser makes accents of the marks of Latin letters only. With others they stay in the text of the letter, of which
+/// the engine draws the first sign alone.
+fn loses_mark(node: &ParseNode) -> bool {
+    let is_mark = |sign| matches!(sign, '\u{300}'..='\u{36F}');
+    matches!(node, ParseNode::MathOrd { text, .. } | ParseNode::TextOrd { text, .. }
+        if text.chars().skip(1).any(is_mark))
+}
+
 fn adapt(node: &mut ParseNode) {
     match node {
         ParseNode::Href { mode, body, .. } => {
-            *node = ParseNode::OrdGroup {
+            *node = group(*mode, mem::take(body));
+        }
+        // The engine leaves out an accent that stands alone, such as a `˚`.
+        ParseNode::AccentToken { mode, text, .. } => {
+            *node = ParseNode::TextOrd {
                 mode: *mode,
-                body: mem::take(body),
-                semisimple: None,
+                text: mem::take(text),
                 loc: None,
             };
+        }
+        ParseNode::OperatorName { body, .. } => {
+            for node in body {
+                let (ParseNode::MathOrd { mode, text, .. } | ParseNode::TextOrd { mode, text, .. }) =
+                    &*node
+                else {
+                    continue;
+                };
+                // Of a command, such as `\_`, the engine would draw the backslash.
+                let is_own =
+                    |sign: &char| *sign == '\\' || is_lacked(*sign, &[FontId::MainRegular]);
+                let Some(sign) = text.chars().next().filter(is_own) else {
+                    continue;
+                };
+                // As a sign of a formula it would be italic, and the name of an operator is upright.
+                let own = if matches!(sign, '\u{391}'..='\u{3C9}') {
+                    text_letter(text.clone())
+                } else {
+                    node.clone()
+                };
+                *node = group(*mode, vec![own]);
+            }
+        }
+        ParseNode::Verb {
+            mode, body, star, ..
+        } => {
+            let is_lacked =
+                |letter| is_lacked(letter, &[FontId::TypewriterRegular, FontId::MainRegular]);
+            if body.chars().any(is_lacked) {
+                let letters = body.chars().map(|letter| {
+                    if is_lacked(letter) {
+                        text_letter(letter.to_string())
+                    } else {
+                        ParseNode::Verb {
+                            mode: *mode,
+                            body: letter.to_string(),
+                            star: *star,
+                            loc: None,
+                        }
+                    }
+                });
+                *node = group(*mode, letters.collect());
+            }
         }
         ParseNode::Enclose {
             background_color: Some(color),
@@ -77,6 +136,31 @@ fn adapt(node: &mut ParseNode) {
         }
         _ => {}
     }
+}
+
+fn group(mode: Mode, body: Vec<ParseNode>) -> ParseNode {
+    ParseNode::OrdGroup {
+        mode,
+        body,
+        semisimple: None,
+        loc: None,
+    }
+}
+
+/// A letter as in a `\text`.
+fn text_letter(text: String) -> ParseNode {
+    ParseNode::TextOrd {
+        mode: Mode::Text,
+        text,
+        loc: None,
+    }
+}
+
+/// Whether none of these fonts has `letter`. In an `\operatorname` and a `\verb` the engine takes it for half an em wide
+/// then, and letters would be drawn over each other.
+fn is_lacked(letter: char, fonts: &[FontId]) -> bool {
+    let is_there = |font: &FontId| get_char_metrics(*font, letter.into()).is_some();
+    !letter.is_whitespace() && !fonts.iter().any(is_there)
 }
 
 /// A part of the style of a `\htmlStyle`, such as `color:red`, with `almost_black` for a black background.

@@ -6,8 +6,9 @@ use std::fmt::{self, Write};
 
 use ratex_font::font_and_metric_for_mathematical_alphanumeric;
 use ratex_types::{Color, DisplayItem, DisplayList, PathCommand};
-use rune_font::{FontRef, GlyphId, GlyphScratch, OutlineSink};
+use rune_font::{F2Dot14, FontError, FontRef, GlyphId, GlyphScratch, OutlineSink};
 
+use super::borrowed::Borrowed;
 use super::{MARGIN, MAX_EM, TOO_LARGE};
 
 /// How long the SVG can get, in bytes. Rune takes several times that to draw it.
@@ -24,27 +25,61 @@ const STROKE: f64 = 0.04;
 const DASHES: &str = "0.18 0.12";
 
 /// The outline of a letter, y up.
-struct Outline {
+pub(super) struct Outline {
     /// As the `d` of a `path`.
-    path: String,
-    bounds: Bounds,
-    units_per_em: f64,
+    pub(super) path: String,
+    pub(super) bounds: Bounds,
+    /// How far from its start the next letter is.
+    pub(super) advance: f64,
+    pub(super) units_per_em: f64,
 }
 
 /// Where something starts and ends, from left to right and in height. What is empty ends before it starts.
-struct Bounds {
-    x: (f64, f64),
-    y: (f64, f64),
+pub(super) struct Bounds {
+    pub(super) x: (f64, f64),
+    pub(super) y: (f64, f64),
 }
 
-/// The outlines that a formula has needed so far, by font and character.
-type Outlines<'a> = HashMap<(&'a str, u32), Outline>;
+/// The outlines of a formula: those that it has needed so far, by font and character, and those that are not of the
+/// `KaTeX` fonts.
+struct Outlines<'a> {
+    own: HashMap<(&'a str, u32), Outline>,
+    borrowed: &'a Borrowed,
+}
+
+impl<'a> Outlines<'a> {
+    fn find(&mut self, font: &'a str, char_code: u32) -> Result<&Outline, String> {
+        Ok(match self.own.entry((font, char_code)) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => match katex_letter(font, char_code)? {
+                Some(outline) => entry.insert(outline),
+                None => self
+                    .borrowed
+                    .get(char_code)
+                    .ok_or_else(|| format!("no font has U+{char_code:04X}"))?,
+            },
+        })
+    }
+
+    /// The outline of a letter that was needed before. A space has none.
+    fn get(&self, font: &'a str, char_code: u32) -> Option<&Outline> {
+        let own = self.own.get(&(font, char_code));
+        own.or_else(|| self.borrowed.get(char_code))
+    }
+}
 
 /// The formula as an SVG, and its width without the margin. What has no color of its own gets that of the ink.
-pub(super) fn write(list: &DisplayList, ink: [u8; 3]) -> Result<(String, f64), String> {
+pub(super) fn write(
+    list: &DisplayList,
+    ink: [u8; 3],
+    borrowed: &Borrowed,
+) -> Result<(String, f64), String> {
     let margin = f64::from(MARGIN);
     let mut svg = Limited(String::new());
-    let mut outlines = Outlines::new();
+    let mut outlines = Outlines {
+        own: HashMap::new(),
+        borrowed,
+    };
     let (left, right) = reach(list, &mut outlines)?;
     let width = right - left;
     // This does not hold for what is not a number either.
@@ -74,7 +109,7 @@ pub(super) fn write(list: &DisplayList, ink: [u8; 3]) -> Result<(String, f64), S
 
 /// How many times the letters, lines and shapes cover a picture of this size, each taken for a rectangle. `outlines` has
 /// those of all letters.
-fn coats(list: &DisplayList, outlines: &Outlines<'_>, width: f64, height: f64) -> f64 {
+fn coats<'a>(list: &'a DisplayList, outlines: &Outlines<'a>, width: f64, height: f64) -> f64 {
     let areas = list.items.iter().map(|item| {
         let (across, down) = match item {
             DisplayItem::GlyphPath {
@@ -83,8 +118,7 @@ fn coats(list: &DisplayList, outlines: &Outlines<'_>, width: f64, height: f64) -
                 char_code,
                 ..
             } => {
-                // A space has none.
-                let Some(outline) = outlines.get(&(font.as_str(), *char_code)) else {
+                let Some(outline) = outlines.get(font, *char_code) else {
                     return 0.0;
                 };
                 let scale = scale / outline.units_per_em;
@@ -122,7 +156,7 @@ fn reach<'a>(list: &'a DisplayList, outlines: &mut Outlines<'a>) -> Result<(f64,
                 if is_space(*char_code) {
                     continue;
                 }
-                let outline = find_outline(outlines, font, *char_code)?;
+                let outline = outlines.find(font, *char_code)?;
                 let scale = scale / outline.units_per_em;
                 let (start, end) = outline.bounds.x;
                 (x + start * scale, x + end * scale)
@@ -176,19 +210,8 @@ fn bounds(commands: &[PathCommand]) -> Bounds {
 }
 
 /// Some fonts have no letter for a space.
-fn is_space(char_code: u32) -> bool {
+pub(super) fn is_space(char_code: u32) -> bool {
     char::from_u32(char_code).is_some_and(char::is_whitespace)
-}
-
-fn find_outline<'o, 'a>(
-    outlines: &'o mut Outlines<'a>,
-    font: &'a str,
-    char_code: u32,
-) -> Result<&'o Outline, String> {
-    Ok(match outlines.entry((font, char_code)) {
-        Entry::Occupied(entry) => entry.into_mut(),
-        Entry::Vacant(entry) => entry.insert(outline(font, char_code)?),
-    })
 }
 
 fn write_item<'a>(
@@ -209,7 +232,7 @@ fn write_item<'a>(
             if is_space(*char_code) {
                 return Ok(());
             }
-            let outline = find_outline(outlines, font, *char_code)?;
+            let outline = outlines.find(font, *char_code)?;
             write_letter(svg, outline, [*x, *y, *scale], &paint("fill", *color, ink))
         }
         DisplayItem::Line {
@@ -337,32 +360,42 @@ fn paint(attribute: &str, color: Color, ink: [u8; 3]) -> String {
     format!(r##"{attribute}="#{red:02x}{green:02x}{blue:02x}" {attribute}-opacity="{alpha}""##)
 }
 
-/// Reads a letter from the `KaTeX` fonts. The engine names a font for each, also for those that no font has.
-fn outline(font: &str, char_code: u32) -> Result<Outline, String> {
-    let missing = || format!("the fonts have no U+{char_code:04X}");
+/// Reads a letter from the `KaTeX` fonts, if they have it. The engine names a font for each, also for those that no font
+/// has.
+pub(super) fn katex_letter(font: &str, char_code: u32) -> Result<Option<Outline>, String> {
     // The mathematical letters of Unicode, such as a bold `𝐱`, are where the plain ones are, in whatever font the engine
     // takes for them.
     let letter = font_and_metric_for_mathematical_alphanumeric(char_code)
         .map_or(char_code, |(_, letter)| letter);
-    let file = ratex_katex_fonts::ttf_bytes(&format!("KaTeX_{font}.ttf")).ok_or_else(missing)?;
-    let unreadable = |err: rune_font::FontError| err.to_string();
-    let font = FontRef::from_data(&file).map_err(unreadable)?;
-    let glyph = font
-        .cmap()
-        .map_err(unreadable)?
-        .map_codepoint(letter)
-        .filter(|glyph| *glyph != GlyphId::NOTDEF)
-        .ok_or_else(missing)?;
+    let Some(file) = ratex_katex_fonts::ttf_bytes(&format!("KaTeX_{font}.ttf")) else {
+        return Ok(None);
+    };
+    FontRef::from_data(&file)
+        .and_then(|font| letter_in(&font, letter, &[]))
+        .map_err(|err| err.to_string())
+}
+
+/// Reads a letter from a font, if the font has it. `style` is the one to take of a font that can be varied.
+pub(super) fn letter_in(
+    font: &FontRef<'_>,
+    char_code: u32,
+    style: &[F2Dot14],
+) -> Result<Option<Outline>, FontError> {
+    let glyph = font.cmap()?.map_codepoint(char_code);
+    let Some(glyph) = glyph.filter(|glyph| *glyph != GlyphId::NOTDEF) else {
+        return Ok(None);
+    };
     let mut pen = Pen::default();
-    font.outline_glyph(glyph, &[], &mut GlyphScratch::new(), &mut pen)
-        .map_err(unreadable)?;
+    font.outline_glyph(glyph, style, &mut GlyphScratch::new(), &mut pen)?;
     let mut path = String::new();
-    write_path(&mut path, &pen.0).map_err(|err| err.to_string())?;
-    Ok(Outline {
+    // A `String` takes whatever is written to it.
+    let _ = write_path(&mut path, &pen.0);
+    Ok(Some(Outline {
         path,
         bounds: bounds(&pen.0),
-        units_per_em: f64::from(font.head().map_err(unreadable)?.units_per_em),
-    })
+        advance: f64::from(font.advance_width(glyph, None, style).unwrap_or_default()),
+        units_per_em: f64::from(font.head()?.units_per_em),
+    }))
 }
 
 /// Takes the outline of a letter.

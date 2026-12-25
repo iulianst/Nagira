@@ -9,7 +9,7 @@ use super::{Bitmap, Look, draw};
 
 const INK: [u8; 3] = [187, 190, 191];
 
-fn drawn_in(tex: &str, is_display: bool) -> Result<Bitmap, String> {
+pub(super) fn drawn_in(tex: &str, is_display: bool) -> Result<Bitmap, String> {
     let [red, green, blue] = INK;
     draw(
         tex,
@@ -19,12 +19,12 @@ fn drawn_in(tex: &str, is_display: bool) -> Result<Bitmap, String> {
 }
 
 /// `tex` in display style, which has to be drawn.
-fn drawn(tex: &str) -> Bitmap {
+pub(super) fn drawn(tex: &str) -> Bitmap {
     drawn_in(tex, true).unwrap_or_else(|why| panic!("{tex}: {why}"))
 }
 
 /// Why `tex` is not drawn in display style.
-fn refused(tex: &str) -> String {
+pub(super) fn refused(tex: &str) -> String {
     match drawn_in(tex, true) {
         Ok(_) => panic!("{tex} is drawn"),
         Err(why) => why,
@@ -282,10 +282,7 @@ fn a_space_can_end_the_formula() {
 }
 
 #[test]
-fn letters_that_the_fonts_lack_are_errors() {
-    for tex in [r"\text{ș}", r"\text{если}", r"\text{日本}"] {
-        refused(tex);
-    }
+fn mathematical_letters_are_where_the_plain_ones_are() {
     drawn(r"\text{größe}");
     // The fonts have these where the plain letters are.
     for (tex, plain) in [

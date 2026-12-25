@@ -3,6 +3,7 @@
 //!
 //! The TeX is from a document that can be from anywhere. So each step has a limit, and what goes over it is an error.
 
+mod borrowed;
 mod svg;
 #[cfg(test)]
 mod tests;
@@ -11,7 +12,7 @@ mod weight;
 use std::mem;
 use std::sync::LazyLock;
 
-use ratex_layout::{LayoutOptions, layout, to_display_list, validate_layout};
+use ratex_layout::{LayoutOptions, layout_with_fallback_metrics, to_display_list, validate_layout};
 use ratex_parser::macro_expander::{ConsumedArg, FnMacroHandler, MacroDefinition, MacroExpander};
 use ratex_parser::parse_node::{ArrayTag, Mode};
 use ratex_parser::unicode_sup_sub::unicode_sub_sup;
@@ -19,6 +20,7 @@ use ratex_parser::{ParseError, ParseNode, ParseResult, Parser};
 use ratex_types::{DisplayList, MathStyle};
 use rune::{SvgRasterOptions, svg_rgba_with_options};
 
+use self::borrowed::Borrowed;
 use super::{Bitmap, Look, MARGIN, Size};
 
 /// How long a formula can be, in bytes.
@@ -56,11 +58,21 @@ pub(super) fn draw(tex: &str, is_display: bool, look: Look) -> Result<Bitmap, St
         return Err("the formula is too long".to_owned());
     }
     let mut nodes = read(tex, is_display)?;
-    if weight::count_and_adapt(&mut nodes).is_too_much() {
+    let count = weight::count_and_adapt(&mut nodes);
+    if count.is_too_much() {
         return Err("the formula has too many pieces".to_owned());
     }
-    let list = lay_out(&nodes, is_display)?;
-    let (svg, width) = svg::write(&list, look.ink)?;
+    if count.loses_mark {
+        return Err("a letter has a mark that cannot be drawn".to_owned());
+    }
+    let mut borrowed = Borrowed::default();
+    let mut list = lay_out(&nodes, is_display, &borrowed)?;
+    borrowed = Borrowed::find(&list)?;
+    if !borrowed.is_empty() {
+        // Now with the room that these letters take.
+        list = lay_out(&nodes, is_display, &borrowed)?;
+    }
+    let (svg, width) = svg::write(&list, look.ink, &borrowed)?;
     let size = Size {
         width: width as f32,
         ascent: list.height as f32,
@@ -268,18 +280,23 @@ fn held(node: &mut ParseNode) -> Vec<&mut Vec<ParseNode>> {
     }
 }
 
-fn lay_out(nodes: &[ParseNode], is_display: bool) -> Result<DisplayList, String> {
+fn lay_out(
+    nodes: &[ParseNode],
+    is_display: bool,
+    borrowed: &Borrowed,
+) -> Result<DisplayList, String> {
     let style = if is_display {
         MathStyle::Display
     } else {
         MathStyle::Text
     };
-    let root = layout(
+    let root = layout_with_fallback_metrics(
         nodes,
         &LayoutOptions {
             style,
             ..LayoutOptions::default()
         },
+        borrowed.sizes(),
     );
     validate_layout(&root)?;
     let list = to_display_list(&root);
