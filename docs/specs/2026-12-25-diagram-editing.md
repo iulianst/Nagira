@@ -248,8 +248,8 @@ deleted text and the last two rows were run on the code alone. The indent is lef
 | Delete one of a list | `A & B & C --> D⏎linkStyle 2 …` | `A & C --> D⏎linkStyle 1 …` |
 
 - **Text:** the last mention with a text counts, and only that one changes. Quotes come only when they are needed, and
-  stay. `"` is `#quot;`, and a line break is the kind of `<br>` that the code has. A label with Markdown
-  (`` "`**a**`" ``) shows and keeps its marks.
+  stay. `"` is `#quot;`, a `\` is `#92;`, and a line break is the kind of `<br>` that the code has. A label with
+  Markdown (`` "`**a**`" ``) shows and keeps its marks.
 - **New lines** have the indent of their neighbour. A new box goes after the last statement of the subgraph of the box
   that it was made from. A box made alone, and an arrow between two boxes, go after the last statement outside all
   subgraphs, which can be an `end` or the header, but not a `subgraph`: named within one, a box from outside would move
@@ -315,8 +315,7 @@ nothing more. In a trial of 38,217 edits, 1,235 needed it, and all came out righ
 - **Each key** changes the document, and the picture follows. The text of the box is drawn by the field, and the picture
   leaves it out, so nothing shows twice.
 - **What waits:** spaces and line breaks at the ends of a text have no effect in Mermaid. They stay in the field until a
-  letter follows, and are dropped when it closes. So does a `\` at the end where it cannot be written yet. Text that an
-  input method composes waits too.
+  letter follows, and are dropped when it closes. Text that an input method composes waits too.
 - **Saving,** Undo, a click elsewhere and a change of mode write composed text first, as elsewhere in Edit mode. Saving
   writes the document as it is, in the middle of a word too, and leaves the field open.
 - **A very large diagram,** whose new drawing has more than 500 lines of text, gets it once typing pauses for 0.3
@@ -467,4 +466,4 @@ Stage 2 also corrects what the specs for diagrams and Edit mode say of diagrams.
 - **Pictures from the thread** come a frame or more later than in the trial. Field and picture could part for that time.
   Stage 3 starts with this.
 - **The engine is not Mermaid.** All checks are against the engine. What GitHub makes of an edit was not run, above all
-  for `\` in a text and for shapes. A set of results is looked at by hand there.
+  for shapes. A set of results is looked at by hand there.
