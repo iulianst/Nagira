@@ -107,6 +107,9 @@ drawing does not jump when the panel opens.
 
 - The picture follows each key. There is no delay: usual diagrams take less than a frame. A slow one is worked out off
   the UI thread, and only the last code waits for it.
+- **A very large diagram,** with more than 500 lines of text in its drawing, gets its new picture once typing pauses for
+  0.3 seconds. The first frame with such a drawing can take 40 ms, and each key makes a new one. It is the new drawing
+  that counts: one with fewer lines shows at once, and so does a reason. Until the pause the old picture stays as it is.
 - Text that an input method is still composing is not in the document yet, so the picture waits for it.
 - Enter, Tab, the arrows and paste do what they do in a code block today.
 - **The caret stays in the code.** No key that moves it, and no drag that starts in the code, takes it or a selection
@@ -422,8 +425,8 @@ C4Context
   code. So the other diagrams of the page go on.
 - The thread for diagrams stays while the panel is open, so that a key does not start a new one. It ends when the panel
   closes.
-- Nothing runs while nobody types: no timer, no blinking of our own, no check of lines. The pause of a second is one
-  timer after the last key.
+- Nothing runs while nobody types: no timer, no blinking of our own, no check of lines. The pauses of a second
+  and of 0.3 seconds are one timer after the last key.
 - A document without diagrams starts no thread and holds no panel, as today.
 
 ## Phones
@@ -452,7 +455,7 @@ Each can be merged by itself. The sizes are guesses, with tests.
 |---|---|---|
 | 1. Rules | The two faults, longer fences, a diagram as one piece and what a key in it costs. Nothing new shows | 500 |
 | 2. Drawn in Edit mode | Drawings on the page, the reasons under code that is not drawn, the caret on them, delete with its rule, copy, selection, the commands for blocks. Until stage 3, Enter or a click shows the code in the page, and it is drawn again when the caret leaves | 1,000 |
-| 3. The editor | The panel with the picture, its keys, its reasons, undo, the rules for slow diagrams | 1,000 |
+| 3. The editor | The panel with the picture, its keys, its reasons, undo, the rules for slow and for very large diagrams | 1,000 |
 | 4. Lines that change nothing | The hint under the picture | 250 |
 | 5. Insert diagram | The commands, the examples, the names | 500 |
 | 6. Phones | The sheet, together with Edit mode on phones in M5 | 300 |
@@ -480,7 +483,7 @@ editing. One of them says that the blocks below a deleted selection keep their t
 7. While the code is wrong, the last good picture shows, with the reason, and the line where there is one.
 8. In a release build on the dev PC, a key in the editor takes less than 16 ms with its frame, also with the longest
    code allowed and in a document of 20,000 lines. For a flowchart with 50 boxes, the picture follows by the second
-   frame.
+   frame. Only the frame that shows a very large diagram after a pause can take up to 45 ms.
 9. With the slowest diagram known being typed, the window goes on, and other diagrams are still drawn.
 10. An open editor that nobody types in uses no processor time. After 1,000 keys, as many drawings and codes are kept as
     after 100.
