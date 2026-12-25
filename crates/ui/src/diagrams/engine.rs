@@ -16,20 +16,21 @@ const MAX_BYTES: usize = 32 * 1024;
 /// The most bytes in a line of code. The time that the engine takes grows with the square of them.
 const MAX_LINE: usize = 1_000;
 
-/// The types with long dashed lines that get a lower limit. The engine writes up to 10,000 strokes for each line, and
-/// for each half of one that a label splits. The dotted links of a flowchart and the lanes of a Git graph can be as
-/// long, and take up to 1.1 GB with `MAX_ITEMS`.
-const DASHED_TYPES: [&str; 6] = [
+/// The types that always get a lower limit, for their long dashed lines. The engine writes up to 10,000 strokes for each
+/// line, and for each half of one that a label splits. Usual diagrams of the other types can have many items, so
+/// `LINKED_TYPES` get it only with many [`dashed_links`].
+const DASHED_TYPES: [&str; 4] = [
     "sequenceDiagram",
     "block",
     "block-beta",
-    "classDiagram",
-    "erDiagram",
     "requirementDiagram",
 ];
 
+/// The types whose [`dashed_links`] are counted.
+const LINKED_TYPES: [&str; 4] = ["graph", "flowchart", "classDiagram", "erDiagram"];
+
 /// The most items in one of them. With the engine's own limit a small text took 1.8 GB. With this one the worst found
-/// takes 610 MB.
+/// takes 610 MB. It is also the most dashed links in a diagram with more items: 390 took 1.7 GB.
 const MAX_DASHED_ITEMS: usize = 100;
 
 /// The most items in any other diagram, which is what the engine allows by itself.
@@ -38,7 +39,7 @@ const MAX_ITEMS: usize = 400;
 /// The most bytes that the engine may write.
 const MAX_SVG: usize = 4 * 1024 * 1024;
 
-/// The most lines of text in a drawing.
+/// The most lines of text in a drawing. The first frame that shows so many, all different, takes about 40 ms.
 pub(super) const MAX_LABELS: usize = 2_000;
 
 /// The most characters of an unknown type that are kept to name it.
@@ -109,12 +110,64 @@ fn draw_checked(source: &str, look: Look) -> Result<Picture, Failure> {
 fn svg(source: &str, style: &DiagramStyle) -> Result<String, MermaidError> {
     match try_render_svg_bare(source, &style.max_items(MAX_DASHED_ITEMS)) {
         Err(MermaidError::ItemLimitExceeded { diagram, .. })
-            if !DASHED_TYPES.contains(&diagram.as_str()) =>
+            if !DASHED_TYPES.contains(&diagram.as_str())
+                && (!LINKED_TYPES.contains(&diagram.as_str())
+                    || dashed_links(source) <= MAX_DASHED_ITEMS) =>
         {
             try_render_svg_bare(source, &style.max_items(MAX_ITEMS))
         }
         result => result,
     }
+}
+
+/// How many dashed links a flowchart, class or entity relationship diagram has. It can be too many, but not too few.
+fn dashed_links(source: &str) -> usize {
+    source.split('\n').map(dashed_links_in).sum()
+}
+
+fn dashed_links_in(line: &str) -> usize {
+    let mut links = line.matches(" optionally to ").count();
+    let mut start = 0;
+    while let Some(at) = line[start..].find(['-', '.']) {
+        let (before, from) = line.split_at(start + at);
+        let after = from.trim_start_matches(['-', '.']);
+        let run = &from[..from.len() - after.len()];
+        if is_dashed_link(before, run, after) {
+            // `a & b -.-> c & d` links each to each.
+            links += (before.matches('&').count() + 1) * (after.matches('&').count() + 1);
+        }
+        start = line.len() - after.len();
+    }
+    links
+}
+
+/// Whether `run`, all the dashes and dots between `before` and `after`, can be a link as `-.->`, `..>` or `||..||`.
+fn is_dashed_link(before: &str, run: &str, after: &str) -> bool {
+    match run {
+        // `-.>` is a link, but in `-. text .->` only the end counts.
+        "-." => {
+            let ends = |rest: &str| rest.starts_with(|c: char| c.is_whitespace() || c == '|');
+            after.starts_with('>') || after.strip_prefix(['o', 'x']).is_some_and(ends)
+        }
+        ".." | "..." if is_range(before, after) => false,
+        // Dots at the end of a label, as in `["Loading..."]`.
+        _ if after.starts_with([']', ')', '}']) => false,
+        _ if run.ends_with("...") && after.starts_with('"') => false,
+        _ => run.len() > 1 && run.contains('.'),
+    }
+}
+
+/// Whether the dots between `before` and `after` are in how many there are at the end of a link, as `"1..*"`.
+fn is_range(before: &str, after: &str) -> bool {
+    let is_number = |c: char| c.is_alphanumeric() || c == '*';
+    let (left, right) = (
+        before.trim_end_matches(is_number),
+        after.trim_start_matches(is_number),
+    );
+    left.len() < before.len()
+        && right.len() < after.len()
+        && left.ends_with('"')
+        && right.starts_with('"')
 }
 
 /// The colors and the font of the page.

@@ -264,6 +264,25 @@ impl Diagrams {
     }
 }
 
+#[cfg(any(test, feature = "measure"))]
+impl Diagrams {
+    /// Whether a drawing is asked for that is not taken yet.
+    pub(crate) fn is_asking(&self) -> bool {
+        let entries = self.entries.borrow();
+        entries.values().any(|entry| entry.asked.is_some())
+    }
+
+    /// How many diagrams have a drawing.
+    #[cfg(feature = "measure")]
+    pub(crate) fn drawn(&self) -> usize {
+        let entries = self.entries.borrow();
+        let drawn = entries.values();
+        drawn
+            .filter(|entry| matches!(entry.drawing, Drawing::Ready(..)))
+            .count()
+    }
+}
+
 impl Entry {
     /// How much memory its drawing stands for.
     fn bytes(&self) -> usize {

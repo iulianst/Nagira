@@ -1,6 +1,7 @@
 use std::fmt::Write;
 use std::thread;
 
+use nagira_render::{Item, Role};
 use rune::{Cx, El, Env, OpticalSize, Runtime};
 
 use super::super::picture::{Label, read};
@@ -190,7 +191,7 @@ fn lines(header: &str, count: usize, line: impl Fn(usize) -> String) -> String {
 }
 
 #[test]
-fn types_with_long_dashed_lines_can_have_fewer_items() {
+fn some_types_with_long_dashed_lines_can_have_fewer_items() {
     let sequence = |count| lines("sequenceDiagram", count, |_| "a-->>b: c".to_owned());
     let block = |count| lines("block-beta\ncolumns 10", count, |i| format!("b{i}"));
     let class = |count| lines("classDiagram", count, |i| format!("class C{i}"));
@@ -201,9 +202,9 @@ fn types_with_long_dashed_lines_can_have_fewer_items() {
     for (of, most) in [
         (&sequence as &dyn Fn(usize) -> String, 100),
         (&block, 99),
-        (&class, 100),
-        (&entity, 100),
         (&requirement, 100),
+        (&class, 400),
+        (&entity, 400),
     ] {
         drawn(&of(most), LIGHT);
         let over = try_draw(&of(most + 1), LIGHT).map(|_| ());
@@ -214,6 +215,72 @@ fn types_with_long_dashed_lines_can_have_fewer_items() {
     drawn(&pie(400), LIGHT);
     let over = try_draw(&pie(401), LIGHT).map(|_| ());
     assert_eq!(over, Err(Failure::TooLarge));
+}
+
+#[test]
+fn many_dashed_links_lower_the_limit() {
+    let flow = |link: &'static str| {
+        move |count| lines("flowchart TD", count, move |i| format!("a{i} {link} b{i}"))
+    };
+    // Each line is two boxes and a link.
+    drawn(&flow("-->")(101), LIGHT);
+    drawn(&flow("-.->")(100), LIGHT);
+    drawn(&flow("-.only.->")(100), LIGHT);
+    let class = |count| lines("classDiagram", count, |i| format!("A{i} ..> B{i}"));
+    drawn(&class(100), LIGHT);
+    let entity = |count| lines("erDiagram", count, |i| format!("A{i} ||..o{{ B{i} : x"));
+    drawn(&entity(100), LIGHT);
+    let words = |i| format!("A{i} one optionally to one B{i} : x");
+    let worded = |count| lines("erDiagram", count, words);
+    drawn(&worded(100), LIGHT);
+    let joined = format!("flowchart TD\n{} -.-> z", vec!["a"; 101].join(" & "));
+    for over in [
+        flow("-.->")(101),
+        flow("-. x .->")(101),
+        flow("-.>")(101),
+        flow("-.x")(101),
+        class(101),
+        lines("classDiagram", 101, |i| format!("A{i} \"1\"..\"2\" B{i}")),
+        lines("classDiagram", 101, |i| format!("A{i}-..\"2\" B{i}")),
+        entity(101),
+        worded(101),
+        joined,
+    ] {
+        let failed = try_draw(&over, LIGHT).map(|_| ());
+        assert_eq!(failed, Err(Failure::TooLarge), "{}", &over[..40]);
+    }
+}
+
+#[test]
+fn how_many_there_are_is_no_dashed_link() {
+    let line = |i| format!("A{i} \"1..*\" --> \"0..1\" B{i}");
+    drawn(&lines("classDiagram", 101, line), LIGHT);
+    let line = |i| format!("A{i} \"1...*\" --> \"0...1\" B{i}");
+    drawn(&lines("classDiagram", 101, line), LIGHT);
+}
+
+#[test]
+fn a_dashed_link_to_many_boxes_counts_once_for_each() {
+    let boxes = |i| (0..10).map(|n| format!("b{i}x{n}")).collect::<Vec<_>>();
+    let line = |i| format!("a{i} -.-> {}", boxes(i).join(" & "));
+    // 50 links and 55 boxes.
+    drawn(&lines("flowchart LR", 5, line), LIGHT);
+}
+
+#[test]
+fn dots_in_a_text_are_no_dashed_link() {
+    drawn(
+        &lines("flowchart TD", 101, |i| format!("a{i}[\"Wait...\"]")),
+        LIGHT,
+    );
+    drawn(
+        &lines("flowchart TD", 101, |i| format!("a{i}(Wait...)")),
+        LIGHT,
+    );
+    drawn(
+        &lines("pie", 101, |i| format!("\"part {i} ... of all\" : 1")),
+        LIGHT,
+    );
 }
 
 #[test]
@@ -410,4 +477,30 @@ fn a_drawing_grows_with_its_scale_at_once() {
 fn a_picture_can_leave_its_thread() {
     fn can_leave<T: Send + Sync>() {}
     can_leave::<Picture>();
+}
+
+/// The document that the diagrams are tried and measured with.
+const DOCUMENT: &str = include_str!("../../../../../tests/fixtures/markdown/diagrams.md");
+
+#[test]
+fn every_diagram_of_the_fixture_is_drawn() {
+    let items = nagira_render::items(&nagira_markdown::parse(DOCUMENT));
+    let codes: Vec<&str> = items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Row(row) if row.role == Role::Diagram => Some(row.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let kind = |code: &str| code.split_whitespace().next().map(str::to_owned);
+    // Each type once, in the order of `TYPES` or any other, and the large flowchart.
+    let mut found: Vec<_> = codes.iter().map(|code| kind(code)).collect();
+    let mut expected: Vec<_> = TYPES.iter().map(|(code, _)| kind(code)).collect();
+    expected.push(kind("flowchart"));
+    found.sort();
+    expected.sort();
+    assert_eq!(found, expected);
+    for code in codes {
+        drawn(code, LIGHT);
+    }
 }

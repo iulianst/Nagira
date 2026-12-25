@@ -140,12 +140,6 @@ impl Diagrams {
         self.worker.get().is_some()
     }
 
-    /// Whether a drawing is asked for that is not taken yet.
-    pub(crate) fn is_asking(&self) -> bool {
-        let entries = self.entries.borrow();
-        entries.values().any(|entry| entry.asked.is_some())
-    }
-
     /// Waits until the worker, which has to be there, has no thread.
     pub(crate) fn wait_until_idle(&self) {
         self.worker.get().expect("a worker").wait_until_idle();

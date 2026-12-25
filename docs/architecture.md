@@ -43,7 +43,7 @@ apps/*             thin shells: desktop binary, Android and iOS projects
 | `nagira-markdown` | `crates/markdown` | Wraps `rune-markdown`. Turns parse events into a nested block tree keyed by byte range (nested lists, quotes and code blocks are kept, not flattened). Cuts a document into pieces for the editor's fields, each with the quotes and items around it. Later: incremental re-parse by block. |
 | `nagira-render` | `crates/render` | Framework-free render model: per-block styled spans, hidden or dimmed markers, widgets (image, table, code block), all keyed by byte range. Says what the editor's field for a piece shows and hides. Bounded caches for highlighting and decoded images. |
 | `nagira-i18n` | `crates/i18n` | Every text the user reads, as a `Message` enum. Fluent catalogs compiled in, the English one as the source. The system language picks the catalog. |
-| `nagira-ui` | `crates/ui` | Nagira's thin view layer over Rune: virtualized block list, painting of the render model, input to commands, light and dark theme from the system setting. Takes its text from `nagira-i18n`. |
+| `nagira-ui` | `crates/ui` | Nagira's thin view layer over Rune: virtualized block list, painting of the render model, input to commands, light and dark theme from the system setting. Draws Mermaid diagrams in the background. Takes its text from `nagira-i18n`. |
 | `nagira-platform` | `crates/platform` | OS services: today the config folder, the bytes of a path, what a replaced file keeps, downloads and peak memory; later document pickers, app lifecycle and memory-pressure signals. Per-OS implementations live inside it. The only place for `cfg(target_os)` in product code and for `unsafe`. |
 | app shells | `apps/desktop`, `apps/android`, `apps/ios` | Startup, allocator (`mimalloc`), logging setup, packaging. No logic. |
 
@@ -55,6 +55,10 @@ only the app shells use `anyhow`.
 The UI thread only applies results. File reads, parsing of large inputs, highlighting, image decoding,
 diagram and math rendering, file watching and search run on background workers and send results back to it.
 A still window does no work.
+
+A diagram is worked out on a thread that runs `rune-mermaid` up to its SVG and reads that back into shapes and labels.
+A second thread gives up a diagram that takes too long. Both run only while a diagram near the visible part has to be
+drawn ([diagrams](specs/2026-12-24-diagrams.md)).
 
 The app goes online only for the images of a document that are on the web, and only when Settings allows it
 ([images](specs/2026-12-24-images.md)).

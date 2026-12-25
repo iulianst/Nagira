@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 55
+Next number: 62
 
 Entry format:
 
@@ -596,3 +596,37 @@ Entry format:
   empty line to between the `b` and the `c` and press Delete. The `c` is at the start of its line, below the item.
 - **Suggested fix:** put the prefix that the line is missing (`Spot::missing_prefix`) before the text that is left, as
   is done already when the deletion ends at the start of a line.
+
+## 57. A line that a diagram has wrong is left out without a word
+
+- **Where:** Rune's `rune-mermaid` crate (`src/parser.rs`), and `draw` in `crates/ui/src/diagrams/engine.rs`
+- **Severity:** low: the rest is drawn, and Source Edit shows the line
+- **Found:** 2026-12-24
+- **Problem:** the engine leaves out a line that it cannot read, and does not say so. The drawing looks complete, but
+  what the line says is missing. Mermaid shows an error instead.
+- **Reproduce:** open a closed `mermaid` fence with the lines `flowchart TD`, `A[One] --> B[Two]` and
+  `this is not a line` in Read mode. The two boxes are drawn, and nothing tells of the last line.
+- **Suggested fix:** ask Rune to report the lines that were left out. Then show them under the drawing, like the reason
+  why a diagram is not drawn.
+
+## 58. Inline code in the labels of a diagram has no tint behind it
+
+- **Where:** Rune's `rune-mermaid` crate (`src/canvas/svg.rs`)
+- **Severity:** low: the code is still in the monospaced font
+- **Found:** 2026-12-24
+- **Problem:** the engine's own drawing has a tint behind inline code in a label, but the SVG that it writes does not.
+  Nagira reads the SVG, so it cannot draw the tint.
+- **Reproduce:** open a closed `mermaid` fence with the lines `graph LR` and ``A["call `run` now"]`` in Read mode, and
+  compare `run` with inline code in a paragraph.
+- **Suggested fix:** ask Rune to write the tint into the SVG, as a shape that `crates/ui/src/diagrams/picture.rs` reads
+  already.
+
+## 61. In Read mode, End can stop before the end of a document with diagrams or images
+
+- **Where:** the heights of rows that were not shown yet, in `crates/ui/src/view.rs`
+- **Severity:** low: End again, or the wheel, reaches the end
+- **Found:** 2026-12-25
+- **Problem:** End goes to the end as it is known then. The diagrams and images there are drawn after it and are taller
+  than the room they had. What is at the top of the window stays where it is, so the end moves down, out of view.
+- **Reproduce:** open `tests/fixtures/markdown/diagrams.md` in Read mode and press End once.
+- **Suggested fix:** as long as nobody scrolls after End, stay at the end when what is above it grows.

@@ -4,6 +4,7 @@
 //! The method is in `docs/performance.md`.
 
 mod commands;
+mod diagrams;
 mod selection;
 
 use std::fmt::Display;
@@ -15,6 +16,8 @@ use crate::document::undo::Way;
 use crate::mode::Mode;
 use crate::undo::travel;
 use crate::{State, view};
+
+pub use diagrams::run_diagrams;
 
 /// The size the document is laid out in, in points.
 const SIZE: (f32, f32) = (900.0, 700.0);
@@ -54,10 +57,15 @@ pub fn run<E: Display>(label: &str, load: impl FnOnce() -> Result<State, E>) -> 
         &scroll(&mut rt, STEADY_STEP, STEADY_FRAMES),
     );
     report("fling", &scroll(&mut rt, FLING_STEP, FLING_FRAMES));
+    report_peak_memory();
+    Ok(())
+}
+
+/// Prints the peak memory of the process, where the system reports it.
+fn report_peak_memory() {
     if let Some(kb) = nagira_platform::peak_memory_kb() {
         println!("peak memory: {:.1} MB", kb as f64 / 1024.0);
     }
-    Ok(())
 }
 
 /// Loads a document with `load`, then times Edit mode on it. Prints the measures under `label`.

@@ -172,3 +172,51 @@ in turns.
 
 Read mode did not change: load 15.7 to 15.8 ms, first frame 29.2 to 29.4 ms, steady scroll 0.41 to 0.42 ms at p50
 and 0.59 to 0.62 ms at p95.
+
+## Diagrams (2026-12-25)
+
+Method: the same harness with `--diagrams` after the file. It opens the page, goes down 350 points at a time and waits
+at each stop until the diagrams there are drawn. Then it goes back up, 60 points a frame, and draws 30 frames of the
+still page. A frame that shows a new drawing is timed from when the drawing is taken to the end of the frame. The
+harness is headless, so what the GPU does is not in these numbers. What has to hold is in [the
+spec](specs/2026-12-24-diagrams.md#limits). Release build, the dev PC, three runs.
+
+`tests/fixtures/markdown/diagrams.md` has one diagram of each type, and a flowchart of 150 nodes and 240 links:
+
+| Measure | Result | Budget |
+| --- | --- | --- |
+| Until the last of the 18 diagrams has arrived | 66 to 67 ms | not budgeted |
+| Frames until then, p50 / p95 / max | 0.29 / 2.5 to 2.6 / 4.5 to 4.6 ms | not budgeted |
+| Steady scroll once all is drawn, p50 / p95 / max | 0.42 / 0.94 to 0.99 / 1.2 to 1.4 ms | max 16 ms |
+| Idle frame, p50 / p95 | under 0.01 ms | 1 ms |
+| Frames asked for when idle | 0 | 0 |
+
+### The worst diagrams (2026-12-25)
+
+The worst ones found within the limits, each alone with 60 paragraphs below it. In place of a file the harness gets
+`--worst` and a name. The engine works on after a diagram is given up, and its time goes on until it is done. The
+longest frame is one of all after the page is set up, the first with the drawing included.
+
+| Name | Diagram | Engine done, budget 5 s | Longest frame, budget 16 ms, the first 45 ms |
+| --- | --- | --- | --- |
+| `links` | 19 boxes that each link to 19 others, with a label on each link | 3.9 s, given up after 2 s | 1.2 to 1.8 ms |
+| `labels` | 40 boxes with 50 lines of text each | 28 to 32 ms | 39 ms |
+| `branches` | A Git graph with 53 branches, whose SVG has 4.08 MB | 33 to 34 ms | 10 to 11 ms |
+
+Only the first frame of `labels` is over 16 ms. All after it took at most 6 ms. Longer lines take longer, but fewer of
+them fit into 32 KB of code: 1,900 lines of 12 letters took 42 ms, once 50 ms while the PC was busy, and 1,200 of 22
+letters 38 to 44 ms. The first frame with a database of 28 tables with 14 columns took 16 to 17 ms.
+
+### A document without diagrams (2026-12-25)
+
+`stress-20k.md` in Read mode, before the branch and after it, three runs each. The numbers after it have to stay within
+the spread of those before.
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Load (parse and build the items) | 20.5 to 31.0 ms | 19.7 to 20.5 ms |
+| First frame, including setup | 35.9 to 46.8 ms | 35.6 to 36.7 ms |
+| Drawn idle frame, p50 / p95 | 0.02 to 0.03 / 0.05 ms | 0.02 / 0.05 to 0.06 ms |
+| Steady scroll, p50 / p95 | 0.44 to 0.45 / 0.63 to 0.65 ms | 0.44 to 0.45 / 0.62 to 0.65 ms |
+| Fling, p50 / p95 | 1.22 to 1.25 / 1.46 to 1.57 ms | 1.20 to 1.23 / 1.43 to 1.51 ms |
+| Working set, peak sampled | 31.8 to 32.9 MB | 32.1 to 32.9 MB |
