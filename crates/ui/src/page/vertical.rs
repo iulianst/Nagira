@@ -3,12 +3,13 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use nagira_core::BlockId;
 use rune::text::Affinity;
 use rune::{Key, KeyEvent, TextLine, Tx};
 
-use super::Where;
 use super::draw::{PAGE_KEY, Target};
 use super::selected::Selected;
+use super::{Page, Where};
 use crate::State;
 
 /// How often a block that is not built yet is looked for again. It is built in a frame after the page
@@ -24,6 +25,45 @@ struct Column {
     x: f32,
     /// Where the selection was started, if the caret takes its end along.
     anchor: Option<u32>,
+}
+
+/// How far a table that scrolls sideways moved the cell with the caret. Up and Down go on at a place in the window, which
+/// is another one in the cell then.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Slide {
+    /// The table and the column of the cell, and where that started when it was last laid out.
+    seen: Option<(BlockId, usize, f32)>,
+    /// How far it moved since the last press.
+    by: f32,
+}
+
+impl Page {
+    /// The cell `target` starts here now, after a scroll or a move of the caret.
+    pub(super) fn follow_cell(&mut self, target: Target, left: f32) {
+        let Where::Cell(place) = self.active.place else {
+            return;
+        };
+        if target != self.active_target() {
+            return;
+        }
+        if let Some((id, column, was)) = self.slide.seen
+            && (id, column) == (target.id, place.column)
+        {
+            self.slide.by += left - was;
+        }
+        self.slide.seen = Some((target.id, place.column, left));
+    }
+
+    /// Where across the page Up and Down go, for a caret at `x`.
+    fn column_from(&mut self, x: f32) -> f32 {
+        let by = std::mem::take(&mut self.slide.by);
+        if !matches!(self.active.place, Where::Cell(_)) {
+            self.slide.seen = None;
+        }
+        *self
+            .column
+            .insert(self.column.map_or(x, |column| column + by))
+    }
 }
 
 /// Goes to the line above or below, at the place across the page where the first of these keys was
@@ -43,7 +83,7 @@ pub(super) fn go_vertically(s: &mut State, tx: &mut Tx, arrow: KeyEvent) -> bool
     };
     let anchor = is_extending.then(|| page.ends().anchor);
     let column = Column {
-        x: *page.column.get_or_insert(x),
+        x: page.column_from(x),
         anchor,
     };
     if is_edge || page.is_beyond() {
@@ -114,7 +154,7 @@ pub(super) fn extend_by_page(s: &mut State, tx: &mut Tx, down: KeyEvent) {
         return;
     }
     let column = Column {
-        x: *page.column.get_or_insert(x),
+        x: page.column_from(x),
         anchor: Some(page.ends().anchor),
     };
     let sign = if is_down { 1.0 } else { -1.0 };
@@ -173,33 +213,39 @@ impl State {
 /// Puts the caret in the row of a table that has the cell `target`, in the cell at the place across the page.
 fn find_row(tx: &mut Tx, target: Target, column: Column, down: bool, tries: u32) {
     let found = move |s: &mut State, line: Option<TextLine>, tx: &mut Tx| match line {
-        Some(line) => {
-            let [_, y, _, height] = line.rect;
-            // Cells can have several lines, so the point tells the cell only. A question for its line asked after
-            // that would come a frame later.
+        Some(_) => {
+            // A point would not find a row that is out of view, and a scroll to one of its cells would move the table
+            // sideways too. All is asked at once, since a question asked after an answer would come a frame later.
+            let cells = s.cells_beside(target);
+            let rects = Rc::new(RefCell::new(Vec::new()));
             let offsets = Rc::new(RefCell::new(Vec::new()));
-            for cell in s.cells_beside(target) {
+            for cell in &cells {
+                let rects = Rc::clone(&rects);
                 let offsets = Rc::clone(&offsets);
+                tx.read_layout(cell.key(), move |_: &mut State, rect, _| {
+                    rects.borrow_mut().push(rect);
+                });
                 let found = move |_: &mut State, offset: Option<usize>, _: &mut Tx| {
-                    offsets
-                        .borrow_mut()
-                        .extend(offset.map(|offset| (cell, offset)));
+                    offsets.borrow_mut().push(offset);
                 };
                 tx.text_offset_on_edge_line(cell.key(), down, column.x, found);
             }
-            let y = y + height / 2.0;
-            tx.text_at_in(PAGE_KEY, column.x, y, true, move |s, hit, tx| {
-                let cell = hit.and_then(|hit| Target::of_key(hit.key()?));
-                let offsets = offsets.borrow();
-                let mut found = offsets.iter().copied();
-                match found.find(|(other, _)| Some(*other) == cell) {
-                    Some((target, offset)) => go_to_column(s, target, offset, column, down),
-                    // A row can be built and still be out of view, where no point finds it.
-                    None if tries > 0 => {
-                        tx.scroll_into_view(target.key());
-                        find_row(tx, target, column, down, tries - 1);
+            // The answers come in the order of the questions, so this one is the last.
+            tx.read_layout(target.key(), move |s: &mut State, _, _| {
+                let (rects, offsets) = (rects.borrow(), offsets.borrow());
+                let answers = cells.iter().zip(rects.iter().zip(offsets.iter()));
+                let found = answers.filter_map(|(cell, (rect, offset))| {
+                    let [left, _, width, _] = (*rect)?;
+                    let gap = (left - column.x).max(column.x - left - width).max(0.0);
+                    Some((gap, left, *cell, (*offset)?))
+                });
+                let nearest = found.min_by(|(one, ..), (other, ..)| one.total_cmp(other));
+                if let Some((_, left, cell, offset)) = nearest {
+                    go_to_column(s, cell, offset, column, down);
+                    // The table can scroll to the caret before the cell is laid out again.
+                    if let Some(page) = &mut s.page {
+                        page.follow_cell(cell, left);
                     }
-                    None => go_to_column(s, target, 0, column, down),
                 }
             });
         }

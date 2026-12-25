@@ -26,7 +26,7 @@ source newlines inside text blocks flow as spaces so paragraphs and list items w
 width; explicit hard breaks stay line breaks. Tables render as a shared-column grid within the page,
 with bold header cells, per-column alignment from the GFM delimiter row (`:---`, `:---:`, `---:`)
 and grid lines; cell text wraps inside its column and each cell carries its own styled spans keyed
-into the cell's text.
+into the cell's text. A table whose longest words need more room than the page has scrolls sideways.
 
 Findings worth keeping, now pinned by tests in `crates/markdown`:
 

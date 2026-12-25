@@ -138,6 +138,8 @@ pub(crate) fn doc_area(
                 .child(
                     col()
                         .key("doc-area")
+                        // Not wider than that either, whatever a table with many columns would need.
+                        .min_w(0.0)
                         .grow(1.0)
                         .h_full()
                         .items_center()

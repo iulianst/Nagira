@@ -113,20 +113,16 @@ pub(crate) fn table_grid<'a>(
     if columns == 0 {
         return wrapper;
     }
-    let room = (pictures.width - table.depth as f32 * INDENT) / columns as f32;
-    let pictures = pictures.within(room - 2.0 * CELL_PAD_X);
+    let width = (pictures.width - table.depth as f32 * INDENT).max(0.0);
+    let pictures = pictures.within(width / columns as f32 - 2.0 * CELL_PAD_X);
     let rows = table.rows.len() + 1;
     let tracks = vec![GridTrack::auto(); columns];
     let mut grid = el()
         .role("table")
-        .w_full()
         .grid_columns(&tracks)
         .row_count(rows)
         .column_count(columns)
-        .fill(t.card)
-        .radius(CARD_RADIUS)
-        .border(BORDER_WIDTH, t.card_border)
-        .clip_rounded(CARD_RADIUS);
+        .fill(t.card);
     let mut number = 0;
     for row in 0..rows {
         let header = row == 0;
@@ -149,7 +145,17 @@ pub(crate) fn table_grid<'a>(
             grid = grid.child(draw(cell, slot, alignment, Pictures { at, ..pictures }));
         }
     }
-    wrapper.child(grid)
+    // As wide as the page, or as its longest words need it, and then it scrolls.
+    let track = GridTrack::minmax(GridTrack::min_content(), GridTrack::fixed(width));
+    let frame = el()
+        .w_full()
+        .radius(CARD_RADIUS)
+        .border(BORDER_WIDTH, t.card_border)
+        .clip_rounded(CARD_RADIUS)
+        .grid_columns(&[track])
+        .scroll_x()
+        .scroll_margin(CARET_MARGIN);
+    wrapper.child(frame.child(grid))
 }
 
 /// Where one cell sits in the table grid, for accessible indices and grid lines.
@@ -230,9 +236,11 @@ pub(crate) const INDENT: f32 = 20.0;
 /// Table cell horizontal padding, in points.
 pub(crate) const CELL_PAD_X: f32 = 10.0;
 
-/// The least room for a formula in a cell, in points. With many columns there is none left after the padding, and a short
-/// formula would become a dot.
-const LEAST_ROOM: f32 = 20.0;
+/// How much of a table that scrolls stays in view beside the caret, in points. So one sees the cell, not its end alone.
+const CARET_MARGIN: f32 = 48.0;
+
+/// The least room for a formula in a cell, in points. One that fits keeps its size, however many columns there are.
+const LEAST_ROOM: f32 = 120.0;
 
 /// Table cell vertical padding, in points.
 pub(crate) const CELL_PAD_Y: f32 = 6.0;

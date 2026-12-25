@@ -11,5 +11,6 @@ mod preferences;
 mod reload;
 mod render;
 mod selection;
+mod tables;
 mod thumb;
 mod zoom;

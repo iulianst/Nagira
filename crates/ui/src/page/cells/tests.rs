@@ -46,7 +46,7 @@ pub(in crate::page) fn types(rt: &mut Runtime<State>, typed: &str) {
     }
 }
 
-fn cell_rect(rt: &Runtime<State>, [piece, row, column]: [usize; 3]) -> [f32; 4] {
+pub(super) fn cell_rect(rt: &Runtime<State>, [piece, row, column]: [usize; 3]) -> [f32; 4] {
     let place = CellPlace { piece, row, column };
     let target: Target = place.target(page(rt).ids[piece]);
     rect_of(rt, &target.key())

@@ -604,19 +604,6 @@ Entry format:
   `$x+x+x+x+x+x+x+x+x+x+x+x+x+x$` in the last.
 - **Suggested fix:** measure the texts of the table first, and give each column the room that it gets on the page.
 
-## 60. In Read mode, the last columns of a wide table can be cut off
-
-- **Where:** `table_grid` and `LEAST_ROOM` in `crates/ui/src/view/items.rs`
-- **Severity:** medium: what is cut off cannot be reached, but a wider window or a smaller zoom shows it
-- **Found:** 2026-12-25
-- **Problem:** a table is as wide as the page and does not scroll sideways. Its columns can get no narrower than their
-  longest word, or 40 points with a formula. So with many columns the last ones are beyond the edge. A formula with
-  spaces, as `$x + y + z$`, wraps while it shows as source and not when it is drawn, so its table can become too wide
-  then.
-- **Reproduce:** in Read mode, open a table with 20 columns that have `$x + y + z$` in each cell. The last ones are not
-  there once the formulas are drawn.
-- **Suggested fix:** let a table that is wider than the page scroll sideways, as a long formula does.
-
 ## 62. The sign of a root is too short for tall content
 
 - **Where:** upstream `ratex-layout` 0.1.16

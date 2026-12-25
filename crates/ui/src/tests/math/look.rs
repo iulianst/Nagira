@@ -218,14 +218,14 @@ fn a_short_formula_keeps_its_size_in_a_table_with_many_columns() {
 }
 
 #[test]
-fn formulas_do_not_push_a_column_off_the_page() {
-    let row = |cell: &str| format!("|{}\n", format!(" {cell} |").repeat(12));
+fn formulas_that_need_more_room_than_the_page_has_make_the_table_scroll() {
+    let row = |cell: &str| format!("|{}\n", format!(" {cell} |").repeat(20));
+    let expected = width_of("a $x+y+z$\n");
     let page = drawn(&[row("a"), row("---"), row("$x+y+z$")].concat());
-    let formulas = page.pictures();
-    assert_eq!(formulas.len(), 12);
-    let [left, ..] = formulas[0];
-    let is_on_page = |[x, _, w, _]: &[f32; 4]| x + w < left + TEXT;
-    assert!(formulas.iter().all(is_on_page), "{formulas:?}");
+    assert!(is_near(page.pictures()[0][2], expected));
+    let elements = page.rt.elements();
+    let table = elements.iter().find(|e| e.role == "table").expect("it");
+    assert!(table.rect[2] > 20.0 * expected, "{:?}", table.rect);
 }
 
 #[test]
