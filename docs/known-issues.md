@@ -583,3 +583,16 @@ Entry format:
 - **Reproduce:** open the lines `---`, `a` and `---` in Edit mode, and paste `a: b` over `a`.
 - **Suggested fix:** for a table, give the header a `|` at both ends then. A paragraph has no such form without a
   backslash.
+
+## 55. In Edit mode, deleting from an empty line of code in an item into the text below it can end the item
+
+- **Where:** `delete` in `crates/markdown/src/edit.rs`
+- **Severity:** medium: no text is lost, and an undo takes it back, but the rest of the code goes out of the item
+- **Found:** 2026-12-25, by `what_is_done_with_a_selection_changes_nothing_else`, which rarely comes upon it
+- **Problem:** an empty line of the code can stand without the indent of the item. A deletion that starts there and ends
+  inside the text of a later line leaves the rest of that text on the line, without an indent. That ends the item and
+  its code, and what is below shows as other blocks.
+- **Reproduce:** open the lines `` - ``` ``, `  a`, an empty one, `  bc` and ```   ``` ``` in Edit mode, select from the
+  empty line to between the `b` and the `c` and press Delete. The `c` is at the start of its line, below the item.
+- **Suggested fix:** put the prefix that the line is missing (`Spot::missing_prefix`) before the text that is left, as
+  is done already when the deletion ends at the start of a line.
