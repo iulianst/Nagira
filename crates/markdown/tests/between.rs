@@ -107,10 +107,14 @@ fn lost(text: &str, from: usize, to: usize) -> Option<String> {
     let pieces = split(text);
     let copy = source_between(text, dominant(text), &pieces, range);
     let odd = ["]: ", "<", "open", "===", "```>", "|", "~~~"];
-    // Nothing is escaped, so text that looks like a marker is one when it comes first.
+    // Nothing is escaped, so text that looks like a marker is one when it comes first. A block that is cut comes without
+    // its own marker.
     let first = copy.split_whitespace().next().unwrap_or_default();
-    let is_start =
-        |piece: &Piece| piece.range.start <= range.start && range.start <= piece.content.start;
+    let is_start = |piece: &Piece| {
+        piece.range.start <= range.start
+            && range.start <= piece.content.start
+            && piece.content.end <= range.end
+    };
     let is_marker = first.trim_start_matches(|char: char| char.is_ascii_digit());
     let is_marker = ["+", "*", "-", "#", "##", ">", "."].contains(&is_marker);
     if is_marker && !pieces.pieces.iter().any(is_start) {
@@ -261,6 +265,12 @@ fn the_blocks_of_a_file_read_the_same() {
 
 /// No line is as far down as this, so none is without its markers.
 const NONE: std::ops::Range<usize> = 1000..1001;
+
+#[test]
+fn a_number_that_is_cut_from_an_item_may_become_a_marker() {
+    let text = "- [ ]\n  123. \\*q*\n";
+    assert_eq!(lost(text, 0, 12), None);
+}
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(400))]
