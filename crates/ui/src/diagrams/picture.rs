@@ -66,48 +66,44 @@ pub(super) fn read(svg: &str) -> Result<Picture, Failure> {
 }
 
 impl Picture {
-    /// Draws it at `scale`.
+    /// Draws it at `scale`. It is scaled as a whole, since Rune would lay out all labels again for another font size,
+    /// which takes too long for each step of the zoom.
     pub(crate) fn el(&self, scale: f32) -> El {
         let [width, height] = self.size;
         let shapes = canvas(self.shape.clone())
             .absolute(0.0, 0.0)
+            .size(width, height);
+        let drawing = el()
+            .absolute(0.0, 0.0)
             .size(width, height)
             .origin(0.0, 0.0)
-            .scale(scale);
+            .scale(scale)
+            .child(shapes)
+            .children(self.labels.iter().map(Label::el));
         // Nothing glides when the zoom changes.
         el().size(width * scale, height * scale)
             .instant_changes()
-            .child(shapes)
-            .children(self.labels.iter().map(|label| label.el(scale)))
+            .child(drawing)
     }
 }
 
 impl Label {
-    /// The font at `scale`. Its letters keep the proportions they were measured with, also in a font that has others
-    /// for large text.
-    pub(super) fn font_at(&self, scale: f32) -> TextStyle {
-        TextStyle {
-            size: self.font.size * scale,
-            ..self.font
-        }
-    }
-
-    fn el(&self, scale: f32) -> El {
-        let [x, y] = self.at.map(|at| at * scale);
+    fn el(&self) -> El {
+        let [x, y] = self.at;
         text(self.text.clone())
-            .spans(spans(&self.code, scale))
-            .font(self.font_at(scale))
+            .spans(spans(&self.code))
+            .font(self.font)
             .color(self.color)
             .align(Align::Center)
             .absolute(x - SLACK / 2.0, y)
-            .w(self.width * scale + SLACK)
+            .w(self.width + SLACK)
     }
 }
 
-/// The `code` of a label at `scale`.
-fn spans(code: &[(Range<usize>, f32)], scale: f32) -> Vec<Span> {
+/// The `code` of a label.
+fn spans(code: &[(Range<usize>, f32)]) -> Vec<Span> {
     code.iter()
-        .map(|(range, size)| Span::new(range.start, range.end).mono().size(size * scale))
+        .map(|(range, size)| Span::new(range.start, range.end).mono().size(*size))
         .collect()
 }
 
@@ -241,7 +237,7 @@ impl<'a> Reader<'a> {
             return Some(());
         }
         let font = format.font;
-        let (width, _) = measure(&text, &spans(&code, 1.0), font, None);
+        let (width, _) = measure(&text, &spans(&code), font, None);
         let (_, above) = *measure_lines(&text, font, None).first()?;
         self.labels.push(Label {
             at: [
@@ -274,9 +270,7 @@ impl Format {
     fn of(tag: &Tag) -> Option<Self> {
         let size = tag.number("font-size")?;
         let weight = tag.number_or("font-weight", REGULAR)?;
-        let font = TextStyle::new(size, weight)
-            .family(tag.family()?)
-            .optical_size(size);
+        let font = TextStyle::new(size, weight).family(tag.family()?);
         Some(Self {
             font: match tag.get("font-style") {
                 None => font,

@@ -2,7 +2,7 @@ use std::fmt::Write;
 use std::thread;
 
 use nagira_render::{Item, Role};
-use rune::{Cx, El, Env, OpticalSize, Runtime};
+use rune::{Cx, El, Env, Runtime};
 
 use super::super::picture::{Label, read};
 use super::*;
@@ -374,16 +374,6 @@ fn italic_text_stays_italic() {
     let interface = labels.find(|label| label.text.contains("interface"));
     assert!(interface.expect("the label").font.italic);
     assert!(!label(&picture, "Shape").font.italic);
-}
-
-#[test]
-fn letters_keep_their_proportions() {
-    let picture = drawn("graph LR\nA[One]", LIGHT);
-    let one = label(&picture, "One");
-    assert_eq!(one.font.size, 13.0);
-    let font = one.font_at(3.0);
-    assert_eq!(font.size, 39.0);
-    assert_eq!(font.optical_size, OpticalSize::Fixed(13.0));
 }
 
 #[test]

@@ -20,6 +20,9 @@ const STOP: f32 = 350.0;
 /// The most frames that a page gets to become still.
 const SETTLE_FRAMES: usize = 240;
 
+/// The steps of the zoom that are timed at the top of the page, one after the other.
+const ZOOM_STEPS: [i32; 8] = [1, 2, 3, 4, 3, 2, 1, 0];
+
 /// What it took to draw all diagrams.
 #[derive(Default)]
 struct Drawing {
@@ -54,8 +57,21 @@ pub fn run_diagrams<E: Display>(
     println!("until the last one: {:.1} ms", ms(drawing.last));
     report("frames until then", &drawing.frames);
     report("steady scroll back", &back);
+    let mut settled = Vec::new();
+    let zooms = ZOOM_STEPS.map(|steps| {
+        let step = zoom_to(&mut rt, steps);
+        settle(&mut rt, &mut settled);
+        step
+    });
+    report("zoom steps", &zooms);
+    report("frames after a zoom step", &settled);
     report_idle(&mut rt);
-    let frames = drawing.frames.iter().chain(&back);
+    let frames = drawing
+        .frames
+        .iter()
+        .chain(&back)
+        .chain(&zooms)
+        .chain(&settled);
     if let Some(longest) = frames.max() {
         println!("longest frame: {:.2} ms", ms(*longest));
     }
@@ -111,6 +127,11 @@ fn scroll_to(rt: &mut Runtime<State>, y: f32) -> Duration {
     elapsed(rt, |rt| {
         rt.update(move |_, tx| tx.scroll_to_y(DOC_KEY, y));
     })
+}
+
+/// The time of the zoom to `steps` and its frame.
+fn zoom_to(rt: &mut Runtime<State>, steps: i32) -> Duration {
+    elapsed(rt, |rt| rt.update(move |s, _| s.font_steps = steps))
 }
 
 /// Adds the times of the frames until the page asks for no other.

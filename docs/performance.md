@@ -177,9 +177,9 @@ and 0.59 to 0.62 ms at p95.
 
 Method: the same harness with `--diagrams` after the file. It opens the page, goes down 350 points at a time and waits
 at each stop until the diagrams there are drawn. Then it goes back up, 60 points a frame, and draws 30 frames of the
-still page. A frame that shows a new drawing is timed from when the drawing is taken to the end of the frame. The
-harness is headless, so what the GPU does is not in these numbers. What has to hold is in [the
-spec](specs/2026-12-24-diagrams.md#limits). Release build, the dev PC, three runs.
+still page. In between it zooms eight steps in and out at the top of the page. A frame that shows a new drawing is timed
+from when the drawing is taken to the end of the frame. The harness is headless, so what the GPU does is not in these
+numbers. What has to hold is in [the spec](specs/2026-12-24-diagrams.md#limits). Release build, the dev PC, three runs.
 
 `tests/fixtures/markdown/diagrams.md` has one diagram of each type, and a flowchart of 150 nodes and 240 links:
 
@@ -200,12 +200,15 @@ longest frame is one of all after the page is set up, the first with the drawing
 | Name | Diagram | Engine done, budget 5 s | Longest frame, budget 16 ms, the first 45 ms |
 | --- | --- | --- | --- |
 | `links` | 19 boxes that each link to 19 others, with a label on each link | 3.9 s, given up after 2 s | 1.2 to 1.8 ms |
-| `labels` | 40 boxes with 50 lines of text each | 28 to 32 ms | 39 ms |
+| `labels` | 40 boxes with 50 lines of text each | 28 to 32 ms | 31 to 39 ms |
 | `branches` | A Git graph with 53 branches, whose SVG has 4.08 MB | 33 to 34 ms | 10 to 11 ms |
 
-Only the first frame of `labels` is over 16 ms. All after it took at most 6 ms. Longer lines take longer, but fewer of
-them fit into 32 KB of code: 1,900 lines of 12 letters took 42 ms, once 50 ms while the PC was busy, and 1,200 of 22
-letters 38 to 44 ms. The first frame with a database of 28 tables with 14 columns took 16 to 17 ms.
+Only the first frame of `labels` is over 16 ms. While scrolling, all after it took at most 6 ms, and a step of the zoom
+9 to 13 ms. When the next step comes before the page has settled, it can take 28 to 36 ms, and 23 to 27 ms for
+`branches`. The drawing is scaled as a whole: with a new font size for each label, a step took 27 to 29 ms on a settled
+page. Longer lines take longer, but fewer of them fit into 32 KB of code: 1,900 lines of 12 letters took 42 ms, once 50
+ms while the PC was busy, and 1,200 of 22 letters 38 to 44 ms. The first frame with a database of 28 tables with 14
+columns took 16 to 17 ms.
 
 ### A document without diagrams (2026-12-25)
 
