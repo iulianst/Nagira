@@ -187,6 +187,10 @@ Method: release builds before the branch and after it, on the dev PC, three runs
 | Fling, p50 / p95 | 1.15 to 1.20 / 1.36 to 1.42 ms | 1.16 to 1.25 / 1.35 to 1.45 ms |
 | Working set, peak sampled | 32.5 to 33.1 MB | 33.0 MB |
 
+Measured again beside the diagrams, and with tables that scroll sideways, against the app without formulas: a steady
+scroll took 0.48 to 0.49 ms at p50 and 0.65 to 0.68 ms at p95, before 0.46 and 0.66 to 0.69 ms. In Edit mode it took
+1.13 to 1.18 ms at p50, before 1.14 to 1.21 ms. The PC was busy with other work.
+
 Reading for Read mode, which looks for formulas, takes 10.6 ms for this document, and 10.5 ms without looking. For
 10,000 short paragraphs with two formulas each it takes 28 ms in place of 10.
 
