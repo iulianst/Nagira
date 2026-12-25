@@ -17,5 +17,9 @@ proptest = { workspace = true }
 name = "layout"
 harness = false
 
+[[bench]]
+name = "code"
+harness = false
+
 [lints]
 workspace = true

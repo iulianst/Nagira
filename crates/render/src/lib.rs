@@ -17,7 +17,7 @@ use std::borrow::Cow;
 use nagira_core::ByteRange;
 use nagira_markdown::{Alignment, Block, Definitions, Grid, Inline, Piece, Task, parse};
 
-pub use code::Language;
+pub use code::{COLORED_BYTES, Code, CodeKind, CodeSpan, Language};
 pub use field::{Field, Unit, UnitKind, cell_field, field};
 
 /// What a row is; the view layer maps this to fonts, colours and layout.
