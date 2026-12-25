@@ -447,6 +447,7 @@ fn rule(depth: u32) -> Row {
         images: Vec::new(),
         source: nagira_core::ByteRange::default(),
         boxes: Vec::new(),
+        language: None,
     }
 }
 

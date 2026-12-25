@@ -6,6 +6,7 @@ members = ["apps/android", "apps/desktop", "crates/core", "crates/i18n", "crates
 # Pinned to the exact commit the stack decision names (docs/stack-decision.md).
 # Upgrade on purpose, in its own commit, after reading the Rune changelog.
 rune = { git = "https://github.com/anomalyco/rune", rev = "8a0a7bd74a68ae85f100450e9be3883fde8e5bce" }
+rune-highlights = { git = "https://github.com/anomalyco/rune", rev = "8a0a7bd74a68ae85f100450e9be3883fde8e5bce" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "8a0a7bd74a68ae85f100450e9be3883fde8e5bce", default-features = false, features = ["menu"] }
 rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "8a0a7bd74a68ae85f100450e9be3883fde8e5bce" }
 criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
@@ -35,6 +36,11 @@ cast_sign_loss = "allow"
 # Exact float comparisons are intended for values the code sets itself: zoom steps and test sizes.
 float_cmp = "allow"
 
+# The slowest code takes the engine over 5 s without this.
+[profile.dev.package.rune-highlights]
+opt-level = 3
+
+# No profile may set `panic = "abort"`: rune-highlights stops itself with a panic on some code, and catches it.
 [profile.release]
 lto = true
 codegen-units = 1

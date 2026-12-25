@@ -304,6 +304,27 @@ fn an_image_knows_its_place_in_the_row() {
 }
 
 #[test]
+fn a_row_says_its_language() {
+    let language = |markdown: &str| {
+        let rows = row_items(markdown);
+        assert_eq!(rows.len(), 1, "{markdown:?}");
+        rows[0].language
+    };
+    for (markdown, info) in [
+        ("---\na: b\n---\n", "yaml"),
+        ("+++\na = 1\n+++\n", "toml"),
+        ("<div>\n</div>\n", "html"),
+        ("```rust\na\n```\n", "rust"),
+    ] {
+        let expected = Language::of_info(info).expect("a language");
+        assert_eq!(language(markdown), Some(expected), "{markdown:?}");
+    }
+    for markdown in ["```\na\n```\n", "    a\n", "a\n"] {
+        assert_eq!(language(markdown), None, "{markdown:?}");
+    }
+}
+
+#[test]
 fn a_paragraph_is_a_row_by_itself() {
     let text = "> - ![a][b]\n>   ![c](d)\n\n[B]: e";
     let split = nagira_markdown::split(text);

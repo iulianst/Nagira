@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod code;
 mod field;
 
 use std::borrow::Cow;
@@ -16,6 +17,7 @@ use std::borrow::Cow;
 use nagira_core::ByteRange;
 use nagira_markdown::{Alignment, Block, Definitions, Grid, Inline, Piece, Task, parse};
 
+pub use code::Language;
 pub use field::{Field, Unit, UnitKind, cell_field, field};
 
 /// What a row is; the view layer maps this to fonts, colours and layout.
@@ -83,6 +85,8 @@ pub struct Row {
     pub source: ByteRange,
     /// The task boxes in the markers of `text`.
     pub boxes: Vec<TaskBox>,
+    /// The language of a code block, if it has colors.
+    pub language: Option<Language>,
 }
 
 /// A task box in the text of a row.
@@ -169,7 +173,7 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 *range,
                 inlines,
             ))),
-            Block::CodeBlock { range, text, .. } => out.push(Item::Row(Row {
+            Block::CodeBlock { range, info, text } => out.push(Item::Row(Row {
                 role: Role::CodeBlock,
                 depth,
                 text: without_final_break(text).to_string(),
@@ -177,6 +181,7 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 images: Vec::new(),
                 source: *range,
                 boxes: Vec::new(),
+                language: info.as_deref().and_then(Language::of_info),
             })),
             Block::Quote { blocks, .. } => push_blocks(blocks, depth + 1, out),
             Block::List { ordered, items, .. } => {
@@ -196,6 +201,7 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 images: Vec::new(),
                 source: *range,
                 boxes: Vec::new(),
+                language: None,
             })),
             Block::Table {
                 range,
@@ -222,6 +228,7 @@ fn inline_row(role: Role, depth: u32, source: ByteRange, inlines: &[Inline<'_>])
         images,
         source,
         boxes: Vec::new(),
+        language: None,
     }
 }
 
@@ -366,6 +373,7 @@ fn mark_item<'a>(
                 images: Vec::new(),
                 source,
                 boxes: Vec::new(),
+                language: None,
             }),
         );
     }

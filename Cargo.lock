@@ -1045,6 +1045,7 @@ dependencies = [
  "nagira-core",
  "nagira-markdown",
  "proptest",
+ "rune-highlights",
 ]
 
 [[package]]
@@ -1740,6 +1741,19 @@ version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=8a0a7bd74a68ae85f100450e9be3883fde8e5bce#8a0a7bd74a68ae85f100450e9be3883fde8e5bce"
 dependencies = [
  "rune",
+]
+
+[[package]]
+name = "rune-highlights"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=8a0a7bd74a68ae85f100450e9be3883fde8e5bce#8a0a7bd74a68ae85f100450e9be3883fde8e5bce"
+dependencies = [
+ "js-sys",
+ "procwatch",
+ "rune-core",
+ "rune-unicode",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
