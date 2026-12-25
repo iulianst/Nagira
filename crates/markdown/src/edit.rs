@@ -9,6 +9,7 @@ mod alone;
 mod between;
 mod block;
 mod cell;
+mod code_line;
 mod copy;
 mod delete_between;
 mod enter;
@@ -327,30 +328,15 @@ pub fn delete(at: Spot<'_>, range: ByteRange, kept: &Kept) -> Edited {
             edited
         };
     }
-    let range = without_prefix(at, range);
-    let (start, end) = (range.start as usize, range.end as usize);
-    let whole = with_next_prefix(at, range);
-    if whole.end > range.end && !at.missing_prefix(start).is_empty() {
-        // The line that goes is a blank one without a prefix, so the next one keeps its own.
-        let line = line_start(at.text, start) as u32;
-        let caret = line + whole.end - range.end;
-        let made = edited(
-            ByteRange::new(line, end as u32),
-            String::new(),
-            Kept::default(),
-        );
-        return Edited { caret, ..made };
+    if range.is_empty() {
+        return Edited::moved(range.start as usize);
     }
-    let indent = if whole.is_empty() {
-        String::new()
-    } else {
-        at.indent_in_tab(start)
-    };
-    let caret = range.start + indent.len() as u32;
-    Edited {
-        caret,
-        ..edited(whole, indent, Kept::default())
+    let range = without_prefixes(at, range);
+    // A line of a paragraph that is shown as source needs no prefix.
+    if !at.is_plain() || piece.kind == PieceKind::Source || range.start < piece.content.start {
+        return edited(range, String::new(), Kept::default());
     }
+    at.write_code(range, "", "")
 }
 
 /// The deletion of all the text of a paragraph or heading, with what its item needs then.
@@ -412,22 +398,16 @@ fn without_gap(at: Spot<'_>, edited: Edited, gap: Range<usize>) -> Edited {
     }
 }
 
-/// `range` in code, HTML or source, without the prefix of its first line, which stays.
-fn without_prefix(at: Spot<'_>, range: ByteRange) -> ByteRange {
-    let start = at.after_prefix(range.start as usize) as u32;
-    ByteRange::new(start.min(range.end), range.end)
-}
-
-/// `range` with the prefix of the next line if it ends with a line break: that line comes up to where the
-/// break was, without its prefix.
-fn with_next_prefix(at: Spot<'_>, range: ByteRange) -> ByteRange {
-    let end = range.end as usize;
-    let has_break = at.text[..end].ends_with(['\r', '\n']);
-    if range.is_empty() || !has_break || range.end >= at.piece().content.end {
+/// `range` in code, HTML or source, without the prefixes of the lines that it starts and ends on.
+fn without_prefixes(at: Spot<'_>, range: ByteRange) -> ByteRange {
+    let (start, end) = (range.start as usize, range.end as usize);
+    if at.needs_line(&(start..end)) {
+        // The line there is not in the code.
         return range;
     }
-    let prefix = at.piece().line_prefix(at.text, end) as u32;
-    ByteRange::new(range.start, range.end + prefix)
+    let start = at.after_prefix(start);
+    let end = at.after_prefix(end).max(start);
+    ByteRange::new(start as u32, end as u32)
 }
 
 /// Puts `new` where the caret is in blank lines or after the last block, so in no piece. Adds a blank
@@ -503,43 +483,17 @@ fn is_in_words(piece: &Piece, range: ByteRange) -> bool {
 }
 
 /// Puts text in the document as it is. A line break takes the prefix of the containers with it.
-/// A blank line that has no prefix gets it.
+/// A line of code that lacks a part of its prefix gets it.
 fn insert_plain(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Edited {
-    let content = at.piece().content;
-    let has_no_line = range == content && at.has_no_line();
-    let removed = if has_no_line {
-        range
-    } else if range.is_empty() {
-        let place = at.after_prefix(range.start as usize) as u32;
-        ByteRange::new(place, place)
-    } else {
-        with_next_prefix(at, without_prefix(at, range))
-    };
-    let missing = if has_no_line || new.starts_with(['\r', '\n']) {
-        String::new()
-    } else {
-        let start = removed.start as usize;
-        if new.starts_with([' ', '\t']) {
-            at.missing_before_indent(start)
-        } else {
-            at.missing_prefix(start)
-        }
-    };
-    let new = if new.contains(['\r', '\n']) {
-        with_prefix(new, at.ending, &at.prefix_of_first())
-    } else {
-        new.to_owned()
-    };
-    let mut start = [&missing, &kept.before, new.as_str()].concat();
-    let mut after = kept.after.clone();
-    if has_no_line {
-        start.insert_str(0, &at.piece().prefix(at.text));
-        after.push_str(at.ending.as_str());
+    let removed = without_prefixes(at, range);
+    if at.is_plain() && at.piece().content.start <= removed.start {
+        return at.write_code(removed, &[&kept.before, new].concat(), &kept.after);
     }
-    let caret = removed.start + start.len() as u32;
+    let new = with_prefix(new, at.ending, &at.prefix_of_first());
+    let start = [&kept.before, new.as_str()].concat();
     Edited {
-        caret,
-        ..edited(removed, start + &after, Kept::default())
+        caret: removed.start + start.len() as u32,
+        ..edited(removed, start + &kept.after, Kept::default())
     }
 }
 

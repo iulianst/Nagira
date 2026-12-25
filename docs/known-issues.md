@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 72
+Next number: 90
 
 Entry format:
 
@@ -429,7 +429,9 @@ Entry format:
 - **Problem:** the text of an item starts after all the spaces behind its marker, but without that text only one of them
   counts. What is below in the item is then further in than it was, and with one to three more spaces than it needs that
   can be enough for code. An item in it becomes code in the same way.
-- **Reproduce:** open the lines `-   a`, an empty one and `       b` in Edit mode, select the `a` and press Delete.
+  Code by indent that comes up to the marker, when all before it goes, takes the same spaces along.
+- **Reproduce:** open the lines `-   a`, an empty one and `       b` in Edit mode, select the `a` and press Delete. Or
+  select from the `p` to the start of the code in `-   p`, an empty line and `        x`, and press Delete.
 - **Suggested fix:** take the spaces that do not count out of the lines below too, and keep them in `Above`.
 
 ## 42. In Edit mode, a line break pasted above an indented line of a paragraph makes code of that line
@@ -449,7 +451,8 @@ Entry format:
 - **Severity:** low: no text is lost, and an undo takes it back
 - **Found:** 2026-12-24
 - **Problem:** the fence comes right after the marker, and the spaces before it are then the gap of that marker. The
-  item is wider with them, so a paragraph further down that had just enough indent is no longer in it.
+  item is wider with them, so a paragraph further down that had just enough indent is no longer in it. Behind a marker
+  with a wide gap, there can be five spaces then, and the fence is code by indent.
 - **Reproduce:** open the lines `1. a`, an empty one, `    ~~~`, `    code`, `    ~~~`, an empty one and `   more` in
   Edit mode, select from the `a` to the start of the code and press Delete. `more` is below the list.
 - **Suggested fix:** take the indent of the fence off all lines of its code, as an indented code block after a marker
@@ -581,19 +584,6 @@ Entry format:
 - **Suggested fix:** for a table, give the header a `|` at both ends then. A paragraph has no such form without a
   backslash.
 
-## 55. In Edit mode, deleting from an empty line of code in an item into the text below it can end the item
-
-- **Where:** `delete` in `crates/markdown/src/edit.rs`
-- **Severity:** medium: no text is lost, and an undo takes it back, but the rest of the code goes out of the item
-- **Found:** 2026-12-25, by `what_is_done_with_a_selection_changes_nothing_else`, which rarely comes upon it
-- **Problem:** an empty line of the code can stand without the indent of the item. A deletion that starts there and ends
-  inside the text of a later line leaves the rest of that text on the line, without an indent. That ends the item and
-  its code, and what is below shows as other blocks.
-- **Reproduce:** open the lines `` - ``` ``, `  a`, an empty one, `  bc` and ```   ``` ``` in Edit mode, select from the
-  empty line to between the `b` and the `c` and press Delete. The `c` is at the start of its line, below the item.
-- **Suggested fix:** put the prefix that the line is missing (`Spot::missing_prefix`) before the text that is left, as
-  is done already when the deletion ends at the start of a line.
-
 ## 56. In Edit mode, text typed below a paragraph in an inner quote can join the paragraph
 
 - **Where:** `insert_on_row` in `crates/markdown/src/edit.rs`, for the row after the last block
@@ -703,28 +693,17 @@ Entry format:
 - **Reproduce:** make the window as wide that a line ends right after a formula with a full stop.
 - **Suggested fix:** ask Rune for the rule of Unicode, which has no break before such a sign.
 
-## 67. In Edit mode, a space or an Enter in code or beside a tab can count for more or less than it should
+## 67. In Edit mode, a space or an Enter beside an indent can take text into the block above it
 
-- **Where:** `missing_before_indent` in `crates/markdown/src/edit/levels.rs`, and `crates/markdown/src/edit/enter.rs`
-- **Severity:** low: only for lines that lack a part of their indent, or that have a tab beside the caret
+- **Where:** `insert` in `crates/markdown/src/edit.rs`, and `crates/markdown/src/edit/enter.rs`
+- **Severity:** low: only for text that stands left of its item, or that has a tab beside the caret
 - **Found:** 2026-12-25
-- **Problem:** Markdown takes some of the blanks at the start of a line for a part of the block around it. Three cases
-  do not make up for that. A space that is typed is lost where the fence of the code is indented and the line is not. A
-  space before text that stands left of its item takes the text into the item. A paragraph that is cut before a tab
-  makes code of the text behind it.
-- **Reproduce:** in Edit mode, type a space and `b` in the second of the lines `>  ~~~`, `>` and `>  ~~~`. Type a space
-  before `w` in `0.   ~~~` and `    w`. Press Enter before the tab in `> > y`, a tab, `x`.
-- **Suggested fix:** put in the indent of the fence too, refuse the space that moves the text, and take away the tab.
-
-## 68. In Edit mode, Enter in open code at the end of a quote can start a second quote
-
-- **Where:** `crates/markdown/src/edit/enter.rs`
-- **Severity:** low: only for a fence without an end on the last line of a quote that is written without spaces
-- **Found:** 2026-12-25
-- **Problem:** the line below the fence has no `>`. Enter leaves it so and writes `>` on the next one, so the quote ends
-  between the two, and what is typed is not code.
-- **Reproduce:** open `>~~~` and an empty line in Edit mode, press Enter in the code and type `b`.
-- **Suggested fix:** write the `>` on both lines.
+- **Problem:** Markdown takes some of the blanks at the start of a line for a part of the block around it. Two cases do
+  not make up for that. A space before text that stands left of its item takes the text into the item. A paragraph that
+  is cut before a tab makes code of the text behind it.
+- **Reproduce:** in Edit mode, type a space before `w` in `0.   ~~~` and `    w`. Press Enter before the tab in `> > y`,
+  a tab, `x`.
+- **Suggested fix:** refuse the space that moves the text, and take away the tab.
 
 ## 69. In Edit mode, several lines pasted behind inline code or a link go into it
 
@@ -757,3 +736,93 @@ Entry format:
   Mermaid's drawing and none here. After `direction LR` or `accTitle:` Mermaid does not read the rest of the line.
 - **Reproduce:** open a flowchart with the line `A&B --> C`, and compare it with the same one on mermaid.live.
 - **Suggested fix:** report it to Rune.
+
+## 75. In Edit mode, code by indent that opens an item can leave it when its first lines get blank
+
+- **Where:** `Spot::write_code` in `crates/markdown/src/edit/code_line.rs`, called by `enter`, `insert` and `delete`
+- **Severity:** low: no text is lost, and an undo takes it back. Code by indent right behind a marker is rare
+- **Found:** 2026-12-26
+- **Problem:** an item can begin with one blank line, but not with two. When the first line of its code gets blank and
+  the next one is blank too, the item ends there, and the rest of the code is below the list. If only text was deleted,
+  the code comes back into the item with the first letter that is typed there.
+- **Reproduce:** open the line `-     x` in Edit mode, put the caret before the `x` and paste two line breaks. Or open
+  `-     x`, an empty line and `      y`, and delete the `x`.
+- **Suggested fix:** refuse a second blank line there. For the deletion, keep the blank lines in `Above`, as is done for
+  an item with other blocks below its first text.
+
+## 76. `what_is_done_with_a_selection_changes_nothing_else` rarely fails on HTML in a quote
+
+- **Where:** the random test in `crates/ui/src/page/selection_tests.rs`, and `hard_break` in
+  `crates/markdown/src/edit/enter.rs`
+- **Severity:** low: a new line of HTML in a quote can be another block than the test expects
+- **Found:** 2026-12-26
+- **Problem:** with other seeds than those of the suite, Shift+Enter in HTML that is in a quote now and then gives other
+  blocks than before. It was not looked into further.
+- **Reproduce:** run the test with some ten thousand cases.
+- **Suggested fix:** find the smallest document first. The cause can be the same as in issue 51.
+
+## 77. Blank lines of fenced code in an item are read with the indent of the item
+
+- **Where:** upstream `rune-markdown`
+- **Severity:** low: only blanks at the end of a line are more than they should be, and the file is not changed
+- **Found:** 2026-12-26
+- **Problem:** a blank line of the code that has the indent of the item keeps these spaces in what the parser gives. The
+  other lines lose them, and CommonMark takes them from blank lines too.
+- **Reproduce:** read the lines `` - ``` ``, `  a`, one of two spaces, `  b` and ```   ``` ```. The code has two spaces
+  between the `a` and the `b`.
+- **Suggested fix:** report upstream.
+
+## 78. In Edit mode, deleting the only letter of struck text can leave a `~~~~` that starts code
+
+- **Where:** `Paragraph::delete` in `crates/markdown/src/edit/paragraph.rs`
+- **Severity:** low: it needs a paragraph in an item with a line that stands left of the item, and an undo takes it back
+- **Found:** 2026-12-26, by the random test `keys_keep_the_text_of_a_nested_document` with 100,000 cases
+- **Problem:** the marks of struck text go with its last letter. In such a paragraph they stay, and at the start of a line
+  they are a fence. What is below is code then.
+- **Reproduce:** open `` - > `a ``, `` > b` `` and `` > ~~d~~ `code` `` in Edit mode, the last one with two spaces before
+  it, and delete the `d`.
+- **Suggested fix:** none yet. Find out first why the marks stay.
+
+## 79. In Edit mode, lines pasted in place of the text of an indented line of code repeat its indent
+
+- **Where:** `insert_on_row` in `crates/markdown/src/edit.rs`
+- **Severity:** low: only spaces are more than they should be, and an undo takes them back
+- **Found:** 2026-12-26
+- **Problem:** without its text, the last line of code by indent is in no block. Each line that is pasted there starts
+  with all that is on it, so also with the spaces that the line has more than the code. Right behind the marker of an
+  item it is the other way round: the lines get only the indent of the item.
+- **Reproduce:** open the lines `    a` and `      b` in Edit mode, delete the `b` and paste `x` and `y` on two lines.
+  The `y` is two spaces further in than it should be.
+- **Suggested fix:** start the lines with the prefix of the code above or below (`Piece::prefix`).
+
+## 80. In Edit mode, an item right below text can make a heading of it when its code goes
+
+- **Where:** `delete` and `enter` for code in `crates/markdown/src/edit.rs` and `crates/markdown/src/edit/enter.rs`
+- **Severity:** low: no text is lost, and an undo takes it back
+- **Found:** 2026-12-26
+- **Problem:** a `-` with nothing behind it right below text underlines it. For an item with a paragraph, a blank line
+  goes above the marker when the text goes (`Spot::line_above_empty`), but not for one with code by indent.
+- **Reproduce:** open the lines `p` and `-     x` in Edit mode and delete the `x`.
+- **Suggested fix:** use `line_above_empty` for code too.
+
+## 81. Code by indent below a table in an item can be copied as one block with the text above it
+
+- **Where:** `source_between` in `crates/markdown/src/edit/between.rs`
+- **Severity:** low: it needs a line of text that is not indented enough for its item
+- **Found:** 2026-12-26, by the random test `whole_blocks_read_the_same` with 60,000 cases
+- **Problem:** such a line has four spaces in the document and is no code there. Copied without the table above it, it
+  is.
+- **Reproduce:** make the item `123. ` with a table of three lines, then `    code` right below it, an empty line and
+  `      more`. Copy the last two blocks and paste them into an empty document.
+- **Suggested fix:** take the spaces before the first line of a paragraph off when it is copied.
+
+## 82. In Edit mode, a quote with uneven spaces can move into the item above it when its first text goes
+
+- **Where:** `delete_between` in `crates/markdown/src/edit/delete_between.rs`
+- **Severity:** low: no text is lost, and an undo takes it back
+- **Found:** 2026-12-26
+- **Problem:** a later line of a quote can have more spaces before its `>` than the first one. When all above that line
+  goes, the quote starts with it, and right below an item two spaces are enough to be in that item.
+- **Reproduce:** open `- i`, an empty line, `> p`, `>`, `  >     x` and `>     x` in Edit mode, select from the start of
+  the `p` to the start of the first `x` and press Delete.
+- **Suggested fix:** start the line that comes first with the markers of the first line of the quote.

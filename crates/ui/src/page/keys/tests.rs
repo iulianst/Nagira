@@ -472,6 +472,11 @@ fn backspace_takes_back_what_was_just_typed() {
     press(&mut rt, Key::Backspace);
     assert_eq!(shown(&rt), "``|");
     assert_focused(&rt, "after the fence");
+    let mut rt = open("```\n``|");
+    press(&mut rt, Key::Text("`".to_owned()));
+    assert_eq!(page(&rt).active.place, Where::After(0));
+    press(&mut rt, Key::Backspace);
+    assert_eq!(shown(&rt), "```\n``|");
 }
 
 #[test]

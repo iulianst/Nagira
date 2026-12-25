@@ -107,9 +107,10 @@ fn join_lines(at: Spot<'_>) -> Edited {
     let line = at.piece().content.start as usize;
     let start = trim_break(at.text, line_start(at.text, line));
     let prefix = at.piece().line_prefix(at.text, line);
-    if prefix > 0 && !at.missing_prefix(start).is_empty() {
-        // The line above is blank and has no prefix, so this one keeps its own.
-        return at.changed(line_start(at.text, start)..line, "", prefix);
+    let above = line_start(at.text, start);
+    if above + at.piece().line_prefix(at.text, above) == start {
+        // The line above has no code, so this one keeps its own start.
+        return at.changed(above..line, "", prefix);
     }
     at.changed(start..line + prefix, "", 0)
 }

@@ -8,7 +8,9 @@ use super::between::shared_with;
 use super::enter::heading_start;
 use super::{Edited, Spot, changed, is_blank};
 use crate::indent::{TAB, Walk};
-use crate::pieces::{Item, Level, Piece, PieceKind, line_end, line_start, split, trim_break};
+use crate::pieces::{
+    Item, Level, Piece, PieceKind, Place, line_end, line_start, split, trim_break,
+};
 
 pub(super) use relevel::Relevel;
 
@@ -75,8 +77,17 @@ impl<'a> Spot<'a> {
     /// code is in the piece also when it looks blank, and that of a quote without text, which has only `>`.
     #[must_use]
     pub fn block_start(self) -> usize {
-        let Piece { range, content, .. } = self.piece();
+        let Piece {
+            range,
+            content,
+            place,
+            ..
+        } = self.piece();
         let mut line = range.start as usize;
+        // Long code can be cut above a blank line, which is code too.
+        if matches!(place, Place::Middle | Place::Last) {
+            return line;
+        }
         while line < range.end as usize {
             let end = line_end(self.text, line);
             let has_content = !content.is_empty() && end > content.start as usize;
@@ -258,7 +269,8 @@ impl<'a> Spot<'a> {
         matches!(self.piece().kind, PieceKind::Code(_))
             && content.is_empty()
             && line_start(self.text, next) == next
-            && !is_blank(&self.text[next..line_end(self.text, next)])
+            && next < self.text.len()
+            && !self.is_blank_line_of_code(next)
     }
 
     /// Byte `caret`, or the end of the prefix of its line if it is before that.
@@ -269,89 +281,6 @@ impl<'a> Spot<'a> {
         }
         let line = line_start(self.text, caret).max(content);
         caret.max(line + self.piece().line_prefix(self.text, line))
-    }
-
-    /// What the line of code or HTML that byte `at` is on lacks of the prefix of the piece, if there is
-    /// nothing but indent before `at`. A blank line can be without it, but not one with text.
-    pub(super) fn missing_prefix(self, at: usize) -> String {
-        let piece = self.piece();
-        let own = &self.text[line_start(self.text, at)..at];
-        let is_plain = matches!(
-            piece.kind,
-            PieceKind::Code(_) | PieceKind::Html | PieceKind::Source
-        );
-        if !is_plain || !is_blank(own) {
-            return String::new();
-        }
-        let mut walk = Walk::new(own);
-        let has_levels = walk.levels(piece.levels.iter().copied(), false);
-        // Fenced code can do without the indent of its fence.
-        let indent = match piece.kind {
-            PieceKind::Code(None) => piece.code_indent(),
-            _ => 0,
-        };
-        if has_levels && walk.indent(indent) == indent {
-            return String::new();
-        }
-        let prefix = piece.prefix(self.text);
-        if let Some(missing) = prefix.strip_prefix(own) {
-            return missing.to_owned();
-        }
-        // The `>` can be at another column than on the line that the prefix is from, so only what is after it counts.
-        let indent = |line: &str| {
-            let mut walk = Walk::new(line);
-            walk.go_to(line.rfind('>').map_or(0, |sign| sign + 1));
-            let start = walk.column();
-            walk.go_to(line.len());
-            walk.column() - start
-        };
-        " ".repeat(indent(&prefix).saturating_sub(indent(own)))
-    }
-
-    /// The indent that code still needs before byte `at` when what comes after it goes: a tab there is partly
-    /// that indent and partly in the code.
-    pub(super) fn indent_in_tab(self, at: usize) -> String {
-        let piece = self.piece();
-        let start = line_start(self.text, at);
-        let line = &self.text[start..line_end(self.text, start)];
-        let mut walk = Walk::new(line);
-        let is_first = start < piece.content.start as usize;
-        let has_levels = walk.levels(piece.levels.iter().copied(), is_first && piece.has_marker());
-        walk.indent(piece.code_indent());
-        if piece.kind != PieceKind::Code(None) || !has_levels || start + walk.bytes() != at {
-            return String::new();
-        }
-        let mut own = Walk::new(line);
-        own.go_to(at - start);
-        " ".repeat(walk.column() - own.column())
-    }
-
-    /// What the line that byte `at` is on lacks before an indent typed there.
-    pub(super) fn missing_before_indent(self, at: usize) -> String {
-        let prefix = self.missing_prefix(at);
-        // The prefix has the space after a bare `>` already.
-        if prefix.is_empty() {
-            self.missing_space(at).to_owned()
-        } else {
-            prefix
-        }
-    }
-
-    /// The space that a bare `>` before byte `at` lacks. Markdown takes the first space after it for a
-    /// part of the marker, so one typed there would not show.
-    fn missing_space(self, at: usize) -> &'static str {
-        let own = &self.text[line_start(self.text, at)..at];
-        // The line can have tabs where a new one gets spaces. One that lacks the indent of an item gets the space
-        // with that.
-        let mut walk = Walk::new(own);
-        let is_prefix =
-            walk.levels(self.piece().levels.iter().copied(), false) && walk.bytes() == own.len();
-        let is_plain = matches!(
-            self.piece().kind,
-            PieceKind::Code(_) | PieceKind::Html | PieceKind::Source
-        );
-        let is_bare = is_plain && own.ends_with('>') && is_prefix;
-        if is_bare { " " } else { "" }
     }
 
     /// The innermost item, if nothing is between it and the text.

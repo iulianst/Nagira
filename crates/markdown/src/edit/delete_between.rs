@@ -3,19 +3,21 @@
 use std::borrow::Cow;
 
 use nagira_core::ByteRange;
-use nagira_core::newline::{LineEnding, is_break};
+use nagira_core::newline::LineEnding;
 
 use super::between::{fence, first_of_block, shared_with};
+use super::code_line::Lines;
 use super::join::text_start;
 use super::levels::runs_on;
 use super::paragraph::Paragraph;
 use super::{Edited, Kept, Spot, changed, delete, is_blank, push_apart};
-use crate::indent::{CODE_INDENT, TAB, Walk};
+use crate::indent::Walk;
 use crate::pieces::{
     Level, Piece, PieceKind, Place, Split, line_end, line_start, split as split_text, trim_break,
 };
 
 mod below;
+mod code;
 mod own;
 
 use below::Moved;
@@ -189,14 +191,22 @@ impl Cut<'_> {
         let (first, last) = (self.first, self.last);
         let start = first.block_start();
         let mut new = String::new();
-        let (block, caret) = self.rest_of_last(first.piece, end);
+        let block = self.rest_of_last(first.piece, end);
         if let Some(above) = first.piece.checked_sub(1) {
             let above = first.at_piece(above);
-            new = self.line_before_last(above, first.piece, &first.text[..start], &block);
+            new = self.line_before_last(above, first.piece, &first.text[..start], &block.text);
         }
-        let caret = new.len() + caret;
-        new.push_str(&block);
-        changed(&first.text[start..last.block_end()], start, &new, caret)
+        // Right below text, a line of code by indent would go on with that.
+        let is_apart = !new.is_empty() || is_line_above_blank(first.text, start);
+        let caret = new.len() + block.caret;
+        new.push_str(&block.text);
+        Edited {
+            kept: Kept {
+                is_in_block: block.is_row && is_apart,
+                ..Kept::default()
+            },
+            ..changed(&first.text[start..last.block_end()], start, &new, caret)
+        }
     }
 
     /// Deletes from byte `start` in the first block. What the last one has after byte `end` joins it, or
@@ -233,7 +243,7 @@ impl Cut<'_> {
         let gap = &text[first.block_end()..first.piece().range.end as usize];
         let ending = first.ending.as_str();
         push_apart(&mut new, if gap.is_empty() { ending } else { gap });
-        let (block, _) = self.rest_of_last(first.piece + 1, end);
+        let block = self.rest_of_last(first.piece + 1, end).text;
         let blank = self.line_before_last(first, first.piece + 1, &new, &block);
         push_apart(&mut new, &blank);
         new.push_str(&block);
@@ -316,15 +326,15 @@ impl Cut<'_> {
     }
 
     /// What is left of the last block after byte `end`, with the markers of the items that started in the
-    /// pieces from `from` on, which go. Also gives where its text starts.
-    fn rest_of_last(&self, from: usize, end: usize) -> (String, usize) {
+    /// pieces from `from` on, which go. The caret is where its text starts.
+    fn rest_of_last(&self, from: usize, end: usize) -> Lines {
         let last = self.last;
         let piece = last.piece();
         let content = piece.content;
         let mut start = text_start(last);
         let mut new = self.markers_of_last(from);
         if !has_words(piece) {
-            return self.code_of_last(new, end);
+            return self.code_of_last(new, from, end);
         }
         if new != last.text[last.block_start()..start] {
             // After another marker, the indent of the text itself would be the gap of that one.
@@ -335,54 +345,20 @@ impl Cut<'_> {
         if end == content.start {
             let caret = new.len() + content.start as usize - start;
             new.push_str(&last.text[start..last.block_end()]);
-            return (new, caret);
+            return Lines {
+                text: new,
+                caret,
+                ..Lines::default()
+            };
         }
         let made = delete(last, ByteRange::new(content.start, end), &Kept::default());
         let caret = new.len() + made.caret as usize - start;
         new.push_str(&applied(last, &made, start..last.block_end()));
-        (new, caret)
-    }
-
-    /// `markers` with what is left of the last block, which is code or HTML, after byte `end`. Also gives where
-    /// that starts.
-    fn code_of_last(&self, markers: String, end: usize) -> (String, usize) {
-        let last = self.last;
-        let (text, start) = (last.text, text_start(last));
-        let first = last.after_prefix(last.piece().content.start as usize);
-        let rest = last
-            .after_prefix(end)
-            .clamp(first, last.block_end().max(first));
-        let line_at = line_start(text, start);
-        let line = &text[line_at..line_end(text, start)];
-        let (mut own, mut new) = (Walk::new(line), Walk::new(&markers));
-        own.go_to(start - line_at);
-        new.go_to(markers.len());
-        let is_shifted = own.column() % TAB != new.column() % TAB;
-        if last.piece().kind != PieceKind::Code(None) || !is_shifted {
-            let mut indent = String::new();
-            if rest > first {
-                // A blank first line can be without the prefix, but not the text that comes there now.
-                if !is_blank(&text[rest..line_end(text, rest)]) {
-                    indent = last.missing_prefix(first);
-                }
-                indent += &last.indent_in_tab(first);
-            }
-            let before = [&markers, &text[start..first], &indent].concat();
-            let caret = before.len();
-            return (before + &text[rest..last.block_end()], caret);
+        Lines {
+            text: new,
+            caret,
+            ..Lines::default()
         }
-        // A tab is as wide as its place on the line says, and that changes.
-        let before = markers + &" ".repeat(CODE_INDENT);
-        let caret = before.len();
-        if rest > first {
-            return (before + &text[rest..last.block_end()], caret);
-        }
-        own.indent(CODE_INDENT);
-        let line = own.rest_in_spaces(line, own.column());
-        let below = line_end(text, start).min(last.block_end());
-        let line = line.trim_end_matches(is_break);
-        let line_break = &text[trim_break(text, below)..last.block_end()];
-        ([&before, line, line_break].concat(), caret)
     }
 
     /// What the first line of the last block starts with, when the items that started in the pieces from
@@ -504,7 +480,7 @@ fn closing_below(at: Spot<'_>) -> String {
 }
 
 /// What a new line has for the level at `index` of the piece.
-fn level_of(at: Spot<'_>, index: usize) -> String {
+pub(super) fn level_of(at: Spot<'_>, index: usize) -> String {
     let before = at.piece().level_prefix(at.text, index);
     let with = at.piece().level_prefix(at.text, index + 1);
     with[before.len().min(with.len())..].to_owned()

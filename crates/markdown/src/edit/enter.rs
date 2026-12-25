@@ -2,10 +2,12 @@
 
 use std::ops::Range;
 
+use nagira_core::ByteRange;
+
 use super::levels::{Relevel, starts};
 use super::lists::{leave_item, leave_quote, outdent};
 use super::paragraph::{Cut, Paragraph};
-use super::{Above, Edited, Gap, Kept, Spot, is_blank};
+use super::{Above, Edited, Gap, Kept, Spot, insert_plain, is_blank};
 use crate::inline::{InlineKind, inlines};
 use crate::pieces::{Level, Piece, PieceKind, Place, line_end, line_start, trim_break};
 
@@ -28,14 +30,9 @@ pub fn enter(at: Spot<'_>, caret: u32) -> Option<Edited> {
         PieceKind::Paragraph | PieceKind::Heading(_) => split_text(at, caret),
         PieceKind::Empty => leave(at),
         _ => {
-            let prefix = piece.prefix(at.text);
-            let new = [at.ending.as_str(), &prefix].concat();
-            if at.has_no_line() {
-                let lines = [&prefix, new.as_str(), at.ending.as_str()].concat();
-                return Some(at.changed(caret..caret, &lines, prefix.len() + new.len()));
-            }
+            let place = ByteRange::new(caret as u32, caret as u32);
+            let mut edited = insert_plain(at, place, "\n", &Kept::default());
             let caret = at.after_prefix(caret);
-            let mut edited = at.changed(caret..caret, &new, new.len());
             // The last line of HTML ends it, but indented code always goes on.
             let goes_on = match piece.kind {
                 PieceKind::Code(None) => true,
@@ -87,14 +84,15 @@ pub fn row_above(at: Spot<'_>, levels: usize) -> Option<Edited> {
 fn enter_code(at: Spot<'_>, caret: usize) -> Edited {
     let piece = at.piece();
     let content = piece.content.start as usize;
-    let line = &at.text[content..line_end(at.text, content)];
     let has_line =
-        !piece.content.is_empty() || (is_blank(line) && line_end(at.text, caret) == content);
+        !piece.content.is_empty() || (!at.has_no_line() && line_end(at.text, caret) == content);
     if has_line
         && content > line_start(at.text, caret)
         && at.text[..content].ends_with(['\r', '\n'])
     {
+        // The last line of a document can be only a prefix, which is after the code.
         let caret = content + piece.line_prefix(at.text, content);
+        let caret = caret.min(piece.content.end as usize);
         return at.changed(caret..caret, "", 0);
     }
     let end = caret
