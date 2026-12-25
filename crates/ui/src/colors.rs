@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nagira_core::ByteRange;
+use nagira_markdown::Piece;
 use nagira_render::{Code, CodeSpan, Language};
 use rune::tok;
 use rune::{ColorSpan, El, Waker};
@@ -175,6 +176,27 @@ impl Colors {
             .collect();
         // The row holds the kinds, also when there are none, so that they are kept as long as it is built.
         drawn.color_spans_shared(spans).data(kinds)
+    }
+
+    /// Gives `drawn`, the field of `pieces[index]` of `text`, the colors of its part of the block. Only code and HTML have
+    /// some.
+    pub(crate) fn paint_piece(
+        &self,
+        drawn: El,
+        text: &str,
+        pieces: &[Piece],
+        index: usize,
+        t: &tok::Theme,
+    ) -> El {
+        let code = Code::of_piece(text, pieces, index);
+        self.paint(drawn, code.as_ref(), pieces[index].content, t)
+    }
+
+    /// Reads the block that `pieces[index]` of `text` belongs to, if it is code or HTML and not kept.
+    pub(crate) fn read_piece(&self, text: &str, pieces: &[Piece], index: usize) {
+        if let Some(code) = Code::of_piece(text, pieces, index) {
+            self.get(&code);
+        }
     }
 }
 

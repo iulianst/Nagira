@@ -432,14 +432,14 @@ that `rt.next_wake()` is `None`. It returns the number of frames.
 
 ## Task 7: colors in Edit mode
 
-**Files:** `crates/ui/src/page/draw.rs`; new `crates/ui/src/colors/tests/edit.rs`.
+**Files:** `crates/ui/src/page/draw.rs`, `crates/ui/src/colors.rs`; new `crates/ui/src/colors/tests/edit.rs`.
 
-- **`Drawn::field`** passes what it returns today through `colors.paint`, with `Code::of_piece(text, pieces, index)` and
-  `piece.content`. This covers `text`, `text_input` and both kinds of field that hold code: `Drawn::code` and HTML.
-  Other pieces give `None` before any text is copied.
-- **`page_el`**, before it builds rows: for `Where::Piece(at)` and `Where::Language(at)`, `Code::of_piece` for `at` and
-  `colors.get`. The result is dropped: it is only asked for, so that it is read first and kept.
-- `draw.rs` has 519 lines. What is new there stays short, and the work is in `colors.rs`.
+- **`Colors::paint_piece`** gives a field its colors with `paint`, from `Code::of_piece(text, pieces, index)` and the
+  `content` of the piece. **`Drawn::field`** passes what it returns today through it. This covers the field with the
+  caret and all others, for code and HTML. Other pieces give `None` before any text is copied.
+- **`Colors::read_piece`** is `Code::of_piece` and `get`. The result is dropped: it is only asked for, so that it is read
+  first and kept. **`page_el`** calls it before it builds rows, for `Where::Piece(at)` and `Where::Language(at)`.
+- `draw.rs` has over 500 lines. So only the calls are there, and the work is in `colors.rs`.
 
 **Tests** (with `open_at`, `typed`, `primary('z')`, `ink`):
 
@@ -456,10 +456,12 @@ that `rt.next_wake()` is `None`. It returns the number of frames.
   `let` and `// c` keep theirs. `reads` does not change. Once it is written, the frame that follows has the colors of
   the new text.
 - `nothing_moves_in_edit_mode` (a guard, as in task 5): the same, with the caret in the block and outside it, plain and
-  in a quote. The copied Markdown differs only in the name of the language.
+  in a quote. The copied Markdown differs only in the name of the language. `shape` does not notice italics in a field,
+  so the style and place of each drawn letter are compared too.
 - `a_key_comes_before_the_blocks_that_are_left` (with `Slow`): caret in the fourth block. The first frame reads that
   one. Three letters, a frame after each: each time the new code is kept at once, 2 blocks at most are read, and others
-  may still be left. The same for an undo, and for the `s` that makes `rs` of the language `r`. Then `rest()` ends.
+  may still be left. The same for an undo. Then `rest()` ends.
+- `a_language_comes_before_the_blocks_that_are_left`: the same for the `s` that makes `rs` of the language `r`.
 - `the_page_comes_to_rest_with_the_caret_away` (with `Slow`): caret in the first block, a jump to the middle, `rest()`.
 - `each_frame_reads_one_more_block_in_edit_mode`, and after the wheel, a jump to the end, and Select All.
 

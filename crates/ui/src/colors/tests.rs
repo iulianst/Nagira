@@ -1,5 +1,6 @@
 //! Headless tests of the colors of code in Read mode.
 
+mod edit;
 mod time;
 
 use std::path::PathBuf;
@@ -154,13 +155,15 @@ fn each_color_can_be_read_on_the_card() {
     }
 }
 
+/// Code with letters of many scripts, an emoji and a tab. It ends in a comment.
+const MIXED: &str = "let a = \"\u{627}\u{644} \u{5d0}\u{5d1} \u{4e2d}\u{6587} \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} e\u{301}\";\n\
+    \u{628}/* fn */\u{62a}\n\tlet b = 1;\n// ";
+
 #[test]
 fn nothing_moves() {
-    let code = "let a = \"\u{627}\u{644} \u{5d0}\u{5d1} \u{4e2d}\u{6587} \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} e\u{301}\";\n\
-        \u{628}/* fn */\u{62a}\n\tlet b = 1;\n// ";
     let of_language = |info| {
         let words = "word ".repeat(40);
-        let markdown = format!("# A\n\n```{info}\n{code}{words}\n```\n\n- b\n");
+        let markdown = format!("# A\n\n```{info}\n{MIXED}{words}\n```\n\n- b\n");
         let (mut rt, board) = copying_runtime(&markdown);
         let shape = shape(&rt);
         rt.key(primary('a'));

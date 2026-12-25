@@ -57,6 +57,10 @@ pub(crate) fn page_el(
         scale,
         width,
     };
+    // Before any row is built, so that its colors come with the key, also while other blocks are left.
+    if let Where::Piece(at) | Where::Language(at) = page.active.place {
+        s.colors.read_piece(text_of(s), &page.split.pieces, at);
+    }
     let count = page.row_count(text_of(s));
     let rows = col()
         .w_full()
@@ -315,15 +319,22 @@ impl Drawn<'_> {
     }
 
     /// The field of the piece: the one with the caret, or one that takes the caret when it is clicked.
+    /// Code has its colors.
     fn field(&self, style: TextStyle) -> El {
-        if self.page.active.place == Where::Piece(self.index) {
-            return active_el(self.page, style, self.look).w_full();
-        }
-        let field = field(self.text, self.piece, &self.page.split.definitions);
-        let start = self.piece.content.start;
-        let selected = self.page.selected_in(start, field.text.len());
-        let target = self.page.target(self.index);
-        passive_el(&field, selected, target, style, self.look).w_full()
+        let drawn = if self.page.active.place == Where::Piece(self.index) {
+            active_el(self.page, style, self.look)
+        } else {
+            let field = field(self.text, self.piece, &self.page.split.definitions);
+            let start = self.piece.content.start;
+            let selected = self.page.selected_in(start, field.text.len());
+            let target = self.page.target(self.index);
+            passive_el(&field, selected, target, style, self.look)
+        };
+        let Drawn { text, index, .. } = *self;
+        let colors = &self.pictures.s.colors;
+        colors
+            .paint_piece(drawn, text, &self.page.split.pieces, index, &self.look.t)
+            .w_full()
     }
 
     /// The table, with a field for each cell that has text or can get some.

@@ -32,7 +32,7 @@ impl Wakes {
 }
 
 /// `n` different blocks of code, with a paragraph between them.
-fn blocks(n: usize) -> String {
+pub(super) fn blocks(n: usize) -> String {
     let line = |i, line| format!("let a{i}_{line} = {line};\n");
     let block = |i| {
         let lines: String = (0..6).map(|n| line(i, n)).collect();
@@ -42,14 +42,14 @@ fn blocks(n: usize) -> String {
 }
 
 /// The app where a frame has no time to read code.
-struct Slow {
-    rt: Runtime<State>,
+pub(super) struct Slow {
+    pub(super) rt: Runtime<State>,
     wakes: Wakes,
 }
 
 impl Slow {
     /// Shows the state, in one frame.
-    fn new(mut state: State) -> Self {
+    pub(super) fn new(mut state: State) -> Self {
         let wakes = Wakes::default();
         state.colors.limit = Duration::ZERO;
         state.colors.start(wakes.waker());
@@ -60,19 +60,19 @@ impl Slow {
     }
 
     /// How many blocks were read since the last call.
-    fn reads(&mut self) -> usize {
+    pub(super) fn reads(&mut self) -> usize {
         self.rt.state.colors.reads.take()
     }
 
     /// How many built blocks have no colors yet.
-    fn plain(&self) -> usize {
+    pub(super) fn plain(&self) -> usize {
         let built = built(&self.rt);
         built.iter().filter(|code| !is_kept(&self.rt, code)).count()
     }
 
     /// Runs frames for as long as the app is woken, then sees that all built blocks have their colors and that the app
     /// does nothing any more. Returns how many frames it took.
-    fn rest(&mut self) -> usize {
+    pub(super) fn rest(&mut self) -> usize {
         self.reads();
         let mut count = 0;
         while self.wakes.take() > 0 {
@@ -100,7 +100,7 @@ impl Slow {
     }
 
     /// Scrolls to a part of the document, and shows it in one frame.
-    fn jump(&mut self, part: f32) {
+    pub(super) fn jump(&mut self, part: f32) {
         let to = move |s: &mut State, tx: &mut Tx| tx.scroll_to_y("doc", s.scroll_max_y * part);
         self.rt.update(to);
         self.rt.frame(FRAME);
