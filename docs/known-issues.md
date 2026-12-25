@@ -581,6 +581,19 @@ Entry format:
 - **Suggested fix:** for a table, give the header a `|` at both ends then. A paragraph has no such form without a
   backslash.
 
+## 55. In Edit mode, deleting from an empty line of code in an item into the text below it can end the item
+
+- **Where:** `delete` in `crates/markdown/src/edit.rs`
+- **Severity:** medium: no text is lost, and an undo takes it back, but the rest of the code goes out of the item
+- **Found:** 2026-12-25, by `what_is_done_with_a_selection_changes_nothing_else`, which rarely comes upon it
+- **Problem:** an empty line of the code can stand without the indent of the item. A deletion that starts there and ends
+  inside the text of a later line leaves the rest of that text on the line, without an indent. That ends the item and
+  its code, and what is below shows as other blocks.
+- **Reproduce:** open the lines `` - ``` ``, `  a`, an empty one, `  bc` and ```   ``` ``` in Edit mode, select from the
+  empty line to between the `b` and the `c` and press Delete. The `c` is at the start of its line, below the item.
+- **Suggested fix:** put the prefix that the line is missing (`Spot::missing_prefix`) before the text that is left, as
+  is done already when the deletion ends at the start of a line.
+
 ## 56. In Edit mode, text typed below a paragraph in an inner quote can join the paragraph
 
 - **Where:** `insert_on_row` in `crates/markdown/src/edit.rs`, for the row after the last block
@@ -591,6 +604,30 @@ Entry format:
 - **Reproduce:** put the caret in the row below the last block of the lines `> x`, `> > ![d](y)  ` and `> ` in Edit mode,
   and type `a`. The image and the `a` are one paragraph then.
 - **Suggested fix:** keep a blank line of the outer quote between the two.
+
+## 57. A line that a diagram has wrong is left out without a word
+
+- **Where:** Rune's `rune-mermaid` crate (`src/parser.rs`), and `draw` in `crates/ui/src/diagrams/engine.rs`
+- **Severity:** low: the rest is drawn, and Source Edit shows the line
+- **Found:** 2026-12-24
+- **Problem:** the engine leaves out a line that it cannot read, and does not say so. The drawing looks complete, but
+  what the line says is missing. Mermaid shows an error instead.
+- **Reproduce:** open a closed `mermaid` fence with the lines `flowchart TD`, `A[One] --> B[Two]` and
+  `this is not a line` in Read mode. The two boxes are drawn, and nothing tells of the last line.
+- **Suggested fix:** ask Rune to report the lines that were left out. Then show them under the drawing, like the reason
+  why a diagram is not drawn.
+
+## 58. Inline code in the labels of a diagram has no tint behind it
+
+- **Where:** Rune's `rune-mermaid` crate (`src/canvas/svg.rs`)
+- **Severity:** low: the code is still in the monospaced font
+- **Found:** 2026-12-24
+- **Problem:** the engine's own drawing has a tint behind inline code in a label, but the SVG that it writes does not.
+  Nagira reads the SVG, so it cannot draw the tint.
+- **Reproduce:** open a closed `mermaid` fence with the lines `graph LR` and ``A["call `run` now"]`` in Read mode, and
+  compare `run` with inline code in a paragraph.
+- **Suggested fix:** ask Rune to write the tint into the SVG, as a shape that `crates/ui/src/diagrams/picture.rs` reads
+  already.
 
 ## 59. In Read mode, a long formula in a table can be smaller than it has to be
 
@@ -603,6 +640,16 @@ Entry format:
 - **Reproduce:** in Read mode, open a table with four columns, the digits `1`, `2` and `3` in three cells, and
   `$x+x+x+x+x+x+x+x+x+x+x+x+x+x$` in the last.
 - **Suggested fix:** measure the texts of the table first, and give each column the room that it gets on the page.
+
+## 61. In Read mode, End can stop before the end of a document with diagrams or images
+
+- **Where:** the heights of rows that were not shown yet, in `crates/ui/src/view.rs`
+- **Severity:** low: End again, or the wheel, reaches the end
+- **Found:** 2026-12-25
+- **Problem:** End goes to the end as it is known then. The diagrams and images there are drawn after it and are taller
+  than the room they had. What is at the top of the window stays where it is, so the end moves down, out of view.
+- **Reproduce:** open `tests/fixtures/markdown/diagrams.md` in Read mode and press End once.
+- **Suggested fix:** as long as nobody scrolls after End, stay at the end when what is above it grows.
 
 ## 62. The sign of a root is too short for tall content
 

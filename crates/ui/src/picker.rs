@@ -81,6 +81,7 @@ pub(crate) fn picked(
             s.mode = Mode::Read;
             s.images.clear();
             s.formulas.clear();
+            s.diagrams.clear();
             s.items = loaded.items;
             s.items_revision += 1;
             if let Some(phone) = &mut s.phone {

@@ -1,6 +1,7 @@
-//! One display item of the rendered page: a row, a code card, a formula or a table.
+//! One display item of the rendered page: a row, a code card, a diagram, a formula or a table.
 
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill, table_head_font};
+use crate::view::diagrams::diagram_el;
 use crate::view::formulas::{self, Inks};
 use crate::view::pictures::Pictures;
 use nagira_render::{Cell, ColumnAlign, Item, Role, Row, Span, Style, Table};
@@ -16,6 +17,7 @@ pub(crate) fn item_el(
     pictures: Pictures<'_>,
 ) -> El {
     match item {
+        Item::Row(row) if row.role == Role::Diagram => diagram_el(row, t, pictures),
         Item::Row(row) => {
             if let Some(math) = formulas::alone(row) {
                 return formulas::alone_el(row, math, t, pictures);
@@ -35,7 +37,7 @@ pub(crate) fn row_el(row: &Row, t: &tok::Theme, link: rune::Color, scale: f32) -
             .h(1.0)
             .fill(t.separator)
             .pl(row.depth as f32 * INDENT),
-        Role::CodeBlock => code_el(row, t, scale),
+        Role::CodeBlock | Role::Diagram => indented(code_el(&row.text, t, scale), row),
         _ => text(row.text.as_str())
             .font(font(row.role, scale))
             .color(t.text)
@@ -49,18 +51,17 @@ pub(crate) fn row_el(row: &Row, t: &tok::Theme, link: rune::Color, scale: f32) -
     }
 }
 
-/// Paints a code block in a bordered card whose text wraps inside it.
-pub(crate) fn code_el(row: &Row, t: &tok::Theme, scale: f32) -> El {
-    let card = code_card(t).child(
-        text(row.text.as_str())
+/// Paints a code block in a bordered card whose text wraps inside it. The caller indents it.
+pub(crate) fn code_el(code: &str, t: &tok::Theme, scale: f32) -> El {
+    code_card(t).child(
+        text(code)
             .w_full()
             .font(code_font(scale))
             .color(t.text)
             .wrap()
             .selectable(true)
             .selection_color(selection_fill(t)),
-    );
-    indented(card, row)
+    )
 }
 
 /// `drawn`, which is as wide as it can be, with the indent of `row`.

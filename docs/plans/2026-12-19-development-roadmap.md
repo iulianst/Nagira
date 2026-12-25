@@ -62,6 +62,9 @@ alignment of a column is not changed there yet.
 Formulas and chemistry are drawn in Read mode since 2026-12-25 ([spec](../specs/2026-12-24-math.md)). In Edit mode they
 show as their source.
 
+Mermaid diagrams are drawn in Read mode since 2026-12-25 ([spec](../specs/2026-12-24-diagrams.md)). In Edit mode they
+show as code.
+
 ## M5: Editor features
 
 Find/replace, spellcheck, accessibility, keyboard shortcuts, touch selection on mobile.

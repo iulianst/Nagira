@@ -18,6 +18,7 @@ ratex-parser = { workspace = true, optional = true }
 ratex-types = { workspace = true, optional = true }
 rune = { workspace = true, features = ["native-file-dialog", "svg-text"] }
 rune-font = { workspace = true, optional = true }
+rune-mermaid = { workspace = true }
 tracing = { workspace = true }
 
 # Draws the pop-up menus on Linux, where Rune has no native ones. The tests draw them on every system.

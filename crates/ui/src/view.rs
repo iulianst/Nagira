@@ -1,5 +1,6 @@
 //! The window: the toolbar, the file panel, the document area and any dialog over them.
 
+pub(crate) mod diagrams;
 pub(crate) mod formulas;
 pub(crate) mod items;
 pub(crate) mod options;
@@ -238,8 +239,8 @@ pub(crate) fn rendered_items(
         .w_full()
         .growth(GrowthSpec::default())
         .gap(ITEM_GAP)
-        // Else each event builds every row of a selection, and those far from view would ask for their formulas. A copy
-        // still takes them all.
+        // Else each event builds every row of a selection, and those far from view would ask for their formulas and
+        // diagrams. A copy still takes them all.
         .virtual_selection_skip_eager(true)
         .selection_copy(move |selection| texts.copy(selection))
         // Asked only when a copy takes more than what is selected, which the formatted text would not have.
@@ -248,6 +249,7 @@ pub(crate) fn rendered_items(
             s.items_revision,
             scale.to_bits(),
             s.images.revision,
+            s.diagrams.revision,
             s.formulas.revision,
             width.to_bits(),
             pixels.to_bits(),
@@ -257,6 +259,7 @@ pub(crate) fn rendered_items(
             ESTIMATED_ITEM_HEIGHT * scale,
             move |_: &State, i| Cow::Owned(format!("{prefix}{i}")),
             move |s: &State, i| {
+                s.diagrams.row_built();
                 let pictures = Pictures {
                     s,
                     scale,

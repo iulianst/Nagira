@@ -56,6 +56,8 @@ pub enum Block<'a> {
         range: ByteRange,
         /// The fence's info string, when fenced.
         info: Option<Cow<'a, str>>,
+        /// Whether a closing fence ends it. Indented code and HTML have none.
+        closed: bool,
         /// The code text, borrowed from the parsed text.
         text: Cow<'a, str>,
     },
@@ -176,6 +178,7 @@ pub fn parse(text: &str) -> Vec<Block<'_>> {
     let (root, body) = opening(text);
     let events = Parser::new_ext(&text[body..], options()).into_offset_iter();
     build(
+        text,
         root,
         body,
         events.map(|(event, range)| (Part::Event(event), range)),
@@ -189,7 +192,7 @@ pub fn parse_with_math(text: &str) -> Vec<Block<'_>> {
         return parse(text);
     }
     let (root, body) = opening(text);
-    build(root, body, math::parts(&text[body..]).into_iter())
+    build(text, root, body, math::parts(&text[body..]).into_iter())
 }
 
 /// The front matter as a block, if there is one, and where the Markdown after it starts.
@@ -197,8 +200,9 @@ fn opening(text: &str) -> (Vec<Block<'_>>, usize) {
     front_matter(text).map_or((Vec::new(), 0), |(block, body)| (vec![block], body))
 }
 
-/// Builds the block tree. It adds the blocks to `root`, and `body` to each range.
+/// Builds the block tree of `text`. It adds the blocks to `root`, and `body` to each range.
 fn build<'a>(
+    text: &'a str,
     mut root: Vec<Block<'a>>,
     body: usize,
     parts: impl Iterator<Item = (Part<'a>, Range<usize>)>,
@@ -227,7 +231,7 @@ fn build<'a>(
         };
         match event {
             Event::Start(tag) => start(tag, range, &mut stack),
-            Event::End(end_tag) => end(end_tag, range, &mut stack, &mut root),
+            Event::End(end_tag) => end(end_tag, range, text, &mut stack, &mut root),
             Event::Text(text) => push_text(text, range, &mut stack),
             Event::Code(code) => push_inline(Inline::Code(code), range, &mut stack),
             // Soft breaks in prose are whitespace; hard breaks stay line breaks.
@@ -267,6 +271,7 @@ fn front_matter(text: &str) -> Option<(Block<'_>, usize)> {
             let block = Block::CodeBlock {
                 range,
                 info: Some(Cow::Borrowed(info)),
+                closed: true,
                 text: Cow::Borrowed(&text[start..end]),
             };
             return keyed.then_some((block, body));
@@ -341,6 +346,14 @@ fn flatten_text<'a>(inlines: &[Inline<'a>]) -> Cow<'a, str> {
     } else {
         Cow::Owned(out)
     }
+}
+
+/// Whether the fenced block `source` ends with a closing fence. Its code ends at byte `code_end`, if it has any.
+fn is_closed(source: &str, code_end: Option<usize>) -> bool {
+    let trimmed = source.trim_end_matches([' ', '\t', '\r', '\n']);
+    let last = trimmed.rfind(['\r', '\n']).map(|at| at + 1);
+    // Code can end with fence characters too, but the line of a closing fence is never code.
+    last.is_some_and(|last| code_end.is_none_or(|end| end <= last)) && trimmed.ends_with(['`', '~'])
 }
 
 #[cfg(test)]

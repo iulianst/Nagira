@@ -1,19 +1,19 @@
 //! Nagira UI: the thin view layer over Rune, and the only crate that touches Rune.
 //!
-//! Paints the framework-free display items ([`nagira_render::Item`]) with Rune's light or dark
-//! theme following the system setting. Most items are one text element or a rule; a code block is
-//! a bordered card and a table is a grid of aligned cells. The scrolling viewport lays them out,
-//! Ctrl + mouse wheel zooms the text in small steps, and dropping a file onto the window opens it,
-//! replacing the current document. The shown file reloads when it changes on disk. The text can be
-//! selected and copied with the mouse, Ctrl+A and Ctrl+C, or the right-click menu. The document's
-//! mode, chosen in its toolbar, is Read or Source Edit; Source Edit edits the Markdown text and Ctrl+S
-//! saves it, with unsaved edits asked about before the file is left.
+//! Paints the framework-free display items ([`nagira_render::Item`]) with Rune's light or dark theme following the
+//! system setting. Most items are one text element or a rule; a code block is a bordered card, a table is a grid of
+//! aligned cells, and a Mermaid diagram is drawn. The scrolling viewport lays them out, Ctrl + mouse wheel zooms the
+//! text in small steps, and dropping a file onto the window opens it, replacing the current document. The shown file
+//! reloads when it changes on disk. The text can be selected and copied with the mouse, Ctrl+A and Ctrl+C, or the
+//! right-click menu. The document's mode, chosen in its toolbar, is Read or Source Edit; Source Edit edits the Markdown
+//! text and Ctrl+S saves it, with unsaved edits asked about before the file is left.
 
 #![forbid(unsafe_code)]
 
 mod changes;
 mod commands;
 mod composing;
+mod diagrams;
 mod dialog;
 mod document;
 mod edits;
@@ -44,6 +44,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use changes::Change;
+use diagrams::Diagrams;
 use dialog::Dialog;
 use document::Document;
 use edits::AfterSave;
@@ -109,6 +110,8 @@ pub struct State {
     images: Images,
     /// The formulas of the shown document.
     formulas: Formulas,
+    /// The diagrams of the shown document.
+    diagrams: Diagrams,
     /// Counts the pages of Edit mode, whose rows carry it in their keys for the same reason.
     page_count: u64,
     /// The shown document's text as the editor holds it, with its unsaved edits. `None` when nothing
@@ -186,6 +189,7 @@ impl Default for State {
             items_revision: 0,
             images: Images::default(),
             formulas: Formulas::default(),
+            diagrams: Diagrams::default(),
             page_count: 0,
             doc: None,
             mode: Mode::default(),
@@ -363,6 +367,7 @@ fn set_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
 /// Goes to a mode. Read gets the edits of the others: its page is built again from the text. The caret
 /// goes with the document from one kind of editing to the other.
 fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
+    s.diagrams.drop_waiting();
     let page = s.page.take();
     if let Some(doc) = &mut s.doc {
         if let Some(page) = page {
@@ -378,6 +383,7 @@ fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
         s.items = reading_items(doc.text());
         s.items_revision += 1;
         s.formulas.keep(math::of_items(&s.items));
+        s.diagrams.keep(&s.items);
     }
     s.mode = mode;
     s.remember_mode();

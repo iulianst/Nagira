@@ -8,6 +8,7 @@ use crate::dialog::{Dialog, Failure, Next, Prompt};
 use crate::document::Document;
 use crate::edits::{self, AfterSave};
 use crate::io::{Job, LoadFailure};
+use crate::mode::Mode;
 use crate::{FILE_MODES_FILE, OPEN_FILES_FILE, State, math, window_title};
 use nagira_core::open_files::{self, OpenFile};
 use nagira_core::{CoreError, Source};
@@ -88,6 +89,9 @@ impl State {
         self.items = loaded.items;
         self.items_revision += 1;
         self.formulas.keep(math::of_items(&self.items));
+        if self.mode == Mode::Read {
+            self.diagrams.keep(&self.items);
+        }
         self.open_page();
     }
 
@@ -408,6 +412,7 @@ pub(crate) fn show_opened(s: &mut State, tx: &mut Tx, path: PathBuf, loaded: Loa
     let waiting = edits::drop_prompts(s);
     s.images.clear();
     s.formulas.clear();
+    s.diagrams.clear();
     s.show_loaded(loaded);
     s.active = Some(index);
     s.mark_opened(index);
@@ -471,6 +476,7 @@ pub(crate) fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
         s.items.clear();
         s.images.clear();
         s.formulas.clear();
+        s.diagrams.clear();
         watch_shown(s);
         tx.set_title(window_title(s));
         tx.scroll_to_y("doc", 0.0);

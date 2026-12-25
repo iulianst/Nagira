@@ -29,6 +29,8 @@ pub enum Role {
     Paragraph,
     /// A fenced or indented code block; the text holds the code, newlines included.
     CodeBlock,
+    /// The code of a Mermaid diagram, which can be drawn.
+    Diagram,
     /// A thematic break; the text is empty, the view draws a rule.
     ThematicBreak,
     /// A `$$` formula on a line of its own. The text is its source, with its line breaks.
@@ -175,8 +177,20 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
             Block::Paragraph { range, inlines } => {
                 math::push_paragraph(depth, *range, inlines, out);
             }
-            Block::CodeBlock { range, info, text } => {
-                out.push(Item::Row(code_row(depth, *range, info.as_deref(), text)));
+            Block::CodeBlock {
+                range,
+                info,
+                closed,
+                text,
+            } => {
+                let role = code_role(info.as_deref(), *closed);
+                out.push(Item::Row(code_row(
+                    role,
+                    depth,
+                    *range,
+                    info.as_deref(),
+                    text,
+                )));
             }
             Block::Quote { blocks, .. } => push_blocks(blocks, depth + 1, out),
             Block::List { ordered, items, .. } => {
@@ -228,11 +242,11 @@ fn inline_row(role: Role, depth: u32, source: ByteRange, inlines: &[Inline<'_>])
     }
 }
 
-/// Builds the row of a code block with this `info`.
-fn code_row(depth: u32, source: ByteRange, info: Option<&str>, text: &str) -> Row {
+/// Builds the row of a code block with this `role` and `info`.
+fn code_row(role: Role, depth: u32, source: ByteRange, info: Option<&str>, text: &str) -> Row {
     let text = without_final_break(text);
     Row {
-        role: Role::CodeBlock,
+        role,
         depth,
         text: text.to_string(),
         spans: Vec::new(),
@@ -278,6 +292,16 @@ fn cells_of(cells: &[Vec<Inline<'_>>], columns: usize) -> Vec<Cell> {
     let mut out: Vec<Cell> = cells.iter().map(|inlines| flatten(inlines)).collect();
     out.resize_with(columns, Cell::default);
     out
+}
+
+/// The role of a code block with this info string.
+fn code_role(info: Option<&str>, closed: bool) -> Role {
+    let language = info.and_then(|info| info.split_whitespace().next());
+    if closed && language.is_some_and(|language| language.eq_ignore_ascii_case("mermaid")) {
+        Role::Diagram
+    } else {
+        Role::CodeBlock
+    }
 }
 
 /// A code block's text without the line break that ends its last line, which would draw as an

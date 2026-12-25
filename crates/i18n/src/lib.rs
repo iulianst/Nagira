@@ -110,11 +110,16 @@ pub enum Message {
     OpenFailed,
     OwnFilesFailed,
     Ok,
+    Diagram,
+    DiagramType,
+    DiagramTooLarge,
+    DiagramLine,
+    DiagramFailed,
 }
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 100] = [
+    pub const ALL: [Self; 105] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -215,6 +220,11 @@ impl Message {
         Self::OpenFailed,
         Self::OwnFilesFailed,
         Self::Ok,
+        Self::Diagram,
+        Self::DiagramType,
+        Self::DiagramTooLarge,
+        Self::DiagramLine,
+        Self::DiagramFailed,
     ];
 
     /// The message's id in the catalogs.
@@ -322,6 +332,11 @@ impl Message {
             Self::OpenFailed => "open-failed",
             Self::OwnFilesFailed => "own-files-failed",
             Self::Ok => "ok",
+            Self::Diagram => "diagram",
+            Self::DiagramType => "diagram-type",
+            Self::DiagramTooLarge => "diagram-too-large",
+            Self::DiagramLine => "diagram-line",
+            Self::DiagramFailed => "diagram-failed",
         }
     }
 }
@@ -492,13 +507,14 @@ mod tests {
     use super::*;
 
     /// Arguments for every placeholder the catalogs use, so each message can be formatted.
-    const ARGS: [(&str, &str); 6] = [
+    const ARGS: [(&str, &str); 7] = [
         ("name", "notes.md"),
         ("path", "/notes/notes.md"),
         ("mode", "Read"),
         ("accent", "Blue"),
         ("level", "2"),
         ("type", "Quote"),
+        ("line", "3"),
     ];
 
     /// A second catalog, to show that a language is picked and read like the English one.
