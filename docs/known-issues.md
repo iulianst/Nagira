@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 69
+Next number: 72
 
 Entry format:
 
@@ -725,3 +725,35 @@ Entry format:
   between the two, and what is typed is not code.
 - **Reproduce:** open `>~~~` and an empty line in Edit mode, press Enter in the code and type `b`.
 - **Suggested fix:** write the `>` on both lines.
+
+## 69. In Edit mode, several lines pasted behind inline code or a link go into it
+
+- **Where:** `insert_lines` in `crates/markdown/src/edit/paragraph.rs`
+- **Severity:** medium: the text is there, but it is code, or part of the link
+- **Found:** 2026-12-25
+- **Problem:** text that is typed at the end of inline code or of a link goes behind it. Text with a line break that is
+  pasted there goes into it.
+- **Reproduce:** open `` `c` `` in Edit mode and paste the two lines `p` and `q` at its end. The file has `` `cp ``
+  and `` q` ``, and not `` `c`p `` and `q`.
+- **Suggested fix:** choose the place by `code_and_link_for` and `formats_for`, as for text without a line break.
+
+## 70. In Edit mode, a space at the end of bold text before a hard line break shows the stars
+
+- **Where:** `insert` in `crates/markdown/src/edit/paragraph.rs`
+- **Severity:** low: the next letter makes it bold again
+- **Found:** 2026-12-25
+- **Problem:** a space at the end of bold text is written behind the marks, where Markdown needs it. Before a line break
+  that is made of two spaces it goes within them, and `**z **` is not bold.
+- **Reproduce:** open `**z**` with two spaces at its end and a second line `x` in Edit mode, and type a space behind `z`.
+- **Suggested fix:** write it behind the marks here too, or keep it back until a letter follows.
+
+## 71. Some lines of a flowchart are read differently than by Mermaid
+
+- **Where:** `rune-mermaid`, which draws the diagrams
+- **Severity:** low: the usual ways to write a flowchart are read alike
+- **Found:** 2026-12-25
+- **Problem:** `A&B` without spaces is one box in Mermaid and two here. A box that is named in two subgraphs is in the
+  first of them here, and in the one that ends first in Mermaid. `style X` for a box that does not exist makes one in
+  Mermaid's drawing and none here. After `direction LR` or `accTitle:` Mermaid does not read the rest of the line.
+- **Reproduce:** open a flowchart with the line `A&B --> C`, and compare it with the same one on mermaid.live.
+- **Suggested fix:** report it to Rune.
