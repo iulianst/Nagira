@@ -83,8 +83,8 @@ and 6. Their bytes were first worked out by hand.
 for one without a caret. Rune leaves Tab to the page in a field with a pill, as in plain text. `TextEdit::from_parts`
 turns on Rune's own Ctrl+B, `set_marks` does not.
 
-Not checked: a real input method, Narrator, macOS, Linux, times in release beyond those in the spec, and the page
-itself.
+Not checked: Narrator, macOS, Linux, times in release beyond those in the spec, and the page itself. A real input
+method was tried since, on Windows ([task 19](#task-19-try-the-field-over-the-drawing-in-the-app)).
 
 ## Decisions
 
@@ -104,7 +104,9 @@ itself.
 7. **One panel and one row of buttons** for the TeX line, the reaction and the drawing.
 8. **A second worker for the open formula,** made when the first one opens and kept until the app ends. It may leave one
    slow thread behind, not three. Made anew each time, it would forget that thread and could leave one at each opening.
-9. **The Rune field gets its lines anew in each frame,** cut at the caret. They are a few dozen numbers.
+9. **The Rune field gets its lines anew in each frame,** cut at every place of the caret and around every sign, not only
+   where the caret is. A screen reader keeps the number of a line, so a line must not get another one because the caret
+   moves. They are a few dozen numbers.
 10. **A space beside a `$$` with its own line stays to be seen,** at the start of the next line. It is in the text.
 11. **In right-to-left text** the caret before a picture is wrong until Rune mends it. It becomes a known issue. What is
     typed goes to the right place.
@@ -862,6 +864,11 @@ letter), the magnifier at 100 % and 150 %, a click, both themes.
 not,** Rune's `ime_cursor` is the second way, but then a screen reader gets no text: ask the owner before going on. What
 came out goes into the spec.
 
+**Done for the input method** on 2026-12-25, in the real window: Japanese was composed and written in the power of the
+root, at the caret. Windows' own interface for screen readers gives a text field with the name "Formula" and the TeX.
+**Left to try by hand** before task 25: Narrator, which may read the TeX in short pieces since each line of the field is
+one sign, a dead key and the magnifier.
+
 **Commit:** `docs(specs): say how a drawn formula takes an input method`
 
 ## Task 20: read TeX into parts
@@ -1050,8 +1057,9 @@ pub(super) fn beside(read: &Tex, places: &Places, place: Place, up: bool, x: f32
 - **Caret:** as tall as its box. Behind a part it is at the right edge of its rectangle, and behind scripts at the edge
   that is farther right, of them or their base. A part without a rectangle takes the left edge of the next one. In an
   empty box it is in the middle of the square.
-- **Lines:** one for each run of bytes with places of one box, cut inside the braces. A line begins at the byte of the
-  caret, with the height of `place`. The end of the text is a line without bytes. Composed text is a line of its own.
+- **Lines:** cut at every place and around every sign, inside the braces, wherever the caret is. The line that begins at
+  the byte of the caret has the height of `place`. If the caret is at the end of the text, a line without bytes stands
+  there. Composed text is a line of its own.
 - **Click:** the smallest box at the point, or the nearest one. Boxes of the same size: the inner one. If a sign of this
   box is there, the side of it that is nearer. Else the nearest place of the box from left to right.
 
