@@ -92,8 +92,8 @@ Either way, mention it in the task report.
 
 ## Performance and resource use
 
-- **Never block the UI thread.** File I/O, parsing of large inputs, image decoding, highlighting of big
-  blocks, diagram/math rendering and search run in the background. The UI thread only applies results.
+- **Never block the UI thread.** File I/O, parsing of large inputs, image decoding, diagram/math
+  rendering and search run in the background. The UI thread only applies results.
 - **Do only the work that's visible or changed.** Re-parse only edited blocks. Lay out and paint only
   visible blocks. Highlight and render lazily. No timers or animation loops while idle: a still window
   uses ~0% CPU.

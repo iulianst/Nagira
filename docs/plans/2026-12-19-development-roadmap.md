@@ -50,8 +50,8 @@ chosen on the desktop. The last stage, finishing, is open.
 
 ## M4: Rich blocks
 
-Tables, images, code highlighting, Mermaid diagrams, math. All lazy, off the UI
-thread, with bounded caches.
+Tables, images, code highlighting, Mermaid diagrams, math. All lazy, with bounded caches, and off the UI thread. Only
+the colors of code are worked out on it, with a limit on the time in a frame.
 
 Images are shown on the desktop since 2026-12-24 ([spec](../specs/2026-12-24-images.md)). In Edit mode, those in a line
 with other text still show their alt text.
@@ -64,6 +64,8 @@ show as their source.
 
 Mermaid diagrams are drawn in Read mode since 2026-12-25 ([spec](../specs/2026-12-24-diagrams.md)). In Edit mode they
 show as code.
+
+Code has colors in Read and Edit mode since 2026-12-25 ([spec](../specs/2026-12-25-code-highlighting.md)).
 
 ## M5: Editor features
 

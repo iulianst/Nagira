@@ -247,3 +247,93 @@ the spread of those before.
 | Steady scroll, p50 / p95 | 0.44 to 0.45 / 0.63 to 0.65 ms | 0.44 to 0.45 / 0.62 to 0.65 ms |
 | Fling, p50 / p95 | 1.22 to 1.25 / 1.46 to 1.57 ms | 1.20 to 1.23 / 1.43 to 1.51 ms |
 | Working set, peak sampled | 31.8 to 32.9 MB | 32.1 to 32.9 MB |
+
+## Code in colors (2026-12-25)
+
+Method: release builds of the app without colors and with them, on the dev PC, three runs each, in turns, with little
+else running. Every document was timed in both modes with the harness above. "Before" is `main` with the harness running
+`poll` in each frame, as the app does. The peak memory is the one that Windows keeps for a process. What has to hold is
+in [the spec](specs/2026-12-25-code-highlighting.md#in-a-release-build) and in
+[its plan](plans/2026-12-25-code-highlighting.md#task-8-look-measure-and-document).
+
+`stress-20k.md`, which has 620 short blocks of Rust:
+
+| Measure | Before | After | Budget |
+| --- | --- | --- | --- |
+| Read mode: load | 15.9 to 17.4 ms | 16.1 to 17.7 ms | not budgeted |
+| Read mode: first frame, including setup | 29.7 to 32.3 ms | 30.7 to 32.0 ms | 500 ms |
+| Read mode: drawn idle frame, p50 / p95 | 0.03 / 0.06 ms | 0.03 / 0.06 to 0.08 ms | 1 ms |
+| Read mode: steady scroll, p50 / p95 | 0.44 to 0.46 / 0.58 to 0.60 ms | 0.45 / 0.59 to 0.61 ms | p95 8 ms |
+| Read mode: fling, p50 / p95 | 1.04 to 1.07 / 1.25 to 1.27 ms | 1.08 to 1.12 / 1.31 to 1.37 ms | not budgeted |
+| Read mode: peak memory | 33.1 to 33.5 MB | 33.8 to 34.7 MB | 250 MB |
+| Edit mode: first frame, including the split | 26.0 to 30.2 ms | 25.7 to 26.2 ms | 500 ms |
+| Edit mode: steady scroll, p50 / p95 | 1.05 to 1.09 / 1.23 to 1.28 ms | 1.05 to 1.06 / 1.22 to 1.23 ms | p95 8 ms |
+| Edit mode: a letter in the middle, p50 / p95 | 1.96 to 2.05 / 2.09 to 2.28 ms | 1.97 to 1.99 / 2.08 to 2.11 ms | 16 ms |
+
+### A document without a known language (2026-12-25)
+
+The same document with no language on its fences. The numbers after have to stay within the spread of those before. In
+the first three runs in Read mode, the first frame took 30.4 to 30.9 ms, before 30.0 to 30.2 ms. So Read mode was timed
+in 20 more runs each, which are the ones here:
+
+| Measure in Read mode | Before | After |
+| --- | --- | --- |
+| Load (parse and build the items) | 15.4 to 19.0 ms | 15.5 to 16.5 ms |
+| First frame, including setup | 29.6 to 33.3 ms | 29.5 to 30.7 ms |
+| Steady scroll, p50 / p95 | 0.43 to 0.45 / 0.56 to 0.60 ms | 0.43 to 0.45 / 0.57 to 0.59 ms |
+| Peak memory | 33.2 to 33.6 MB | 33.2 to 33.7 MB |
+
+In Edit mode, with three runs, the first frame took 26.1 to 27.4 ms, before 25.6 to 26.6 ms. A steady scroll took 1.21
+to 1.26 ms at p95, before 1.23 to 1.24 ms, and a letter 2.03 to 2.04 ms, before 2.10 to 2.19 ms.
+
+### Long and slow blocks (2026-12-25)
+
+One block of Rust with 300, 1,000 or 5,000 lines (13, 42 and 211 KB), and 40 different blocks of 16 KB that are slow to
+read. The first are `_a` as Wolfram and `<?php> ` as Svelte in turns, once with each of them in the middle. The others
+are `{""@@` as LESS, among the slowest found. Read mode:
+
+| Document | First frame, before | After | Steady scroll at p95, before | After |
+| --- | --- | --- | --- | --- |
+| 300 lines | 11.7 to 12.1 ms | 12.4 to 12.7 ms | 0.25 to 0.27 ms | 0.32 to 0.33 ms |
+| 1,000 lines | 16.3 to 16.5 ms | 16.6 to 17.1 ms | 0.32 to 0.34 ms | 0.42 to 0.44 ms |
+| 5,000 lines | 42.9 to 43.8 ms | 43.8 to 44.6 ms | 0.37 to 0.38 ms | 0.46 to 0.48 ms |
+| 40 blocks of Wolfram and Svelte | 44.1 to 45.3 ms | 53.9 to 55.3 ms | 0.39 to 0.48 ms | 0.40 to 0.96 ms |
+| 40 blocks of LESS | 43.5 to 44.1 ms | 64.5 to 65.2 ms | 4.5 ms | 24.7 to 24.9 ms |
+
+Edit mode, with a letter in the middle of the document:
+
+| Document | First frame, before | After | A letter at p95, before | After | Budget for a letter |
+| --- | --- | --- | --- | --- | --- |
+| 300 lines | 12.0 to 12.9 ms | 12.7 to 13.4 ms | 0.82 to 0.85 ms | 1.12 to 1.17 ms | 16 ms |
+| 1,000 lines | 15.2 to 15.6 ms | 15.8 to 16.1 ms | 1.01 to 1.04 ms | 1.03 to 1.06 ms | 16 ms |
+| 5,000 lines | 16.4 to 16.9 ms | 16.8 to 16.9 ms | 1.45 to 1.46 ms | 1.45 to 1.54 ms | 16 ms |
+| 40 blocks of Wolfram and Svelte | 55.0 to 56.8 ms | 64.8 to 68.2 ms | 2.8 to 2.9 ms | 12.4 to 13.6 ms | 42 ms |
+| 40 blocks of LESS | 55.7 to 56.2 ms | 75.3 to 76.2 ms | 3.5 ms | 45.3 to 46.2 ms | not budgeted |
+
+All budgets here are met but one: the blocks of LESS scroll at three times the 8 ms, in Edit mode too, with 25.7 to 26.1
+ms at p95 and 5.1 to 5.2 ms before. They are made to be slow, and this is accepted. In the blocks of 1,000 and 5,000
+lines the letter is below the part with colors. With text before the block, so that the letter is within that part, it
+took 1.38 to 1.44 and 1.98 to 2.02 ms at p95, before 1.15 to 1.18 and 1.64 to 1.72 ms.
+
+### Reading code (2026-12-25)
+
+`cargo bench -p nagira-render --bench code`, for 16 KB each. The slowest came from a search over 183 languages, with
+13.6 million texts of a few pieces repeated:
+
+| Code | Result | Budget |
+| --- | --- | --- |
+| Usual code, Rust | 0.105 ms | 0.5 ms |
+| SCSS | 21.3 ms | 25 ms |
+| LESS | 19.9 ms, 21.2 ms with another text of the search | 25 ms |
+| CSS | 19.8 ms | 25 ms |
+| Sass, with the text of SCSS (not in the bench) | 21.2 ms | 25 ms |
+| Svelte | 10.1 ms | 25 ms |
+| ABAP and Wolfram | 9.3 and 9.2 ms | 25 ms |
+| Astro, HTML and MDX | 8.5, 7.0 and 5.7 ms | 25 ms |
+
+The search missed Sass with 16 KB, and other languages can have slower texts too. The slowest it found in those that are
+not style sheets took 11 ms. With 8 KB the slowest took 21.0 ms, in a search of 24.4 million texts. 29 files of CSS
+found on the PC took 0.22 ms at most for each 16 KB.
+
+The Windows release binary has 52,756,480 bytes, and had 51,723,264 without colors. A phone and the GPU were not
+measured.

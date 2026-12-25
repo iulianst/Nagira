@@ -18,6 +18,7 @@ styles and table padding stay as they were. See [round-trip fidelity](docs/round
 - Opens a `.md` file from the command line, a file dialog, or by dropping it on the window.
 - Renders headings, emphasis, strikethrough, inline code, links, lists, task-list checkboxes, block quotes, fenced
   code blocks, horizontal rules and GFM tables with alignment.
+- Shows code blocks in colors, for over 180 languages.
 - Checks and clears the boxes of task lists with a click, and saves the file.
 - Stays smooth on large documents: only the visible part is laid out. Zoom with Ctrl+wheel or a trackpad pinch.
 - **Edit** mode edits the formatted page, without showing Markdown symbols. Format text and blocks from the toolbar, the

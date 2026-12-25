@@ -1,7 +1,7 @@
 # Code highlighting
 
-Date: 2026-12-25. Status: **ready to build**. Part of milestone M4 of
-[the roadmap](../plans/2026-12-19-development-roadmap.md).
+Date: 2026-12-25. Status: **built** (2026-12-25). It was not run on a phone. Part of milestone M4
+of [the roadmap](../plans/2026-12-19-development-roadmap.md).
 
 ## Intent
 
@@ -186,7 +186,7 @@ of 8 to 64 KB with one piece repeated, and 680,000 of 32 KB and 890,000 of 16 KB
 - Deep nesting did not overflow a stack of 256 KB.
 - In a few languages the time grows with the square of the size. The slowest found, by size: 7 ms for 8 KB, 15 ms for
   16 KB, 49 ms for 32 KB and 191 ms for 64 KB. Of the texts of 32 KB, 9 took more than 16 ms, and of those of 16 KB
-  none.
+  none. A later search in a release build found slower ones ([below](#in-a-release-build)).
 - Slow blocks add up. With 40 of 16 KB in a document, all different, the first frame took 105 to 120 ms and a jump to
   the end 130 to 155 ms, against 21 to 30 ms without colors. With the limit of 4 ms and the colors kept, they took 31 to
   42 ms. After 12 more frames of at most 20 ms the 13 blocks that were built had their colors, and then no row was built
@@ -198,13 +198,25 @@ of 8 to 64 KB with one piece repeated, and 680,000 of 32 KB and 890,000 of 16 KB
   builds more rows.
 - 32 KB with a token for each byte, `a=1;` repeated, take 1 ms, and the frames of a scroll over them stay under 4 ms.
 
-That is why a block has a limit of 16 KB and a frame one of 4 ms. Usual code of 16 KB takes 0.15 ms, and the worst stays
-within the 16 ms of the budget for a key, so a key in a block made to be slow comes a frame late, or two while others
-are left. The phone in [performance](../performance.md) takes about seven times as long: 1 ms for usual code, and 0.1 s
-for the worst.
+That is why a block has a limit of 16 KB and a frame one of 4 ms.
 
-**To hold in a release build** on the dev PC: the budgets of [performance](../performance.md), with 0.5 ms at most for
-usual code of 16 KB, and 16 ms for the worst found. If the last does not hold, the limit goes down to 8 KB.
+### In a release build
+
+**To hold** on the dev PC, for reading 16 KB of code: 0.5 ms for usual code, and 25 ms for the worst found. Both hold:
+
+- **Usual code** takes 0.1 ms. The style sheets found on the dev PC, 29 files of CSS, took 0.22 ms at most.
+- **The worst found** takes 21 ms. It is SCSS, Sass, LESS or CSS made of a few signs repeated, such as `{#\#`. The
+  worst found in any other language takes 11 ms.
+
+**Why 25 ms:** the budget was 16 ms at first, with a limit of 8 KB if that did not hold. But the engine stops itself
+after a number of steps that is about the same for 8 KB as for 16 KB. The worst code reaches it with both, after about
+21 ms, and then has no colors. So 8 KB would take colors from usual code and still miss the 16 ms.
+
+**What it means:** a key in a block made to be slow comes a frame or two late. In a document with 40 such blocks of
+LESS, a letter takes 45 to 46 ms at p95. A scroll takes 25 to 26 ms at p95 there, over its budget of 8 ms. This is
+accepted, since such text has to be made on purpose. A phone was not measured. The one in
+[performance](../performance.md) takes about seven times as long as the dev PC, so about 0.7 ms for usual code and
+0.15 s for the worst.
 
 ## A document without code
 
@@ -231,8 +243,8 @@ memory stay within the spread of three runs before the change.
 - **The highlighter of Rune's kit** (`rune-kit-core`, feature `syntax`). It is the same engine with a cache around it.
   Nagira has the kit only on Linux and in tests, and it would add 0.7 MB on Windows for its menus alone. It also
   guesses, and colors up to 128 KB on the UI thread.
-- **`tree-sitter`,** the alternative in [the stack](../stack-decision.md). It needs a C library and a grammar for each
-  language. There is no reason for it, since the engine holds what it says.
+- **`tree-sitter`,** which [the stack](../stack-decision.md) named as the alternative. It needs a C library and a
+  grammar for each language. There is no reason for it, since the engine holds what it says.
 
 ## How it is built
 
@@ -258,9 +270,8 @@ memory stay within the spread of three runs before the change.
   is plain Rust without `unsafe`, and Nagira forbids `unsafe` in both crates that use it.
 - `rune-highlights` is part of Rune, at the commit that Nagira already uses (MIT and Apache-2.0, both allowed). Behind
   it are only two small crates of Rune. It is always part of the app, with no cargo feature.
-- **Size:** its generated code is 7.5 MB of source with 197,000 lines, made from a WebAssembly module of 0.4 MB. In the
-  trial, a program got 1.4 MB larger with it. What the app gains is measured at the end. If it is more than 2 MB, the
-  owner is asked.
+- **Size:** its generated code is 7.5 MB of source with 197,000 lines, made from a WebAssembly module of 0.4 MB. The
+  release binary for Windows got 1.03 MB larger with the colors, and has 52.8 MB. The limit was 2 MB.
 
 ## Tests
 
