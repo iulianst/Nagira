@@ -570,6 +570,32 @@ fn large_formulas_are_drawn_up_to_the_limits() {
     let _ = drawn_in(&empty, true);
 }
 
+/// Each thing as large as the picture takes about as long as an area of that size, and a macro makes thousands of them
+/// from a short text.
+#[test]
+fn nothing_can_cover_the_picture_more_than_100_times() {
+    let areas = |count: usize| r"\rule{9em}{9em}\kern-9em".repeat(count);
+    drawn(&areas(90));
+    let large = |tex: &str| format!(r"\htmlStyle{{font-size:9em;}}{{{}}}", tex.repeat(150));
+    for tex in [
+        areas(110),
+        // A size below zero does not make room for others.
+        r"\rule{9em}{9em}\rule{-9em}{9em}".repeat(110),
+        r"\rule{9em}{9em}\kern-9em\rule{9em}{-9em}\kern-9em".repeat(110),
+        r"\cancel{\phantom{\rule{9em}{9em}}}\kern-9em".repeat(150),
+        r"\angl{\phantom{\rule{9em}{9em}}}\kern-9em".repeat(150),
+        large(r"\mathrlap{M}"),
+        large(r"\mathrlap{\oiint}"),
+    ] {
+        let why = refused(&tex);
+        assert!(why.contains("too much to paint"), "{tex}: {why}");
+    }
+    // Side by side, they cover it once.
+    drawn(&r"\rule{1em}{1em}".repeat(300));
+    let cells = matrix(20, 20, r"\colorbox{red}{\colorbox{blue}{x}}");
+    drawn(&cells);
+}
+
 /// Up to 40 pieces of TeX, one after the other.
 fn random_tex() -> impl Strategy<Value = String> {
     let piece = prop::sample::select(vec![

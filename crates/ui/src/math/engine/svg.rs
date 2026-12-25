@@ -13,6 +13,10 @@ use super::{MARGIN, MAX_EM, TOO_LARGE};
 /// How long the SVG can get, in bytes. Rune takes several times that to draw it.
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 
+/// How many times the letters, lines and shapes of a formula can cover its picture. Rune paints all of them, also those
+/// that are under others. A large picture takes 5 ms each time in a release build.
+const MAX_COATS: f64 = 100.0;
+
 /// How wide the lines of a shape that is not filled are, in em.
 const STROKE: f64 = 0.04;
 
@@ -23,9 +27,14 @@ const DASHES: &str = "0.18 0.12";
 struct Outline {
     /// As the `d` of a `path`.
     path: String,
-    /// Where it starts and ends from left to right.
-    reach: (f64, f64),
+    bounds: Bounds,
     units_per_em: f64,
+}
+
+/// Where something starts and ends, from left to right and in height. What is empty ends before it starts.
+struct Bounds {
+    x: (f64, f64),
+    y: (f64, f64),
 }
 
 /// The outlines that a formula has needed so far, by font and character.
@@ -42,13 +51,18 @@ pub(super) fn write(list: &DisplayList, ink: [u8; 3]) -> Result<(String, f64), S
     if !(0.0..=MAX_EM).contains(&width) {
         return Err(TOO_LARGE.to_owned());
     }
+    let height = list.total_height() + 2.0 * margin;
+    let coats = coats(list, &outlines, width + 2.0 * margin, height);
+    if !(0.0..=MAX_COATS).contains(&coats) {
+        return Err("the formula has too much to paint".to_owned());
+    }
     write!(
         svg,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{} {} {} {}">"#,
         left - margin,
         -margin,
         width + 2.0 * margin,
-        list.total_height() + 2.0 * margin
+        height
     )
     .map_err(too_long)?;
     for item in &list.items {
@@ -56,6 +70,40 @@ pub(super) fn write(list: &DisplayList, ink: [u8; 3]) -> Result<(String, f64), S
     }
     svg.write_str("</svg>").map_err(too_long)?;
     Ok((svg.0, width))
+}
+
+/// How many times the letters, lines and shapes cover a picture of this size, each taken for a rectangle. `outlines` has
+/// those of all letters.
+fn coats(list: &DisplayList, outlines: &Outlines<'_>, width: f64, height: f64) -> f64 {
+    let areas = list.items.iter().map(|item| {
+        let (across, down) = match item {
+            DisplayItem::GlyphPath {
+                scale,
+                font,
+                char_code,
+                ..
+            } => {
+                // A space has none.
+                let Some(outline) = outlines.get(&(font.as_str(), *char_code)) else {
+                    return 0.0;
+                };
+                let scale = scale / outline.units_per_em;
+                let Bounds { x, y } = &outline.bounds;
+                ((x.1 - x.0) * scale, (y.1 - y.0) * scale)
+            }
+            DisplayItem::Rect { width, height, .. } => (*width, *height),
+            DisplayItem::Line {
+                width, thickness, ..
+            } => (*width, *thickness),
+            DisplayItem::Path { commands, .. } => {
+                let Bounds { x, y } = bounds(commands);
+                (x.1 - x.0, y.1 - y.0)
+            }
+        };
+        // A `\rule` can have a size below zero, which must not make room for others.
+        across.clamp(0.0, width) * down.clamp(0.0, height)
+    });
+    areas.sum::<f64>() / (width * height)
 }
 
 /// Where the formula starts and ends from left to right. The engine leaves out what stands out beside it, as the limits
@@ -76,13 +124,14 @@ fn reach<'a>(list: &'a DisplayList, outlines: &mut Outlines<'a>) -> Result<(f64,
                 }
                 let outline = find_outline(outlines, font, *char_code)?;
                 let scale = scale / outline.units_per_em;
-                (x + outline.reach.0 * scale, x + outline.reach.1 * scale)
+                let (start, end) = outline.bounds.x;
+                (x + start * scale, x + end * scale)
             }
             DisplayItem::Line { x, width, .. } | DisplayItem::Rect { x, width, .. } => {
                 (*x, x + width)
             }
             DisplayItem::Path { x, commands, .. } => {
-                let (start, end) = path_reach(commands);
+                let (start, end) = bounds(commands).x;
                 (x + start, x + end)
             }
         };
@@ -100,22 +149,30 @@ fn reach<'a>(list: &'a DisplayList, outlines: &mut Outlines<'a>) -> Result<(f64,
     ))
 }
 
-/// Where a path starts and ends from left to right, with the points that only bend it. An empty one ends before it
-/// starts.
-fn path_reach(commands: &[PathCommand]) -> (f64, f64) {
-    let mut reach = (f64::INFINITY, f64::NEG_INFINITY);
+/// The bounds of a path, with the points that only bend it.
+fn bounds(commands: &[PathCommand]) -> Bounds {
+    let empty = (f64::INFINITY, f64::NEG_INFINITY);
+    let mut bounds = Bounds { x: empty, y: empty };
     for command in commands {
         let points = match command {
-            PathCommand::MoveTo { x, .. } | PathCommand::LineTo { x, .. } => [*x; 3],
-            PathCommand::QuadTo { x1, x, .. } => [*x1, *x, *x],
-            PathCommand::CubicTo { x1, x2, x, .. } => [*x1, *x2, *x],
+            PathCommand::MoveTo { x, y } | PathCommand::LineTo { x, y } => [(*x, *y); 3],
+            PathCommand::QuadTo { x1, y1, x, y } => [(*x1, *y1), (*x, *y), (*x, *y)],
+            PathCommand::CubicTo {
+                x1,
+                y1,
+                x2,
+                y2,
+                x,
+                y,
+            } => [(*x1, *y1), (*x2, *y2), (*x, *y)],
             PathCommand::Close => continue,
         };
-        for x in points {
-            reach = (reach.0.min(x), reach.1.max(x));
+        for (x, y) in points {
+            bounds.x = (bounds.x.0.min(x), bounds.x.1.max(x));
+            bounds.y = (bounds.y.0.min(y), bounds.y.1.max(y));
         }
     }
-    reach
+    bounds
 }
 
 /// Some fonts have no letter for a space.
@@ -303,7 +360,7 @@ fn outline(font: &str, char_code: u32) -> Result<Outline, String> {
     write_path(&mut path, &pen.0).map_err(|err| err.to_string())?;
     Ok(Outline {
         path,
-        reach: path_reach(&pen.0),
+        bounds: bounds(&pen.0),
         units_per_em: f64::from(font.head().map_err(unreadable)?.units_per_em),
     })
 }
