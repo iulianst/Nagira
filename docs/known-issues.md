@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 72
+Next number: 75
 
 Entry format:
 
@@ -757,3 +757,32 @@ Entry format:
   Mermaid's drawing and none here. After `direction LR` or `accTitle:` Mermaid does not read the rest of the line.
 - **Reproduce:** open a flowchart with the line `A&B --> C`, and compare it with the same one on mermaid.live.
 - **Suggested fix:** report it to Rune.
+
+## 72. Many images with one long address fill the memory
+
+- **Where:** `flatten_into` in `crates/render/src/lib.rs`
+- **Severity:** medium: only a document that is made for it does this
+- **Found:** 2026-12-25
+- **Problem:** each image keeps its own copy of its address. Images that get theirs from one definition copy it each
+  time, so a file of 1 MB with 400 images takes 400 MB.
+- **Reproduce:** open a document with 400 times `![a][r]` and the line `[r]: ` with an address of a megabyte.
+- **Suggested fix:** share the address (`Arc<str>`), as is planned for links.
+
+## 73. An image from a site with an umlaut in its name is not loaded
+
+- **Where:** `encoded` in `crates/core/src/images.rs`
+- **Severity:** low: such sites are rare, and most write their name without it
+- **Found:** 2026-12-25, by reading the code
+- **Problem:** the name of the site is encoded like the rest of the address, so `münchen.de` becomes `m%C3%BCnchen.de`.
+- **Reproduce:** switch on images from the web and open a document with an image from such a site.
+- **Suggested fix:** leave the name of the site as it is.
+
+## 74. On some Linux and Mac systems, an image can make the app connect to another computer
+
+- **Where:** `leaves_computer` in `crates/core/src/images.rs`
+- **Severity:** medium: only where the system connects by itself to computers named below `/net/`
+- **Found:** 2026-12-25, by reading the code
+- **Problem:** images on other computers are refused, but not those below `/net/`. Where the automounter serves that
+  folder, looking at a file there connects to the computer in its path.
+- **Reproduce:** on a system with `/net -hosts`, open a document with `![a](/net/some.computer/a.png)`.
+- **Suggested fix:** refuse such paths, also those that get there by `..`, as is planned for links.
