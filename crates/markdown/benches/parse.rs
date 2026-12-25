@@ -1,10 +1,11 @@
-//! Parsing, cutting and formatting the 20k-line stress document: `cargo bench -p nagira-markdown`.
+//! Parsing, cutting and formatting the 20k-line stress document, and reading TeX: `cargo bench -p nagira-markdown`.
 
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::edit::{Format, format_state, set_format};
+use nagira_markdown::tex::Tex;
 
 const STRESS: &str = include_str!("../../../tests/fixtures/stress/stress-20k.md");
 
@@ -81,12 +82,32 @@ fn format_everything(c: &mut Criterion) {
     }
 }
 
+/// The longest formula that is drawn, 16 KiB, made of those that the engine is tested with. Each key in an open formula
+/// reads it anew, so that has to stay under a millisecond.
+fn read_tex(c: &mut Criterion) {
+    let formulas = include_str!("../../ui/src/math/corpus.txt").lines();
+    let formulas: Vec<_> = formulas.filter(|tex| Tex::read(tex).is_some()).collect();
+    let mut tex = String::new();
+    for formula in formulas.into_iter().cycle() {
+        if tex.len() + formula.len() >= 16 * 1024 {
+            break;
+        }
+        tex.push_str(formula);
+        tex.push('\n');
+    }
+    assert!(Tex::read(&tex).is_some(), "the formulas are read together");
+    c.bench_function("read 16 KiB of TeX", |b| {
+        b.iter(|| Tex::read(black_box(&tex)));
+    });
+}
+
 criterion_group!(
     benches,
     parse,
     parse_with_math,
     split,
     type_a_letter,
-    format_everything
+    format_everything,
+    read_tex
 );
 criterion_main!(benches);

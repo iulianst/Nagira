@@ -14,6 +14,7 @@ mod inline;
 mod math;
 mod pieces;
 mod table;
+pub mod tex;
 
 use std::borrow::Cow;
 use std::ops::Range;
