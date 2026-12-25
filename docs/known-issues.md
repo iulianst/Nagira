@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 55
+Next number: 57
 
 Entry format:
 
@@ -583,3 +583,14 @@ Entry format:
 - **Reproduce:** open the lines `---`, `a` and `---` in Edit mode, and paste `a: b` over `a`.
 - **Suggested fix:** for a table, give the header a `|` at both ends then. A paragraph has no such form without a
   backslash.
+
+## 56. In Edit mode, text typed below a paragraph in an inner quote can join the paragraph
+
+- **Where:** `insert_on_row` in `crates/markdown/src/edit.rs`, for the row after the last block
+- **Severity:** low: no text is lost, but it is shown as part of the paragraph
+- **Found:** 2026-12-25, by the random test `random_keys_and_clicks_keep_the_page_and_the_document_together`
+- **Problem:** the last line of the file is `> `, below a paragraph in a quote within that quote. The text is written on
+  that line. Markdown takes a line with fewer `>` than the paragraph above it for the next line of that paragraph.
+- **Reproduce:** put the caret in the row below the last block of the lines `> x`, `> > ![d](y)  ` and `> ` in Edit mode,
+  and type `a`. The image and the `a` are one paragraph then.
+- **Suggested fix:** keep a blank line of the outer quote between the two.
