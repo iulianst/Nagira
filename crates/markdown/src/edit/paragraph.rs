@@ -7,7 +7,7 @@ use std::ops::Range;
 use nagira_core::ByteRange;
 use nagira_core::newline::is_break;
 
-use super::shown::{FORMATS, MarkKind, Marks, Reading, Shown, read};
+use super::shown::{FORMATS, IMAGE, MarkKind, Marks, Reading, Shown, read};
 use super::{Edited, Formats, Kept, Spot, changed, typed};
 use crate::pieces::{Definitions, Piece, Split, line_end, trim_break};
 
@@ -284,8 +284,9 @@ impl<'a> Paragraph<'a> {
         character.code.is_none() && &self.source[character.range.clone()] == " "
     }
 
+    /// Whether it is a line break. The text of an image can have one too, which does not make it one.
     fn is_line_break(&self, character: &Shown<'_>) -> bool {
-        self.source[character.range.clone()].contains(is_break)
+        character.text != IMAGE && self.source[character.range.clone()].contains(is_break)
     }
 
     /// Widens `gone` by the spaces and line breaks that would be left where Markdown cannot hold them.
