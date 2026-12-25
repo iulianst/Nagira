@@ -1,5 +1,6 @@
 //! The formulas of Read mode.
 
+mod cache;
 #[cfg(feature = "math")]
 mod engine;
 #[cfg(not(feature = "math"))]
