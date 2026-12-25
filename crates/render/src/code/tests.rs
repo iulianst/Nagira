@@ -1,3 +1,4 @@
+use nagira_markdown::split;
 use proptest::prelude::*;
 use rune_highlights::Token;
 
@@ -332,6 +333,122 @@ fn the_slowest_inputs_end() {
         check_ranges(&code);
         let gives_up = ["svelte", "mdx"].contains(&info);
         assert_eq!(code.spans().is_empty(), gives_up, "{info}");
+    }
+}
+
+/// The code of the block that the piece at `index` of `text` is in.
+fn piece_code(text: &str, index: usize) -> Option<Code> {
+    Code::of_piece(text, &split(text).pieces, index)
+}
+
+/// The text of each part of `text` that `part` has and that has a color in `code`, without the blanks around it, and
+/// its kind.
+fn kinds_in<'a>(text: &'a str, code: &Code, part: ByteRange) -> Vec<(&'a str, CodeKind)> {
+    let shown = &text[part.start as usize..part.end as usize];
+    let spans = code.spans();
+    let text = |range: ByteRange| shown[range.start as usize..range.end as usize].trim();
+    code.placed(&spans, part)
+        .map(|span| (text(span.range), span.kind))
+        .collect()
+}
+
+#[test]
+fn a_cut_block_is_read_from_its_start() {
+    let lines = "a\n".repeat(100);
+    let text = format!("b\n\n```rust\n/*\n{lines}*/\nlet b = 1;\n```\n\nc");
+    let pieces = split(&text).pieces;
+    assert_eq!(pieces.len(), 4, "the block is cut in two");
+    let mut kinds = Vec::new();
+    for (index, piece) in pieces.iter().enumerate().take(3).skip(1) {
+        let code = Code::of_piece(&text, &pieces, index).expect("some code");
+        assert_eq!(code.text(), format!("/*\n{lines}*/\nlet b = 1;"));
+        let of_piece = kinds_in(&text, &code, piece.content);
+        assert!(of_piece.contains(&("a", Comment)), "piece {index}");
+        kinds.extend(of_piece);
+    }
+    let mut expected = vec![("/*", Comment)];
+    expected.extend([("a", Comment)].repeat(100));
+    expected.extend([("*/", Comment), ("let", Keyword), ("1", Constant)]);
+    assert_eq!(kinds, expected);
+}
+
+#[test]
+fn blank_lines_at_a_cut_stay() {
+    for blank in [1, 2, 64, 65, 130] {
+        let lines = format!("{}{}b", "a\n".repeat(63), "\n".repeat(blank));
+        let code = piece_code(&format!("```rust\n{lines}\n```"), 0).expect("some code");
+        assert_eq!(code.text(), lines, "{blank} blank lines");
+    }
+}
+
+#[test]
+fn marks_around_the_block_are_left_out() {
+    let text = "> - ~~~ rs\r\n>   let a = \"b\r\n>   c\"; // d\r\n>   ~~~";
+    let code = piece_code(text, 0).expect("some code");
+    assert_eq!(code.text(), "let a = \"b\nc\"; // d");
+    assert_eq!(
+        kinds_in(text, &code, ByteRange::new(0, text.len() as u32)),
+        [
+            ("let", Keyword),
+            ("\"b", Text),
+            ("c\"", Text),
+            ("// d", Comment)
+        ]
+    );
+}
+
+#[test]
+fn front_matter_and_html_have_a_language() {
+    for (text, info) in [
+        ("---\r\na: 1\r\n---\r\n", "yaml"),
+        ("+++\na = 1\n+++\n", "toml"),
+        ("<a b=\"c\">\n", "html"),
+    ] {
+        let code = piece_code(text, 0).expect("some code");
+        assert_eq!(Some(code.language()), Language::of_info(info), "{text:?}");
+    }
+    let below = "---\na: 1\n---\n```\nlet a\n```\n";
+    assert!(piece_code(below, 0).is_some());
+    assert!(piece_code(below, 1).is_none());
+    for text in ["    let a", "let a", "| a |\n|---|\n| b |", ""] {
+        assert!(piece_code(text, 0).is_none(), "{text:?}");
+    }
+}
+
+#[test]
+fn the_language_of_an_open_fence_counts() {
+    let text = "```rust\nlet a";
+    let code = piece_code(text, 0).expect("some code");
+    let whole = ByteRange::new(0, text.len() as u32);
+    assert_eq!(kinds_in(text, &code, whole), [("let", Keyword)]);
+}
+
+#[test]
+fn a_long_info_string_names_the_language() {
+    let info = "a".repeat(3 * COLORED_BYTES);
+    let code = piece_code(&format!("> ```rust {info}\n> let a"), 0).expect("some code");
+    assert_eq!(code.text(), "let a");
+    assert!(piece_code(&format!("> ```rust {info}\n\na"), 0).is_none());
+}
+
+#[test]
+fn a_block_without_a_line_is_no_code() {
+    assert!(piece_code("> > ```rust\n> a", 0).is_none());
+}
+
+#[test]
+fn a_line_that_does_not_fit_ends_the_code_of_a_piece() {
+    let whole = "a".repeat(COLORED_BYTES);
+    let code = piece_code(&format!("> ```js\n> {whole}\n> let b;"), 0).expect("some code");
+    assert_eq!(code.text(), whole);
+    assert!(piece_code(&format!("> ```js\n> {whole}a\n> let b;"), 0).is_none());
+
+    // Such a line is a piece of its own, and one after it can be short.
+    let long = "\u{20ac}".repeat(3 * COLORED_BYTES);
+    let text = format!("> ```js\n> let a;\n> {long}\n> let b;");
+    for index in 0..3 {
+        let code = piece_code(&text, index).expect("some code");
+        assert_eq!(code.text(), "let a;");
     }
 }
 

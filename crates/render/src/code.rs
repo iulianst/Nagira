@@ -3,6 +3,7 @@
 mod kinds;
 
 use nagira_core::{ByteRange, newline};
+use nagira_markdown::{Piece, PieceKind, Place};
 use rune_highlights::{Highlighter, Lang};
 
 use kinds::kind_of;
@@ -64,6 +65,25 @@ impl Language {
             .filter(|&lang| lang != Lang::PLAIN)
             .map(Self)
     }
+
+    /// The language of the block of code or HTML that starts with `piece` of `text`.
+    fn of_first_piece(text: &str, piece: &Piece) -> Option<Self> {
+        // The name is at the start of the info string, which can be long.
+        let text = &text[..text.floor_char_boundary(piece.range.start as usize + SEEN_OF_LINE)];
+        let info = match piece.kind {
+            PieceKind::Html => "html",
+            PieceKind::Code(Some(_)) => match piece.language(text) {
+                Some(info) => &text[info.start as usize..info.end as usize],
+                // Front matter has no info string.
+                None if piece.range.start > 0 => return None,
+                None if text.starts_with("---") => "yaml",
+                None if text.starts_with("+++") => "toml",
+                None => return None,
+            },
+            _ => return None,
+        };
+        Self::of_info(info)
+    }
 }
 
 /// What a part of code is. The view layer maps this to a color.
@@ -95,6 +115,10 @@ pub struct CodeSpan {
 /// How much of a block gets colors, in bytes. Some code takes the engine a time that grows with the square of its size.
 pub const COLORED_BYTES: usize = 16 * 1024;
 
+/// How far a line of a piece is looked at, in bytes. One that is longer does not fit, whatever marks of quotes and items
+/// it starts with. The language of a block is looked for as far.
+const SEEN_OF_LINE: usize = 2 * COLORED_BYTES;
+
 /// The part of a code block that gets colors, as the engine reads it.
 #[derive(Clone, Debug)]
 pub struct Code {
@@ -125,6 +149,55 @@ impl Code {
             at += (line.len() + ending.len()) as u32;
         }
         (!code.text.is_empty()).then_some(code)
+    }
+
+    /// The code of the whole block that `pieces[index]` of `text` belongs to. `None` if it is not code or HTML, or if no
+    /// part of it can have colors.
+    #[must_use]
+    pub fn of_piece(text: &str, pieces: &[Piece], index: usize) -> Option<Self> {
+        let starts_block = |piece: &Piece| matches!(piece.place, Place::Only | Place::First);
+        let first = pieces.get(..=index)?.iter().rposition(starts_block)?;
+        let mut code = Self {
+            language: Language::of_first_piece(text, &pieces[first])?,
+            text: String::new(),
+            starts: Vec::new(),
+        };
+        for piece in &pieces[first..] {
+            let fits = code.push_piece(text, piece);
+            if !fits || matches!(piece.place, Place::Only | Place::Last) {
+                break;
+            }
+        }
+        (!code.text.is_empty()).then_some(code)
+    }
+
+    /// Adds the lines of `piece` of `text`, without the marks and indents around the block. `false` if one does not fit.
+    fn push_piece(&mut self, text: &str, piece: &Piece) -> bool {
+        let end = piece.content.end as usize;
+        let mut at = piece.content.start as usize;
+        loop {
+            // Nothing looks further than this, so a long line costs no more than a short one.
+            let seen = &text[..text.floor_char_boundary(end.min(at + SEEN_OF_LINE))];
+            // After the last line break there is one more line, which can be empty.
+            let (line, ending) = newline::lines(&seen[at..]).next().unwrap_or_default();
+            let next = at + line.len() + ending.len();
+            if next == seen.len() && next < end {
+                return false;
+            }
+            // An empty line has no prefix. It can be at the end of the line of the fence, which can be long.
+            let prefix = if line.is_empty() {
+                0
+            } else {
+                piece.line_prefix(seen, at)
+            };
+            if !self.push_line(&line[prefix..], (at + prefix) as u32) {
+                return false;
+            }
+            if ending.is_empty() {
+                return true;
+            }
+            at = next;
+        }
     }
 
     /// Adds `line`, which is at `at` in the source. `false` if it does not fit.

@@ -353,3 +353,13 @@ fn the_language_is_what_follows_an_opening_fence() {
     let long = format!("```c\n{}```", "a\n".repeat(PIECE_LINES + 1));
     assert_eq!(language(&long), [Some("c".to_owned()), None]);
 }
+
+#[test]
+fn the_language_needs_no_text_after_it() {
+    let text = "\n> - ~~~ a`b c\n>   d\n";
+    let piece = only(text);
+    let name = ByteRange::new(8, 12);
+    assert_eq!(slice(text, name), " a`b");
+    assert_eq!(piece.language(&text[..12]), Some(name));
+    assert_eq!(piece.language(&text[..5]), None);
+}
