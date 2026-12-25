@@ -149,13 +149,15 @@ fn code_line(at: Spot<'_>, caret: usize) -> Option<usize> {
     let content = piece.content.start as usize..=piece.content.end as usize;
     let line = line_start(at.text, caret).max(*content.start());
     let source = &at.text[line..line_end(at.text, line)];
-    // Code without lines has the caret where the next line starts, which is not code.
-    let has_line = !piece.content.is_empty() || (is_blank(source) && !source.is_empty());
     let start = line + piece.line_prefix(at.text, line);
     let mut walk = Walk::new(source);
     walk.levels(piece.levels.iter().copied(), false);
     walk.indent(piece.code_indent());
-    let is_whole = walk.rest(source).len() == source.len() - walk.bytes();
+    // Code without lines has the caret where the next line starts, which is not code. A `>` there can be text.
+    let rest = walk.rest(source);
+    let is_empty_line = rest.trim_matches([' ', '\t', '\r', '\n']).is_empty() && !source.is_empty();
+    let has_line = !piece.content.is_empty() || is_empty_line;
+    let is_whole = rest.len() == source.len() - walk.bytes();
     let is_line = line == line_start(at.text, line);
     (content.contains(&caret) && has_line && is_line && is_whole).then_some(start)
 }
@@ -170,7 +172,13 @@ fn indent_code(at: Spot<'_>, caret: usize) -> Option<Edited> {
         start = line_end(at.text, start);
     }
     let new = if has_tabs { "\t" } else { INDENT };
-    let new = [at.missing_space(line), new].concat();
+    // A tab that starts here can be the last of the indent and the first of the code. It stays so behind the new one.
+    let lacking = if at.text[line..].starts_with('\t') {
+        String::new()
+    } else {
+        at.missing_before_indent(line)
+    };
+    let new = lacking + new;
     let mut edited = at.changed(line..line, &new, new.len());
     edited.caret = (caret.max(line) + new.len()) as u32;
     keeps_the_blocks(at, &edited).then_some(edited)

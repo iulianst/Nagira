@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 67
+Next number: 69
 
 Entry format:
 
@@ -702,3 +702,26 @@ Entry format:
   sign goes to the next line without the formula. A word would take it along.
 - **Reproduce:** make the window as wide that a line ends right after a formula with a full stop.
 - **Suggested fix:** ask Rune for the rule of Unicode, which has no break before such a sign.
+
+## 67. In Edit mode, a space or an Enter in code or beside a tab can count for more or less than it should
+
+- **Where:** `missing_before_indent` in `crates/markdown/src/edit/levels.rs`, and `crates/markdown/src/edit/enter.rs`
+- **Severity:** low: only for lines that lack a part of their indent, or that have a tab beside the caret
+- **Found:** 2026-12-25
+- **Problem:** Markdown takes some of the blanks at the start of a line for a part of the block around it. Three cases
+  do not make up for that. A space that is typed is lost where the fence of the code is indented and the line is not. A
+  space before text that stands left of its item takes the text into the item. A paragraph that is cut before a tab
+  makes code of the text behind it.
+- **Reproduce:** in Edit mode, type a space and `b` in the second of the lines `>  ~~~`, `>` and `>  ~~~`. Type a space
+  before `w` in `0.   ~~~` and `    w`. Press Enter before the tab in `> > y`, a tab, `x`.
+- **Suggested fix:** put in the indent of the fence too, refuse the space that moves the text, and take away the tab.
+
+## 68. In Edit mode, Enter in open code at the end of a quote can start a second quote
+
+- **Where:** `crates/markdown/src/edit/enter.rs`
+- **Severity:** low: only for a fence without an end on the last line of a quote that is written without spaces
+- **Found:** 2026-12-25
+- **Problem:** the line below the fence has no `>`. Enter leaves it so and writes `>` on the next one, so the quote ends
+  between the two, and what is typed is not code.
+- **Reproduce:** open `>~~~` and an empty line in Edit mode, press Enter in the code and type `b`.
+- **Suggested fix:** write the `>` on both lines.

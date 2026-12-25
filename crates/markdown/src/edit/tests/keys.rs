@@ -156,6 +156,83 @@ fn enter_starts_the_next_item() {
 }
 
 #[test]
+fn a_quote_that_starts_within_a_tab_goes_on() {
+    // The item takes a part of the tab, and the quote the rest.
+    presses(Enter, "1. a\n\n\t>b|", "1. a\n\n\t>b\n    >\n    >|");
+    presses(HardBreak, "1. a\n\n\t>b|c", "1. a\n\n\t>b\\\n    >|c");
+    presses(Enter, "- a\n\n\t> b|", "- a\n\n\t> b\n    >\n    > |");
+    presses(Enter, "- a\n\n\t>\tb|", "- a\n\n\t>\tb\n    >\n    > |");
+    types("1.\n\t>|", "a\nb", "1.\n\t>a\n    >b|");
+}
+
+#[test]
+fn a_tab_before_a_quote_stays_as_wide_as_it_was() {
+    // The outer `>` gets a space on the new line, so a tab there would be four columns wide.
+    let before = ">10. > \t>a|b";
+    presses(HardBreak, before, ">10. > \t>a\\\n>     >  >|b");
+    presses(Enter, before, ">10. > \t>a\n>     >  >\n>     >  >|b");
+    presses(HardBreak, "> \t>a|b", "> \t>a\\\n> \t>|b");
+}
+
+#[test]
+fn a_space_typed_after_a_quote_with_tabs_shows() {
+    // The line has tabs where a new one gets spaces.
+    types(
+        "- a\n\n\t> ~~~\n\t>|\n\t> ~~~",
+        " b",
+        "- a\n\n\t> ~~~\n\t>  b|\n\t> ~~~",
+    );
+    types(
+        ">1. > \t> <!--\n>    > \t>|\n>    > \t> -->",
+        " b",
+        ">1. > \t> <!--\n>    > \t>  b|\n>    > \t> -->",
+    );
+    // The line lacks the indent of the item, which comes with the space, as wide as the tab makes it.
+    types(
+        "> \t> - ~~~\n> \t>|\n> \t>   ~~~",
+        " b",
+        "> \t> - ~~~\n> \t>    b|\n> \t>   ~~~",
+    );
+    // This `>` is text.
+    types("> <!--\n> -->|", " b", "> <!--\n> --> b|");
+}
+
+#[test]
+fn a_line_with_other_tabs_gets_only_the_indent_it_lacks() {
+    // The new line goes on as the first one, whose last `>` is further in.
+    types(
+        ">\t>- <!--\n> >   x\n> >|\n> >   -->",
+        "b",
+        ">\t>- <!--\n> >   x\n> >   b|\n> >   -->",
+    );
+    // The indent of code has the space after the `>` already.
+    types(
+        "> - >     x\n> \t>|\n>   >     z",
+        " b",
+        "> - >     x\n> \t>      b|\n>   >     z",
+    );
+    types(">     x\n>|\n>     z", " b", ">     x\n>      b|\n>     z");
+    presses(
+        Tab,
+        "> - ~~~\n>   x\n>|\n>   ~~~",
+        "> - ~~~\n>   x\n>       |\n>   ~~~",
+    );
+    // Here a tab is the last of the indent and the first of the code, so nothing is lacking.
+    presses(Tab, "1. a\n\n\t\t|code", "1. a\n\n\t\t\t|code");
+    presses(Tab, "-  ~~~\n\t|x\n   ~~~", "-  ~~~\n\t\t|x\n   ~~~");
+}
+
+#[test]
+fn a_space_typed_in_a_quote_without_spaces_shows() {
+    types(">~~~\n>|x\n>~~~", " ", ">~~~\n>  |x\n>~~~");
+    types(">~~~\n>|\n>~~~", " a", ">~~~\n>  a|\n>~~~");
+    types("><!--\n>|\n>-->", " a", "><!--\n>  a|\n>-->");
+    types(">~~~\n>|\n>~~~", "a\n b", ">~~~\n>a\n>  b|\n>~~~");
+    types(">~~~\n>|x\n>~~~", "a", ">~~~\n>a|x\n>~~~");
+    presses(Tab, ">~~~\n>|x\n>~~~", ">~~~\n>     |x\n>~~~");
+}
+
+#[test]
 fn enter_goes_out_of_an_empty_item_or_quote() {
     presses(Enter, "> a|", "> a\n>\n> |");
     presses(Enter, "- a\n- |", "- a\n\n|");
@@ -241,6 +318,11 @@ fn backspace_joins_blocks() {
 fn backspace_beside_blocks_without_text() {
     presses(Backspace, "a\n\n---\n\n|b", "a\n\n|b");
     presses(Backspace, "# a\n---\n|b", "# a\n|b");
+    presses(
+        Backspace,
+        "   + > a\n\t\t> ***\n|b",
+        "   + > a\n        >\n|b",
+    );
     presses(Backspace, "a\n\n```\n|b\n```", "a|\n\n```\nb\n```");
     presses(Backspace, "a\n\n```rust\n|\n```", "a\n\n|");
     presses(Backspace, "```\n|", "|");
@@ -324,6 +406,21 @@ fn tab_indents_a_line_of_code() {
     does_nothing(Untab, "```\na|\n```");
     // Without its indent, the line would close the code, and the blocks after it would be others.
     does_nothing(Untab, "~~~ b\n    ~~~~|\na\n~~~\na\n~~~ b\n~~~~");
+}
+
+#[test]
+fn tab_in_code_without_lines_leaves_the_block_below() {
+    // The `>` is code of its own, so the open code above it has no line to indent.
+    for text in [">~~~\n|\t>", "0.  > ~~~\n\t|\t> a"] {
+        let mut page = Page::new(text);
+        let caret = page.caret;
+        assert!(!page.edit(|at, _| indent(at, caret)), "{:?}", page.shown());
+        assert!(
+            !page.edit(|at, _| unindent(at, caret)),
+            "{:?}",
+            page.shown()
+        );
+    }
 }
 
 /// Types a text key by key. A line break is Enter, and the arrows are Tab, Shift+Tab and Shift+Enter.

@@ -89,12 +89,18 @@ fn quote(blocks: &[String], marker: &str, lazy: usize) -> Lines {
         .collect()
 }
 
-fn item(blocks: &[String], marker: &str, gap: &str, lazy: usize) -> Lines {
+fn item(blocks: &[String], marker: &str, gap: &str, lazy: usize, tabs: bool) -> Lines {
     // The columns up to the item's text, with tab stops of four.
     let width = match gap {
         "\t" => (marker.len() / 4 + 1) * 4,
         "\n" => marker.len() + 1,
         _ => marker.len() + gap.len(),
+    };
+    // A tab can be wider than the indent, and what is too much is an indent of the text.
+    let indent = if tabs {
+        "\t".repeat(width.div_ceil(4))
+    } else {
+        " ".repeat(width)
     };
     let mut out = Vec::new();
     if gap == "\n" {
@@ -104,7 +110,7 @@ fn item(blocks: &[String], marker: &str, gap: &str, lazy: usize) -> Lines {
         out.push(match line {
             0 if gap != "\n" => format!("{marker}{gap}{text}"),
             _ if text.is_empty() || (line > 0 && line == lazy) => text.clone(),
-            _ => format!("{}{text}", " ".repeat(width)),
+            _ => format!("{indent}{text}"),
         });
     }
     out
@@ -138,8 +144,16 @@ pub fn nested_with(lazy: std::ops::Range<usize>) -> impl Strategy<Value = String
             blocks.clone(),
             (blocks.clone(), quote_marker, lazy.clone())
                 .prop_map(|(blocks, marker, lazy)| quote(&blocks, marker, lazy)),
-            (blocks.clone(), item_marker, gap, lazy.clone())
-                .prop_map(|(blocks, marker, gap, lazy)| item(&blocks, marker, gap, lazy)),
+            (
+                blocks.clone(),
+                item_marker,
+                gap,
+                lazy.clone(),
+                prop::bool::weighted(0.2)
+            )
+                .prop_map(|(blocks, marker, gap, lazy, tabs)| item(
+                    &blocks, marker, gap, lazy, tabs
+                )),
         ]
     });
     let ending = prop::sample::select(vec!["\n", "\r\n", "\r"]);
