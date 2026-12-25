@@ -22,7 +22,7 @@ of the document stays as its writer wrote it.
 
 **Not a goal:** Mermaid diagrams (a spec of their own), calculating, macros of one's own, numbers of equations, colors,
 handwriting, speech that reads a formula in words, MathML, turning a formula in the text into one on its own line, and
-letters that the KaTeX fonts lack.
+letters that the app cannot draw in a formula.
 
 **Anti-goals:** a second copy of the formula in a format of our own. Writing the TeX again from such a copy. Tidying
 TeX: `x^2` does not become `x^{2}` because someone looked at it. Hiding that a formula cannot be edited in the drawing.
@@ -75,7 +75,7 @@ view. They are the models for keys and behavior here; no code is taken from them
 | **D. An own copy of RaTeX with places in all nodes** | One layout for each key | A copy of about 4 MB of engine to look after. Places in macros and `\ce` would still be wrong |
 
 **Taken: A, with B for what A cannot do.** A alone would leave some formulas that cannot be changed. B is also the
-first stage, so there is something useful early. C is out because of the fidelity rule. D can still come if the engine
+first stage. C is out because of the fidelity rule. D can still come if the engine
 gets places by itself. No new dependency is needed.
 
 ## What one sees and does
@@ -110,14 +110,14 @@ It has a light background. The caret is in it, as tall as its box. Empty boxes s
 while the formula is open. The text around flows as the formula grows.
 
 Below it is the **formula bar**, a small panel with buttons for parts. A click in it leaves the keyboard in the formula.
-If there is no room below, it is above. Like the panel of diagrams it is placed by our own code, since Rune's did badly
-there, stays 8 points from the edges, and follows a scroll. Unlike that one, it does not cover what is edited. Only at
-a formula with too little room on both sides it does: then it is at the edge that is farther from the caret.
+If there is no room below, it is above. It is placed by our own code, since Rune's anchoring knows only the window. It
+stays 8 points from the edges, follows a scroll, and does not cover what is edited. Only at a formula with too little
+room on both sides it does: then it is at the edge that is farther from the caret.
 
 A formula that scrolls sideways goes along with the caret while it is open.
 
 A click beside the formula and its panel closes it, as Escape does, and the caret goes there. A click on the toolbar
-leaves it open. As in the panel of diagrams, the commands for blocks, text and links are greyed, and so is Insert table.
+leaves it open. The commands for blocks, text and links are greyed, and so is Insert table.
 
 | Group | Buttons and what they write (the caret goes to the first empty box) |
 |---|---|
@@ -129,16 +129,20 @@ leaves it open. As in the panel of diagrams, the commands for blocks, text and l
 | Letters | Greek letters, hat, bar, vector arrow, upright text `\text{}` |
 
 With something selected, a button puts it into the first box: `a+b`, then Fraction, gives `\frac{a+b}{}`. A new grid has
-nothing in its cells: `\begin{pmatrix} & \\ & \end{pmatrix}`.
+nothing in its cells: `\begin{pmatrix} & \\ & \end{pmatrix}`. Until its cells can be edited in the drawing (stage 5), a
+button for a grid opens the [line with the TeX](#tex-that-cannot-be-edited-in-the-drawing), with the caret in the first
+cell.
+
+Within `\text`, where TeX takes no parts, the buttons are greyed, and a name after `\` is refused with a note.
 
 ### Keys in an open formula
 
 | Key | Does |
 |---|---|
 | Letters, digits, `+ - = < > ( )` | Themselves |
-| `/` | A fraction. What is before the caret, back to an operator, a comparison or an open bracket, is the numerator. Brackets that are closed count as one sign: `(a+b)`, then `/`, gives `\frac{(a+b)}{}`. The caret is in the denominator. With nothing before, both boxes are empty |
-| `^`, `_` | A power or an index on what is before. If it has one, the caret goes into it |
-| `\` | Starts a name, such as `\alpha`, in a small field at the caret, with up to eight suggestions. Space, Enter, Tab or the first character that is not a letter finishes it. Escape or a click elsewhere drops it. An unknown name stays in the field, with a note. Right after the `\`, a sign such as `,` or `{` gives that command |
+| `/` | A fraction. What is before the caret, back to an operator, a comparison or an open bracket, is the numerator. Brackets that are closed count as one sign: `(a+b)`, then `/`, gives `\frac{(a+b)}{}`. The caret is in the denominator. With nothing before, both boxes are empty. With something selected, that is the numerator |
+| `^`, `_` | A power or an index on what is before. If it has one, the caret goes into it. With something selected, that goes into the new one |
+| `\` | Starts a name, such as `\alpha`, in a small field at the caret, with up to eight suggestions. Space, Enter, Tab or the first character that is not a letter finishes it. Only Enter and Tab take the first suggestion for a name that is not whole. Escape or a click elsewhere drops it. An unknown name stays in the field, with a note. Right after the `\`, a sign such as `,` or `{` gives that command |
 | Space | If all the letters in a row before it are the name of a function or a Greek letter, they become it: `sin`, `pi`. Else it leaves the box, to behind the fraction or the power. At the end of the formula it leaves it and is a space in the text. Within `\text` it is a space |
 | Left, Right | The place before or after, in the order of the source, into each box and out of it. At the ends, out of the formula |
 | Up, Down | The nearest place in the box above or below, such as from the numerator to the denominator. If there is none, the line above or below |
@@ -159,11 +163,13 @@ nothing in its cells: `\begin{pmatrix} & \\ & \end{pmatrix}`.
 - **At the ends of a formula** Backspace and Delete do nothing: Backspace with nothing before the caret, and Delete with
   nothing behind it. Only an [empty formula](#an-empty-formula) is closed by Backspace.
 - **Typed signs that TeX uses itself** are written so that they show: `%`, `#`, `&`, `$`, `{` and `}` with a `\`, and
-  `~` as `\sim`.
+  `~` as `\sim`. Within `\text`, where TeX takes no `\sim`, `_` or `^`, they are `\textasciitilde`, `\_` and
+  `\textasciicircum`.
 - **Typed or pasted signs** such as `α`, `≤`, `×` or `→` stay the characters they are. The engine draws them.
-- **Letters the fonts lack** (Cyrillic, Chinese, Japanese, `ș`, `ł`, `½`) are not taken in the drawing, and a note says
-  why. Else the whole formula could no longer be drawn. `²` and its like are not taken either, with a note: the engine
-  draws `x²` as a power, but not with marks.
+- **Letters the KaTeX fonts lack** (Cyrillic, Chinese, Japanese, `ș`, `ł`, `½`) are taken: the app draws them with a
+  font of the system. Those that it cannot draw (Arabic, Hebrew, the scripts of India, Thai, emoji, combining marks) are
+  not taken in the drawing, and a note says why. Else the whole formula could no longer be drawn. `²` and its like are
+  not taken either, with a note: the engine draws `x²` as a power, but not with marks.
 
 **Example.** "Insert formula", then `x=-b/2a`, Space, Escape:
 
@@ -208,6 +214,9 @@ nothing in its cells: `\begin{pmatrix} & \\ & \end{pmatrix}`.
 - In a new empty row, the first sign writes the row and the formula in one edit.
 - Saving writes nothing for an empty box. When the file changes on disk, the box is gone. An open formula stays open if
   the caret is still in a formula, as a diagram does. A change of mode closes it, and the caret keeps its place.
+- A `math` fence without its end is code in Edit mode, and edited as code. When the language of closed code is
+  changed to `math`, it is a formula once the caret leaves the field of the language, and it opens if the caret goes
+  into the block.
 - A `math` block can be empty. Its fences stay, and it shows as an empty code block, as in Read mode. The caret in it is
   in the TeX line. Backspace in the empty one closes it, as any empty formula. The caret is on the block then, so the
   next Backspace deletes it.
@@ -238,8 +247,9 @@ nothing in its cells: `\begin{pmatrix} & \\ & \end{pmatrix}`.
 - The buttons in the bar are: arrow `->`, balance `<=>`, text over the arrow `->[]`, charge `^`, gas ` ^`, solid ` v`,
   state `(aq)`.
 - A click on a drawn reaction opens the same line, and so does Enter when it is selected. Enter in the line closes it,
-  as Escape does. Within a larger formula, a `\ce{}` is one piece for the caret in the drawing. Enter or a click on it
-  opens the line. Only what is between its braces is in the line. `\pu` works the same.
+  as Escape does. Within a larger formula, a `\ce{}` is one piece for the caret in the drawing. A click on it opens
+  the line, and so does Enter when it is selected. When the line closes, the caret is behind the piece in the drawing.
+  Only what is between its braces is in the line. `\pu` works the same.
 - **Why a line, and not in the drawing:** the drawing leaves out or changes what is typed. `->` becomes an arrow, and
   `^` a raised sign or an arrow. In the trial, 5 of 21 reactions could not be matched letter by letter. The typed form
   is short and close to what one writes by hand.
@@ -265,7 +275,7 @@ can be changed, and none is changed by opening it.
 - A command that the reader knows only as a whole, such as `\color{red}{x}`, is one piece in the drawing. The caret goes
   past it, and it can be deleted.
 - "Edit as TeX" in the right-click menu opens the line for any formula. The way back is to open the formula again.
-- Dragging, Home, End, Page Up, Page Down and Ctrl+A stay within the line, as in the panel of diagrams. Backspace at its
+- Dragging, Home, End, Page Up, Page Down and Ctrl+A stay within the line. Backspace at its
   start and Delete at its end do nothing, but Backspace closes an empty one. Tab does nothing, but in a `math` block it
   indents, as in code. The line of a reaction has the same keys.
 - **The arrows** leave the line at its ends, to behind or before the formula, as in the drawing. Up on its first line
@@ -447,9 +457,9 @@ If none works, the edit is not made, and a note says why. If 1 or 2 leaves nothi
 - **Texts typed on the way are not kept.** For the open formula there are the last good drawing and the new one. The
   cache of Read mode remembers each TeX that cannot be drawn, which would grow with each key. An open formula leaves
   only one slow thread behind. Until that ends, it shows the last good drawing, and the others are still drawn.
-- **The panel** shares its frame with the one of diagrams: how it is kept on the page, that it holds the page's own
-  field, how it takes and gives back the focus. Whichever is built first brings that. What differs: the picture is on
-  the page and not in the panel, and the panel is below it.
+- **The panel** shares with the bar of diagrams how it is placed and kept on the page, and how it takes and gives back
+  the focus. Whichever is built first brings that. What differs: the panel can hold the page's own field, and it is
+  below what is edited.
 
 ## Limits and memory
 
@@ -482,14 +492,16 @@ be done then: larger touch targets for boxes, and handles for a selection.
 - **Limit:** the TeX is read, not the formula in words.
 - **Input methods** compose at the caret, and their window opens there. The composed text is drawn as text over the
   formula, and written when it is done.
-- **Limit:** the fonts have no Chinese, Japanese, Korean or Cyrillic letters. Such text is not taken in the drawing,
-  with a note, and is not lost without a word. In the TeX line it is taken, and then the formula cannot be drawn.
+- **Limit:** composed text with letters that the app cannot draw is not taken in the drawing, with a note, and is not
+  lost without a word. In the TeX line it is taken, and then the formula cannot be drawn.
 - Dead keys work: `é` is in the fonts.
 - All texts are in the catalogs of all languages. The accent color and the squares keep their contrast in both themes.
 
 ## Stages
 
-Each one can be merged by itself. Sizes are estimates in lines with tests; the stages of tables had 1,000 to 1,800.
+Stages 1 to 3 are merged together, since nobody should have to write TeX in between. After that each one can be merged
+by itself. The TeX line stays for the formulas that cannot be edited in the drawing. Sizes are estimates in lines with
+tests; the stages of tables had 1,000 to 1,800.
 
 1. **Formulas in Edit mode, changed as TeX** (about 2,500, and 500 more if it brings the panel). They are drawn in the
    page and passed, selected and deleted whole. A click, or Enter on a selected one, opens the TeX line, and the signs
@@ -502,7 +514,7 @@ Each one can be merged by itself. Sizes are estimates in lines with tests; the s
    within a larger formula is in the TeX line, and so is each reaction in stage 1.
 3. **The caret in the drawing** (about 3,500). Reader, marks, places, typing, deleting, `/`, `^`, `_`, roots, brackets,
    Undo, input methods, names of boxes. Matrices and unknown parts are one piece. The largest stage, and the one with
-   the risks. The reader with its edits can be merged before the page uses it. Until stage 4, the drawing does not
+   the risks. Until stage 4, the drawing does not
    take `\`, Shift with the arrows, drags or a paste. Names come from the buttons or the TeX line, which has all these.
 4. **Selecting and names** (about 1,800). Selection, copy and paste, the field for `\` names, Space for `sin` and `pi`,
    buttons around a selection.
@@ -564,4 +576,4 @@ Each one can be merged by itself. Sizes are estimates in lines with tests; the s
 - **`` $`…`$ `` is not known everywhere.** GitHub and Nagira read it. Other programs may show the dollars and the code.
 - **Commands the reader has wrong.** A wrong number of boxes would split a formula wrongly. The marks find it, since the
   drawing then differs or fails. The table of commands is checked against the engine in a test.
-- **Size.** This is the largest part of M4. Stages 1 and 2 are useful if the rest comes later.
+- **Size.** This is the largest part of M4, and its first three stages are merged only together.
