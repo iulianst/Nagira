@@ -179,8 +179,8 @@ fn starts_quote(at: Spot<'_>) -> bool {
 /// Deletes the rule `above` this piece. The caret stays.
 fn delete_rule(at: Spot<'_>, above: Spot<'_>) -> Edited {
     let edited = delete_lines(above, above.block_start());
-    let gone = edited.made.range.end - edited.made.range.start - edited.made.text.len() as u32;
-    let caret = at.piece().content.start - gone;
+    // The blank line in its place can be longer than a rule with tabs before it.
+    let caret = edited.made.moved(at.piece().content.start);
     Edited { caret, ..edited }
 }
 
