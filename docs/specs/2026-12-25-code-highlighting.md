@@ -112,7 +112,7 @@ The tokens of the engine, where a name stands for all that start with it and a d
 
 | What | Limit |
 |---|---|
-| Code of a block that gets colors | The first 16 KB, about 400 lines, up to the last line break in it. The rest has the color of the text. If the first line is longer, the block has none |
+| Code of a block that gets colors | The lines that fit whole in the first 16 KB, about 400. The rest has the color of the text. If the first line is longer, the block has none |
 | Work of the engine for a block | The engine's own limit, which grows with the size. When it is reached, the block has no colors |
 | Time in a frame | Once reading code has taken 4 ms in a frame, no further block is read in it |
 | Colors kept | Those of the rows that are built, with the code they belong to |
@@ -208,8 +208,8 @@ usual code of 16 KB, and 16 ms for the worst found. If the last does not hold, t
 
 Nothing of the engine runs, no memory is taken for colors, and no thread starts. The engine is made for one block and
 dropped after it, which costs almost nothing, so it holds no memory between blocks either. When another document is
-shown, the colors of the one before go when its rows have faded out, after about 0.3 s. A still window does nothing, as
-there is no timer and nothing to wait for.
+shown, the colors of the one before go when its rows have faded out, after about 0.3 s. Those of the last rows can stay
+until the next frame, whatever it is for. A still window does nothing, as there is no timer and nothing to wait for.
 
 For a version of `stress-20k.md` whose fences have no language, the load, the first frame, the scroll and the peak
 memory stay within the spread of three runs before the change.
