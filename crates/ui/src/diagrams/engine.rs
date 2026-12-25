@@ -63,7 +63,8 @@ pub(crate) struct Look {
 /// Why a diagram stays code.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Failure {
-    /// The engine does not know this type.
+    /// The engine does not know this type. It can be shown in a line of text: it is short and not empty, and has no line
+    /// breaks, no signs that turn the direction of the text and none that would not be seen.
     Type(String),
     TooLarge,
     /// No line can be read. This is the first, counted from 1.
@@ -129,9 +130,9 @@ fn style(look: Look) -> DiagramStyle {
 
 fn failure(err: MermaidError) -> Failure {
     match err {
-        MermaidError::UnsupportedDiagram { header } => {
-            Failure::Type(header.chars().take(MAX_TYPE).collect())
-        }
+        // The code starts with a semicolon, so there is no type to name.
+        MermaidError::UnsupportedDiagram { header } if header.is_empty() => Failure::Other,
+        MermaidError::UnsupportedDiagram { header } => Failure::Type(type_name(&header)),
         MermaidError::ItemLimitExceeded { .. }
         | MermaidError::DepthLimitExceeded { .. }
         | MermaidError::LayoutLimitExceeded { .. } => Failure::TooLarge,
@@ -140,4 +141,34 @@ fn failure(err: MermaidError) -> Failure {
         } => Failure::Line(line),
         _ => Failure::Other,
     }
+}
+
+/// `header`, the first word of a diagram, fit to be shown. What it must not have is replaced and not left out, since it
+/// can be all that is wrong with the type.
+fn type_name(header: &str) -> String {
+    let shown = |sign: char| {
+        if sign.is_control() || turns_or_breaks(sign) || is_unseen(sign) {
+            char::REPLACEMENT_CHARACTER
+        } else {
+            sign
+        }
+    };
+    header.chars().take(MAX_TYPE).map(shown).collect()
+}
+
+/// Whether `sign` is a line break, or a mark, embedding or isolate of the Unicode bidirectional algorithm.
+fn turns_or_breaks(sign: char) -> bool {
+    matches!(
+        sign,
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+/// Whether `sign` is a soft hyphen, a space without a width or another mark for the layout. The two joiners are not
+/// among them, since some scripts and emoji need them.
+fn is_unseen(sign: char) -> bool {
+    matches!(
+        sign,
+        '\u{ad}' | '\u{200b}' | '\u{2060}'..='\u{2065}' | '\u{206a}'..='\u{206f}' | '\u{feff}'
+    )
 }

@@ -156,6 +156,14 @@ impl Diagrams {
         self.revision += 2;
         self.trim(0);
     }
+
+    /// Makes all diagrams fail, as one that takes too long in another look does.
+    pub(crate) fn fail(&mut self) {
+        for entry in self.entries.get_mut().values_mut() {
+            entry.drawing = Drawing::Failed(Failure::Other);
+        }
+        self.revision += 1;
+    }
 }
 
 fn picture(shown: &Shown) -> Arc<Picture> {

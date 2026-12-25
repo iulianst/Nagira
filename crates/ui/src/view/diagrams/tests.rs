@@ -22,6 +22,8 @@ use crate::tests::helpers::{
 };
 use crate::{State, show_mode, view};
 
+mod reasons;
+
 const FENCE: &str = "```mermaid\ngraph LR\nA[One]-->B[Two]\n```\n";
 const CODE: &str = "graph LR\nA[One]-->B[Two]";
 
@@ -109,6 +111,13 @@ impl Page {
     fn lets_go(&mut self) {
         self.rt.update(|s, _| s.diagrams.let_go());
         settle(&mut self.rt);
+    }
+
+    /// Selects all, and gives what is selected then.
+    fn select_all(&mut self) -> String {
+        self.rt.key(primary('a'));
+        self.rt.frame(0.1);
+        self.rt.selected_text().expect("a selection")
     }
 
     /// What Select All and Copy put on an empty clipboard.
@@ -464,13 +473,10 @@ fn a_selection_stays_when_a_drawing_arrives() {
     let list = "- One.\n\n  ```mermaid\n  graph LR\n  A-->B\n  ```\n\nAfter.\n";
     for markdown in [BETWEEN, FENCE, list] {
         let mut page = shown(markdown);
-        page.rt.key(primary('a'));
-        page.rt.frame(0.1);
-        let before = page.rt.selected_text();
-        assert!(before.is_some());
+        let before = page.select_all();
         page.wait();
         assert_ne!(page.figures().len(), 0);
-        assert_eq!(page.rt.selected_text(), before);
+        assert_eq!(page.rt.selected_text(), Some(before));
     }
 }
 

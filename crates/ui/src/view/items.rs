@@ -30,7 +30,7 @@ pub(crate) fn row_el(row: &Row, t: &tok::Theme, link: rune::Color, scale: f32) -
             .h(1.0)
             .fill(t.separator)
             .pl(row.depth as f32 * INDENT),
-        Role::CodeBlock | Role::Diagram => code_el(row, t, scale),
+        Role::CodeBlock | Role::Diagram => indented(code_el(&row.text, t, scale), row),
         _ => text(row.text.as_str())
             .font(font(row.role, scale))
             .color(t.text)
@@ -44,22 +44,21 @@ pub(crate) fn row_el(row: &Row, t: &tok::Theme, link: rune::Color, scale: f32) -
     }
 }
 
-/// Paints a code block in a bordered card whose text wraps inside it.
-pub(crate) fn code_el(row: &Row, t: &tok::Theme, scale: f32) -> El {
-    let card = code_card(t).child(
-        text(row.text.as_str())
+/// Paints a code block in a bordered card whose text wraps inside it. The caller indents it.
+pub(crate) fn code_el(code: &str, t: &tok::Theme, scale: f32) -> El {
+    code_card(t).child(
+        text(code)
             .w_full()
             .font(code_font(scale))
             .color(t.text)
             .wrap()
             .selectable(true)
             .selection_color(selection_fill(t)),
-    );
-    indented(card, row)
+    )
 }
 
 /// `drawn`, which is as wide as it can be, with the indent of `row`.
-pub(crate) fn indented(drawn: El, row: &Row) -> El {
+fn indented(drawn: El, row: &Row) -> El {
     let indent = row.depth as f32 * INDENT;
     if indent > 0.0 {
         el().w_full().pl(indent).child(drawn)

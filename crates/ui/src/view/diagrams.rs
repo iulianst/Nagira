@@ -1,11 +1,12 @@
 //! Draws the diagrams of the page in place of their code.
 
-use nagira_i18n::Message;
+use nagira_i18n::{Localizer, Message};
 use nagira_render::Row;
-use rune::{Color, El, TextStyle, el, text, tok};
+use rune::{Color, El, TextStyle, col, el, text, tok};
 
-use crate::diagrams::{Look, Shown};
-use crate::view::items::{INDENT, code_el, indented};
+use crate::diagrams::{Failure, Look, Picture, Shown};
+use crate::style::body_font;
+use crate::view::items::{INDENT, code_el};
 use crate::view::pictures::Pictures;
 
 #[cfg(test)]
@@ -20,19 +21,46 @@ const NARROW_PAGE: f32 = 480.0;
 /// The size of a text that is not seen, in points. A text without a height would be left out of a copy.
 const UNSEEN: f32 = 0.01;
 
-/// A row that is a diagram: its drawing or, until there is one, its code.
+/// Between the code of a diagram and the reason why it is not drawn, in points.
+const REASON_GAP: f32 = 4.0;
+
+/// A row that is a diagram: its drawing or, until there is one, its code. If it cannot be drawn, a line says why.
+///
+/// The text with the code has the same place in the row in each case. Else Rune would drop a selection over it when one
+/// takes the place of another.
 pub(crate) fn diagram_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> El {
     let look = Look {
         dark: lightness(t.text) > lightness(t.bg),
         // The page and not the row, since a diagram that is on it twice has one drawing.
         narrow: pictures.width < NARROW_PAGE,
     };
-    let (size, picture) = match pictures.s.diagrams.get(&row.text, look) {
-        Shown::Picture(picture) => (picture.size, Some(picture)),
-        Shown::Room(size) => (size, None),
-        Shown::Working | Shown::Failed(_) => return code_el(row, t, pictures.scale),
-    };
-    let room = pictures.width - row.depth as f32 * INDENT;
+    let indent = row.depth as f32 * INDENT;
+    let pictures = pictures.within(pictures.width - indent);
+    let drawn = col().w_full().pl(indent).gap(REASON_GAP);
+    let code = || code_el(&row.text, t, pictures.scale);
+    match pictures.s.diagrams.get(&row.text, look) {
+        Shown::Picture(picture) => {
+            drawn.child(figure_el(&row.text, picture.size, Some(&picture), pictures))
+        }
+        Shown::Room(size) => drawn.child(figure_el(&row.text, size, None, pictures)),
+        Shown::Working => drawn.child(code()),
+        Shown::Failed(failure) => {
+            let why = reason(&failure, &pictures.s.localizer);
+            // Not selectable, so that a copy has only the code.
+            let line = text(why)
+                .w_full()
+                .font(body_font(pictures.scale))
+                .color(t.text_secondary)
+                // The type of a diagram can be one long word.
+                .wrap_anywhere();
+            drawn.child(code()).child(line)
+        }
+    }
+}
+
+/// The drawing of `code`, or an empty room of its `size`, as wide as `pictures` has room.
+fn figure_el(code: &str, size: [f32; 2], picture: Option<&Picture>, pictures: Pictures<'_>) -> El {
+    let room = pictures.width;
     let scale = drawn_scale(size[0], pictures.scale, room);
     let [width, height] = size.map(|side| side * scale);
     let drawing = match picture {
@@ -49,14 +77,24 @@ pub(crate) fn diagram_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> E
     } else {
         drawing
     };
-    let figure = el()
-        .role("figure")
+    el().role("figure")
         .label(pictures.s.localizer.text(Message::Diagram))
-        .description(row.text.as_str())
+        .description(code)
         .w_full()
-        .child(copied(&row.text))
-        .child(drawing);
-    indented(figure, row)
+        .child(copied(code))
+        .child(drawing)
+}
+
+/// The line under a diagram that stays code.
+fn reason(failure: &Failure, localizer: &Localizer) -> String {
+    match failure {
+        Failure::Type(name) => localizer.text_with(Message::DiagramType, &[("type", name)]),
+        Failure::TooLarge => localizer.text(Message::DiagramTooLarge),
+        Failure::Line(line) => {
+            localizer.text_with(Message::DiagramLine, &[("line", &line.to_string())])
+        }
+        Failure::Other => localizer.text(Message::DiagramFailed),
+    }
 }
 
 fn lightness(color: Color) -> f32 {

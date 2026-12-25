@@ -112,3 +112,7 @@ own-files-failed = No se han podido leer o guardar los archivos propios de Nagir
 ok = Aceptar
 
 diagram = Diagrama
+diagram-type = Nagira no puede dibujar este tipo de diagrama: { $type }.
+diagram-too-large = Este diagrama es demasiado grande para dibujarlo.
+diagram-line = No se entiende la línea { $line } de este diagrama.
+diagram-failed = Este diagrama no se puede dibujar.

@@ -14,9 +14,9 @@ use nagira_render::{Item, Role};
 use rune::Waker;
 
 use crate::worker::{Settings, Stopped, Worker};
-pub(crate) use engine::Look;
-use engine::{Failure, check, draw};
-use picture::Picture;
+pub(crate) use engine::{Failure, Look};
+use engine::{check, draw};
+pub(crate) use picture::Picture;
 
 #[cfg(test)]
 mod tests;
@@ -75,9 +75,7 @@ pub(crate) enum Shown {
     /// Its code, until it is drawn.
     Working,
     /// Its code, since it cannot be drawn.
-    Failed(
-        #[cfg_attr(not(test), expect(dead_code, reason = "the page does not say why yet"))] Failure,
-    ),
+    Failed(Failure),
 }
 
 impl From<Stopped> for Failure {

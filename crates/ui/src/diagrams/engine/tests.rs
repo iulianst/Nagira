@@ -225,6 +225,36 @@ fn a_long_type_is_cut() {
 }
 
 #[test]
+fn a_type_is_fit_to_be_shown() {
+    for (header, shown) in [
+        ("a\u{7}b\nc", "a\u{fffd}b\u{fffd}c"),
+        (
+            "\u{202e}a\u{2069}\u{61c}\u{200f}",
+            "\u{fffd}a\u{fffd}\u{fffd}\u{fffd}",
+        ),
+        ("a\u{2028}b", "a\u{fffd}b"),
+        (
+            "\u{feff}a\u{ad}\u{200b}\u{2060}",
+            "\u{fffd}a\u{fffd}\u{fffd}\u{fffd}",
+        ),
+        ("\u{5db}\u{200c}\u{5df}", "\u{5db}\u{200c}\u{5df}"),
+    ] {
+        assert_eq!(type_name(header), shown);
+    }
+}
+
+#[test]
+fn a_diagram_that_starts_with_a_semicolon_has_no_type() {
+    for source in [";", ";graph LR\nA-->B"] {
+        assert_eq!(
+            try_draw(source, LIGHT).map(|_| ()),
+            Err(Failure::Other),
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn line_endings_do_not_matter() {
     let expected = drawn("graph LR\nA-->B", LIGHT);
     for source in ["graph LR\r\nA-->B", "graph LR\rA-->B"] {
