@@ -1,6 +1,7 @@
 //! Headless tests of the document's modes, the source editor, saving, and the prompts about unsaved
 //! edits and changes on disk.
 
+use super::tests::folder::test_folder;
 use super::tests::helpers::{click, env, opened, primary, settle};
 use super::*;
 use crate::changes::*;
@@ -15,12 +16,9 @@ use std::fs;
 use rune::a11y::{Action, ActionData};
 use rune::{Ime, Key, KeyEvent, Mods, Runtime};
 
-/// A Markdown file with `bytes` in a folder unique to `name`.
+/// A Markdown file with `bytes` in a folder of its own.
 pub(crate) fn scratch_file(name: &str, bytes: &[u8]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nagira-edit-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("scratch folder");
-    let path = dir.join("doc.md");
+    let path = test_folder(name).join("doc.md");
     fs::write(&path, bytes).expect("write");
     open_files::resolve(&path)
 }

@@ -164,11 +164,11 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), CoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::folder::test_folder;
 
     fn temp_file(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir()
-            .join(format!("nagira-settings-{}-{name}", std::process::id()))
-            .join("settings.txt")
+        // Its folder is made with it.
+        test_folder(name).join("new").join("settings.txt")
     }
 
     #[test]
@@ -227,7 +227,6 @@ mod tests {
     #[test]
     fn a_missing_file_loads_the_defaults() {
         let path = temp_file("missing");
-        let _ = fs::remove_dir_all(path.parent().expect("parent"));
         assert_eq!(load(&path).expect("loads"), Settings::default());
     }
 

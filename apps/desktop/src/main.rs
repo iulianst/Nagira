@@ -74,6 +74,10 @@ fn file_arg() -> Option<PathBuf> {
 }
 
 #[cfg(test)]
+#[path = "../../../crates/core/tests/common/folder.rs"]
+mod folder;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use nagira_render::{Item, Role};
@@ -122,8 +126,8 @@ mod tests {
 
     #[test]
     fn the_log_goes_on_until_it_is_long() {
-        let folder = std::env::temp_dir().join(format!("nagira-log-{}", std::process::id()));
-        let path = folder.join("nagira.log");
+        // Its folder is made with it.
+        let path = folder::test_folder("log").join("new").join("nagira.log");
         let length = || fs::metadata(&path).expect("the log").len();
         for _ in 0..2 {
             let mut log = open_log(&path).expect("the log opens");
@@ -133,7 +137,6 @@ mod tests {
         fs::write(&path, vec![b'a'; LOG_BYTES as usize + 1]).expect("a long log");
         open_log(&path).expect("the log opens");
         assert_eq!(length(), 0);
-        fs::remove_dir_all(&folder).expect("the folder goes");
     }
 
     #[test]

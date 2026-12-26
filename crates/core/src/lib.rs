@@ -204,6 +204,10 @@ impl Source {
 }
 
 #[cfg(test)]
+#[path = "../tests/common/folder.rs"]
+mod folder;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -215,9 +219,7 @@ mod tests {
     }
 
     fn temp_file(name: &str, bytes: &[u8]) -> PathBuf {
-        let dir = std::env::temp_dir().join("nagira-core-tests");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(name);
+        let path = folder::test_folder("core").join(name);
         std::fs::write(&path, bytes).unwrap();
         path
     }

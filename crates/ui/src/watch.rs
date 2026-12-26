@@ -148,17 +148,10 @@ fn names(event: &Event, file: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::folder::test_folder;
     use std::fs;
 
     const WAIT: Duration = Duration::from_secs(10);
-
-    /// An empty folder under the system temp directory, unique to `name`.
-    fn scratch_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("nagira-watch-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("scratch folder");
-        dir
-    }
 
     fn reporting_watch() -> (Watch, Receiver<PathBuf>) {
         let (reports, received) = mpsc::channel();
@@ -190,7 +183,7 @@ mod tests {
 
     #[test]
     fn a_changed_file_is_reported_with_its_path() {
-        let dir = scratch_dir("changed");
+        let dir = test_folder("changed");
         let file = dir.join("doc.md");
         fs::write(&file, "one").expect("write");
         let (watch, reports) = reporting_watch();
@@ -201,7 +194,7 @@ mod tests {
 
     #[test]
     fn changes_to_other_files_in_the_folder_are_not_reported() {
-        let dir = scratch_dir("other");
+        let dir = test_folder("other");
         let file = dir.join("doc.md");
         let other = dir.join("notes.md");
         fs::write(&file, "one").expect("write");
@@ -220,7 +213,7 @@ mod tests {
 
     #[test]
     fn a_file_no_longer_watched_is_not_reported() {
-        let dir = scratch_dir("retarget");
+        let dir = test_folder("retarget");
         let old = dir.join("old.md");
         let new = dir.join("new.md");
         fs::write(&old, "one").expect("write");

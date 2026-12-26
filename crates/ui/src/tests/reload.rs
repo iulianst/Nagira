@@ -103,7 +103,6 @@ fn saved_files_reopen_at_start_newest_present_one_shown_and_missing_ones_stay_li
         "the newest present file"
     );
     assert_ne!(s.items.len(), 0);
-    let _ = fs::remove_dir_all(&config);
 }
 
 #[test]
@@ -146,5 +145,4 @@ fn opening_and_closing_files_saves_the_list_with_open_times() {
     close_from_menu(&mut rt, "file-0");
     let saved = open_files::load(&config.join(OPEN_FILES_FILE), PATHS).expect("loads");
     assert!(saved.is_empty(), "a closed file leaves the saved list");
-    let _ = fs::remove_dir_all(&config);
 }

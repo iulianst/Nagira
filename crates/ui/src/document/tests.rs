@@ -1,14 +1,12 @@
 use super::*;
+use crate::tests::folder::test_folder;
 use nagira_core::Source;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
 fn scratch(name: &str, bytes: &[u8]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nagira-doc-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("scratch folder");
-    let path = dir.join("doc.md");
+    let path = test_folder(name).join("doc.md");
     fs::write(&path, bytes).expect("write");
     path
 }

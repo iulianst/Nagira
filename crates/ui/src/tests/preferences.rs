@@ -5,7 +5,6 @@ use nagira_core::settings::Accent;
 use nagira_core::settings::ThemeMode;
 use rune::Runtime;
 use rune::tok::{self};
-use std::fs;
 
 #[test]
 fn the_theme_choice_picks_dark_unless_light_or_dark_is_forced() {
@@ -46,7 +45,7 @@ fn the_gear_opens_the_settings_dialog_and_its_button_closes_it() {
 
 #[test]
 fn a_theme_choice_applies_at_once_and_is_saved() {
-    let dir = std::env::temp_dir().join(format!("nagira-ui-settings-{}", std::process::id()));
+    let dir = config_folder("settings");
     let mut rt = Runtime::new(State::default(), view, (900.0, 700.0), env());
     rt.state.config_dir = Some(dir.clone());
     rt.frame(0.0);
@@ -59,7 +58,6 @@ fn a_theme_choice_applies_at_once_and_is_saved() {
             .theme,
         ThemeMode::Dark
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -103,7 +101,6 @@ fn picking_a_language_changes_the_text_and_is_saved() {
             .as_deref(),
         Some("fr-FR")
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -119,7 +116,6 @@ fn system_default_follows_the_system_again() {
     click(&mut rt, "language-system");
     assert_eq!(rt.state.localizer.tag(), "fr-FR");
     assert_eq!(rt.state.settings.language, None);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -132,7 +128,6 @@ fn the_saved_language_wins_over_the_system_language_at_start() {
     settings::save(&config.join(SETTINGS_FILE), &saved).expect("saves");
     let s = startup(None, Some(&config), Some("fr-FR"));
     assert_eq!(s.localizer.tag(), "es-ES");
-    let _ = fs::remove_dir_all(&config);
 }
 
 #[test]

@@ -363,8 +363,7 @@ fn text_set_by_an_assistive_tool_is_one_change() {
 
 /// Two files in a folder of their own, the first with these bytes.
 pub(in crate::page) fn files(name: &str, bytes: &[u8]) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("nagira-page-{}-{name}", std::process::id()));
-    fs::create_dir_all(&dir).expect("a folder");
+    let dir = crate::tests::folder::test_folder(name);
     let (a, b) = (dir.join("a.md"), dir.join("b.md"));
     fs::write(&a, bytes).expect("writes");
     fs::write(&b, "other\n").expect("writes");

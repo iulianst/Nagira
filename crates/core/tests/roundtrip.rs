@@ -6,6 +6,11 @@ use std::path::{Path, PathBuf};
 
 use nagira_core::{CoreError, Source, save};
 
+#[path = "common/folder.rs"]
+mod folder;
+
+use folder::test_folder;
+
 /// The corpus holds at least this many files, so an emptied or moved folder cannot pass unnoticed.
 const CORPUS_FILES: usize = 38;
 
@@ -30,13 +35,6 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nagira-roundtrip-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("scratch folder");
-    dir
-}
-
 #[test]
 fn every_corpus_file_saves_back_to_its_own_bytes() {
     let files = corpus();
@@ -47,7 +45,7 @@ fn every_corpus_file_saves_back_to_its_own_bytes() {
     );
     assert!(files.iter().any(|path| path.ends_with("stress-20k.md")));
 
-    let dir = scratch("corpus");
+    let dir = test_folder("corpus");
     for (index, path) in files.iter().enumerate() {
         let source = Source::load(path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
         let copy = dir.join(format!("{index}.md"));
@@ -69,7 +67,7 @@ fn every_corpus_file_saves_back_to_its_own_bytes() {
 
 #[test]
 fn a_file_that_is_not_utf8_is_refused_and_left_alone() {
-    let path = scratch("not-utf8").join("latin1.md");
+    let path = test_folder("not-utf8").join("latin1.md");
     let bytes = b"caf\xE9 au lait\n";
     fs::write(&path, bytes).expect("writes the file");
 

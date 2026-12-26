@@ -1,6 +1,7 @@
 # Plan: shared random tests
 
-Date: 2026-12-26. Status: planned. There is no spec: this is test code, and nothing in the app changes.
+Date: 2026-12-26. Status: **tasks 1 to 3 are done**, task 4 waits for the open branches. There is no spec: this is test
+code, and nothing in the app changes.
 
 **Why:** many faults were found by programs that make random documents and keys and that were thrown away afterwards.
 The random tests in the repository each have a part of what is needed: `common::nested()` has no formulas, diagrams or
@@ -145,8 +146,9 @@ private `TestFolder` deletes the folder when it is dropped, which is when the te
 - `config_folder` and the tests in `apps/desktop/src/main.rs`, `file_modes.rs`, `open_files.rs`, `settings.rs` and
   `tests/preferences.rs` need a folder that is not there, because the app makes it. They get a path inside the new one.
 - The places are those of `git grep temp_dir`, but for `platform/src/file.rs`, which deletes its folder, and
-  `platform/src/lib.rs` and one test in `images.rs`, which make none. `io.rs` is changed on `links`, and
-  `page/whole_tests.rs` on two branches, so they stay for later, and issue 99 says so.
+  `platform/src/lib.rs` and one test in `images.rs`, which make none. `io.rs` and a test in
+  `open_files.rs` are changed on `links`, and `page/whole_tests.rs` on two branches, so they stay for later, and issue
+  99 says so.
 - **Tests** (`crates/core/tests/folder.rs`): the folder is gone after its thread, also after a panic. One that was there
   before stays, and the same name gives another one. A run of all tests leaves only the folders of the places that wait.
 

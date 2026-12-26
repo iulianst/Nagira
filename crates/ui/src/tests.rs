@@ -2,6 +2,8 @@
 
 pub(crate) mod acts;
 mod files;
+#[path = "../../core/tests/common/folder.rs"]
+pub(crate) mod folder;
 pub(crate) mod helpers;
 #[cfg(feature = "math")]
 mod math;
