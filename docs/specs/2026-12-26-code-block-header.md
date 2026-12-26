@@ -1,7 +1,8 @@
 # The header of a code block
 
-Date: 2026-12-26. Status: approved design (2026-12-26), not built. The parts under [What is approved](#what-is-approved)
-are the owner's. The rest settles what they leave open.
+Date: 2026-12-26. Status: **built** (2026-12-26). The parts under [What is approved](#what-is-approved) are the owner's.
+The rest settles what they leave open. It was looked at in pictures only. A phone, a screen reader and a real window are
+left to a person.
 
 ## Intent
 
@@ -143,7 +144,7 @@ goes to the start of the code, and what is selected stays. **It closes** when th
 
 ## Other documents
 
-These sentences change when it is built:
+These sentences changed with it:
 
 - [Live preview editing](2026-12-22-live-preview-editing.md): "**Code blocks:** the fence lines are hidden. The context
   menu of the block sets its language. It can be typed too: with the caret on the line of an opening fence, the field
@@ -152,7 +153,7 @@ These sentences change when it is built:
   the fence.", the rule at the start of "Which language", "There is no setting and no new text for the user.", and under
   "Not now" the name of the language on the card and the button to copy.
 
-These tests of today change: that the language shows only with the caret there, the form and its step, and on the line
+These tests changed: that the language shows only with the caret there, the form and its step, and on the line
 of a fence of the file Backspace at the start, a backtick, Tab, Shift+Enter and Ctrl+A.
 
 ## Done when

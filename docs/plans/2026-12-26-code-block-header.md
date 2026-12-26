@@ -1,6 +1,6 @@
 # Plan: the header of a code block
 
-Date: 2026-12-26. Spec: [the header of a code block](../specs/2026-12-26-code-block-header.md). Status: not started.
+Date: 2026-12-26. Spec: [the header of a code block](../specs/2026-12-26-code-block-header.md). Status: done (2026-12-26).
 
 **Goal:** a thin line at the top of each code block has its language and a button to copy its code. In Edit mode a click
 on the language changes it.
