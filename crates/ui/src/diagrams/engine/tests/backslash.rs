@@ -98,6 +98,57 @@ fn backslashes_before_a_quote_mark_or_an_n() {
     }
 }
 
+/// In a text with a formula, `\n` is the start of a word of TeX.
+#[test]
+fn a_formula_has_no_line_break() {
+    for text in [
+        "$$x \\neq y$$",
+        "a\\nb $$x$$",
+        "$$\\nu \\\\neq$$ \\n",
+        "`$$\\neq$$`",
+    ] {
+        let shown = text.trim_matches('`');
+        for source in placed(text).filter(|source| !source.contains("@{")) {
+            for source in [source.replace('"', ""), source] {
+                let texts = drawn_texts(&source);
+                assert!(has(&texts, shown), "{source}: {texts:?}");
+            }
+        }
+        let texts = drawn_texts(&format!("block-beta\na[\"{text}\"]"));
+        assert!(has(&texts, shown), "{texts:?}");
+    }
+    let one_link = drawn_texts("graph TD\nA & B -->|$$\\neq$$| C[a\\nb] --> D[$$ a\\nb]");
+    assert_eq!(
+        one_link.iter().filter(|text| *text == "$$\\neq$$").count(),
+        2
+    );
+    assert!(
+        has(&one_link, "a\nb") && has(&one_link, "$$ a\nb"),
+        "{one_link:?}"
+    );
+}
+
+/// Here two quotes are only a part of the text.
+#[test]
+fn a_formula_beside_quotes_has_no_line_break() {
+    let texts = drawn_texts("graph TD\nA[\"$$a$$\" \\nu b]");
+    assert_eq!(texts, ["\"$$a$$\" \\nu b"]);
+}
+
+/// There it is YAML first, in which `\n` is a line break and two `\` are one.
+#[test]
+fn a_formula_in_settings_has_line_breaks() {
+    for (text, shown) in [
+        ("$$x \\\\neq y$$", "$$x \\\\neq y$$"),
+        ("a\\nb $$x$$", "a\nb $$x$$"),
+    ] {
+        for name in ["label:", "label : "] {
+            let texts = drawn_texts(&format!("graph TD\nA@{{ {name}\"{text}\" }}"));
+            assert!(has(&texts, shown), "{texts:?}");
+        }
+    }
+}
+
 #[test]
 fn a_backslash_is_drawn_in_each_type() {
     for (source, shown) in [

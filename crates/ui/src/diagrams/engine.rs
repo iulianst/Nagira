@@ -2,6 +2,7 @@
 
 use std::panic::catch_unwind;
 
+use nagira_markdown::flowchart::Limits;
 use rune_mermaid::{DiagramStyle, MermaidError, try_render_svg_bare};
 
 use super::picture::{Picture, read};
@@ -37,6 +38,17 @@ const MAX_DASHED_ITEMS: usize = 100;
 
 /// The most items in any other diagram, which is what the engine allows by itself.
 const MAX_ITEMS: usize = 400;
+
+/// The most subgraphs within each other, which is what the engine allows by itself.
+const MAX_DEPTH: usize = 8;
+
+/// What the reader of flowcharts gets: what the engine itself allows.
+const LIMITS: Limits = Limits {
+    bytes: MAX_BYTES,
+    line: MAX_LINE,
+    items: MAX_ITEMS,
+    depth: MAX_DEPTH,
+};
 
 /// The most bytes that the engine may write.
 const MAX_SVG: usize = 4 * 1024 * 1024;

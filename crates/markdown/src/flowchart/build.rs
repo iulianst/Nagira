@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use nagira_core::ByteRange;
 
-use super::label::shown;
+use super::label::{Site, shown};
 use super::lines::{Span, statements};
 use super::open::{is_in_tag, is_open};
 use super::statement::{self, Kind, Link, Mention, Statement};
@@ -163,8 +163,10 @@ impl<'a> Builder<'a> {
             Some(&number) => number,
             None => self.add_box(name, mention.name)?,
         };
-        let text = mention.marks.as_ref().and_then(|marks| marks.text);
-        let shown = text.map(|range| shown(self.text(range)));
+        let marks = mention.marks.as_ref();
+        let text = marks.and_then(|marks| marks.text);
+        let site = marks.map_or(Site::Marks, |marks| marks.shape.site());
+        let shown = text.map(|range| shown(self.text(range), site));
         let own = &mut self.boxes[number as usize];
         own.mentions.push(at);
         own.subgraph = own.subgraph.or(self.open.last().copied());
@@ -203,7 +205,7 @@ impl<'a> Builder<'a> {
     fn add_arrows(&mut self, link: &Link, at: LinkAt, from: &[u32], to: &[u32]) {
         let texts = [link.bars, link.inner].into_iter().flatten();
         let text = texts
-            .map(|text| (shown(self.text(text.text)), text.text))
+            .map(|text| (shown(self.text(text.text), Site::Marks), text.text))
             .find(|(shown, _)| !shown.is_empty());
         let place = text.as_ref().map_or(link.marks, |(_, range)| *range);
         for (from_member, &from) in (0..).zip(from) {

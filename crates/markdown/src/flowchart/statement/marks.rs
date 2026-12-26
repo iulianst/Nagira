@@ -2,7 +2,7 @@
 
 use super::{Broken, Cursor, Marks, quote_len};
 use crate::flowchart::Shape;
-use crate::flowchart::label::shown;
+use crate::flowchart::label::{Site, shown};
 use crate::flowchart::lines::{Span, close};
 
 /// The marks at the cursor, which goes behind them.
@@ -115,7 +115,7 @@ fn loose_marks(own: Span<'_>) -> Result<Marks, Broken> {
     Ok(Marks {
         range: own.part(0..end + 1).range(),
         shape: Shape::Loose,
-        text: (!shown(text.text).is_empty()).then(|| text.range()),
+        text: (!shown(text.text, Site::Marks).is_empty()).then(|| text.range()),
         shape_name: None,
         has_picture: false,
     })

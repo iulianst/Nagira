@@ -516,6 +516,9 @@ impl Chart {
   before a `"`, which only makes the `"` a sign of the text. `\n` is a line break. The engine gets it so in
   [task 10](#task-10-what-the-engine-and-the-reader-see). `#8203;` alone stays as it is typed. The
   `;` of such a sign ends no statement, in the line of the header neither.
+- **A text with a formula,** `$$…$$` anywhere in it, has no `\n`: Mermaid takes it for the start of a word such as
+  `\neq`, also outside of the `$$`. Only in `@{ }`, which is YAML, `\n` is a line break before Mermaid looks for a
+  formula, and `\\n` is the start of a word.
 - **Limits:** size and lines first. Boxes, arrows and subgraphs are counted before they are made, also those of a list,
   and reading stops at the first over the limit.
 - **Open lines** (`open.rs`), one pass over each line outside comments, front matter and init directives. Each statement
@@ -690,9 +693,10 @@ pub(crate) fn allows(code: &str, items: usize) -> bool;
 | In the code | In the copy |
 |---|---|
 | In all types: `#92;#8203;`, then `#92;` | The pair |
-| In quotes of a flowchart or a block diagram: `\n` | `<br>` |
+| In quotes of a flowchart or a block diagram: `\n`, but for a text with a formula, as task 8 reads it | `<br>` |
 | There: the last `\` of an odd number before a `"` | As it is: the engine takes the two for a quote mark |
 | There: each other `\` | The pair |
+| In a flowchart, in a text with a formula and without quotes: `\n` | The pair and `n` |
 
 - In quotes of the other types the engine keeps a `\`. It stays there, since a name can be in quotes in one place and
   without them in another. So it does in quotes without an end.
@@ -713,6 +717,7 @@ charts, and those with random characters changed. What the engine draws and the 
 since it is not edited. What neither draws too. At least 80 % of the charts without random changes have to be compared.
 
 **Commits:** `fix(ui): show each backslash in the texts of diagrams`, then
+`fix(ui): keep the words of a formula in a diagram whole`, which is made before task 9, then
 `test(ui): compare the flowchart reader with the engine`
 
 ## Task 11: where the boxes and arrows are

@@ -1,7 +1,12 @@
 //! The `\` in a text, which the engine leaves out or shows as `#92;`. It gets a copy of the code with a sign that it
 //! keeps in place of each one, and the drawing gets the `\` back.
 
+use std::borrow::Cow;
 use std::iter::repeat_n;
+
+use nagira_markdown::flowchart::read;
+
+use super::LIMITS;
 
 /// Stands for a `\`. The first sign is about as wide, does not mean anything to the engine, and a line does not break at
 /// it, as at a `\`. The second is not seen and has no width. No line breaks between the two, and no text has them in
@@ -12,14 +17,23 @@ pub(super) const STAND_IN: &str = "\u{2020}\u{2060}";
 /// without them in another.
 const QUOTING_TYPES: [&str; 4] = ["graph", "flowchart", "block", "block-beta"];
 
+/// The types that the reader takes.
+const FLOWCHARTS: [&str; 2] = ["graph", "flowchart"];
+
 /// A copy of `source` that has [`STAND_IN`] for each `\` that would not be drawn, with the same lines. `None` if there
 /// is none, or if the code has [`STAND_IN`] itself.
 pub(super) fn hide(source: &str) -> Option<String> {
     if source.contains(STAND_IN) || !(source.contains('\\') || source.contains("#92;")) {
         return None;
     }
-    let copy = if QUOTING_TYPES.contains(&type_of(source)) {
-        let lines: Vec<String> = split_directives(source)
+    let own_type = type_of(source);
+    let with_tex = if FLOWCHARTS.contains(&own_type) {
+        without_breaks_in_tex(source)
+    } else {
+        Cow::Borrowed(source)
+    };
+    let copy = if QUOTING_TYPES.contains(&own_type) {
+        let lines: Vec<String> = split_directives(&with_tex)
             .map(|(directive, text)| directive.to_owned() + &without_backslashes(text))
             .collect();
         lines.join("\n")
@@ -35,6 +49,40 @@ pub(super) fn hide(source: &str) -> Option<String> {
 /// Puts each `\` back into what the engine made of the copy.
 pub(super) fn show(text: &str) -> String {
     text.replace(STAND_IN, "\\")
+}
+
+/// `source` with [`STAND_IN`] for the `\` of each `\n` in a text with a formula and without quotes. Where such a text
+/// ends, only the reader knows. A chart that it does not take stays as it is.
+fn without_breaks_in_tex(source: &str) -> Cow<'_, str> {
+    let Some(chart) = has_formula(source)
+        .then(|| read(source, &LIMITS).ok())
+        .flatten()
+    else {
+        return Cow::Borrowed(source);
+    };
+    let mut places: Vec<_> = chart.parts().map(|part| chart.place(part)).collect();
+    // The arrows of a list have the same text.
+    places.sort_unstable_by_key(|place| place.start);
+    places.dedup();
+    let mut copy = String::with_capacity(source.len());
+    let mut from = 0;
+    for place in places {
+        let (start, end) = (place.start as usize, place.end as usize);
+        let text = &source[start..end];
+        let is_quoted = text.starts_with('"') && text.ends_with('"');
+        if !is_quoted && has_formula(text) {
+            copy.push_str(&source[from..start]);
+            copy.push_str(&text.replace("\\n", &format!("{STAND_IN}n")));
+            from = end;
+        }
+    }
+    copy.push_str(&source[from..]);
+    Cow::Owned(copy)
+}
+
+/// Whether Mermaid reads a part of `text` as TeX, where `\n` is the start of a word such as `\neq`.
+fn has_formula(text: &str) -> bool {
+    text.matches("$$").nth(1).is_some()
 }
 
 /// The lines of `source`, each as what of it is in a directive, and the rest behind that.
@@ -75,15 +123,20 @@ fn without_backslashes(line: &str) -> String {
     let mut rest = line;
     while let Some((before, text, after)) = first_quotes(rest) {
         copy.push_str(before);
-        push_quoted(&mut copy, text);
+        // `@{ label: "" }` is YAML for Mermaid, where two `\` are one and `\n` is a line break before all else.
+        let is_setting = (before.trim_end_matches('"').trim_end().strip_suffix(':'))
+            .is_some_and(|name| name.trim_end().ends_with("label"));
+        let has_formula = has_formula(text);
+        let breaks_line = |count: usize| !has_formula || is_setting && count % 2 == 1;
+        push_quoted(&mut copy, text, breaks_line);
         copy.push('"');
         rest = after;
     }
     copy + rest
 }
 
-/// Adds the `text` of a pair of quotes.
-fn push_quoted(copy: &mut String, text: &str) {
+/// Adds the `text` of a pair of quotes. `breaks_line` says whether so many `\` before an `n` end with a line break.
+fn push_quoted(copy: &mut String, text: &str, breaks_line: impl Fn(usize) -> bool) {
     let mut rest = text;
     while let Some((before, from)) = rest.find('\\').map(|at| rest.split_at(at)) {
         let after = from.trim_start_matches('\\');
@@ -92,7 +145,7 @@ fn push_quoted(copy: &mut String, text: &str) {
         // The last one makes the quote mark a sign of the text, or the `n` a line break.
         let (stand_ins, last, after) = if after.starts_with('"') {
             (count - 1, "\\", after)
-        } else if let Some(after) = after.strip_prefix('n') {
+        } else if let Some(after) = after.strip_prefix('n').filter(|_| breaks_line(count)) {
             (count - 1, "<br>", after)
         } else {
             (count, "", after)

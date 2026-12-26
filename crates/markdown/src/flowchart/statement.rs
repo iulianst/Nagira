@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use nagira_core::ByteRange;
 
-use super::label::shown;
+use super::label::{Site, shown};
 use super::lines::{Span, close, keyword};
 use super::{ArrowKind, Direction, Head, Line, Shape};
 use marks::marks;
@@ -291,7 +291,7 @@ fn link(cursor: &mut Cursor<'_>) -> Result<Link, Broken> {
     if end_head == Head::None && matches!(run.text, "--" | "==" | "-.") {
         let closer = if run.text == "-." { ".-" } else { run.text };
         let text = cursor.text_until(closer)?;
-        if shown(text.text).is_empty() {
+        if shown(text.text, Site::Marks).is_empty() {
             return Err(Broken::Unknown);
         }
         inner = Some(LinkText {

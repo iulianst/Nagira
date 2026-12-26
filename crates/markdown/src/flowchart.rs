@@ -14,6 +14,7 @@ mod statement;
 use nagira_core::ByteRange;
 
 use build::Builder;
+use label::Site;
 use statement::Statement;
 
 /// What a chart may have. The engine's own limits, given by the one who draws.
@@ -428,6 +429,14 @@ impl Shape {
         let mut marks = Self::MARKS.iter();
         let own = marks.find(|own| (own.1, own.2) == (open, close));
         own.map(|(shape, ..)| shape.clone())
+    }
+
+    /// Where its text is.
+    fn site(&self) -> Site {
+        match self {
+            Self::Named(_) => Site::Settings,
+            _ => Site::Marks,
+        }
     }
 
     fn shows_text(&self) -> bool {

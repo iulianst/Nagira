@@ -19,20 +19,45 @@ const SIGNS: [(&str, char); 14] = [
     ("<br />", '\n'),
 ];
 
+/// Where a text is. A `\` means something else in each.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Site {
+    /// Between the brackets of a box, or at an arrow.
+    Marks,
+    /// In `@{ }`, which is YAML for Mermaid.
+    Settings,
+}
+
+impl Site {
+    /// Whether the last of `count` signs `\` before an `n` makes it a line break. In a text with a formula they are TeX,
+    /// as in `\neq`. YAML has made one of each two before Mermaid looks for a formula, and a line break of one that is left.
+    fn breaks_line(self, count: usize, has_formula: bool) -> bool {
+        !has_formula || self == Self::Settings && count % 2 == 1
+    }
+}
+
+/// Whether Mermaid reads a part of `text` as TeX: what is between two `$$`.
+fn has_formula(text: &str) -> bool {
+    text.matches("$$").nth(1).is_some()
+}
+
 /// The text that `source` shows, with `\n` for a line break. `source` has its quotes, if there are any.
-pub(super) fn shown(source: &str) -> String {
+pub(super) fn shown(source: &str, site: Site) -> String {
     let source = source.trim();
     let quoted = source
         .strip_prefix('"')
         .and_then(|rest| rest.strip_suffix('"'));
     let text = without_backticks(quoted.unwrap_or(source).trim());
+    let has_formula = has_formula(text);
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find(['\\', '#', '&', '<']) {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
         rest = if rest.starts_with('\\') {
-            push_backslashes(&mut out, rest, quoted.is_some())
+            push_backslashes(&mut out, rest, quoted.is_some(), |count| {
+                site.breaks_line(count, has_formula)
+            })
         } else {
             push_sign(&mut out, rest)
         };
@@ -68,11 +93,16 @@ fn push_sign<'a>(out: &mut String, text: &'a str) -> &'a str {
 }
 
 /// Adds the `\` that `text` begins with, and gives what is behind them. Each one shows, but for that of a `\n`, which is
-/// a line break, and in quotes for one that only makes a `"` a sign of the text.
-fn push_backslashes<'a>(out: &mut String, text: &'a str, is_quoted: bool) -> &'a str {
+/// a line break if `breaks_line` says so for their number, and in quotes for one that only makes a `"` a sign of the text.
+fn push_backslashes<'a>(
+    out: &mut String,
+    text: &'a str,
+    is_quoted: bool,
+    breaks_line: impl Fn(usize) -> bool,
+) -> &'a str {
     let rest = text.trim_start_matches('\\');
     let count = text.len() - rest.len();
-    let is_break = rest.starts_with('n');
+    let is_break = rest.starts_with('n') && breaks_line(count);
     let is_before_quote = is_quoted && count % 2 == 1 && rest.starts_with('"');
     let shown = count - usize::from(is_break || is_before_quote);
     out.extend(std::iter::repeat_n('\\', shown));

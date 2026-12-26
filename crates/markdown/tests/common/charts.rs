@@ -25,7 +25,7 @@ const NAMES: [&str; 19] = [
     "s1",
 ];
 
-const TEXTS: [&str; 34] = [
+const TEXTS: [&str; 37] = [
     "Start",
     "Two words",
     "a - b",
@@ -48,6 +48,9 @@ const TEXTS: [&str; 34] = [
     "a--b",
     "C:#92;new",
     "a#92;#8203;",
+    "$$x \\neq y$$ a\\nb",
+    "\"$$x \\neq y$$ a\\nb\"",
+    "$$ a\\nb",
     "",
     "\"Web (edge) server\"",
     "\"a #quot;b#quot; c\"",
@@ -62,7 +65,7 @@ const TEXTS: [&str; 34] = [
     "\"end\"",
 ];
 
-const LINK_TEXTS: [&str; 12] = [
+const LINK_TEXTS: [&str; 14] = [
     "yes",
     "no",
     "two words",
@@ -74,6 +77,8 @@ const LINK_TEXTS: [&str; 12] = [
     "\"#quot;q#quot;\"",
     "Größe",
     "C:#92;dir",
+    "$$\\nu$$",
+    "\"$$\\nu$$ a\\nb\"",
     "\"`md *x*`\"",
 ];
 

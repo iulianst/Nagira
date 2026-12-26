@@ -4,9 +4,9 @@ use nagira_core::ByteRange;
 use proptest::prelude::*;
 
 use super::{LIMITS, name, parts_of, slice};
-use crate::flowchart::label::shown;
+use crate::flowchart::label::{Site, shown};
 use crate::flowchart::statement::{Kind, Link, Marks, Mention};
-use crate::flowchart::{Chart, ChartPart, Shape, read};
+use crate::flowchart::{Chart, ChartPart, MentionAt, Shape, read};
 
 #[path = "../../../tests/common/charts.rs"]
 mod charts;
@@ -134,13 +134,22 @@ fn check_ranges(code: &str, chart: &Chart) {
     }
 }
 
+/// Where the text of the box named at `at` is.
+fn site_of(chart: &Chart, at: MentionAt) -> Site {
+    let Kind::Chain { groups, .. } = &chart.statements[at.statement as usize].kind else {
+        panic!("a box is in a chain");
+    };
+    let marks = &groups[at.group as usize][at.member as usize].marks;
+    marks.as_ref().expect("the marks of a text").shape.site()
+}
+
 /// Checks what the parts of the chart say of themselves.
 fn check_parts(code: &str, chart: &Chart) {
     for (number, own) in (0..).zip(chart.boxes()) {
         assert_eq!(slice(code, own.name_at), own.name);
         let place = slice(code, chart.place(ChartPart::Box(number)));
         match own.text_at {
-            Some(_) => assert_eq!(shown(place), own.text),
+            Some((at, _)) => assert_eq!(shown(place, site_of(chart, at)), own.text),
             None => assert!(place == own.name && own.text == own.name),
         }
         for at in &own.mentions {
@@ -154,7 +163,7 @@ fn check_parts(code: &str, chart: &Chart) {
     for (number, own) in (0..).zip(chart.arrows()) {
         let place = slice(code, chart.place(ChartPart::Arrow(number)));
         match &own.text {
-            Some(text) => assert_eq!(shown(place), *text),
+            Some(text) => assert_eq!(shown(place, Site::Marks), *text),
             None => assert!(place.len() >= 2, "{place:?}"),
         }
         let Kind::Chain { groups, .. } = &chart.statements[own.link.statement as usize].kind else {

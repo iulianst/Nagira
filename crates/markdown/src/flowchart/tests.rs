@@ -2,7 +2,7 @@ mod limits;
 mod open;
 mod ranges;
 
-use super::label::shown;
+use super::label::{Site, shown};
 use super::statement::{Kind, Statement};
 use super::*;
 use crate::{Block, parse};
@@ -367,8 +367,37 @@ fn a_text_shows_its_signs() {
         ("\"", "\""),
         ("", ""),
     ] {
-        assert_eq!(shown(source), text, "{source}");
+        assert_eq!(shown(source, Site::Marks), text, "{source}");
     }
+}
+
+/// In a text with a formula, `\n` is the start of a word of TeX for Mermaid, outside of the `$$` too.
+#[test]
+fn a_formula_has_no_line_break() {
+    for (source, marks, settings) in [
+        ("$$x \\neq y$$", "$$x \\neq y$$", "$$x\neq y$$"),
+        ("\"$$x \\neq y$$\"", "$$x \\neq y$$", "$$x\neq y$$"),
+        ("\"$$x \\\\neq y$$\"", "$$x \\\\neq y$$", "$$x \\\\neq y$$"),
+        ("\"a\\nb $$x$$\"", "a\\nb $$x$$", "a\nb $$x$$"),
+        ("\"`$$\\neq$$`\"", "$$\\neq$$", "$$\neq$$"),
+        ("\"a<br>$$\\neq$$\"", "a\n$$\\neq$$", "a\n$$\neq$$"),
+        ("\"$$$$\\n\"", "$$$$\\n", "$$$$"),
+        // These have no formula.
+        ("\"$$ C:\\new\"", "$$ C:\new", "$$ C:\new"),
+        ("\"$$$\\neq$\"", "$$$\neq$", "$$$\neq$"),
+        ("\"a\\\\nb\"", "a\\\nb", "a\\\nb"),
+    ] {
+        assert_eq!(shown(source, Site::Marks), marks, "{source}");
+        assert_eq!(shown(source, Site::Settings), settings, "{source}");
+    }
+    check(
+        "A@{ shape: docs, label: \"$$\\\\neq$$\" } -->|$$\\neq$$| B[$$\\neq$$]",
+        &[
+            "A|$$\\\\neq$$|Named(\"docs\")|\"$$\\\\neq$$\"",
+            "B|$$\\neq$$|Rectangle|$$\\neq$$",
+            "A --> B|$$\\neq$$|$$\\neq$$",
+        ],
+    );
 }
 
 #[test]
