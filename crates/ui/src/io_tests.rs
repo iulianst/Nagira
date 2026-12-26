@@ -1,5 +1,7 @@
 //! Tests of what happens between asking for file work and its result arriving.
 
+mod leaving;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

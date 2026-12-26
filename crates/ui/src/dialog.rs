@@ -176,6 +176,9 @@ pub fn prompt_scrim(s: &State, prompt: &Prompt, t: &tok::Theme, link: rune::Colo
         .on_press(move |s: &mut State, tx: &mut Tx| edits::answer(s, tx, answer))
     });
     let card = card("prompt-dialog", question.clone())
+        .modal_tx(true, |s: &mut State, tx| {
+            edits::answer(s, tx, Answer::Cancel);
+        })
         .child(text(question).font(type_::BODY).color(t.text).wrap())
         .child(row().w_full().gap(crate::CHOICE_GAP).children(buttons));
     scrim("prompt-scrim", styled(card, t))

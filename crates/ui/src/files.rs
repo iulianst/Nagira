@@ -18,7 +18,8 @@ use nagira_render::{Item, reading_items};
 use rune::{FileDialogOptions, Tx};
 
 pub(crate) use loads::{
-    LoadRequest, Pending, Purpose, loaded, request_load, stop_reload, supersede,
+    LoadRequest, Pending, Purpose, keep_edits, loaded, mark_old, quits_after_reload, request_load,
+    stop_reload, supersede,
 };
 
 /// A file in the list: what it is, and whether it was last found missing. A missing file stays in
@@ -340,6 +341,7 @@ pub(crate) fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
     let closed = s.files.remove(index).file.path;
     // A file being loaded to be shown is what the user chose last: no neighbour stands in for it.
     s.loading = s.loading.take().filter(|pending| pending.path != closed);
+    s.closed.push(closed);
     let chosen = s.loading.as_ref().is_some_and(|pending| !pending.reload);
     s.save_open_files();
     if was_active {
@@ -353,8 +355,11 @@ pub(crate) fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
         watch_shown(s);
         tx.set_title(window_title(s));
         tx.scroll_to_y("doc", 0.0);
-        if !chosen && !s.files.is_empty() {
-            show_file(s, tx, index.min(s.files.len() - 1));
+        let neighbour = s.files.get(index).or(s.files.last());
+        if let Some(neighbour) = neighbour.filter(|_| !chosen) {
+            // It is no choice of the user: a dropped file that is still looked up takes its place.
+            let path = neighbour.file.path.clone();
+            loads::read(s, tx, path, Purpose::Show);
         }
     } else if let Some(a) = s.active {
         // Closing a file before the shown one shifts its index left; later ones are unchanged.
