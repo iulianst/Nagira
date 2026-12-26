@@ -45,6 +45,31 @@ fn check(cases: &[(&str, &str)]) {
 }
 
 #[test]
+fn text_below_code_by_indent_stays_below_it() {
+    check(&[
+        ("«    c\n\n# a»\n  z\n", "|\n\n  z\n"),
+        ("    b«\n    c\n\n# a»\n  z\n", "    b|\n  z\n"),
+        ("    b\n    «c\n\n# a»\n  z\n", "    b\n    |\n  z\n"),
+        ("    b«\n\n# a»\n# z\n", "    b|\n# z\n"),
+    ]);
+}
+
+#[test]
+fn text_below_code_by_indent_gets_no_blank_line_that_it_does_not_need() {
+    check(&[
+        ("    b\n«# a\n\nz»y\n", "    b\n|y\n"),
+        ("    b«c\n# a\nz»y\n", "    b|\ny\n"),
+        ("    b«c\n# a»\nz\n", "    b|\nz\n"),
+        ("\tb\n«***\nz»y\n", "\tb\n|y\n"),
+        (">     b\n> «# a\n> z»y\n", ">     b\n> |y\n"),
+        ("- x\n\n      b\n  «# a\n  z»y\n", "- x\n\n      b\n  |y\n"),
+        // The code starts right after the marker.
+        ("x\n\n-     b\n  «# a\n  z»y\n", "x\n\n-     b\n  |y\n"),
+        ("> -     b«c\n>   # a»\n>   z\n", "> -     b|\n>   z\n"),
+    ]);
+}
+
+#[test]
 fn a_list_below_the_text_of_an_item_that_goes_stays_one() {
     check(&[
         ("a«\n- »b\n\n  c\n5. d\n", "a|b\n\nc\n\n5. d\n"),

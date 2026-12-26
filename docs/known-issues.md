@@ -794,3 +794,91 @@ Entry format:
 - **Reproduce:** open `- i`, an empty line, `> p`, `>`, `  >     x` and `>     x` in Edit mode, select from the start of
   the `p` to the start of the first `x` and press Delete.
 - **Suggested fix:** start the line that comes first with the markers of the first line of the quote.
+
+## 83. In Edit mode, a far jump of the selection over the table or formula it starts in leaves that out
+
+- **Where:** `extend_far` in `crates/ui/src/page/selected.rs`, `extend_by_page` in `page/vertical.rs` and `start_press` in
+  `page/mouse.rs`
+- **Severity:** low: nothing is lost, but Delete and Copy miss the block
+- **Found:** 2026-12-26
+- **Problem:** a selection that goes out of a table takes it whole, and starts at its near edge then. When the end of the
+  selection jumps over that edge in one step, the start stays there, on the wrong side of the table.
+- **Reproduce:** open `one`, a table and `end` in Edit mode, put the caret into the table and press Shift+Down twice, then
+  Ctrl+Shift+Home. Only `one` is selected.
+- **Suggested fix:** keep the block that the selection starts in. Its place alone does not say whether that was the block
+  or the empty row right below it.
+
+## 84. In Edit mode, code with few spaces can move into the item above when the rule between them goes
+
+- **Where:** `delete_between` in `crates/markdown/src/edit/delete_between.rs`
+- **Severity:** medium: the last fence of the code opens another block then, and an undo takes it back
+- **Found:** 2026-12-26
+- **Problem:** the opening fence can have the spaces of the item while the lines below it have none. The rule above it
+  keeps it out of the item. Without the rule, the fence is in the item, and the first line of the code ends both.
+- **Reproduce:** open `- a`, an empty line, `***`, an empty line, `  ~~~`, `x` and `~~~` in Edit mode and delete the
+  rule.
+- **Suggested fix:** take the spaces before the fence off, as is done for a paragraph.
+
+## 85. In Edit mode, a fence mark typed or deleted at the start of the language breaks the code block
+
+- **Where:** the field of the language in `crates/ui/src/page/input.rs`, and `delete` in `crates/markdown/src/edit`
+- **Severity:** medium: the closing fence no longer fits, so the text below becomes code, and an undo takes it back
+- **Found:** 2026-12-26
+- **Problem:** Backspace before the first letter of the language deletes a mark of the fence, and a mark that is typed
+  there makes only the opening fence longer.
+- **Reproduce:** open code with the language `rust` in Edit mode, put the caret before the `r` and type a backtick.
+- **Suggested fix:** change both fences, or take neither key there.
+
+## 86. In Edit mode, the caret goes behind a tab when text is typed before HTML or a definition in a quote in an item
+
+- **Where:** the edit of a line of HTML in `crates/markdown/src/edit/code_line.rs`
+- **Severity:** low: Backspace then deletes the tab and not the letter
+- **Found:** 2026-12-26, by the random test `a_letter_typed_in_code_and_taken_back_changes_nothing`, which can fail for it
+- **Problem:** the tab after the `>` is partly the space of the quote. A letter typed before the HTML is written before
+  the tab, and the caret goes behind it. In a quote that is in no item, it goes right behind the letter.
+- **Reproduce:** open `1. >`, a tab and `<b>`, all in one line, in Edit mode, press Home and type `x`. The same with
+  `[a]: x` for the HTML.
+- **Suggested fix:** count the columns of the item too when the caret is placed.
+
+## 87. In Edit mode, a deleted block with a tab as its indent in an item can take the blocks below out of the item
+
+- **Where:** `text_start` in `crates/markdown/src/edit/join.rs` and `Own::of` in `crates/markdown/src/edit/delete_between/own.rs`
+- **Severity:** medium: a fence right below loses its tab and is open then, so the text after it becomes code. An undo
+  takes it back.
+- **Found:** 2026-12-26
+- **Problem:** the item needs only a part of the tab. `text_start` leaves such a tab out, so the empty row that stays for
+  the text typed next is at the left edge, outside the item. What is below follows it.
+- **Reproduce:** open `- a`, an empty line, and two `math` blocks right below each other, each of their lines with a tab
+  before it. Delete the first one. A rule in place of the first block does the same.
+- **Suggested fix:** let the empty row keep the tab, or write the spaces of the item in its place.
+
+## 88. In Edit mode, text typed into an item just emptied above a table goes into the table
+
+- **Where:** `Page::update` in `crates/ui/src/page.rs`
+- **Severity:** medium: the letter breaks the table, and an undo takes it back
+- **Found:** 2026-12-26
+- **Problem:** the text belongs into the item, above the table. But the caret goes on to the first cell, as it does behind
+  the cells of a table.
+- **Reproduce:** open `- a` with the table `| t |`, `|---|` right below it, each line two spaces in. Delete the `a` with
+  Backspace and type `c`.
+- **Suggested fix:** let the caret stay above the table as it does above a `math` block.
+
+## 89. In Edit mode, HTML that comes out of an item goes on in the block below it
+
+- **Where:** `leave_item` in `crates/markdown/src/edit`
+- **Severity:** low: it needs HTML as the last block of the item, right above another block, and an undo takes it back
+- **Found:** 2026-12-26
+- **Problem:** HTML such as `</div>` ends at a blank line only. In the item, the end of the item ends it too. When
+  Backspace takes the marker off, it takes in the block below.
+- **Reproduce:** open an item with an empty text above code, `</div>` right below that in the item, and code right below
+  the item. Press Backspace in the item.
+- **Suggested fix:** write a blank line below the HTML.
+
+## 90. In Edit mode, Enter before text like a marker makes a list or a heading of it
+
+- **Where:** `crates/markdown/src/edit/enter.rs`
+- **Severity:** low: the text stays in the file, but its number or sign shows as a marker. An undo takes it back
+- **Found:** 2026-12-26
+- **Problem:** `23.`, `-` or `#` in the middle of a paragraph is text. At the start of the new paragraph it is a marker.
+- **Reproduce:** open `m23. a` or `m# a` in Edit mode and press Enter behind the `m`.
+- **Suggested fix:** write a backslash before the sign, or before the point of the number.

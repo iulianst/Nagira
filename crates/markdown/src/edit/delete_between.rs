@@ -11,7 +11,7 @@ use super::join::text_start;
 use super::levels::runs_on;
 use super::paragraph::Paragraph;
 use super::{Edited, Kept, Spot, changed, delete, is_blank, push_apart};
-use crate::indent::Walk;
+use crate::indent::{CODE_INDENT, Walk};
 use crate::pieces::{
     Level, Piece, PieceKind, Place, Split, line_end, line_start, split as split_text, trim_break,
 };
@@ -431,6 +431,19 @@ fn ends_in_marks(text: &str) -> bool {
     text.trim_end().ends_with(['*', '-', '_', '`', '~'])
 }
 
+/// Whether the last line of `above`, which ends in the text of `piece` and maybe a line break, is still code by its
+/// indent. Without its indent it is text, which goes on in the next line.
+fn ends_in_indent(piece: &Piece, above: &str) -> bool {
+    let end = trim_break(above, above.len());
+    let line = &above[line_start(above, end)..end];
+    let is_code = |opening| {
+        let mut walk = Walk::new(line);
+        walk.levels(piece.levels.iter().copied(), opening)
+            && walk.indent(CODE_INDENT) == CODE_INDENT
+    };
+    is_code(false) || piece.has_marker() && is_code(true)
+}
+
 /// The blank line that keeps `block` out of the piece of `at`, when it comes right below `above`, which
 /// ends in the text of that piece. They have `shared` levels together, and `is_item` is set if an item
 /// starts after those.
@@ -442,7 +455,7 @@ fn line_between(at: Spot<'_>, above: &str, block: &str, shared: usize, is_item: 
         PieceKind::Rule => ends_in_marks(above),
         PieceKind::Code(Some(_)) if at.is_bare() => ends_in_marks(above),
         PieceKind::Code(Some(fence)) => fence.closed,
-        PieceKind::Code(None) => true,
+        PieceKind::Code(None) => ends_in_indent(piece, above),
         _ => at.has_heading_marker(),
     };
     let is_next_item = is_item && matches!(piece.levels.get(shared), Some(Level::Item(_)));
