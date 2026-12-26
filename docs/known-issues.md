@@ -738,3 +738,17 @@ Entry format:
 - **Reproduce:** put the caret behind the 2 in `\sqrt[{a}^2]{x}` and type `c`, or press Backspace.
 - **Suggested fix:** when an edit in a `[..]` is refused, try it again with braces around all that is in it:
   `\sqrt[{{a}^{2c}}]{x}`. All boxes in it get another number then, and the edit is no longer only in the box of the caret.
+
+## 100. In Edit mode, Up can need a second press where the line above is shorter than the place of the caret
+
+- **Where:** `move_line` in Rune, and `go_vertically` in `crates/ui/src/page/vertical.rs`
+- **Severity:** low: seen once in about 1300 starts, in a cell with bold text that wraps
+- **Found:** 2026-12-26
+- **Problem:** Rune takes the caret to the end of the line above, but does not note that it is meant to be at an end. If
+  the line breaks at that very byte, the caret is drawn at the start of the next line, where it came from. The press
+  after it goes up.
+- **Reproduce:** in the last row of a table with two columns, write nine times
+  ``w **bold one** and `code` then *more of it* `` in both cells, in a window 900 wide. Put the caret behind the 161st sign
+  of the second row and press Up.
+- **Suggested fix:** ask the page for the place in the line above each time, as is done at the end of a line that wraps.
+  Or have Rune keep the side of the break.

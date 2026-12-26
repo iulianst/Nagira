@@ -5,9 +5,10 @@ use std::rc::Rc;
 
 use nagira_core::BlockId;
 use rune::text::Affinity;
-use rune::{Key, KeyEvent, TextLine, Tx};
+use rune::{Key, KeyEvent, TextHit, TextLine, Tx};
 
 use super::draw::{PAGE_KEY, Target};
+use super::keys::is_right_to_left;
 use super::selected::Selected;
 use super::{Page, Where};
 use crate::State;
@@ -25,6 +26,37 @@ struct Column {
     x: f32,
     /// Where the selection was started, if the caret takes its end along.
     anchor: Option<u32>,
+}
+
+/// On which side of the break of a line that wraps the caret goes, as both have the same byte.
+#[derive(Clone, Copy, Debug)]
+enum Side {
+    /// At the end of the line above the break, or at the start of the one below.
+    Of { is_line_end: bool },
+    /// The one that is in this half of the field. A line of right-to-left text ends on the left.
+    In { is_right_half: bool },
+}
+
+impl Side {
+    /// The side for a caret that goes to `x` in the field that was hit.
+    fn at(hit: &TextHit, x: f32) -> Self {
+        let [left, _, width, _] = hit.rect();
+        Self::In {
+            is_right_half: x > left + width / 2.0,
+        }
+    }
+
+    fn affinity(self, text: &str) -> Affinity {
+        let is_line_end = match self {
+            Self::Of { is_line_end } => is_line_end,
+            Self::In { is_right_half } => is_right_half != is_right_to_left(text),
+        };
+        if is_line_end {
+            Affinity::Upstream
+        } else {
+            Affinity::Downstream
+        }
+    }
 }
 
 /// How far a table that scrolls sideways moved the cell with the caret. Up and Down go on at a place in the window, which
@@ -117,16 +149,16 @@ pub(super) fn go_vertically(s: &mut State, tx: &mut Tx, arrow: KeyEvent) -> bool
         }
         return true;
     }
-    // The field keeps the column itself, unless the caret came from another block to a shorter line.
-    if (column.x - x).abs() < 1.0 {
+    // The field keeps the column itself, unless the caret came from another block to a shorter line. At the end of a line
+    // that wraps, it takes the caret for one at the start of the next line.
+    let is_line_end = page.active.edit.affinity == Affinity::Upstream;
+    if (column.x - x).abs() < 1.0 && !is_line_end {
         return false;
     }
     let y = y + if down { height * 1.5 } else { height * -0.5 };
     tx.text_at_in(key, column.x, y, true, move |s: &mut State, hit, _| {
         if let Some(hit) = hit {
-            let [left, _, width, _] = hit.rect();
-            let is_line_end = column.x > left + width / 2.0;
-            go_to_column(s, active, hit.offset(), column, is_line_end);
+            go_to_column(s, active, hit.offset(), column, Side::at(&hit, column.x));
         }
     });
     true
@@ -163,9 +195,9 @@ pub(super) fn extend_by_page(s: &mut State, tx: &mut Tx, down: KeyEvent) {
     // The rows that come into view are built in the next frame.
     tx.text_at_in(PAGE_KEY, x, y, true, move |_: &mut State, _, tx| {
         tx.text_at_in(PAGE_KEY, column.x, y, true, move |s: &mut State, hit, _| {
-            let hit = hit.and_then(|hit| Some((Target::of_key(hit.key()?)?, hit.offset())));
-            if let Some((target, offset)) = hit {
-                go_to_column(s, target, offset, column, is_down);
+            let hit = hit.and_then(|hit| Some((Target::of_key(hit.key()?)?, hit)));
+            if let Some((target, hit)) = hit {
+                go_to_column(s, target, hit.offset(), column, Side::at(&hit, column.x));
             }
         });
     });
@@ -192,7 +224,10 @@ fn try_caret(tx: &mut Tx, target: Target, pressed: KeyEvent, tries: u32) {
 /// scrolls to it first.
 fn find_line(tx: &mut Tx, target: Target, column: Column, down: bool, tries: u32) {
     let found = move |s: &mut State, offset: Option<usize>, tx: &mut Tx| match offset {
-        Some(offset) => go_to_column(s, target, offset, column, down),
+        Some(offset) => {
+            let side = Side::Of { is_line_end: down };
+            go_to_column(s, target, offset, column, side);
+        }
         None if tries > 0 => {
             tx.scroll_into_view(s.page_row_key(target.id));
             find_line(tx, target, column, down, tries - 1);
@@ -241,7 +276,8 @@ fn find_row(tx: &mut Tx, target: Target, column: Column, down: bool, tries: u32)
                 });
                 let nearest = found.min_by(|(one, ..), (other, ..)| one.total_cmp(other));
                 if let Some((_, left, cell, offset)) = nearest {
-                    go_to_column(s, cell, offset, column, down);
+                    let side = Side::Of { is_line_end: down };
+                    go_to_column(s, cell, offset, column, side);
                     // The table can scroll to the caret before the cell is laid out again.
                     if let Some(page) = &mut s.page {
                         page.follow_cell(cell, left);
@@ -258,9 +294,8 @@ fn find_row(tx: &mut Tx, target: Target, column: Column, down: bool, tries: u32)
     tx.text_line(target.key(), 0, found);
 }
 
-/// Puts the caret at byte `offset` of a field. Where a line wraps, it is at the end of the line above
-/// the break or at the start of the one below.
-fn go_to_column(s: &mut State, target: Target, offset: usize, column: Column, is_line_end: bool) {
+/// Puts the caret at byte `offset` of a field, on this `side` of a line break there.
+fn go_to_column(s: &mut State, target: Target, offset: usize, column: Column, side: Side) {
     s.on_page(|page, doc| {
         // An edit or another move came before the answer, whose places are gone.
         if page.column != Some(column.x) {
@@ -273,14 +308,10 @@ fn go_to_column(s: &mut State, target: Target, offset: usize, column: Column, is
             .anchor
             .map(|anchor| page.with_whole_tables(doc.text(), Selected { anchor, caret }));
         page.go_to_target(doc.text(), target, caret);
-        page.active.edit.affinity = if is_line_end {
-            Affinity::Upstream
-        } else {
-            Affinity::Downstream
-        };
         if let Some(selected) = selected {
             page.select(selected);
         }
+        page.active.edit.affinity = side.affinity(&page.active.field.text);
         page.column = Some(column.x);
         page.take_focus();
     });
