@@ -1,5 +1,6 @@
 //! What each action writes, byte for byte.
 
+mod insert;
 mod texts;
 
 use super::*;

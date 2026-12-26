@@ -1270,7 +1270,7 @@ pub enum Action { /* … */ Connect { from: u32, to: u32 }, NewFrom(u32), NewAlo
 /// A name that no word of the code is.
 pub(super) fn free_name(code: &str, chart: &Chart) -> String;
 /// The changes to each `linkStyle` when arrow `order[i]` is number `i` now. `None` is a new one.
-pub(super) fn count_again(code: &str, chart: &Chart, order: &[Option<u32>]) -> Vec<CodeChange>;
+pub(super) fn count_again(chart: &Chart, order: &[Option<u32>]) -> Vec<CodeChange>;
 ```
 
 - **Where:** `NewFrom` after the last statement of the subgraph that its box is in. `NewAlone` and `Connect` after the
@@ -1278,9 +1278,22 @@ pub(super) fn count_again(code: &str, chart: &Chart, order: &[Option<u32>]) -> V
   statement that is not understood counts as one too.
 - On a line of its own with the indent of the statement before it. Behind the header it has that of the first
   statement, or four spaces if there is none. If more code follows on that line, it goes there after a `; `.
+- **A `direction` line** outside all subgraphs counts for the engine only before the first arrow. An arrow in a subgraph
+  above it would take it away. Then `NewFrom` writes the box alone in the subgraph, and the arrow after the last
+  statement outside: `subgraph s⏎A⏎end⏎direction LR` with one from A is `subgraph s⏎A⏎B[New]⏎end⏎direction LR⏎A --> B`.
+- What is wanted is compared without the order of boxes and arrows, and ends of arrows by the names of the boxes. A box
+  that stands for an empty subgraph is not compared, since it goes when that gets a box.
 - **Names:** the next free capital if all names are capitals, also with no name at all. Then `n1`, `n2` and so on. Never
   a word of the code, nor a word of Mermaid such as `end`.
 - `Counted` if a line is not understood and there is a `linkStyle` with a number, for `Connect` and `NewFrom`.
+- **What only Mermaid refuses** is counted in `edit/faults.rs`, and no edit may bring more of it:
+  - a box whose name ends in the word `call`, `click` or `href` with a blank or nothing behind it
+  - an arrow from a subgraph to itself. Mermaid 11 draws no chart with one if the subgraph is empty, and when it is empty
+    has too many cases: names in quotes, names with a blank behind them, boxes in several subgraphs.
+  - the first arrow, if a box or a subgraph has a name such as `constructor` or `toString`. Mermaid 11 draws nearly no
+    chart with both.
+- **Tags:** in one, Mermaid makes each `="a"` a `='a'`, and one can be open over many lines. So Mermaid also has to do that
+  with the same quote marks as before, and with no new one but in a tag that is new too. Those in comments do not count.
 - **A `linkStyle` number that no arrow has** stays, unless the new arrow would get it and so its style. Then it goes one
   up. `Meaning` compares the style of each arrow, so a test sees it.
 
@@ -1303,7 +1316,7 @@ pub(super) fn count_again(code: &str, chart: &Chart, order: &[Option<u32>]) -> V
 | `a.b --> c⏎A --> B⏎linkStyle 0 x` | B to A | `Counted` |
 | 400 items | Alone | `TooLarge` |
 
-The random tests get the three actions.
+The random tests get the three actions, in `tests/flowchart_parts_random.rs` and in those that compare with the engine.
 
 **Commit:** `feat(markdown): add boxes and arrows to a flowchart`
 

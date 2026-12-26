@@ -875,3 +875,36 @@ Entry format:
   Mermaid did not read such a chart. It does read this one, as an arrow without a text.
 - **Reproduce:** change the text of `A e1@--my@--> B` to `my@b`. The code is `A e1@--my@b--> B`, an error for Mermaid.
 - **Suggested fix:** give the text quotes there, as for `A e1@--my a@b--> B`, where they come.
+
+## 94. A typed tag can be missing in Mermaid if a part of it was in the old text
+
+- **Where:** the `<` in `written`, `crates/markdown/src/flowchart/edit/text.rs`
+- **Severity:** low: it needs a tag, or half of one, in a text that had something like it
+- **Found:** 2026-12-26
+- **Problem:** a tag that is typed is written as text, but one that was there keeps its bytes. If just the closing tag was
+  there, it stays a tag without a start, and Mermaid leaves it out. A tag without an end is kept too.
+- **Reproduce:** change the text of `C["<b y="a">z</b>"]` to `<b>k</b>`. The code is `C["&lt;b>k</b>"]`, and Mermaid shows
+  `<b>k`. Or change the text of `A ---|x <b| B` to `<b`: the code is `|<b|`, and Mermaid shows nothing.
+- **Suggested fix:** keep a closing tag only if the tag that it ends is kept too, and no tag without an end at the start.
+
+## 95. A second arrow from a box to itself hides the text of the first one in Mermaid 11
+
+- **Where:** Mermaid 11.12.2 and 11.17.2. In Nagira: `Action::Connect` in `crates/markdown/src/flowchart/edit/insert.rs`
+- **Severity:** low: the code is right, and Nagira, Mermaid 10.9.8 and 12.2.0 show both arrows with their texts
+- **Found:** 2026-12-27
+- **Problem:** Mermaid 11 gives all arrows from one box to itself the same number inside, so the last one takes the place
+  of the others. The editor lets a box have several.
+- **Reproduce:** draw an arrow from A to A in `A -->|x| A`. The code is `A -->|x| A` and `A --> A`, and Mermaid 11 shows
+  no `x`.
+- **Suggested fix:** none in the code. The editor could refuse the second one, or say that some versions do not show it.
+
+## 130. In a chart with a box named `constructor`, an arrow can still be added that Mermaid 11 cannot draw
+
+- **Where:** `has_taken_name` in `crates/markdown/src/flowchart/edit/faults.rs`
+- **Severity:** low: it needs a box or a subgraph with a name that each JavaScript object has, and an arrow already
+- **Found:** 2026-12-27
+- **Problem:** Mermaid 11 draws nearly no chart with such a box and an arrow, so the first arrow is refused. It does draw
+  where all arrows are within a subgraph, or where no arrow is at a box named `__proto__`. Then an arrow outside the
+  subgraph, or at that box, is not refused. Mermaid 12.2.0 draws all of them that have no subgraph with such a name.
+- **Reproduce:** add an arrow from A to `valueOf` in a chart with the lines `valueOf`, `subgraph s`, `A --> B` and `end`.
+- **Suggested fix:** count such arrows too, if such charts turn out to be written.

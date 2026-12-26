@@ -3,6 +3,9 @@
 //! They are made on a copy, which is read again and has to say what is wanted and nothing else. So a way to write a text
 //! that is not as safe as it looks is not taken.
 
+mod faults;
+mod insert;
+mod numbers;
 mod text;
 mod wanted;
 
@@ -23,6 +26,17 @@ pub enum Action {
     /// The part gets this text, given as it shows, with `\n` for a line break. Spaces and line breaks at its ends are left
     /// out, but for a line break at the start that was there.
     Text(ChartPart, String),
+    /// An arrow from one box to another or to itself, by their numbers.
+    Connect {
+        /// Where it starts.
+        from: u32,
+        /// Where it ends.
+        to: u32,
+    },
+    /// A new box with the text "New", and an arrow to it from the box with this number.
+    NewFrom(u32),
+    /// A new box alone, with the text "New".
+    NewAlone,
 }
 
 /// Why an action is not done.
@@ -32,6 +46,9 @@ pub enum Refused {
     Unwritable,
     /// The chart would be over one of the [`Limits`].
     TooLarge,
+    /// A `linkStyle` has the number of an arrow, and a line is not understood. Mermaid can take that for an arrow, so
+    /// nobody knows which number the next one has.
+    Counted,
 }
 
 /// What an action does.
@@ -43,6 +60,21 @@ pub struct Changed {
     pub chart: Chart,
     /// The part that was changed or made.
     pub part: Option<ChartPart>,
+}
+
+/// What an action is meant to do, and how it can be written.
+struct Plan<'a> {
+    /// The best first.
+    ways: Vec<Vec<CodeChange>>,
+    wanted: Meaning<'a>,
+    made: Made<'a>,
+}
+
+/// The part that an action changes or makes.
+enum Made<'a> {
+    Part(ChartPart),
+    /// The box with this name.
+    Box(&'a str),
 }
 
 /// The most ways in which an action is tried. Each is read once, and the code before.
@@ -59,7 +91,40 @@ pub fn change(
     action: &Action,
     limits: &Limits,
 ) -> Result<Changed, Refused> {
-    let Action::Text(part, text) = action;
+    if let Action::Text(_, text) = action {
+        check_text(text, limits)?;
+    }
+    // The places in the chart of another code can be anywhere in this one.
+    if read(code, limits).as_ref() != Ok(chart) {
+        return Err(Refused::Unwritable);
+    }
+    let before = Meaning::of(code, chart);
+    let name = insert::free_name(code, chart);
+    let plan = match action {
+        Action::Text(part, text) => {
+            let old = before.text(*part).filter(|_| chart.takes_text(*part));
+            let old = old.ok_or(Refused::Unwritable)?;
+            let text = tidied(text, old);
+            if old == text {
+                return Ok(Changed {
+                    changes: Vec::new(),
+                    chart: chart.clone(),
+                    part: Some(*part),
+                });
+            }
+            Plan {
+                ways: ways(code, chart, *part, &text),
+                wanted: before.with_text(*part, text),
+                made: Made::Part(*part),
+            }
+        }
+        new => insert::plan(code, chart, new, before, &name)?,
+    };
+    carry_out(code, chart, plan, limits)
+}
+
+/// Whether `text` can be one of a chart at all.
+fn check_text(text: &str, limits: &Limits) -> Result<(), Refused> {
     // A text is never longer than its source, which has to be on one line. What is blank at its ends is left out.
     if text.trim().len() > limits.line {
         return Err(Refused::TooLarge);
@@ -68,35 +133,40 @@ pub fn change(
     if text.contains(is_odd) {
         return Err(Refused::Unwritable);
     }
-    // The places in the chart of another code can be anywhere in this one.
-    if read(code, limits).as_ref() != Ok(chart) {
-        return Err(Refused::Unwritable);
-    }
-    let before = Meaning::of(code, chart);
-    let old = before.text(*part).filter(|_| chart.takes_text(*part));
-    let old = old.ok_or(Refused::Unwritable)?;
-    let text = tidied(text, old);
-    if old == text {
-        return Ok(Changed {
-            changes: Vec::new(),
-            chart: chart.clone(),
-            part: Some(*part),
-        });
-    }
-    let ways = ways(code, chart, *part, &text);
-    debug_assert!(ways.len() <= MAX_WAYS);
-    let wanted = before.with_text(*part, text);
+    Ok(())
+}
+
+/// The first way of `plan` that gives what is wanted, and nothing more that only Mermaid refuses.
+fn carry_out(
+    code: &str,
+    chart: &Chart,
+    plan: Plan<'_>,
+    limits: &Limits,
+) -> Result<Changed, Refused> {
+    debug_assert!(plan.ways.len() <= MAX_WAYS);
     let mut refused = Refused::Unwritable;
-    for changes in ways {
+    let faults = faults::count(code, chart);
+    for changes in plan.ways {
         let Some(after) = apply(code, &changes).filter(|after| !is_cut(after, &changes)) else {
             continue;
         };
         match read(&after, limits) {
-            Ok(chart) if Meaning::of(&after, &chart) == wanted => {
+            Ok(chart)
+                if Meaning::of(&after, &chart).is_alike(&plan.wanted)
+                    && faults::count(&after, &chart) <= faults
+                    && faults::keep_quotes(code, &after, &changes) =>
+            {
+                let part = match plan.made {
+                    Made::Part(part) => Some(part),
+                    Made::Box(name) => {
+                        let number = chart.boxes.iter().position(|own| own.name == name);
+                        number.map(|number| ChartPart::Box(number as u32))
+                    }
+                };
                 return Ok(Changed {
                     changes,
                     chart,
-                    part: Some(*part),
+                    part,
                 });
             }
             Err(Unread::TooLarge) => refused = Refused::TooLarge,
@@ -130,15 +200,29 @@ fn apply(code: &str, changes: &[CodeChange]) -> Option<String> {
     Some(after)
 }
 
-/// Whether Mermaid takes the last `;` away from the line of `after` that `changes` wrote, where it ends a sign. One at the
-/// end of the line ends a statement, which the line does too.
+/// Whether Mermaid takes the last `;` away from a line of `after` that `changes` wrote, where it ends a sign or a statement
+/// with more behind it. One at the end of the line ends a statement, which the line does too.
 fn is_cut(after: &str, changes: &[CodeChange]) -> bool {
-    let start = changes
-        .first()
-        .map_or(0, |first| first.range.start as usize);
-    // All changes are on one line, and nothing before the first one is another.
-    let from = after[..start].rfind(['\n', '\r']).map_or(0, |at| at + 1);
-    let mut left = after[from..].split(['\n', '\r']).next().unwrap_or_default();
+    const BREAKS: [char; 2] = ['\n', '\r'];
+    // The bytes that the changes before have brought, and those that they took away.
+    let (mut new, mut old) = (0, 0);
+    changes.iter().any(|CodeChange { range, text }| {
+        let start = range.start as usize + new - old;
+        let end = start + text.len();
+        new += text.len();
+        old += (range.end - range.start) as usize;
+        let from = if text.starts_with(BREAKS) {
+            start + 1
+        } else {
+            after[..start].rfind(BREAKS).map_or(0, |at| at + 1)
+        };
+        let to = after[end..].find(BREAKS).map_or(after.len(), |at| end + at);
+        after[from..to].split(BREAKS).any(is_line_cut)
+    })
+}
+
+fn is_line_cut(line: &str) -> bool {
+    let mut left = line;
     // It takes one for each of the words, in this order.
     COLOR_WORDS.iter().any(|word| {
         let Some((before, behind)) = left.rsplit_once(';') else {

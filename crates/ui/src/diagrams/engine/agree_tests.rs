@@ -17,10 +17,13 @@ use super::{LIMITS, Look, MAX_ITEMS, backslash, draw, style};
 
 #[path = "../../../../markdown/tests/common/charts.rs"]
 mod charts;
+#[path = "../../../../markdown/tests/common/steps.rs"]
+mod steps;
 #[path = "../../../../markdown/tests/common/texts.rs"]
 mod texts;
 
 use charts::{changed_charts, charts};
+use steps::steps;
 use texts::text;
 
 /// What a chart shows. The texts have single spaces, since the engine breaks long lines.
@@ -339,6 +342,22 @@ proptest! {
             let Some(after) = edited(&code, &chart, &Action::Text(*pick.get(&parts), text)) else {
                 continue;
             };
+            let compared = compare(&after);
+            prop_assert!(compared.is_ok(), "{} in {after:?} from {code:?}", compared.unwrap_err());
+            code = after;
+        }
+    }
+
+    /// The same for new boxes and arrows.
+    #[test]
+    fn charts_with_new_parts_agree(
+        mut code in prop_oneof![3 => charts(false), 1 => charts(true)],
+        steps in steps(),
+    ) {
+        for step in steps {
+            let Ok(chart) = read(&code, &LIMITS) else { return Ok(()) };
+            let after = step.action(&chart).and_then(|action| edited(&code, &chart, &action));
+            let Some(after) = after else { continue };
             let compared = compare(&after);
             prop_assert!(compared.is_ok(), "{} in {after:?} from {code:?}", compared.unwrap_err());
             code = after;

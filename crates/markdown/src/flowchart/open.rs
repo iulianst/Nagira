@@ -191,6 +191,14 @@ fn ends_with_word(text: &str, word: &str) -> bool {
     })
 }
 
+/// Whether Mermaid takes the end of `name` for a word of its own if a blank or the end of the line is behind it. With
+/// marks right behind it, it is a name.
+pub(super) fn needs_marks(name: &str) -> bool {
+    ["call", "click", "href"]
+        .iter()
+        .any(|word| ends_with_word(name, word))
+}
+
 /// Whether a box with a link has it, and not in the next line.
 fn is_click(text: &str) -> bool {
     let words: Vec<&str> = text.split_whitespace().take(3).collect();
