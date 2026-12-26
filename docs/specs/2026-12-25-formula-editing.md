@@ -160,6 +160,8 @@ Within `\text`, where TeX takes no parts, the buttons are greyed, and a name aft
   there, with the caret at its end. Backspace and Delete delete the block. Typed text begins a paragraph below.
   Backspace at the start of the text below, and Delete at the end of the text above, go onto the block first and
   delete nothing. After an undo or a change of mode, a caret in a closed `math` block is on it too.
+- **A held Backspace or Delete** stops on a `math` block. Only a new press deletes it, and nothing more goes while that
+  one is held.
 - **At the ends of a formula** Backspace and Delete do nothing: Backspace with nothing before the caret, and Delete with
   nothing behind it. Only an [empty formula](#an-empty-formula) is closed by Backspace.
 - **Typed signs that TeX uses itself** are written so that they show: `%`, `#`, `&`, `$`, `{` and `}` with a `\`, and

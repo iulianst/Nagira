@@ -16,7 +16,6 @@ use super::mouse::Under;
 use super::{Page, Slot, Where, edit_of};
 use crate::State;
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill};
-use crate::view::formulas::FEWEST_PIXELS;
 use crate::view::items::{
     CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, CellSlot, INDENT, cell_el, cell_font, code_card, in_grid,
     row_el, rune_decorations, rune_spans, table_grid,
@@ -32,14 +31,16 @@ const END_KEY: &str = "page-end";
 
 /// Colors and size of what is drawn.
 #[derive(Clone, Copy)]
-struct Look {
-    t: tok::Theme,
-    link: rune::Color,
+pub(super) struct Look {
+    pub(super) t: tok::Theme,
+    pub(super) link: rune::Color,
     /// The background of code in a line of text. In a table it is another one, as that has the color of a card.
     code: rune::Color,
-    scale: f32,
+    pub(super) scale: f32,
     /// How wide the text of the page is, in points.
     width: f32,
+    /// How many pixels a formula gets for a point.
+    pixels: f32,
 }
 
 /// The page. Only the rows near the viewport are built, as in Read mode.
@@ -50,13 +51,16 @@ pub(crate) fn page_el(
     link: rune::Color,
     scale: f32,
     width: f32,
+    pixels: f32,
 ) -> El {
+    s.formulas.page_is_built();
     let look = Look {
         t: *t,
         link,
         code: t.card,
         scale,
         width,
+        pixels,
     };
     let count = page.row_count(text_of(s));
     let rows = col()
@@ -67,7 +71,9 @@ pub(crate) fn page_el(
             page.revision,
             scale.to_bits(),
             s.images.revision,
+            s.formulas.revision,
             width.to_bits(),
+            pixels.to_bits(),
         ))
         .virtual_rows(
             count,
@@ -127,8 +133,7 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
                     s,
                     scale: look.scale,
                     width: look.width,
-                    // Edit mode shows the source of a formula.
-                    pixels: FEWEST_PIXELS,
+                    pixels: look.pixels,
                     at: (index, None),
                 },
                 page,
@@ -197,14 +202,14 @@ impl Target {
 }
 
 /// A piece being drawn.
-struct Drawn<'a> {
-    pictures: Pictures<'a>,
-    page: &'a Page,
-    text: &'a str,
-    index: usize,
-    piece: &'a Piece,
+pub(super) struct Drawn<'a> {
+    pub(super) pictures: Pictures<'a>,
+    pub(super) page: &'a Page,
+    pub(super) text: &'a str,
+    pub(super) index: usize,
+    pub(super) piece: &'a Piece,
     id: BlockId,
-    look: &'a Look,
+    pub(super) look: &'a Look,
 }
 
 impl Drawn<'_> {
@@ -224,6 +229,7 @@ impl Drawn<'_> {
                 return el().w_full().pl(indent).child(line);
             }
             PieceKind::Source => el().w_full().pl(indent).child(self.field(self.font())),
+            _ if self.page.shows_drawing(self.text, self.index) => self.block(),
             PieceKind::Code(_) | PieceKind::Html => el().w_full().pl(indent).child(self.code()),
             PieceKind::Rule => row_el(&rule(depth), &t, link, scale),
             PieceKind::Table => {
@@ -246,8 +252,9 @@ impl Drawn<'_> {
     /// its place in any case, so that the field stays the same one.
     fn selectable_el(&self) -> El {
         let images = self.images();
-        let is_table = self.piece.kind == PieceKind::Table;
-        let has_no_text = images.is_some() || is_table || self.piece.kind == PieceKind::Rule;
+        let has_no_text = images.is_some()
+            || matches!(self.piece.kind, PieceKind::Table | PieceKind::Rule)
+            || self.page.shows_drawing(self.text, self.index);
         let is_selected = self.page.is_whole_selected(self.text, self.index);
         let edge = Some(0.0);
         let tint = el().fill(selection_fill(&self.look.t));
@@ -271,7 +278,7 @@ impl Drawn<'_> {
         }
     }
 
-    fn font(&self) -> TextStyle {
+    pub(super) fn font(&self) -> TextStyle {
         let scale = self.look.scale;
         match self.piece.kind {
             PieceKind::Heading(level) => font(Role::Heading(level), scale),
@@ -488,7 +495,7 @@ fn card(place: Place, t: &tok::Theme) -> El {
 }
 
 /// The field with the caret.
-fn active_el(page: &Page, text: &str, style: TextStyle, look: &Look) -> El {
+pub(super) fn active_el(page: &Page, text: &str, style: TextStyle, look: &Look) -> El {
     let active = &page.active;
     let id = active.id;
     let selected = page.selected_in_active(text);

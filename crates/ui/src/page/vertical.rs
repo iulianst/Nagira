@@ -101,6 +101,10 @@ pub(super) fn go_vertically(s: &mut State, tx: &mut Tx, arrow: KeyEvent) -> bool
                     find_row(tx, cell.target(page.ids[piece]), column, down, TRIES);
                 }
             }
+            Some(piece) if page.shows_drawing(doc.text(), piece) => {
+                page.go_into(doc.text(), piece, down);
+                page.column = Some(column.x);
+            }
             Some(piece) => {
                 // Such code has no field of its own while the caret is on the line of its fence.
                 let is_hidden = page.active.place == Where::Language(piece)

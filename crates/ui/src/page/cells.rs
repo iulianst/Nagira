@@ -322,13 +322,14 @@ impl Page {
         self.select(self.with_whole_tables(text, selected));
     }
 
-    /// `selected`, with all of a table where it leaves a cell, and with all of a formula where it leaves its text. It has
+    /// `selected`, with all of a table where it leaves a cell, and with all of a formula that it touches. It has
     /// to be asked before the caret goes out of the cell that the selection starts in.
     pub(super) fn with_whole_tables(&self, text: &str, selected: Selected) -> Selected {
         let range = selected.range();
+        let active = self.active.place.piece();
         let is_inside = range.is_empty()
             || self.cell_of_range(text, range).is_some()
-            || self.is_in_formula(text, range);
+            || active.is_some_and(|piece| self.is_in_language(text, piece, range));
         let whole = if is_inside {
             range
         } else {
@@ -353,17 +354,6 @@ impl Page {
         (self.cell_around(text, piece, range.end) == Some(first)).then_some(first)
     }
 
-    /// Whether all of `range` is in the code of a formula, or in what follows its opening fence.
-    pub(super) fn is_in_formula(&self, text: &str, range: ByteRange) -> bool {
-        let piece = self
-            .piece_before(range.start)
-            .map(|piece| &self.split.pieces[piece]);
-        let holds = |own: ByteRange| own.start <= range.start && range.end <= own.end;
-        piece.is_some_and(|piece| {
-            piece.is_math(text) && (holds(piece.content) || piece.language(text).is_some_and(holds))
-        })
-    }
-
     /// The table with the caret, if a selection from `anchor` starts in its cell. That can be right at the edge of
     /// the table, and then the place alone does not tell.
     fn table_of_anchor(&self, text: &str, anchor: u32) -> Option<ByteRange> {
@@ -376,14 +366,17 @@ impl Page {
         (start <= anchor && anchor <= end).then_some(table)
     }
 
-    /// The end or start of the table or formula that `at` is inside of, or `at` elsewhere.
+    /// The end or start of the table or formula that `at` is inside of, or `at` elsewhere. An end in the empty item above
+    /// a formula takes nothing of it.
     fn table_edge(&self, text: &str, at: u32, is_end: bool) -> u32 {
         let whole = self
             .piece_before(at)
             .filter(|piece| self.is_whole(text, *piece));
         match whole.and_then(|piece| self.bounds(text, piece)) {
             Some(block) if block.start < at && at < block.end => {
-                if is_end {
+                if is_end && whole.is_some_and(|piece| self.is_above_fence(text, piece, at)) {
+                    at
+                } else if is_end {
                     block.end
                 } else {
                     block.start
@@ -399,10 +392,12 @@ impl Page {
         self.split.pieces.partition_point(starts).checked_sub(1)
     }
 
-    /// Selects all of the table when the selection leaves the cell with the caret. Returns whether it did.
+    /// Selects all of the table when the selection leaves the cell with the caret, or all of the drawn block with it.
+    /// Returns whether it did.
     pub(super) fn select_table(&mut self, text: &str, forward: bool) -> bool {
-        let block = self.active_cell().map(|own| self.bounds(text, own.piece));
-        let Some(ByteRange { start, end }) = block.flatten() else {
+        let cell = self.active_cell();
+        let table = cell.and_then(|own| self.bounds(text, own.piece));
+        let Some(ByteRange { start, end }) = table.or_else(|| self.own_bounds(text)) else {
             return false;
         };
         self.select(Selected {
@@ -412,26 +407,36 @@ impl Page {
         true
     }
 
-    /// Takes back the end of a selection that was started with a whole table or formula: first to all of it, and from
-    /// there into a cell or its text. Returns whether it did.
+    /// Takes back the end of a selection that was started with a whole table or drawn block: first to that, and from
+    /// there to a cell or onto the block. Returns whether it did.
     pub(super) fn back_to_table(&mut self, text: &str, forward: bool) -> bool {
         let Some(selected) = self.selected else {
             return false;
         };
         let is_growing = forward == (selected.caret > selected.anchor);
-        let Some((table, far)) = self.table_from(text, selected).filter(|_| !is_growing) else {
+        if is_growing {
+            return false;
+        }
+        let next = self.next_text(text, forward, true);
+        let is_past = |piece: usize| next.is_none_or(|next| (next > piece) == forward);
+        let own = self.piece_before(selected.anchor);
+        // From an item just emptied it goes back to that, and not over the block that is left in the item.
+        if own.is_some_and(|own| self.is_above_fence(text, own, selected.anchor) && is_past(own)) {
+            self.set_caret(text, selected.anchor);
+            return true;
+        }
+        let Some((table, far)) = self.table_from(text, selected) else {
             return false;
         };
         if selected.caret == far {
-            if matches!(self.active.place, Where::Cell(own) if own.piece == table) {
+            if self.active.place.piece() == Some(table) {
                 self.selected = None;
             } else {
                 self.go_into(text, table, forward);
             }
             return true;
         }
-        let next = self.next_text(text, forward, true);
-        let is_past = next.is_none_or(|next| (next > table) == forward);
+        let is_past = is_past(table);
         if is_past {
             self.select(Selected {
                 caret: far,
@@ -441,7 +446,7 @@ impl Page {
         is_past
     }
 
-    /// The table or formula that a selection was started with, and its other end.
+    /// The table or drawn block that a selection was started with, and its other end.
     fn table_from(&self, text: &str, selected: Selected) -> Option<(usize, u32)> {
         let Selected { anchor, caret } = selected;
         let starts = |piece: &nagira_markdown::Piece| piece.range.start < anchor;

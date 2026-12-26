@@ -97,7 +97,9 @@ pub(crate) enum Shown {
     Drawn(Drawn),
     /// Its source, since it cannot be drawn.
     Failed,
-    /// Its source, until it is drawn or there is room for its picture.
+    /// Its source, as long as there is no room for its picture.
+    NoRoom,
+    /// Its source, until it is drawn.
     Waiting,
 }
 
@@ -292,7 +294,10 @@ impl Formulas {
             }
         }
         let Some(drawn) = entry.shown(look) else {
-            return Shown::Waiting;
+            return match entry.drawing {
+                Drawing::NoRoom(..) => Shown::NoRoom,
+                _ => Shown::Waiting,
+            };
         };
         let (width, height) = drawn.image.pixels().size();
         // Rune does not start this for an image in a line of text, whose place would stay empty.

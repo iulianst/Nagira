@@ -1,9 +1,9 @@
-//! The formulas in the display items, which only Read mode has.
+//! The formulas in the display items.
 
 use nagira_core::ByteRange;
-use nagira_markdown::{Inline, is_math, parse_with_math};
+use nagira_markdown::{Definitions, Inline, Piece, is_math, parse_with_math};
 
-use crate::{Item, Role, Row, Style, inline_row, items};
+use crate::{Item, Role, Row, Style, code_row, field, inline_row, items};
 
 /// A formula within a display text, which has its source in its place.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -113,6 +113,23 @@ fn has_words(inline: &Inline<'_>) -> bool {
 /// The formula that a code block with this `info` and `text` is, if its language is `math`.
 pub(crate) fn of_code(info: Option<&str>, text: &str) -> Option<Math> {
     (is_math(info?) && !text.trim().is_empty()).then(|| whole(text, text))
+}
+
+/// The row that `piece` of `text`, a `math` block, is in Read mode. A tab that is only partly indent stays whole here.
+#[must_use]
+pub fn math_row(text: &str, piece: &Piece) -> Row {
+    let depth = piece.levels.len() as u32;
+    let field = field(text, piece, &Definitions::default());
+    let mut code = String::with_capacity(field.text.len() + 1);
+    let mut at = 0;
+    for hidden in &field.hidden {
+        code.push_str(&field.text[at..hidden.start as usize]);
+        at = hidden.end as usize;
+    }
+    code.push_str(&field.text[at..]);
+    // The field leaves the last line break out, as the row does with the one that it is given.
+    code.push('\n');
+    code_row(Role::CodeBlock, depth, piece.content, Some("math"), &code)
 }
 
 /// A formula with a line of its own that is all of `text`.

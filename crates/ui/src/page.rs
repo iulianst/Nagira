@@ -11,6 +11,7 @@ mod keys;
 mod left;
 mod menu;
 pub(crate) mod mouse;
+mod on_block;
 mod reading;
 mod replaced;
 mod row;
@@ -70,6 +71,8 @@ pub(crate) struct Page {
     revision: u64,
     /// Whether the caret was put somewhere since the last edit, even if it came back.
     has_moved: bool,
+    /// Backspace or Delete deleted a drawn block and is still held down. Its repeats do nothing.
+    is_press_spent: bool,
 }
 
 /// The field with the caret.
@@ -100,6 +103,8 @@ pub(crate) enum Where {
     Language(usize),
     /// The text of a cell.
     Cell(CellPlace),
+    /// A block that is drawn in place of its code, with a frame. There is no text caret, and text starts a paragraph below.
+    On(usize),
     /// A piece, at a place its field does not show, such as after a `---` just typed. The caret is in a
     /// row below it, and text goes on where it is.
     After(usize),
@@ -153,6 +158,7 @@ impl Page {
             known: Known::default(),
             revision: 0,
             has_moved: false,
+            is_press_spent: false,
         };
         page.last_id = last_id;
         page.set_caret(text, caret);
@@ -162,11 +168,17 @@ impl Page {
     /// Takes over an edit of the document, whose text is now `text`, and puts the caret at `caret`. The
     /// field with the caret stays the one with the caret.
     pub(crate) fn update(&mut self, text: &str, made: &Replacement, caret: u32) {
-        self.kept = Kept::default();
+        self.update_with(text, made, caret, Kept::default());
+    }
+
+    /// Takes over an edit as [`Page::update`] does, which leaves `kept` for the text typed next.
+    fn update_with(&mut self, text: &str, made: &Replacement, caret: u32, kept: Kept) {
+        self.kept = kept;
         self.selected = None;
         self.column = None;
         self.mouse.follow(made);
         self.left.update(made);
+        self.left.add(&self.kept);
         self.row = None;
         let change = self.split.update(text, made);
         let mut gone = self.ids[change.removed.clone()].to_vec();
@@ -188,6 +200,8 @@ impl Page {
             {
                 self.past_cells(text, piece, caret)
             }
+            // The text goes above the block, into the item that both are in.
+            Where::On(piece) if self.kept.above.is_some() => (Where::After(piece), caret),
             place => (place, caret),
         };
         let id = self.active.id;
@@ -383,7 +397,7 @@ impl Page {
         let focused = self.active.edit.focused;
         let (start, field) = self.field_at(text, place, caret);
         let caret = match place {
-            Where::Piece(_) | Where::Language(_) | Where::Cell(_) => {
+            Where::Piece(_) | Where::Language(_) | Where::Cell(_) | Where::On(_) => {
                 caret.clamp(start, start + field.text.len() as u32)
             }
             _ => caret,
@@ -422,6 +436,7 @@ impl Page {
                     |cell| (cell.content.start, self.field_of_cell(text, cell)),
                 );
             }
+            Where::On(piece) => return (self.split.pieces[piece].content.start, empty_field()),
             _ => return (0, empty_field()),
         };
         if let (Where::Language(_), Some(range)) = (place, piece.language(text)) {
@@ -439,6 +454,10 @@ impl Page {
             return Where::Row;
         };
         let index = at.piece;
+        let at_caret = ByteRange::new(caret, caret);
+        if self.is_drawn(text, index) && !self.is_in_language(text, index, at_caret) {
+            return Where::On(index);
+        }
         let piece = &self.split.pieces[index];
         if let Some(language) = piece.language(text) {
             let content = piece.content.start;
@@ -462,7 +481,8 @@ impl Page {
         !is_code && !self.is_table(piece) && self.has_field(text, piece)
     }
 
-    /// Whether a piece has text of its own that the caret can be in. Images with only blanks between them have none.
+    /// Whether a piece has text of its own that the caret can be in. Images with only blanks between them have none, and
+    /// what is drawn in place of its code has none.
     pub(crate) fn has_field(&self, text: &str, piece: usize) -> bool {
         if self.is_table(piece) {
             return self.end_cell(text, piece, true).is_some();
@@ -470,6 +490,7 @@ impl Page {
         let piece = &self.split.pieces[piece];
         match piece.kind {
             PieceKind::Rule => false,
+            PieceKind::Code(_) => !piece.is_math(text),
             PieceKind::Paragraph | PieceKind::Heading(_) if !piece.content.is_empty() => {
                 has_letters(&field(text, piece, &self.split.definitions))
             }
@@ -494,8 +515,14 @@ impl Page {
     /// Which row is the empty one with the caret, if there is one.
     fn row_index(&self, text: &str) -> Option<usize> {
         match self.active.place {
-            Where::Piece(_) | Where::Language(_) | Where::Cell(_) => None,
-            Where::After(piece) | Where::Below(piece) => Some(piece + 1),
+            Where::Piece(_) | Where::Language(_) | Where::Cell(_) | Where::On(_) => None,
+            // The text of an item just emptied goes above the block that is left in it.
+            Where::After(piece) => {
+                let block = self.split.pieces.get(piece);
+                let is_above = block.is_some_and(|block| self.active.caret < block.content.start);
+                Some(piece + usize::from(!is_above))
+            }
+            Where::Below(piece) => Some(piece + 1),
             Where::New(row) => Some(row),
             Where::End => Some(self.split.pieces.len()),
             Where::Row => {
@@ -551,7 +578,7 @@ impl Where {
     /// The piece whose field has the caret.
     fn field_piece(self) -> Option<usize> {
         match self {
-            Self::Piece(piece) | Self::Language(piece) => Some(piece),
+            Self::Piece(piece) | Self::Language(piece) | Self::On(piece) => Some(piece),
             Self::Cell(cell) => Some(cell.piece),
             Self::After(_) | Self::Below(_) | Self::New(_) | Self::Row | Self::End => None,
         }
@@ -562,6 +589,7 @@ impl Where {
         match self {
             Self::Piece(piece)
             | Self::Language(piece)
+            | Self::On(piece)
             | Self::After(piece)
             | Self::Below(piece) => Some(piece),
             Self::Cell(cell) => Some(cell.piece),

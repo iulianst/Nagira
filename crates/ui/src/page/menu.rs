@@ -48,7 +48,8 @@ impl Command {
     fn is_usable(self, s: &State, can_paste: bool) -> bool {
         let page = s.page.as_ref();
         match self {
-            Self::Cut | Self::Copy => page.is_some_and(|page| !page.ends().range().is_empty()),
+            Self::Cut | Self::Copy => page
+                .is_some_and(|page| !page.ends().range().is_empty() || page.own_block().is_some()),
             Self::Paste => can_paste,
             Self::SelectAll => true,
             Self::Undo => can_go(s, Way::Undo),

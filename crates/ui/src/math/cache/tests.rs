@@ -116,7 +116,7 @@ fn trial_with(image: Image) -> Trial {
 fn mib(shown: &Shown) -> Option<usize> {
     match shown {
         Shown::Drawn(drawn) => Some(drawn.bytes / MIB),
-        Shown::Waiting => None,
+        Shown::NoRoom | Shown::Waiting => None,
         Shown::Failed => panic!("it cannot be drawn"),
     }
 }

@@ -238,7 +238,13 @@ fn changeable(at: Spot<'_>, range: ByteRange, to: BlockType) -> impl Iterator<It
     blocks.filter(move |block| match block.piece().kind {
         PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty => true,
         PieceKind::Code(_) => {
-            !is_front_matter(*block) && !matches!(to, BlockType::Heading(_) | BlockType::TaskList)
+            let can_be = match to {
+                BlockType::Heading(_) | BlockType::TaskList => false,
+                // The TeX of a formula is no text.
+                BlockType::Paragraph => !block.piece().is_math(block.text),
+                _ => true,
+            };
+            can_be && !is_front_matter(*block)
         }
         PieceKind::Html
         | PieceKind::Table

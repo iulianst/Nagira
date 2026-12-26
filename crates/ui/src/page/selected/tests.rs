@@ -171,12 +171,14 @@ fn the_language_of_code_is_marked_when_delete_takes_it() {
 #[test]
 fn the_language_of_a_formula_is_marked_when_all_of_it_is_selected() {
     for (source, key, is_whole) in [
-        ("```math|\nx\n```\n", Key::Right, true),
-        ("one\n\n```math|\nx\n```\n", Key::Down, true),
-        ("> ```math|\n> x\n> ```\n", Key::Down, true),
-        ("```math|\nx\n```\n", Key::Left, false),
+        ("```mat|\nx\n```\n", Key::Right, true),
+        ("one\n\n```mat|\nx\n```\n", Key::Down, true),
+        ("> ```mat|\n> x\n> ```\n", Key::Down, true),
+        ("```mat|\nx\n```\n", Key::Left, false),
     ] {
         let mut rt = open(source);
+        // While it is typed, the caret stays in it.
+        press(&mut rt, Key::Text("h".into()));
         press_with(&mut rt, key, shift());
         assert!(matches!(page(&rt).active.place, Where::Language(_)));
         let marked = page(&rt).selected_in_active(text(&rt));

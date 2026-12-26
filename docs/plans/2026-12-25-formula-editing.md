@@ -550,20 +550,29 @@ It is at the left then, with a line of its own.
 
 ## Task 9: the caret on a `math` block
 
-**Files:** `crates/ui/src/page.rs`, all files of `page/` that match on `Where`; new `page/on_block.rs` and tests; the
-catalogs.
+**Files:** `crates/ui/src/page.rs`, all files of `page/` that match on `Where`; new `page/on_block.rs` and tests;
+`view.rs`, `view/formulas.rs`; `math_row` in `crates/render/src/math.rs`; the catalogs.
 
 ```rust
 pub(crate) enum Where { /* … */ /** On a block that is drawn, with a frame. There is no text caret. */ On(usize) }
 ```
 
-- The block is drawn with `alone_el` of Read mode. The frame is in the accent color, at least 3:1 against the page.
+- The block is drawn with `alone_el` of Read mode, from the row that `math_row` makes of its piece. Until the drawing is
+  there, its room is empty: the source shows only for what cannot be drawn. The frame is in the accent color, at least
+  3:1 against the page.
 - An empty block is an empty code block, and one that cannot be drawn is its code with the dotted line, as in Read mode.
 - Keys, as on a diagram: the arrows go on to the block above or below, Enter opens (task 11), Backspace and Delete
   delete the block, typed text begins a paragraph below. Backspace at the start of the text below, and Delete at the end
   of the text above, go onto the block and delete nothing. Undo and a change of mode put a caret from inside the block
-  on it.
-- A screen reader gets "Formula", the TeX as the description, and that Enter edits it.
+  on it. A held Backspace or Delete stops on it, and only a new press deletes it.
+- While the caret is in the field of the language, the block shows as code, or `mathematica` could not be typed.
+- Quote and the lists go around the block, and Insert table goes below it. The other commands for text and blocks are
+  greyed. Among other blocks that are selected, Paragraph leaves it as it is, and Code goes around it as around a table.
+  Copy and Cut take it with its fences.
+- In an item whose first text was just deleted, the text typed next goes above the block that is left in it.
+- Text of an input method begins a paragraph below. A selection takes the block as a whole, and a drag within it is a
+  click.
+- A screen reader gets "Formula" and the TeX as the description. That Enter edits it comes with task 11.
 - **Every `_`, `matches!` and `let … else` over `Where` is looked at,** here and in tasks 11 and 12: many take a new
   place for one with text. They are in `page.rs`, `cells.rs`, `commands.rs`, `commands/table.rs`, `held.rs`, `input.rs`,
   `keys.rs`, `mouse.rs`, `row.rs`, `selected.rs` and `vertical.rs`. `has_field` is no for a `math` block.
@@ -572,6 +581,7 @@ pub(crate) enum Where { /* … */ /** On a block that is drawn, with a frame. Th
 `b`. Backspace on it leaves what the same place leaves for a table, and Undo gives the first bytes with the caret on it.
 `c` typed gives `a\n\n```math\nx\n```\n\nc\n\nb\n`. Backspace at the start of `b` changes nothing. `no_fence_shows`, at
 each place of the caret, after Undo, a reload and a change of mode. The same in a quote and an item.
+`a_held_key_deletes_a_block_only_with_a_new_press`. The random tests of the page have formulas in place of code too.
 
 **Commit:** `feat(ui): draw a math block in edit mode and stop on it`
 
@@ -651,8 +661,7 @@ impl Page {
 - A click beside formula and panel closes it, and the caret goes there. One on the toolbar leaves it open. The commands
   for blocks, text, links and tables are greyed.
 - **The language of closed code becomes `math`:** the block is drawn as a formula when the caret leaves the field of the
-  language, and it opens if the caret goes into the block. Until then it shows as code, or `mathematica` could not be
-  typed.
+  language (task 9), and it opens if the caret goes into the block.
 - An open formula of a paragraph that gets longer than 16 KiB closes. After a change on disk it stays open if the caret
   is still in one.
 

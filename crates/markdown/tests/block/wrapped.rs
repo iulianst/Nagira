@@ -30,7 +30,23 @@ fn a_part_of_a_formula_is_in_its_block() {
         "```math\n«x»+y\n```\n",
         "> ```math\n> «x»+y\n> ```\n",
     );
-    makes(Code, "```math\nx+«y»\n```\n", "x+«y»\n");
+}
+
+#[test]
+fn a_formula_is_no_code_that_becomes_text() {
+    let formula = "```math\nx\n```";
+    does_nothing(Paragraph, &format!("«{formula}»\n"));
+    makes(
+        Paragraph,
+        &format!("# «a\n\n{formula}\n\n```\nb»\n```\n"),
+        &format!("«a\n\n{formula}\n\nb»\n"),
+    );
+    // As a table, it goes into code as it is written, and comes out of it again.
+    let code = format!("````\n«a\n\n{formula}»\n````\n");
+    makes(Code, &format!("«a\n\n{formula}»\n"), &code);
+    makes(Code, &code, &format!("«a\n\n{formula}»\n"));
+    let split = split(formula);
+    assert_eq!(block_type(formula, &split, 8), None);
 }
 
 #[test]

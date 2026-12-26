@@ -120,7 +120,7 @@ impl Page {
             Where::New(_) | Where::Below(_) | Where::End => {
                 return self.in_new_row(text, ending, write);
             }
-            Where::Language(_) | Where::After(_) | Where::Cell(_) => false,
+            Where::Language(_) | Where::After(_) | Where::Cell(_) | Where::On(_) => false,
         };
         if is_free {
             return write(self, text, self.caret());

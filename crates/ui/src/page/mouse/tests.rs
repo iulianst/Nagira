@@ -69,31 +69,6 @@ fn a_drag_inside_a_block_is_the_fields_own() {
 }
 
 #[test]
-fn a_drag_inside_a_formula_from_elsewhere_is_the_fields_own() {
-    // From the row below, and from the language, below which the code is.
-    for (source, caret, down) in [
-        ("```math\nxyz\n```\n", 16, 0.0),
-        ("```math\nxyz\n```\n", 7, 19.0),
-    ] {
-        for is_backward in [false, true] {
-            let mut rt = open_at(source, caret);
-            assert_ne!(page(&rt).active.place, Where::Piece(0));
-            let (x, y) = at(&rt, 0, 0.0);
-            let (start, end) = ((x, y + down), (x + FAR, y + down));
-            if is_backward {
-                drag(&mut rt, end, start);
-            } else {
-                drag(&mut rt, start, end);
-            }
-            assert_eq!(page(&rt).active.place, Where::Piece(0), "{caret}");
-            assert_eq!(page(&rt).active.edit.selected(), "xyz", "{caret}");
-            press(&mut rt, Key::Text("a".into()));
-            assert_eq!(shown(&rt), "```math\na|\n```\n", "{caret}");
-        }
-    }
-}
-
-#[test]
 fn the_caret_stays_in_its_block_until_the_release() {
     let mut rt = open("|one\n\ntwo\n\nthree\n");
     let (start, end) = (at(&rt, 1, 0.0), at(&rt, 2, FAR));

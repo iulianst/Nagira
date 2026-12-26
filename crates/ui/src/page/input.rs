@@ -169,7 +169,7 @@ impl Page {
         };
         match self.active.place {
             Where::Row | Where::End => on_row(text, self.active.caret),
-            Where::Below(_) | Where::New(_) => self.first_text(text, ending, new),
+            Where::Below(_) | Where::New(_) | Where::On(_) => self.first_text(text, ending, new),
             Where::Cell(_) => self
                 .on_cell(text, ending, |cell| {
                     if new.is_empty() {
@@ -208,9 +208,7 @@ impl Page {
             self.activate(doc.text(), id, place, caret);
             return;
         };
-        self.update(doc.text(), &made, caret);
-        self.left.add(&kept);
-        self.kept = kept;
+        self.update_with(doc.text(), &made, caret, kept);
     }
 
     /// Follows the caret that Rune moved in the field. Returns whether it moved.
@@ -262,8 +260,9 @@ impl Page {
     /// The Markdown of what is selected.
     pub(super) fn selected_source(&self, doc: &Document) -> String {
         let text = doc.text();
-        if let Some(selected) = self.selected {
-            return source_between(text, doc.ending(), &self.split, selected.range());
+        let whole = self.selected.map(Selected::range);
+        if let Some(range) = whole.or_else(|| self.own_bounds(text)) {
+            return source_between(text, doc.ending(), &self.split, range);
         }
         let range = self.selection();
         match self.active.place {

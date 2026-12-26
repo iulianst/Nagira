@@ -85,6 +85,14 @@ impl Page {
         if matches!(self.active.place, Where::Cell(_)) && self.selected.is_none() {
             return self.state_in_cell(text, command);
         }
+        let is_for_text = match command {
+            Command::Text(_) | Command::Link => self.own_block().is_some(),
+            Command::Block(BlockType::Code) => self.is_at_drawn(text),
+            _ => false,
+        };
+        if is_for_text {
+            return greyed_unless(false);
+        }
         let range = self.chosen();
         match command {
             Command::Text(format) => {
@@ -158,7 +166,7 @@ impl Page {
         State { is_on, can_apply }
     }
 
-    /// The type of the text in the block with the caret: a paragraph, a heading or code.
+    /// The type of the text in the block with the caret: a paragraph, a heading or code. A table and a drawing have none.
     pub(crate) fn type_of_block(&self, text: &str) -> Option<BlockType> {
         if self.is_in_row() {
             return Some(BlockType::Paragraph);

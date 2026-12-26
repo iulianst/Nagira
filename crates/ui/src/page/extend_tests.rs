@@ -181,21 +181,30 @@ fn a_selection_over_an_edge_of_a_math_block_takes_it_whole() {
             (Key::Up, "one|[\n\n```math\nxy\n```\n\nend\n"),
         ],
     );
-    // From its text, and from its language, which is not a part of the text.
+    // From the block itself, the first key takes it, and the next one goes on.
     for (before, keys, after) in [
-        ("```math\nx|y\n```\n\nend\n", &[Key::Down][..], "a|\n"),
-        ("one\n\n```math\nx|y\n```\n", &[Key::Up], "onea|\n"),
         (
-            "```math|\nxy\n```\n\nend\n",
-            &[Key::Right, Key::Right],
-            "a|nd\n",
+            "```math\nx|y\n```\n\nend\n",
+            &[Key::Down][..],
+            "a|\n\nend\n",
         ),
-        ("> ```math|\n> xy\n> ```\n>\n> end\n", &[Key::Down], "a|\n"),
+        ("```math\nx|y\n```\n\nend\n", &[Key::Right], "a|\n\nend\n"),
+        (
+            "```math\nx|y\n```\n\nend\n",
+            &[Key::Right, Key::Right],
+            "a|end\n",
+        ),
+        (
+            "one\n\n```math\n|xy\n```\n",
+            &[Key::Left, Key::Left],
+            "onea|\n",
+        ),
+        (
+            "> ```math\n> x|y\n> ```\n>\n> end\n",
+            &[Key::Right, Key::Right],
+            "> a|end\n",
+        ),
         ("one|\n\n```math\nxy\n```\n", &[Key::Down], "onea|\n"),
-        // One key is enough.
-        ("```math\nxy|\n```\n\nend\n", &[Key::Right], "a|end\n"),
-        ("```math|\nxy\n```\n\nend\n", &[Key::Right], "a|end\n"),
-        ("one\n\n```math\n|xy\n```\n", &[Key::Left], "onea|\n"),
     ] {
         let mut rt = open(before);
         for key in keys {
@@ -204,49 +213,45 @@ fn a_selection_over_an_edge_of_a_math_block_takes_it_whole() {
         press(&mut rt, Key::Text("a".into()));
         assert_eq!(shown(&rt), after, "{before:?}");
     }
-    // Within its text, a part of it can be selected.
-    let mut rt = open("```math\nx|yz\n```\n\nend\n");
-    press_with(&mut rt, Key::Right, shift());
-    press(&mut rt, Key::Text("a".into()));
-    assert_eq!(shown(&rt), "```math\nxa|z\n```\n\nend\n");
 }
 
 #[test]
-fn a_selection_goes_back_into_the_math_block_it_started_in() {
-    let whole = "one\n\n[```math\nxy\n```|\n\nend\n";
-    let back = "one\n\n```math\nxy|[\n```\n\nend\n";
-    for (key, key_back) in [(Key::Right, Key::Left), (Key::Down, Key::Up)] {
-        let mut rt = open("one\n\n```math\nxy|\n```\n\nend\n");
-        press_with(&mut rt, key, shift());
-        for expected in [whole, back] {
-            press_with(&mut rt, key_back.clone(), shift());
-            assert_eq!(selected(&rt), expected, "{key_back:?}");
-        }
-    }
-    let mut rt = open("one\n\n```math\n|xy\n```\n\nend\n");
-    press_with(&mut rt, Key::Left, shift());
-    press_with(&mut rt, Key::Right, shift());
-    assert_eq!(selected(&rt), "one\n\n|```math\nxy\n```[\n\nend\n");
-}
-
-#[test]
-fn a_plain_arrow_from_a_math_block_goes_to_its_text() {
-    for (before, after) in [
-        ("```math\nx|\n```\n\nend\n", "```math\na|x\n```\n\nend\n"),
-        (
-            "> ```math\n> x|\n> ```\n\nend\n",
-            "> ```math\n> a|x\n> ```\n\nend\n",
-        ),
-        (
-            "- ```math\n  x|\n  ```\n- end\n",
-            "- ```math\n  a|x\n  ```\n- end\n",
-        ),
+fn a_selection_goes_back_onto_the_math_block_it_started_on() {
+    let source = "one\n\n```math\nxy\n```\n\nend\n";
+    let after = "one\n\n[```math\nxy\n```|\n\nend\n";
+    let before = "one\n\n|```math\nxy\n```[\n\nend\n";
+    for (key, key_back, whole) in [
+        (Key::Right, Key::Left, after),
+        (Key::Down, Key::Up, after),
+        (Key::Left, Key::Right, before),
+        (Key::Up, Key::Down, before),
     ] {
-        let mut rt = open(before);
+        let mut rt = open_at(source, 14);
+        press_with(&mut rt, key.clone(), shift());
+        assert_eq!(selected(&rt), whole, "{key:?}");
+        press_with(&mut rt, key, shift());
+        assert_ne!(selected(&rt), whole);
+        press_with(&mut rt, key_back.clone(), shift());
+        assert_eq!(selected(&rt), whole, "{key_back:?}");
+        press_with(&mut rt, key_back.clone(), shift());
+        assert!(page(&rt).ends().range().is_empty(), "{key_back:?}");
+        assert_eq!(page(&rt).active.place, Where::On(1));
+    }
+}
+
+#[test]
+fn a_plain_arrow_from_a_selected_math_block_goes_onto_it() {
+    for source in [
+        "```math\nx|\n```\n\nend\n",
+        "> ```math\n> x|\n> ```\n\nend\n",
+        "- ```math\n  x|\n  ```\n- end\n",
+    ] {
+        let mut rt = open(source);
+        press_with(&mut rt, Key::Down, shift());
         press_with(&mut rt, Key::Down, shift());
         press(&mut rt, Key::Left);
-        press(&mut rt, Key::Text("a".into()));
-        assert_eq!(shown(&rt), after, "{before:?}");
+        assert!(page(&rt).ends().range().is_empty(), "{source:?}");
+        assert_eq!(page(&rt).active.place, Where::On(0), "{source:?}");
     }
 }
 

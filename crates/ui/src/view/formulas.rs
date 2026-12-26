@@ -6,7 +6,8 @@ use nagira_render::{Math, Role, Row, Span, Style};
 use rune::{Color, DecorationStyle, El, InlineImage, TextDecoration, TextStyle, el, text, tok};
 
 use crate::math::{Drawn, Key, Look, MARGIN, Shown};
-use crate::style::{body_font, code_font, font, selection_fill};
+use crate::mode::Mode;
+use crate::style::{body_font, code_font, font, line_height, selection_fill};
 use crate::view::items::{INDENT, code_card, indented};
 use crate::view::pictures::Pictures;
 
@@ -27,7 +28,7 @@ const UNSEEN: f32 = 0.0001;
 const ONE_LETTER: f32 = 1.01;
 
 /// How many pixels a formula gets for a point at the least, as on a screen of a scale of 2. With fewer, thin lines blur.
-pub(crate) const FEWEST_PIXELS: f32 = 2.0;
+const FEWEST_PIXELS: f32 = 2.0;
 
 /// How many at the most.
 const MOST_PIXELS: f32 = 4.0;
@@ -106,7 +107,7 @@ pub(crate) fn in_text(
                 drawn.inline_image(range, picture(&formula, em * share.min(1.0), &math.tex))
             }
             Shown::Failed => drawn.text_decoration(mark(range, inks.mark)),
-            Shown::Waiting => drawn,
+            Shown::NoRoom | Shown::Waiting => drawn,
         }
     });
     pictures.s.formulas.texts.set(pictures.at, content, places);
@@ -119,14 +120,19 @@ pub(crate) fn alone(row: &Row) -> Option<&Math> {
     row.math.first().filter(|_| is_alone)
 }
 
-/// `row`, which is the formula `math` alone: its drawing or, until there is one, its source.
+/// `row`, which is the formula `math` alone: its drawing or, until there is one, its source. Edit mode has an empty room
+/// while it is being drawn, since it shows the source only of what gets no drawing. In a build without the feature `math`
+/// nothing does.
 pub(crate) fn alone_el(row: &Row, math: &Math, t: &tok::Theme, pictures: Pictures<'_>) -> El {
     // Such a row has no links.
     let inks = Inks::new(body_font(1.0).size, t, t.text);
     let drawn = match shown(math, inks, false, pictures) {
         Shown::Drawn(formula) => drawn_el(row, math, &formula, t, pictures),
         Shown::Failed => source_el(row, t, pictures, Some(inks.mark)),
-        Shown::Waiting => source_el(row, t, pictures, None),
+        Shown::Waiting if cfg!(feature = "math") && pictures.s.mode == Mode::Edit => el()
+            .w_full()
+            .h(line_height(body_font(pictures.scale).size) + 2.0 * PAD_Y),
+        Shown::NoRoom | Shown::Waiting => source_el(row, t, pictures, None),
     };
     indented(drawn, row)
 }
@@ -139,7 +145,7 @@ fn source_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>, mark_ink: Option
         Role::CodeBlock => (code_card(t), code_font(pictures.scale)),
         _ => (el().w_full(), body_font(pictures.scale)),
     };
-    let source = source(row, t).w_full().font(font).wrap();
+    let source = source(row, t, pictures).w_full().font(font).wrap();
     let source = match mark_ink {
         Some(ink) => source.text_decoration(mark(0..row.text.len(), ink)),
         None => source,
@@ -148,12 +154,17 @@ fn source_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>, mark_ink: Option
 }
 
 /// The text that `row` has, also when its formula is drawn. If it were another one then, or at another place in the row,
-/// Rune would drop a selection over it.
-fn source(row: &Row, t: &tok::Theme) -> El {
-    text(row.text.as_str())
+/// Rune would drop a selection over it. In Edit mode a selection takes the row as a whole, so nothing finds the text.
+fn source(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> El {
+    let source = text(row.text.as_str())
         .color(t.text)
         .selectable(true)
-        .selection_color(selection_fill(t))
+        .selection_color(selection_fill(t));
+    if pictures.s.mode == Mode::Edit {
+        source.inert()
+    } else {
+        source
+    }
 }
 
 /// The formula that `row` is, centred, or in a place that scrolls sideways if there is no room for it.
@@ -169,7 +180,7 @@ fn drawn_el(row: &Row, math: &Math, formula: &Drawn, t: &tok::Theme, pictures: P
     // Without a width all letters would fit, and without a height a copy would leave the text out.
     let (letter, line) = (width.max(1.0), height.max(1.0));
     let whole = 0..row.text.len();
-    let source = source(row, t)
+    let source = source(row, t, pictures)
         .font(TextStyle {
             tracking: letter,
             ..TextStyle::new(UNSEEN, 400.0).lh(line)

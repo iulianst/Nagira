@@ -198,7 +198,7 @@ pub(crate) fn doc_viewport(
     let content = match (s.mode, &s.doc) {
         (Mode::Source, Some(doc)) => source::editor(doc, t, scale),
         (Mode::Edit, Some(_)) => match &s.page {
-            Some(page) => page::draw::page_el(s, page, t, link, scale, width),
+            Some(page) => page::draw::page_el(s, page, t, link, scale, width, pixels),
             None => el(),
         },
         _ => rendered_items(s, t, link, scale, width, pixels),

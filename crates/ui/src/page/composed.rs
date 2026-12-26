@@ -1,5 +1,5 @@
-//! Text that an input method composes over a selection of several blocks. The selection goes when the
-//! composition starts, and both are one step of the history.
+//! Text that an input method composes over a selection of several blocks, or on a drawn block. The selection goes when
+//! the composition starts, and both are one step of the history. On a drawn block, the text shows in a row below it.
 
 use nagira_core::history::StepKind;
 use rune::Ime;
@@ -14,7 +14,12 @@ impl Page {
         if self.is_composing() {
             self.mouse.follow_composition();
             if self.selected.is_some() {
-                self.delete_for_composition(doc);
+                self.move_composition(|page| {
+                    page.clear_selected(doc);
+                    page.selected = None;
+                });
+            } else if let Some(block) = self.own_block() {
+                self.move_composition(|page| page.go_below(doc.text(), block));
             }
         } else if self.before_composing.is_some() && self.active.edit.text == self.active.field.text
         {
@@ -23,16 +28,15 @@ impl Page {
         }
     }
 
-    /// Deletes what is selected, and lets the composition go on at the caret. The history gets the deletion
-    /// with the text that comes of it.
-    fn delete_for_composition(&mut self, doc: &mut Document) {
+    /// Lets the composition go on where `go` puts the caret. The history gets what that changes with the text that comes
+    /// of it.
+    fn move_composition(&mut self, go: impl FnOnce(&mut Self)) {
         let edit = &self.active.edit;
         let composed = edit
             .preedit()
             .map(|(text, cursor)| Ime::Preedit(text.to_owned(), cursor, edit.preedit_clauses()));
         self.before_composing = Some(self.stop());
-        self.clear_selected(doc);
-        self.selected = None;
+        go(self);
         // The field is a new one, and the input method does not know.
         if let Some(composed) = composed {
             self.active.edit.ime(&composed);

@@ -1,4 +1,4 @@
-//! What the keys do with a selection over several blocks.
+//! What the keys do with a selection over several blocks, and with a drawn block that has the caret.
 
 use nagira_core::ByteRange;
 use nagira_core::history::StepKind;
@@ -13,8 +13,8 @@ use super::selected::Selected;
 use crate::State;
 use crate::document::Document;
 
-/// Handles a key that copies or deletes a selection over several blocks. The field has none of it selected,
-/// so Rune does not do it. Returns whether the key was one.
+/// Handles a key that copies or deletes a selection over several blocks, or the drawn block with the caret. The field
+/// has none of it selected, so Rune does not do it. Returns whether the key was one.
 pub(super) fn edit_selection(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let is = |keys: &str| Chord::parse(keys).is_ok_and(|chord| chord.matches_tx(ev, tx));
     if is("mod+c") || is("ctrl+insert") {
@@ -31,7 +31,14 @@ pub(super) fn edit_selection(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool 
     if kind == StepKind::Cut {
         copy(s, tx);
     }
-    s.on_page(|page, doc| page.recorded(doc, kind, Page::delete_selected));
+    s.on_page(|page, doc| {
+        page.is_press_spent = page.takes_drawn(doc.text());
+        page.recorded(doc, kind, Page::delete_selected);
+        if page.is_press_spent {
+            // The next press deletes something else, which is a step of its own.
+            doc.end_run();
+        }
+    });
     // The caret can be in the same field as before, and that out of view.
     s.reveal_page_caret(tx);
     true
@@ -76,8 +83,9 @@ impl Page {
     /// The edit that deletes what is selected.
     pub(super) fn deletion(&self, doc: &Document) -> Option<Edited> {
         let (text, ending) = (doc.text(), doc.ending());
-        match self.selected {
-            Some(selected) => delete_between(text, ending, &self.split, selected.range()),
+        let whole = self.selected.map(Selected::range);
+        match whole.or_else(|| self.own_bounds(text)) {
+            Some(range) => delete_between(text, ending, &self.split, range),
             None => self.edited(text, ending, self.selection(), ""),
         }
     }

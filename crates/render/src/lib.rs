@@ -18,7 +18,7 @@ use nagira_core::ByteRange;
 use nagira_markdown::{Alignment, Block, Definitions, Grid, Inline, Piece, Task, parse};
 
 pub use field::{Field, Unit, UnitKind, cell_field, field};
-pub use math::{Math, reading_items};
+pub use math::{Math, math_row, reading_items};
 
 /// What a row is; the view layer maps this to fonts, colours and layout.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

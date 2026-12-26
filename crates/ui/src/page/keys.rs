@@ -88,6 +88,11 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     let mods = ev.mods;
+    let is_cut = Chord::parse("mod+x").is_ok_and(|chord| chord.matches_tx(ev, tx));
+    let deletes = is_cut || matches!(ev.key, Key::Backspace | Key::Delete);
+    if page.is_spent(tx.key_repeat(), deletes) {
+        return true;
+    }
     let is_plain = !mods.cmd && !mods.ctrl && !mods.alt;
     let is_vertical = matches!(ev.key, Key::Up | Key::Down);
     let is_page = matches!(ev.key, Key::PageUp | Key::PageDown);
@@ -108,7 +113,7 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return page.unselect();
     }
     let has_blocks = page.selected.is_some();
-    if has_blocks && edit_selection(s, ev, tx) {
+    if (has_blocks || page.own_block().is_some()) && edit_selection(s, ev, tx) {
         return true;
     }
     let is_motion =
@@ -236,6 +241,9 @@ impl Page {
             self.press_in_cell(doc, cell, press);
             return;
         }
+        if self.own_block().is_some() {
+            return;
+        }
         let is_break = matches!(press, Press::Enter | Press::HardBreak);
         let selected = self.ends();
         let has_selection = !selected.range().is_empty();
@@ -322,7 +330,7 @@ impl Page {
     pub(super) fn pressed(&self, text: &str, ending: LineEnding, press: Press) -> Option<Edited> {
         let caret = self.caret();
         let piece = match self.active.place {
-            Where::Cell(_) | Where::New(_) => return None,
+            Where::Cell(_) | Where::New(_) | Where::On(_) => return None,
             Where::Row => {
                 return match press {
                     Press::Enter => enter_on_row(text, ending, caret),
@@ -435,7 +443,7 @@ impl Page {
             self.set_caret_at_end(text);
             return;
         }
-        let first = (0..self.split.pieces.len()).find(|&piece| self.has_field(text, piece));
+        let first = (0..self.split.pieces.len()).find(|&piece| self.has_stop(text, piece));
         match first {
             Some(piece) => self.go_into(text, piece, true),
             None => self.set_caret(text, 0),
@@ -458,7 +466,7 @@ impl Page {
 
     /// The nearest block after or before the caret that the caret can be in.
     pub(super) fn beside(&self, text: &str, forward: bool) -> Option<usize> {
-        self.beside_with(text, forward, |piece| self.has_field(text, piece))
+        self.beside_with(text, forward, |piece| self.has_stop(text, piece))
     }
 
     /// The nearest block after or before the caret for which `is_wanted` holds.
@@ -471,10 +479,13 @@ impl Page {
         let count = self.split.pieces.len();
         let row = self.row_index(text);
         let (before, after) = match self.active.place {
-            Where::Piece(piece) | Where::Cell(CellPlace { piece, .. }) => (piece, piece + 1),
+            Where::Piece(piece) | Where::On(piece) | Where::Cell(CellPlace { piece, .. }) => {
+                (piece, piece + 1)
+            }
             Where::Language(piece) => {
                 let start = self.split.pieces[piece].content.start;
-                let has_code = self.place_of(text, start) == Where::Piece(piece);
+                let place = self.place_of(text, start);
+                let has_code = place == Where::Piece(piece) || place == Where::On(piece);
                 (piece, if has_code { piece } else { piece + 1 })
             }
             _ => (row.unwrap_or(count), row.unwrap_or(count)),

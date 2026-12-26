@@ -6,12 +6,18 @@ use proptest::prelude::*;
 use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::Where;
+use super::selection_tests::math::with_math;
 use super::tests::{assert_focused, click_at, open_at, page, text};
 use crate::document::undo::Way;
 use crate::documents::{files, nested};
 use crate::mode::Mode;
 use crate::tests::helpers::{click, env, opened, primary, settle};
 use crate::{State, show_mode, view};
+
+/// Any documents. Half of them have formulas in place of code.
+fn source() -> impl Strategy<Value = String> {
+    prop_oneof![nested(), nested().prop_map(|text| with_math(&text))]
+}
 
 /// Something a person does.
 #[derive(Clone, Debug)]
@@ -113,7 +119,7 @@ proptest! {
 
     #[test]
     fn random_keys_and_clicks_keep_the_page_and_the_document_together(
-        source in nested(),
+        source in source(),
         acts in prop::collection::vec(act(), 30),
     ) {
         let mut rt = open_at(&source, 0);
@@ -166,7 +172,7 @@ proptest! {
 
     #[test]
     fn a_letter_typed_in_code_and_taken_back_changes_nothing(
-        source in nested(),
+        source in source(),
         moves in prop::collection::vec(0..4_usize, 30),
     ) {
         let mut rt = open_at(&source, 0);
@@ -179,7 +185,7 @@ proptest! {
             let is_code = matches!(
                 kind,
                 Some(PieceKind::Code(_) | PieceKind::Html | PieceKind::Source)
-            );
+            ) && page(&rt).own_block().is_none();
             if !is_code {
                 continue;
             }
@@ -230,7 +236,7 @@ proptest! {
 
     #[test]
     fn every_edit_is_undone_and_made_again(
-        source in nested(),
+        source in source(),
         acts in prop::collection::vec((act(), prop::bool::weighted(0.05), any::<bool>()), 20),
     ) {
         let mut rt = open_at(&source, 0);

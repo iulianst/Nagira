@@ -17,6 +17,9 @@ fn a_formula_without_room_waits() {
         assert!(!t.is_woken() && !t.is_asking());
     }
     assert_eq!(t.formulas.revision, revision);
+    // Edit mode shows its source then, and not an empty place that stays.
+    let shown = t.formulas.get(key("b"), look(50));
+    assert!(matches!(shown, Shown::NoRoom));
     // Another size is drawn once to find out how large it is.
     assert_eq!(t.settle(&[("a", 100), ("b", 20)]), 1);
     assert_eq!(t.page(&[("a", 100), ("b", 20)]), [Some(100), Some(20)]);

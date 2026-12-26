@@ -25,7 +25,7 @@ const SCROLL_MAX: f32 = 60.0;
 pub(super) enum Under {
     /// The box of a task.
     Box(BlockId),
-    /// A block without text of its own: a table or a rule.
+    /// A block without text of its own: a table, a rule or a drawing.
     Block(BlockId),
     /// The space below the last block.
     End,
@@ -317,7 +317,7 @@ impl Page {
         if !self.mouse.is_down {
             self.release(text);
         } else if !press.selects {
-            let is_text = |place| matches!(place, Where::Piece(_) | Where::Cell(_));
+            let is_text = |place| matches!(place, Where::Piece(_) | Where::Cell(_) | Where::On(_));
             match press.aim {
                 _ if !is_text(self.active.place) => {}
                 Aim::In(target, at) => self.go_to_target(text, target, at),
@@ -363,8 +363,12 @@ impl Page {
         let Some(press) = self.mouse.press else {
             return;
         };
-        // A drag that came back, or that went nowhere, is a click.
-        let has_selection = press.selects && !self.ends().range().is_empty();
+        // A drag that came back, or that went nowhere, is a click. So is one within a drawn block, or the next letter would
+        // take its place. That can start in its code, which shows while the caret is in its language.
+        let (range, found) = (self.ends().range(), press.found);
+        let is_inside = range.start < found.start && found.end < range.end;
+        let is_on_block = (range == found || is_inside) && self.is_drawn_at(text, range);
+        let has_selection = press.selects && !range.is_empty() && !is_on_block;
         match press.aim {
             _ if has_selection => self.settle(text),
             Aim::At(at) => self.set_caret(text, at),

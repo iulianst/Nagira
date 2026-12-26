@@ -134,6 +134,7 @@ impl Page {
         let caret = made.moved(self.caret());
         let place = self.active.place;
         let row = self.row.clone();
+        let kept = self.kept.clone();
         // The mark in the box keeps its length, so what is selected stays where it was.
         let selected = self.ends();
         self.update(doc.text(), &made, caret);
@@ -152,6 +153,8 @@ impl Page {
             }
             _ => {}
         }
+        // Text typed next goes on as before. No place moved.
+        self.kept = kept;
         if !selected.range().is_empty() {
             self.select(selected);
         }

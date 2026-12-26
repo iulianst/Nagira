@@ -4,7 +4,7 @@ use nagira_core::ByteRange;
 use nagira_markdown::{Piece, PieceKind, Place};
 
 use super::keys::is_right_to_left;
-use super::{Page, Where};
+use super::{CellPlace, Page, Where};
 
 /// A selection over several blocks, as places in the document.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,11 +56,6 @@ impl Page {
         let range = selected.range();
         if let Some(cell) = self.cell_of_range(text, range) {
             self.go_to(text, Where::Cell(cell), selected.caret);
-            self.select(selected);
-            return;
-        }
-        if self.is_in_formula(text, range) {
-            self.set_caret(text, selected.caret);
             self.select(selected);
             return;
         }
@@ -121,12 +116,11 @@ impl Page {
             self.set_caret(text, at as u32);
             let bounds = match self.active.place {
                 Where::Below(piece) => self.bounds(text, piece),
-                // In a cell or a formula the caret is where it is.
-                place => place
-                    .field_piece()
-                    .filter(|piece| self.is_whole(text, *piece))
-                    .and_then(|piece| self.bounds(text, piece))
+                // In a cell or on a drawn block the caret is where it is.
+                Where::Cell(CellPlace { piece, .. }) | Where::On(piece) => self
+                    .bounds(text, piece)
                     .filter(|block| at <= block.start as usize || block.end as usize <= at),
+                _ => None,
             };
             match bounds {
                 // Of a block that the selection only touches, nothing is selected.
@@ -151,7 +145,7 @@ impl Page {
 
     /// Whether a selection that goes over an edge of a piece takes all of it: a table or a formula.
     pub(super) fn is_whole(&self, text: &str, piece: usize) -> bool {
-        self.is_table(piece) || self.split.pieces[piece].is_math(text)
+        self.is_table(piece) || self.is_drawn(text, piece)
     }
 
     /// Whether a piece has text that a selection from outside of it can end in.
@@ -215,8 +209,9 @@ impl Page {
     /// Whether the selection ends at a block that the caret is not in, or at a table, which it takes whole.
     pub(super) fn is_beyond(&self) -> bool {
         self.selected.is_some_and(|selected| {
-            // The field has what is selected inside its cell. This is the table, which can end where the cell does.
-            if matches!(self.active.place, Where::Cell(_)) {
+            // The field has what is selected inside its cell. This is the table, which can end where the cell does. A drawn
+            // block has no text to select.
+            if matches!(self.active.place, Where::Cell(_) | Where::On(_)) {
                 return true;
             }
             let start = self.active.start;
@@ -308,7 +303,7 @@ impl Page {
         (is_taken && len > 0).then_some(0..len)
     }
 
-    /// Whether all of a piece is selected that has no text to show it on: a table, a rule or an empty
+    /// Whether all of a piece is selected that has no text to show it on: a table, a rule, a drawing or an empty
     /// block.
     pub(super) fn is_whole_selected(&self, text: &str, piece: usize) -> bool {
         let Some(range) = self.selected.map(Selected::range) else {
@@ -317,6 +312,7 @@ impl Page {
         let Piece { kind, content, .. } = self.split.pieces[piece];
         let covered = match kind {
             PieceKind::Table | PieceKind::Rule => self.bounds(text, piece),
+            _ if self.shows_drawing(text, piece) => self.bounds(text, piece),
             _ => content.is_empty().then_some(content),
         };
         covered.is_some_and(|block| range.start <= block.start && block.end <= range.end)
