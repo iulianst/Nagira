@@ -146,13 +146,10 @@ fn pictures_that_were_scrolled_away_are_let_go_a_while_later() {
     let formulas = &mut page.rt.state.formulas;
     assert!(!formulas.is_time_to_let_go(f64::MAX), "only once");
     settle(&mut page.rt);
-    page.wait();
-    page.poll();
+    page.rest();
     let known = page.rt.state.formulas.known();
     assert!(!known.iter().any(|(tex, _)| tex == "x_{0}"), "{known:?}");
     assert!(known.len() < before + 40);
-    settle(&mut page.rt);
-    assert!(!page.poll(), "nothing runs while the app is idle");
 }
 
 #[test]

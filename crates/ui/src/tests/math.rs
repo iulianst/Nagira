@@ -92,6 +92,20 @@ impl Page {
         }
     }
 
+    /// Lets the page come to rest. A formula that had no room is asked for again once there is some, and its picture can
+    /// come at any time.
+    fn rest(&mut self) {
+        for _ in 0..20 {
+            self.wait();
+            let is_changed = self.poll();
+            settle(&mut self.rt);
+            if !is_changed && !self.rt.state.formulas.is_asking() {
+                return;
+            }
+        }
+        panic!("nothing runs while the app is idle");
+    }
+
     /// Shows another document, as opening a file does.
     fn open(&mut self, markdown: &str) {
         let path = PathBuf::from("another.md");
