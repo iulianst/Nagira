@@ -7,6 +7,8 @@ use rune::{Cx, El, Env, Runtime};
 use super::super::picture::{Label, read};
 use super::*;
 
+mod backslash;
+
 const LIGHT: Look = Look {
     dark: false,
     narrow: false,
@@ -491,6 +493,8 @@ fn every_diagram_of_the_fixture_is_drawn() {
     expected.sort();
     assert_eq!(found, expected);
     for code in codes {
+        // The engine gets it as it is.
+        assert_eq!(super::backslash::hide(code), None);
         drawn(code, LIGHT);
     }
 }

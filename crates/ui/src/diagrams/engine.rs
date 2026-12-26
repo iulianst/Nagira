@@ -7,6 +7,8 @@ use rune_mermaid::{DiagramStyle, MermaidError, try_render_svg_bare};
 use super::picture::{Picture, read};
 use crate::style::{UI_FONT_FAMILY, theme};
 
+mod backslash;
+
 #[cfg(test)]
 mod tests;
 
@@ -95,26 +97,33 @@ pub(super) fn draw(source: &str, look: Look) -> Result<Picture, Failure> {
 }
 
 fn draw_checked(source: &str, look: Look) -> Result<Picture, Failure> {
-    let svg = svg(source, &style(look)).map_err(failure)?;
+    let copy = backslash::hide(source);
+    let shown = |text: String| match copy {
+        Some(_) => backslash::show(&text),
+        None => text,
+    };
+    let given = copy.as_deref().unwrap_or(source);
+    let svg = svg(source, given, &style(look)).map_err(|err| failure(err, shown))?;
     if svg.len() > MAX_SVG {
         return Err(Failure::TooLarge);
     }
-    read(&svg).inspect_err(|err| {
+    read(&shown(svg)).inspect_err(|err| {
         if *err == Failure::Other {
             tracing::warn!("the drawing of a diagram has something unknown");
         }
     })
 }
 
-/// Runs the engine. The type of a diagram is only known from it, so all get the lower limit first.
-fn svg(source: &str, style: &DiagramStyle) -> Result<String, MermaidError> {
-    match try_render_svg_bare(source, &style.max_items(MAX_DASHED_ITEMS)) {
+/// Runs the engine on `given`, which is `source` or a copy with other signs for its backslashes. The type of a diagram
+/// is only known from it, so all get the lower limit first.
+fn svg(source: &str, given: &str, style: &DiagramStyle) -> Result<String, MermaidError> {
+    match try_render_svg_bare(given, &style.max_items(MAX_DASHED_ITEMS)) {
         Err(MermaidError::ItemLimitExceeded { diagram, .. })
             if !DASHED_TYPES.contains(&diagram.as_str())
                 && (!LINKED_TYPES.contains(&diagram.as_str())
                     || dashed_links(source) <= MAX_DASHED_ITEMS) =>
         {
-            try_render_svg_bare(source, &style.max_items(MAX_ITEMS))
+            try_render_svg_bare(given, &style.max_items(MAX_ITEMS))
         }
         result => result,
     }
@@ -181,11 +190,12 @@ fn style(look: Look) -> DiagramStyle {
     style
 }
 
-fn failure(err: MermaidError) -> Failure {
+/// Why the engine failed. `shown` turns what it names back into what the code has.
+fn failure(err: MermaidError, shown: impl Fn(String) -> String) -> Failure {
     match err {
         // The code starts with a semicolon, so there is no type to name.
         MermaidError::UnsupportedDiagram { header } if header.is_empty() => Failure::Other,
-        MermaidError::UnsupportedDiagram { header } => Failure::Type(type_name(&header)),
+        MermaidError::UnsupportedDiagram { header } => Failure::Type(type_name(&shown(header))),
         MermaidError::ItemLimitExceeded { .. }
         | MermaidError::DepthLimitExceeded { .. }
         | MermaidError::LayoutLimitExceeded { .. } => Failure::TooLarge,

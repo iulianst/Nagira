@@ -630,8 +630,8 @@ Tasks 19 to 21 add their actions. 256 cases in the usual run, 100,000 by hand be
 
 ## Task 10: what the engine and the reader see
 
-**Files:** `crates/ui/src/diagrams/engine.rs`, new `diagrams/engine/agree_tests.rs`; `flowchart/statement.rs` where they
-differ.
+**Files:** `crates/ui/src/diagrams/engine.rs`, new `diagrams/engine/backslash.rs` with its tests in
+`engine/tests/backslash.rs`, new `diagrams/engine/agree_tests.rs`; `flowchart/statement.rs` where they differ.
 
 ```rust
 // engine.rs
@@ -641,20 +641,25 @@ pub(crate) const LIMITS: Limits;
 pub(crate) fn allows(code: &str, items: usize) -> bool;
 ```
 
-- **First, in a commit of its own, what the engine gets.** It shows `#92;` as it is typed. And in quotes between
-  brackets it drops a `\`: `A["C:\temp"]` is drawn as `C:temp`, where Mermaid shows the `\`. An edit of that text would
-  lose it. So `draw_checked` gives it a copy with a pair of signs, U+2060 and `/`, which is as long as `#92;` and about
-  as wide as a `\`. Before `picture::read` each pair in the svg becomes a `\`. Read mode has this too, and all types:
+- **First, in a commit of its own, what the engine gets** (`engine/backslash.rs`). It shows `#92;` as it is typed. And
+  in quotes between the brackets of a flowchart or a block diagram it drops a `\`: `A["C:\temp"]` is drawn as `C:temp`,
+  where Mermaid shows the `\`. An edit of that text would lose it. So `draw_checked` gives it a copy with a pair of
+  signs, U+2020 and U+2060, which is about as wide as a `\`, breaks a line where a `\` does and means nothing to the
+  engine. A `/` in its place would make a slanted box of `A[/One#92;]`. Before `picture::read` each pair in the svg
+  becomes a `\`. Read mode has this too:
 
 | In the code | In the copy |
 |---|---|
-| `#92;#8203;`, then `#92;` | The pair |
-| `\n` in quotes | `<br>` |
-| The last `\` of an odd number before a `"`, in quotes | As it is: the engine takes the two for a quote mark |
-| Each other `\` in quotes | The pair |
+| In all types: `#92;#8203;`, then `#92;` | The pair |
+| In quotes of a flowchart or a block diagram: `\n` | `<br>` |
+| There: the last `\` of an odd number before a `"` | As it is: the engine takes the two for a quote mark |
+| There: each other `\` | The pair |
 
-- The lines keep their numbers. The limits are for the code itself: the copy can be four times as long, which took the
-  engine no longer in a test. A code that has U+2060 before a `/` itself is given as it is.
+- In quotes of the other types the engine keeps a `\`. It stays there, since a name can be in quotes in one place and
+  without them in another. So it does in quotes without an end.
+- The lines keep their numbers. The limits are for the code itself: the copy can be six times as long, and 32 KB of `\`
+  took the engine under 0.1 seconds in a debug build, up to three times as long as 32 KB of letters. A code that has the
+  pair itself is given as it is.
 - `allows` is `check`, then the rule for more than 100 items with more than 100 `dashed_links`. The page asks it for
   each code that an edit gives, before the edit counts.
 - The test compares by public means only: `prepare_drawing(..).labels()` with the keys `n:NAME.t0` and `e:FROM>TO`, the
