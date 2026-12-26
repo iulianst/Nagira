@@ -83,8 +83,8 @@ and 6. Their bytes were first worked out by hand.
 for one without a caret. Rune leaves Tab to the page in a field with a pill, as in plain text. `TextEdit::from_parts`
 turns on Rune's own Ctrl+B, `set_marks` does not.
 
-Not checked: Narrator, macOS, Linux, times in release beyond those in the spec, and the page itself. A real input
-method was tried since, on Windows ([task 19](#task-19-try-the-field-over-the-drawing-in-the-app)).
+Not checked: macOS, Linux, times in release beyond those in the spec, and the page itself. A real input method and
+Narrator were tried since, on Windows ([task 19](#task-19-try-the-field-over-the-drawing-in-the-app)).
 
 ## Decisions
 
@@ -917,8 +917,12 @@ came out goes into the spec.
 
 **Done for the input method** on 2026-12-25, in the real window: Japanese was composed and written in the power of the
 root, at the caret. Windows' own interface for screen readers gives a text field with the name "Formula" and the TeX.
-**Left to try by hand** before task 25: Narrator, which may read the TeX in short pieces since each line of the field is
-one sign, a dead key and the magnifier.
+
+**Done for Narrator** on 2026-12-26, by hand: it finds the field and reads its text, the TeX ("backslash frac"). Left and
+Right read the character of the TeX at the caret at each step. So task 25 can be built as planned. Whether it says the
+name "Formula" was not noted, but the test of the trial checks that. Reading a formula in words is put off.
+
+**Left to try by hand** before task 25: a dead key and the magnifier.
 
 **Commit:** `docs(specs): say how a drawn formula takes an input method`
 

@@ -566,8 +566,8 @@ tests; the stages of tables had 1,000 to 1,800.
 - **Marks change a drawing.** An update of the engine can do that. The comparison sends such formulas to the TeX line,
   so nothing breaks, but fewer can be edited in the drawing. The count in the acceptance test shows it.
 - **Rune's field with the app's own drawing** was tried in a real window on Windows, in a program of its own. Japanese
-  was composed and written in the power of a root, at the caret. Narrator is left to try. If it does not get along with
-  the field, Rune has a second way (`ime_cursor`), but then screen readers do not get the text.
+  was composed and written in the power of a root, at the caret. Narrator finds the field and reads its TeX, and with Left
+  and Right the character at the caret.
 - **A `$$…$$` in a text field.** A field can give the picture a line of its own among text, tried with one paragraph. It
   can centre all of its text, tried with a formula alone in it: the caret is right on both sides. Not tried are a
   formula over several lines of the document, and one alone that is wider than the page and scrolls sideways. Stage 1
