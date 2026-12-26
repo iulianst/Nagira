@@ -305,6 +305,8 @@ fn backspace_joins_blocks() {
     presses(Backspace, "a\n\n|b", "a|b");
     presses(Backspace, "\n\n|b", "|b");
     presses(Backspace, "# a\n\n|b\nc", "# a|b c");
+    presses(Backspace, "# a\n\n|b\\\nc", "# a|b c");
+    presses(Backspace, "# a\n\n|b\\\\\nc", "# a|b\\\\ c");
     presses(Backspace, "a\n===\n\n|b\nc", "a|b\nc\n===");
     presses(Backspace, "# a #\n\n|b", "# a|b #");
     presses(Backspace, "**a**\n\n**|b**", "**a|b**");
