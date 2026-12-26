@@ -190,6 +190,13 @@ impl Page {
 
     /// Goes back to the block or cell that had the caret before an edit of what is selected over it.
     pub(super) fn go_back_to(&mut self, text: &str, place: Where) {
+        // The start of the text of code is not in its tag.
+        if let Where::Language(piece) = place
+            && let Some(info) = self.info(text, piece)
+        {
+            self.go_to(text, place, info.start);
+            return;
+        }
         match place {
             Where::Cell(cell) if self.grid(text, cell.piece).is_some() => {
                 self.go_to_cell(text, cell, true);

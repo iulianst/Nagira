@@ -95,7 +95,7 @@ impl Page {
                 }
                 state
             }
-            Command::Block(to) => block_state(text, &self.split, range, to),
+            Command::Block(to) => block_state(text, &self.split, self.chosen_blocks(), to),
             Command::Link => {
                 let link = link_at(text, &self.split, range);
                 State {
@@ -206,7 +206,12 @@ impl Page {
             }
             Command::Link | Command::Language => None,
         };
-        if let Some(shifted) = shifted {
+        let Some(shifted) = shifted else {
+            return;
+        };
+        if Command::AROUND.contains(&command) || Command::NUMBERING.contains(&command) {
+            self.keep_tag(doc, |page, doc| page.take_change(doc, shifted));
+        } else {
             self.take_change(doc, shifted);
         }
     }
@@ -238,6 +243,17 @@ impl Page {
     fn chosen(&self) -> ByteRange {
         self.selected
             .map_or_else(|| self.selection(), Selected::range)
+    }
+
+    /// What the commands for blocks change: what is selected, or the code with the caret in its tag. The name selected
+    /// there is not text of the block.
+    fn chosen_blocks(&self) -> ByteRange {
+        match self.active.place {
+            Where::Language(_) if self.selected.is_none() => {
+                ByteRange::new(self.caret(), self.caret())
+            }
+            _ => self.chosen(),
+        }
     }
 
     /// Whether the caret is in an empty row and nothing is selected.
@@ -296,9 +312,8 @@ impl Page {
 
     /// The edit that makes what is selected, or the block or row with the caret, a block of type `to`.
     fn with_block(&self, text: &str, ending: LineEnding, to: BlockType) -> Option<Shifted> {
-        let range = self.chosen();
         if !self.is_in_row() {
-            return set_block(text, ending, &self.split, range, to);
+            return set_block(text, ending, &self.split, self.chosen_blocks(), to);
         }
         let edited = match self.active.place {
             Where::New(_) | Where::Below(_) => self.in_new_row(text, ending, |page, text, _| {

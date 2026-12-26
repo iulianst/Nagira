@@ -208,18 +208,26 @@ impl Page {
 ## Task 4: keys in the tag
 
 **Commit:** `feat(ui): change the language of code in its tag`.
-**Files:** new `crates/ui/src/page/tag.rs`, `page/tag/tests.rs`; `page.rs`, `page/keys.rs`, `page/input.rs`,
-`page/mouse.rs`, `page/held.rs`, `page/fence.rs`, `page/selected.rs`, `page/tests.rs`,
-`page/fence/tests.rs`, `page/fence/random_tests.rs`, `page/keys/tests.rs`.
+**Files:** new `crates/ui/src/page/tag.rs`, `page/tag/tests.rs`, `page/tag/escape_tests.rs`,
+`page/tag/random_tests.rs`; `crates/ui/src/commands.rs`, `page.rs`, `page/keys.rs`,
+`page/input.rs`, `page/cells.rs`, `page/code.rs`, `page/mouse.rs`, `page/held.rs`, `page/fence.rs`, `page/replaced.rs`,
+`page/selected.rs`, `page/tests.rs`, `page/code/tests.rs`, `page/fence/tests.rs`, `page/fence/random_tests.rs`,
+`page/keys/tests.rs`, `page/commands.rs`.
 
 ```rust
-/// What the keys bring back, as long as the caret is on the line of the fence.
-pub(super) struct Tag { /** What followed the fence. */ before: Arc<str>,
-    /** Where the caret was, if it was in the code of the block. */ back: Option<u32> }
+/// What the keys of the open tag bring back.
+pub(super) struct Tag { /** What followed the fence when the tag was opened. */ before: Arc<str>,
+    /** What follows the fence now. */ info: ByteRange }
+impl Tag {
+    /// The tag after `made`. `None` if that is not only for what follows the fence.
+    pub(super) fn after(self, made: &Replacement) -> Option<Self>;
+}
 impl Page {
-    pub(super) fn open_tag(&mut self, text: &str, piece: usize);   // selects the name
-    /// After each look at the line. `is_same`: it is the line from before. `back` is for a new tag.
-    pub(super) fn see_tag(&mut self, is_on_fence: bool, is_same: bool, back: Option<u32>);
+    pub(super) fn open_tag(&mut self, text: &str, id: BlockId);   // selects the name
+    /// After each move and each edit.
+    pub(super) fn see_tag(&mut self, text: &str);
+    /// Does `change`, which changes only what is around blocks.
+    pub(super) fn keep_tag(&mut self, doc: &mut Document, change: impl FnOnce(&mut Self, &mut Document));
     /// The piece whose tag is open, if its fence was not just typed.
     fn old_tag(&self, text: &str) -> Option<usize>;
     /// Handles a key in an open tag. Returns whether nothing is left to do.
@@ -231,16 +239,19 @@ impl Page {
 }
 ```
 
-- **`see_tag`** is called by `see_line` of `page/fence.rs`. Away from a fence, also where `see_line` returns early, it
-  clears `tag`. On another line, or without a tag, it makes one from the text of the field. `go_to` finds `back`
-  before `activate` and gives it along in `Moved`. The line is the same if it is `known` **and no line break came into
-  it or went from its ends:** the edit is outside of the line, or inside it and without a line break. `moved_line`
-  finds that, before the edit. The place alone is not enough: after Paragraph, or a deletion over blocks, another
-  fence can start where this one did, and Escape would write the wrong name into it. Quote over code makes the tag
-  anew by this rule.
-- `update_by` moves `back` with `made.moved`. `Held` keeps the tag beside `fence`, and `restore` sets it after
-  `set_fence`. `select` leaves the caret in its field, so it puts back the tag from before `see_line`, and `unselect`
-  ends each selection with `select`.
+- `open_tag` takes the id of the block, as the press on the closed tag has it, which can wait for text that is being
+  composed. It moves here from `page/code.rs`.
+- **What Escape brings back** has one rule: with `before` behind the fence, the document is as it was when the tag was
+  opened. `Tag::after` keeps the tag through an edit that is all in `info`, and forgets it after any other.
+  `see_tag` comes after each `see_line`, in `go_to`, `update_by`, `follow_caret` and `select`. It keeps the tag if
+  what follows the fence with the caret is at `info`, and else makes one from the text of the field, or none away from
+  a fence. So no fence, name or line is ever compared with an older one.
+- **`keep_tag`** is for what changes only around blocks: `toggle_box`, Tab and Shift+Tab, and the commands for lists,
+  quotes and numbers. If as many fences are above the caret and in the document as before, and the text of the field is
+  the same, the new tag takes over `before` and what was selected.
+- The commands for blocks look at the caret while it is in a tag, and not at the name selected there: what follows a
+  fence is no text of its block.
+- `Held` keeps the tag beside `fence`, and `restore` sets it after `set_fence`.
 - **`old_tag`** is `None` with a selection over blocks, with `kept.above`, and with `is_on_new_fence`.
 - **`tag_key`** comes in `take_key` right after `is_all` is known, before `Escape` ends a selection. In an old tag:
 
@@ -248,19 +259,23 @@ impl Page {
   |---|---|
   | Ctrl+A | `select` from the start of the field to its end |
   | Escape | Writes `before` behind the fence, if it differs, as a step `Other`. Then as below |
-  | Enter, Shift+Enter, Tab | The caret goes to `back`. Without one, `press(Enter)` with nothing selected |
+  | Enter, Shift+Enter, Tab | `press(Enter)` with nothing selected: the caret goes to the start of the code |
   | Shift+Tab | Nothing |
   | Backspace, also with Ctrl or Shift, at the start | Nothing, unless the fence is the last line of its block |
 
   A selection is deleted as in text. The step of Enter is a `LineBreak` in `recorded`, as in `take_key`, and ends the
-  selection in it. After Escape without `back`, the caret goes to the start of the code, behind the prefix of its line,
+  selection in it. After Escape the caret goes to the start of the code, behind the prefix of its line,
   and stays if the fence is the last line of its block. With a fence just typed and no selection over blocks, Escape
   alone is handled: the caret stays, or is behind `before` if that was written. Escape leaves nothing selected.
 - **`write`** asks `fits_tag` first, for a deletion too. It takes the first line of `new`, and refuses it if that is
   empty and `new` is not, if what follows the fence would start with the character of the fence, or if it would have a
-  backtick after a fence of backticks. Then `activate` shows what was there, and what `stop` had before is selected.
+  backtick after a fence of backticks. Then `activate` shows what was there, and what was selected before is selected.
+  What takes the place of a selection over blocks is written as before, without the check. `delete_selected`, as for Cut
+  in the menu, goes through `write` for what is selected in one field.
+- `go_back_to` of `page/cells.rs` goes back to the tag, so a new number of the item keeps the name selected in it.
 - **`past_fence`** is used by `Page::new`, and by `restore` for a step without a place: with nothing selected, both ends
-  that `select_source` gets are from it. A press on `Under::Tag` calls `open_tag`.
+  that `select_source` gets are from it. A press on `Under::Tag` calls `open_tag`. The other presses
+  of a double click there do nothing while the tag is open, so the name stays selected.
 
 **Tests,** with `|` for the caret after a click on the tag, then the keys, `⎋` for Escape and `⌫` for Backspace. Each
 also undoes all steps, which gives the first text, and ends with the focus in the page:
@@ -277,24 +292,26 @@ also undoes all steps, which gives the first text, and ends with the focus in th
 | `a\|⏎⏎~~~⏎x⏎~~~⏎` | `~js~` | `~~~js~\|⏎x` |
 | `a\|⏎⏎~~~rs⏎x⏎~~~⏎` | `~js` | `~~~js\|⏎x` |
 | `a\|⏎⏎> ~~~  rs  ␍⏎> x␍⏎> ~~~␍⏎` | `~js~` | `> ~~~  ~js~\|  ␍⏎> x` |
-| ` ```rust⏎ab\|c⏎```⏎ ` | `js`, then Enter; or `js⎋` | ` ```js⏎ab\|c `; ` ```rust⏎ab\|c ` |
+| ` ```rust⏎ab\|c⏎```⏎ ` | `js`, then Enter; or `js⎋` | ` ```js⏎\|abc `; ` ```rust⏎\|abc ` |
 | `a\|⏎⏎```rs` | Enter, `y` | ` ```rs⏎y\| ` |
 | `a\|⏎⏎> ```rs⏎> ``` ` | Enter, `y` | `> ```rs⏎> y\|⏎> ``` ` |
 | `a\|⏎⏎- ```rs⏎  x⏎  ```⏎` | Enter, `y` | `- ```rs⏎  y\|x` |
 
 - `a_fence_just_typed`: ` ```rs⎋ ` gives ` ```| `, then `c`, Enter, `x` give ` ```c⏎x|⏎``` `. ` ``` ` before `rust⏎x`,
-  then Escape gives ` ```|rust⏎x `. ` ````rs `, Home, `⌫⎋` give ` ```| `. `a⏎⏎```rs`, Ctrl+A, `⎋` keep it.
+  then Escape gives ` ```|rust⏎x `. ` ````rs `, Home, `⌫⎋` give ` ```|rs `. `a⏎⏎```rs`, Ctrl+A, `⎋` keep it.
 - `what_opens_a_tag`: a click, also a double one or with Shift; a paste that ends in a fence and Backspace from the row
   below, with nothing selected; an undo, with what was selected.
 - `the_other_keys`: Home, End, the arrows, also at the ends; Shift with a key and a drag select; Shift+Tab, Backspace
-  (also with Ctrl) at the start and Delete at the end do nothing.
+  (also with Ctrl) at the start and Delete at the end do nothing. In the tag at the top of the page Shift with Left, Up
+  or Home selects no further than its start.
 - `an_item_above_code_has_the_keys`: an item left without text above its code gets Enter and what is typed.
 - `escape_brings_back_the_right_name`: type in the second tag, click the first, undo, Escape: the first text. The same
   after `js⎋`, undo, undo, Escape. After a deletion that ends in another tag Escape changes nothing. ` ```rs `, Enter,
-  undo, Escape give ` ```| `. After `js` and Quote, Enter and Escape go to the start of the code, and `js` stays.
-  After `js` and Paragraph in the tag of `~~~a⏎```b⏎x⏎```⏎~~~`, Escape leaves `b`. So it does after Delete with a
-  selection from behind the `x` of `> ```a⏎⏎> x```b⏎> 1` back into the tag of `a`. After `js` and a box checked above,
-  Escape gives the old name, and the caret is back at its place in the code.
+  undo, Escape give ` ```| `. After `js` and Quote, a list, other numbers or Tab, Escape gives
+  the old name too, and the caret is at the start of the code. With the caret away and back on the line, or a fence
+  that was text for a while, there is nothing to bring back. After `js` and Paragraph in the tag of `~~~a⏎```b⏎x⏎```⏎~~~`, Escape leaves
+  `b`. So it does after Delete with a selection from behind the `x` of `> ```a⏎⏎> x```b⏎> 1` back into the tag of `a`.
+  After `js` and a box checked above, Escape gives the old name.
 - `where_a_page_opens`: from byte 0 of ` ```rust⏎x⏎``` ` and `-⏎  ```⏎  x` the caret goes before `x`; at bytes 3 and 7
   of the first it stays; also after a reload and an undo of a step of Source Edit. Delete with a selection from there
   that ends right before the fence of an empty block leaves that block.
@@ -303,17 +320,26 @@ also undoes all steps, which gives the first text, and ends with the focus in th
   `js`, a drag down and back, or Select all in the menu and Escape, the next Escape gives the old name.
 - `an_input_method_in_the_tag`: composed text, a composed backtick; Escape while composing is for the input method.
 - `saving_and_other_modes_keep_what_was_typed`.
-- `only_the_name_changes`: for each fence of the corpus, `zz` typed after a click changes only the bytes of its name, or
-  is in front without one. One undo or Escape gives the original bytes. In the file of 20,000 lines `open_tag` stands in
-  for the click.
+- `only_the_name_changes`, and the same in random documents: for each fence of the corpus, `zz` typed after `open_tag`
+  changes only the bytes of its name, or is in front without one. One undo or Escape gives the original bytes. Of the
+  file of 20,000 lines, which repeats its blocks, only some fences are tried.
+- `escape_gives_the_document_as_it_was_when_the_tag_opened`: random keys on and beside a line whose fence is taken apart
+  and typed again, against a plain model that keeps the whole text from when a tag was opened. One undo takes Escape
+  back. `what_changes_around_code_leaves_the_old_name`: a command around a random block of code.
+- `leaving_the_tag_goes_to_the_start_of_the_code`: from each place in the code and each selection there, a click on the
+  tag, a name, a command or Tab over all, then Enter, Tab or Escape.
+- `a_command_for_blocks_takes_the_code_with_its_name_selected`: a quote and both lists keep the name selected.
+- `keys_in_a_tag_change_only_what_follows_the_fence`: random keys, pastes and compositions in the tag of a random fence
+  leave all else as it is, and as many pieces. Escape or the undos give the original bytes.
 
 **Tests of today that change,** for a fence of the file: `a_fence_on_another_line_of_the_text_is_new`,
 `a_fence_put_in_place_of_several_lines_is_new` and
 `an_old_fence_put_right_after_a_key_that_moved_its_line_is_still_old` (Backspace at the start: get the short fence with
 `change` of `page/tests.rs`, now `pub(super)`), `a_fence_that_was_plain_text_for_a_while_is_still_new` and
 `a_key_that_leaves_the_caret_on_the_line_leaves_the_fence_as_new_or_old_as_it_was` (a backtick, Tab and Shift+Tab),
-`shift_enter_over_a_selection_deletes_only_where_it_breaks` (its last case gives ` ```rust⏎|a `), and the model in
-`fence/random_tests.rs`.
+`shift_enter_over_a_selection_deletes_only_where_it_breaks` (its last case gives ` ```rust⏎|a `),
+`a_drag_from_the_line_selects_nothing` (a drag from the tag selects the name), and `fence/random_tests.rs`, which clicks
+tags too.
 
 ## Task 5: the command in place of the form
 
@@ -328,7 +354,7 @@ also undoes all steps, which gives the first text, and ends with the focus in th
   `Command::step` gives `StepKind::Other` for it, and nothing asks. `Message::CodeLanguage` stays.
 
 **Tests:** `the_command_opens_the_tag` (from line 60 of a block and from its third piece, with its top out of view: the
-tag is in view, its name is selected, `js` and Enter bring the caret back), `the_command_is_greyed_without_a_fence`.
+tag is in view, its name is selected, `js` and Enter go to the start of the code), `the_command_is_greyed_without_a_fence`.
 Tests of the form and of `set_language` go, or test typing in the tag. `a_reload_closes_the_form` keeps the link.
 
 ## Task 6: measures and documents
@@ -341,7 +367,7 @@ Tests of the form and of `set_language` go, or test typing in the tag. `a_reload
 - Look at both modes and themes on Windows: 100 %, 200 %, zoomed, narrow, a formula and a diagram that failed. A phone
   and a screen reader are left to a person, and the spec says so.
 - **[Live preview editing](../specs/2026-12-22-live-preview-editing.md):** the tag shows the language; a link to the
-  new spec says how it opens. Enter there goes back into the code.
+  new spec says how it opens. Enter there goes to the start of the code.
 - **[Code highlighting](../specs/2026-12-25-code-highlighting.md):** the language is typed in the tag; "Which language"
   links to the new rule, with its four odd cases; "no new text" is about colors; "Not now" loses name and button.
 - The new spec gets "built" and its date, this plan "done", and the roadmap its line.

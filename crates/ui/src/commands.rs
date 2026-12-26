@@ -64,7 +64,8 @@ impl Command {
         Self::Block(BlockType::TaskList),
         Self::Block(BlockType::Quote),
     ];
-    const NUMBERING: [Self; 2] = [Self::Restart, Self::Continue];
+    /// What gives a list other numbers.
+    pub(crate) const NUMBERING: [Self; 2] = [Self::Restart, Self::Continue];
     /// What adds to a table.
     const GROW: [Self; 4] = [
         Self::Table(TableEdit::RowAbove),

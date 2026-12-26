@@ -15,7 +15,7 @@ use crate::document::undo::Way;
 use crate::page::Where;
 use crate::page::keys::tests::{press, press_with, shift};
 use crate::page::tests::{click_at, open_at, page, text};
-use crate::tests::helpers::{primary, settle};
+use crate::tests::helpers::{centre, primary, settle};
 
 /// Something a person does.
 #[derive(Clone, Debug)]
@@ -28,6 +28,8 @@ enum Act {
     /// Undo, redo or select all.
     Shortcut(char),
     Click(f32, f32),
+    /// A click on one of the closed tags in view.
+    Tag(usize),
     Name(&'static str),
 }
 
@@ -90,6 +92,7 @@ fn act() -> impl Strategy<Value = Act> {
             .prop_map(|(key, shift)| Act::Press(key, shift)),
         2 => prop::sample::select(vec!['z', 'z', 'y', 'a']).prop_map(Act::Shortcut),
         2 => (290.0_f32..500.0, 90.0_f32..500.0).prop_map(|(x, y)| Act::Click(x, y)),
+        1 => (0..4_usize).prop_map(Act::Tag),
         1 => of(&["js", "日本", ""]).prop_map(Act::Name),
     ]
 }
@@ -362,6 +365,18 @@ fn act_on(rt: &mut Runtime<State>, act: &Act) {
             rt.key(primary(*letter));
         }
         Act::Click(x, y) => click_at(rt, *x, *y),
+        Act::Tag(of) => {
+            let elements = rt.elements();
+            let is_tag = |key: &str| key.starts_with("tag-");
+            let tags = elements
+                .iter()
+                .filter(|e| e.key.as_deref().is_some_and(is_tag));
+            let tags: Vec<_> = tags.map(|tag| tag.rect).collect();
+            if let Some(tag) = tags.get(*of % tags.len().max(1)) {
+                let (x, y) = centre(*tag);
+                click_at(rt, x, y);
+            }
+        }
         Act::Name(name) => {
             rt.update(|s, _| {
                 s.on_page(|page, doc| {

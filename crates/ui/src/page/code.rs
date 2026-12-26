@@ -2,13 +2,14 @@
 
 use nagira_core::BlockId;
 use nagira_i18n::Message;
-use nagira_markdown::{Place, code_of, language_name};
+use nagira_markdown::{Place, code_of};
 use nagira_render::tag_of_piece;
 use rune::tok::{self, TextStyle};
 use rune::{El, Tx, el, row};
 
 use super::draw::{Drawn, active_el};
 use super::mouse::Under;
+use super::tag::open_tag;
 use super::{Page, Where};
 use crate::State;
 use crate::copied::{CodeAt, copy_code};
@@ -107,13 +108,6 @@ fn card(place: Place, t: &tok::Theme) -> El {
         .pb(end(bottom, CODE_PAD_Y))
 }
 
-/// Puts the caret in the tag of the block `id`.
-pub(super) fn open_tag(s: &mut State, tx: &mut Tx, id: BlockId) {
-    s.when_written(tx, move |s, _| {
-        s.on_page(|page, doc| page.open_tag(doc.text(), id));
-    });
-}
-
 impl Page {
     /// The code of the block that starts with the piece `id`.
     pub(crate) fn code_text(&self, text: &str, id: BlockId) -> Option<String> {
@@ -128,19 +122,6 @@ impl Page {
         let start = own.content.start;
         let prefix = own.line_prefix(text, start as usize) as u32;
         self.caret_in(text, piece, (start + prefix).min(own.content.end))
-    }
-
-    /// Puts the caret in the tag of the block that starts with the piece `id`, behind the name.
-    fn open_tag(&mut self, text: &str, id: BlockId) {
-        let piece = self.ids.iter().position(|other| *other == id);
-        let language = piece.and_then(|piece| self.split.pieces[piece].language(text));
-        let Some((piece, language)) = piece.zip(language) else {
-            return;
-        };
-        let info = &text[language.start as usize..language.end as usize];
-        let end = language_name(info).map_or(0, |name| name.end);
-        self.go_to(text, Where::Language(piece), language.start + end as u32);
-        self.take_focus();
     }
 }
 

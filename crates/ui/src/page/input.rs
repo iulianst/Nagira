@@ -146,6 +146,34 @@ impl Page {
 
     /// Puts `new` in place of `range`, as the rules for hidden marks say.
     pub(super) fn write(&mut self, doc: &mut Document, range: ByteRange, new: &str) {
+        match self.fits_tag(doc.text(), range, new) {
+            Some(new) => self.put(doc, range, new),
+            None => self.show_again(doc.text()),
+        }
+    }
+
+    /// Shows in the field what the document has, with what was selected before the edit that is not made.
+    fn show_again(&mut self, text: &str) {
+        let Active {
+            id,
+            place,
+            caret,
+            from,
+            placed,
+            is_backward,
+            ..
+        } = self.active;
+        self.activate(text, id, place, caret);
+        let (anchor, caret) = if is_backward {
+            (placed, from)
+        } else {
+            (from, placed)
+        };
+        self.active.select(anchor, caret);
+    }
+
+    /// Puts `new` in place of `range`, whatever that makes of the block.
+    pub(super) fn put(&mut self, doc: &mut Document, range: ByteRange, new: &str) {
         let new = normalize(new, doc.ending());
         let edited = self.edited(doc.text(), doc.ending(), range, &new);
         let takes_text = |edited: &Edited| range.is_empty() && !edited.made.range.is_empty();
@@ -258,6 +286,7 @@ impl Page {
             self.active.placed = self.active.edit.range().1;
             self.kept = Kept::default();
             self.see_line(text, self.same_line());
+            self.see_tag(text);
         }
         has_moved
     }

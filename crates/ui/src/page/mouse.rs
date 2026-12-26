@@ -6,9 +6,9 @@ use rune::edit::EditCmd;
 use rune::{Cursor, Drag, El, Phase, Pick, Picked, PointerEvent, PointerPress, TextHit, Tx, el};
 
 use super::cells::CellPlace;
-use super::code::open_tag;
 use super::draw::{PAGE_KEY, Part, Target};
 use super::selected::Selected;
+use super::tag::open_tag;
 use super::{Page, Where, edit_of, menu};
 use crate::State;
 use crate::copied::{CodeAt, copy_code};
@@ -45,6 +45,8 @@ pub(super) struct Mouse {
     under: Option<Under>,
     press: Option<Press>,
     is_down: bool,
+    /// Whether the first of the clicks that follow each other opened a tag. The others leave its name selected.
+    has_opened_tag: bool,
     /// Whether text was composed since the last press.
     has_composed: bool,
     pub(super) cursor: Cursor,
@@ -221,6 +223,11 @@ fn drag(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
         if let Some(page) = &mut s.page {
             page.mouse.press = None;
             page.mouse.is_down = true;
+            // A key can have closed it since then.
+            page.mouse.has_opened_tag &= drag.clicks > 1 && page.tag.is_some();
+            if page.mouse.has_opened_tag {
+                return;
+            }
         }
         find_pressed(tx, point, move |s, hit, tx| {
             let mouse = s.page.as_mut().map(|page| &mut page.mouse);
@@ -268,7 +275,12 @@ fn keep_inside(drag: &Drag, is_over: bool, tx: &mut Tx) -> [f32; 2] {
 fn press(s: &mut State, hit: Option<&TextHit>, grain: Grain, has_shift: bool, tx: &mut Tx) {
     match s.page.as_ref().and_then(|page| page.mouse.under) {
         Some(Under::Box(id)) => return press_box(s, tx, id),
-        Some(Under::Tag(id)) => return open_tag(s, tx, id),
+        Some(Under::Tag(id)) => {
+            if let Some(page) = &mut s.page {
+                page.mouse.has_opened_tag = true;
+            }
+            return open_tag(s, tx, id);
+        }
         Some(Under::Copy(id)) => return copy_code(s, tx, CodeAt::Block(id)),
         _ => {}
     }

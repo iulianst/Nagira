@@ -46,7 +46,7 @@ impl Page {
     }
 
     /// Whether the caret is on the line of an opening fence.
-    fn is_on_fence(&self, text: &str) -> bool {
+    pub(super) fn is_on_fence(&self, text: &str) -> bool {
         let Where::Language(piece) = self.active.place else {
             return false;
         };
@@ -182,7 +182,7 @@ impl Page {
 }
 
 /// The line that `at` is in, without its line break. After an edit `at` is in the new text, so on a boundary.
-fn line_of(text: &str, at: u32) -> ByteRange {
+pub(super) fn line_of(text: &str, at: u32) -> ByteRange {
     let is_break = |byte: &u8| matches!(byte, b'\r' | b'\n');
     let (before, after) = text.as_bytes().split_at((at as usize).min(text.len()));
     let start = before

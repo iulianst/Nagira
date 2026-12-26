@@ -9,8 +9,8 @@ use crate::page::input::tests::{editing, files};
 use crate::page::keys::tests::{press, press_all, press_with, shift};
 use crate::page::selected::Selected;
 use crate::page::tests::{
-    assert_focused, click_at, click_box, field_rect, open, open_at, page, put_caret, rect_of,
-    shown, text,
+    assert_focused, change, click_at, click_box, field_rect, open, open_at, page, put_caret,
+    rect_of, shown, text,
 };
 use crate::tests::helpers::{primary, settle};
 
@@ -20,6 +20,18 @@ fn goes(before: &str, keys: &str, after: &str) {
     press_all(&mut rt, keys);
     assert_eq!(shown(&rt), after, "{keys:?} in {before:?}");
     assert_focused(&rt, after);
+}
+
+/// Takes the last mark of a fence of the file, which no key does while its tag is open. The caret is behind it.
+fn shorten(rt: &mut Runtime<State>) {
+    let caret = page(rt).caret() as usize;
+    change(rt, caret - 1..caret, "");
+}
+
+/// Makes text of a fence of the file with a backtick at the caret, which no key does while its tag is open.
+fn spoil(rt: &mut Runtime<State>) {
+    let caret = page(rt).caret() as usize;
+    change(rt, caret..caret, "`");
 }
 
 fn hit(rt: &mut Runtime<State>, shortcut: char) {
@@ -151,7 +163,10 @@ fn a_fence_that_was_plain_text_for_a_while_is_still_new() {
     goes("> - |", "```a`⌫\n", "> - ```a\n>   |\n>   ```");
     // Here the file has that text, or the fence.
     goes("```a`|\n\nb", "⌫\n", "```a\n|\nb");
-    goes("```a|\n\nb", "`⌫\n", "```a\n|\nb");
+    let mut rt = open("```a|\n\nb");
+    spoil(&mut rt);
+    press_all(&mut rt, "⌫\n");
+    assert_eq!(shown(&rt), "```a\n|\nb");
 }
 
 #[test]
@@ -219,13 +234,16 @@ fn a_language_set_from_an_item_without_text_leaves_the_fence_below_old() {
 
 #[test]
 fn a_task_box_leaves_the_fence_as_new_or_old_as_it_was() {
-    for (before, keys, then, after) in [
-        ("- [ ] a\n\n|\n\nb", "```", "\n", "```\n|\n```\n\nb"),
-        ("- [ ] a\n\n```|\n\nb", "", "\n", "```\n|\nb"),
-        ("- [ ] a\n\n```|\n\nb", "⌫", "`\n", "```\n|\nb"),
+    for (before, keys, is_short, then, after) in [
+        ("- [ ] a\n\n|\n\nb", "```", false, "\n", "```\n|\n```\n\nb"),
+        ("- [ ] a\n\n```|\n\nb", "", false, "\n", "```\n|\nb"),
+        ("- [ ] a\n\n```|\n\nb", "", true, "`\n", "```\n|\nb"),
     ] {
         let mut rt = open(before);
         press_all(&mut rt, keys);
+        if is_short {
+            shorten(&mut rt);
+        }
         click_box(&mut rt, 0);
         press_all(&mut rt, then);
         assert_eq!(shown(&rt), format!("- [x] a\n\n{after}"), "{before:?}");
@@ -278,7 +296,7 @@ fn a_move_from_an_item_without_text_to_the_fence_below_makes_that_an_old_one() {
 fn a_fence_on_another_line_of_the_text_is_new() {
     // Without a backtick, the old fence and the lines around it are one block.
     let mut rt = open("a\n```|\nb\nc");
-    press(&mut rt, Key::Backspace);
+    shorten(&mut rt);
     press(&mut rt, Key::Right);
     assert_eq!(shown(&rt), "a\n``\n|b\nc");
     press_all(&mut rt, "```\n");
@@ -342,17 +360,19 @@ fn a_selection_that_stays_on_the_line_keeps_a_new_fence_new() {
 #[test]
 fn a_fence_put_in_place_of_several_lines_is_new() {
     // The third text has an old fence that lost a backtick in its last line.
-    for (before, keys) in [
-        ("foo\nbar|\n\nc", ""),
-        ("a\nb|\n\nc", ""),
-        ("a\n```|\n\nc", "⌫"),
+    for (before, is_short) in [
+        ("foo\nbar|\n\nc", false),
+        ("a\nb|\n\nc", false),
+        ("a\n```|\n\nc", true),
     ] {
         for ending in ["\n", "\r\n"] {
             let styled = |text: &str| text.replace('\n', ending);
             for is_backward in [false, true] {
                 for is_pasted in [false, true] {
                     let mut rt = open(&styled(before));
-                    press_all(&mut rt, keys);
+                    if is_short {
+                        shorten(&mut rt);
+                    }
                     let end = page(&rt).caret() as usize;
                     let (anchor, caret) = if is_backward { (end, 0) } else { (0, end) };
                     select(&mut rt, anchor, caret);
@@ -428,7 +448,11 @@ fn a_key_that_leaves_the_caret_on_the_line_leaves_the_fence_as_new_or_old_as_it_
         for ending in ["\n", "\r\n"] {
             let styled = |text: &str| text.replace('\n', ending);
             let mut rt = open(&styled(before));
-            press_all(&mut rt, keys);
+            if keys == "`" {
+                spoil(&mut rt);
+            } else {
+                press_all(&mut rt, keys);
+            }
             press_with(&mut rt, key.clone(), mods);
             press_all(&mut rt, "⌫\n");
             assert_eq!(shown(&rt), styled(after), "{key:?} in {before:?}");
@@ -441,16 +465,19 @@ fn an_old_fence_put_right_after_a_key_that_moved_its_line_is_still_old() {
     for (before, keys, after) in [
         (
             "- a\n- ```|\n  x\n  ```\n\nb",
-            "⌫→`\n",
+            "→`\n",
             "- a\n  - ```\n    |x\n    ```\n\nb",
         ),
         (
             "- a\n  - ```|\n    x\n    ```\n\nb",
-            "⌫←`\n",
+            "←`\n",
             "- a\n- ```\n  |x\n  ```\n\nb",
         ),
     ] {
-        goes(before, keys, after);
+        let mut rt = open(before);
+        shorten(&mut rt);
+        press_all(&mut rt, keys);
+        assert_eq!(shown(&rt), after, "{keys:?} in {before:?}");
     }
     // Backspace deletes the blank lines or the rule above, and Enter writes an item above.
     for (before, key, after) in [
@@ -471,7 +498,7 @@ fn an_old_fence_put_right_after_a_key_that_moved_its_line_is_still_old() {
         ),
     ] {
         let mut rt = open(before);
-        press(&mut rt, Key::Backspace);
+        shorten(&mut rt);
         press(&mut rt, Key::Home);
         press(&mut rt, key);
         press(&mut rt, Key::End);
@@ -545,8 +572,15 @@ fn enter_on_a_fence_of_the_file_adds_no_end() {
     goes("```|\na", "rust\n", "```rust\n|a");
     goes("```|\n```", "\n", "```\n|\n```");
     // It was a fence before the last character was typed again.
-    goes("```|\na", "⌫`\n", "```\n|a");
-    goes("```|\n\n```\n\nb", "⌫`\n", "```\n|\n```\n\nb");
+    for (before, after) in [
+        ("```|\na", "```\n|a"),
+        ("```|\n\n```\n\nb", "```\n|\n```\n\nb"),
+    ] {
+        let mut rt = open(before);
+        shorten(&mut rt);
+        press_all(&mut rt, "`\n");
+        assert_eq!(shown(&rt), after);
+    }
     // What was deleted before it is not a fence that was typed.
     goes("x|```\na", "⌫\n", "```\n|a");
 }

@@ -115,7 +115,7 @@ pub(crate) fn put_caret(rt: &mut Runtime<State>, caret: u32) {
 }
 
 /// Puts `new` in place of a range of the document, with the caret after it.
-fn change(rt: &mut Runtime<State>, range: std::ops::Range<usize>, new: &str) {
+pub(super) fn change(rt: &mut Runtime<State>, range: std::ops::Range<usize>, new: &str) {
     let made = Replacement {
         range: ByteRange::new(range.start as u32, range.end as u32),
         text: new.to_owned(),

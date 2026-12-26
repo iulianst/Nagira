@@ -355,7 +355,8 @@ fn a_drag_from_the_line_selects_nothing() {
         let (from, to) = (tag(&rt), to);
         drag(&mut rt, from, to);
         settle(&mut rt);
-        assert_eq!(page(&rt).ends().range().len(), 0);
+        // Only the name, as after a click.
+        assert_eq!(page(&rt).ends().range().len(), 4);
         assert_eq!(shown(&rt), "One\n\n```rust|\nlet a;\n```\n\nEnd\n");
         assert_focused(&rt, "after the drag");
     }

@@ -36,9 +36,7 @@ impl Page {
         let own = place(selected.anchor).zip(caret);
         let stays = caret.unwrap_or(active.edit.focus);
         let (from, to) = own.unwrap_or((stays, stays));
-        active.edit.set_selection(from, to);
-        (active.from, active.placed) = active.edit.range();
-        active.is_backward = from > to;
+        active.select(from, to);
         if own.is_some() {
             active.caret = selected.range().end;
         } else if caret.is_some() {
@@ -47,6 +45,7 @@ impl Page {
         let is_empty = selected.anchor == selected.caret;
         self.selected = (own.is_none() && !is_empty).then_some(selected);
         self.see_line(text, self.same_line());
+        self.see_tag(text);
     }
 
     /// Gives the caret to the block where the selection ends, or to the nearest one in it that has text.
@@ -254,7 +253,12 @@ impl Page {
     /// Takes the end of the selection to the end of the page, or to its start.
     pub(super) fn extend_far(&mut self, text: &str, to_end: bool) {
         let anchor = self.ends().anchor;
-        let caret = self.far_end(text, to_end);
+        let far = self.far_end(text, to_end);
+        let caret = match self.active.place {
+            // The tag of code at the top of the page is above the text of the page.
+            Where::Language(_) if !to_end => far.min(self.active.start),
+            _ => far,
+        };
         if caret == anchor {
             self.set_caret(text, caret);
             return;

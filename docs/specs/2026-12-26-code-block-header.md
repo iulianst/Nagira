@@ -73,7 +73,7 @@ goes to the start of the code, and what is selected stays. **It closes** when th
 
 | In the open tag | |
 |---|---|
-| Enter, Shift+Enter, Tab | The caret goes back to where it was in this code, else to the start of the code |
+| Enter, Shift+Enter, Tab | The caret goes to the start of the code |
 | Escape | As Enter, and what followed the fence when the tag was opened is there again, as one step of undo |
 | Home, End, Left, Right | Move in the field. Left and Right at its ends, Up and Down go on in the page, as before |
 | Ctrl+A | Selects what is in the field, and not the document |
@@ -84,6 +84,12 @@ goes to the start of the code, and what is selected stays. **It closes** when th
 - Where there is no line of code, the first three keys make one, as Enter did. But they do not delete what is selected,
   which is the name after a click. If the fence is the last line of its block, Escape leaves the caret in the tag, and
   Backspace at the start deletes from the fence, as before.
+- **Escape gives the document as it was when the tag was opened.** So the old name is known only as long as the caret
+  stays in the tag and nothing outside of it changes. A box, number, list, quote or indent that changes around the code
+  is no such change, and is kept. After anything else the tag is a new one, with what is there then: also when the caret
+  went elsewhere and came back, and when the fence was text for a while or got another length.
+- The commands for lists and quotes, and Paragraph, take the code with the caret in its tag, also with the name selected.
+  Lists and quotes leave the tag open and the name selected.
 - When an edit leaves an item without text right above code of the same item, the caret is in the tag. Until it
   moves, all keys and what is typed are for the item, as before.
 - **After typing a fence** all keys do what they did on its line: Enter writes the end of the code, one more backtick
@@ -92,8 +98,8 @@ goes to the start of the code, and what is selected stays. **It closes** when th
   ends when the caret leaves the line.
 - **What a fence cannot have** is not taken, and the field stays as it is: a backtick after a fence of backticks, or an
   edit after which the fence would be longer, such as a `~` right behind `~~~`. Of pasted text with several lines the
-  first line is taken. Right after typing a fence all are, as before: the first behind the fence, the rest as code.
-  Blanks are taken: the name ends there. At the end they stay as typed.
+  first line is taken, and nothing if that is empty. Right after typing a fence all are, as before: the first behind the
+  fence, the rest as code. Blanks are taken: the name ends there. At the end they stay as typed.
 - `mermaid` or `math` as the language makes the block a diagram or a formula in Read mode. In Edit mode it stays code
   while its tag is open.
 - **Undo** has the typing in a tag as steps of typing. An undo opens it again with the caret and what was selected

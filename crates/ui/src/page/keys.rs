@@ -101,6 +101,9 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ => is_vertical && is_mac_end,
     };
     let is_all = Chord::parse("mod+a").is_ok_and(|chord| chord.matches_tx(ev, tx));
+    if s.on_page(|page, doc| page.tag_key(doc, ev, is_all)) == Some(true) {
+        return true;
+    }
     if is_all {
         return s.on_page(|page, doc| page.select_all(doc.text())).is_some();
     }
@@ -109,7 +112,7 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             .on_page(|page, doc| page.unselect(doc.text()))
             .unwrap_or(false);
     }
-    let has_blocks = page.selected.is_some();
+    let has_blocks = s.page.as_ref().is_some_and(|page| page.selected.is_some());
     if has_blocks && edit_selection(s, ev, tx) {
         return true;
     }
@@ -239,6 +242,14 @@ fn on_empty_item(at: Spot<'_>, above: &Above, press: Press) -> Option<Edited> {
 impl Page {
     /// Makes the edit of a key, if there is one here.
     pub(super) fn press(&mut self, doc: &mut Document, press: Press) {
+        if matches!(press, Press::Indent | Press::Unindent) {
+            self.keep_tag(doc, |page, doc| page.make_press(doc, press));
+        } else {
+            self.make_press(doc, press);
+        }
+    }
+
+    fn make_press(&mut self, doc: &mut Document, press: Press) {
         if let Some(cell) = self.active_cell() {
             self.press_in_cell(doc, cell, press);
             return;

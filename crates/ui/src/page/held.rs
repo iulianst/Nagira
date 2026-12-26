@@ -9,6 +9,7 @@ use super::fence::Fence;
 use super::left::Left;
 use super::row::NewRow;
 use super::selected::Selected;
+use super::tag::Tag;
 use super::{Page, Where};
 use crate::document::Document;
 use crate::document::undo::Stop;
@@ -27,6 +28,7 @@ pub(crate) struct Held {
     left: Left,
     row: Option<NewRow>,
     fence: Fence,
+    tag: Option<Tag>,
 }
 
 impl Page {
@@ -60,6 +62,7 @@ impl Page {
                 left: self.left.clone(),
                 row: self.row.clone(),
                 fence: self.fence_undone(),
+                tag: self.tag.clone(),
             }),
         }
     }
@@ -96,7 +99,11 @@ impl Page {
         let count = self.split.pieces.len();
         let is_there = |held: &Held| held.place.piece().is_none_or(|piece| piece < count);
         let Some(held) = stop.held.filter(is_there) else {
-            self.select_source(text, anchor, caret);
+            if anchor == caret {
+                self.set_caret(text, self.past_fence(text, caret as u32));
+            } else {
+                self.select_source(text, anchor, caret);
+            }
             return;
         };
         self.go_to(text, held.place, held.caret);
@@ -104,10 +111,9 @@ impl Page {
         self.left = held.left;
         self.row = held.row;
         self.set_fence(text, held.fence);
+        self.tag = held.tag;
         let (from, to) = held.selected;
-        self.active.edit.set_selection(from, to);
-        (self.active.from, self.active.placed) = self.active.edit.range();
-        self.active.is_backward = from > to;
+        self.active.select(from, to);
         self.selected = held.across;
     }
 
@@ -131,7 +137,13 @@ impl Page {
         let piece = self.ids.iter().position(|other| *other == id);
         let spot = piece.and_then(|piece| self.spot(doc.text(), piece));
         let made = spot.and_then(toggle_task);
-        let Some(made) = made.and_then(|made| doc.replace(made)) else {
+        if let Some(made) = made {
+            self.keep_tag(doc, |page, doc| page.make_in_box(doc, made));
+        }
+    }
+
+    fn make_in_box(&mut self, doc: &mut Document, made: Replacement) {
+        let Some(made) = doc.replace(made) else {
             return;
         };
         let at = made.range.start as usize;
