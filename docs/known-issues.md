@@ -820,3 +820,43 @@ Entry format:
 - **Reproduce:** type a letter in an open file, choose another file in the list, go to Save with Tab and press Enter.
 - **Suggested fix:** add `press_on_return()` to the buttons, and decide which button Enter presses when none has the
   focus.
+
+## 95. Overwrite also writes over a change that came after the question
+
+- **Where:** `save_document` in `crates/ui/src/io.rs`
+- **Severity:** medium: what another program wrote is lost, but it has to write twice within moments
+- **Found:** 2026-12-26
+- **Problem:** Overwrite writes the file without looking at it. If the file changed once more after the question about
+  the first change came up, and the watcher has not told of it, that second change is lost without a word. With a
+  working watcher that takes about 150 ms. Where no changes are told, it takes as long as the question is open.
+- **Reproduce:** type a letter in an open file and let another program write it. When the question comes, let the
+  program write other text, and press Overwrite at once.
+- **Suggested fix:** give the save the text that the question was about as `expected`, and ask again if the file has
+  another one.
+
+## 120. A save that is still under way is forgotten when the edits are thrown away
+
+- **Where:** `answer` and `saved` in `crates/ui/src/edits.rs`
+- **Severity:** low: only with Ctrl+S and then Discard while a slow save is under way
+- **Found:** 2026-12-26
+- **Problem:** Ctrl+S, another edit, then closing the file or the app and Discard. If another program changed the file
+  meanwhile, the save does nothing, and nobody is told. And a second Ctrl+S that waited for the first is dropped, so the
+  file has the text of the first. Also, a save that waits writes the text of the moment when its turn comes, not that
+  of the second Ctrl+S.
+- **Reproduce:** the steps above on a slow drive.
+- **Suggested fix:** let a save that waits keep its text, let Discard drop only what was typed after it, and report a
+  save that found another text after its document is gone.
+
+## 121. A change to a file between reading and watching it is not shown
+
+- **Where:** `show_opened` in `crates/ui/src/files.rs`, which starts the watch after the file was read
+- **Severity:** low: a window of milliseconds, and a save still asks before it writes over the change
+- **Found:** 2026-12-26
+- **Problem:** the page shows the text that was read, until the file changes once more. A similar case: after a save that
+  found another text, Cancel, and undoing the edit, the document counts as saved, though the file differs.
+  And another one: a program writes the file right after a save has written it, and the watcher tells of that before
+  the app knows that its save has ended. After Cancel the document counts as saved, so closing it asks nothing, though
+  only the page still has that text.
+- **Reproduce:** found by a random test that writes a file right after it was read.
+- **Suggested fix:** compare the file once when its watch starts, mark the document as stale when a save finds another
+  text, and let the end of a save keep a mark that was set during it.
