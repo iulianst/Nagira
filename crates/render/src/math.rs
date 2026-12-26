@@ -1,7 +1,7 @@
 //! The formulas in the display items, which only Read mode has.
 
 use nagira_core::ByteRange;
-use nagira_markdown::{Inline, parse_with_math};
+use nagira_markdown::{Inline, is_math, parse_with_math};
 
 use crate::{Item, Role, Row, Style, inline_row, items};
 
@@ -112,8 +112,7 @@ fn has_words(inline: &Inline<'_>) -> bool {
 
 /// The formula that a code block with this `info` and `text` is, if its language is `math`.
 pub(crate) fn of_code(info: Option<&str>, text: &str) -> Option<Math> {
-    let is_math = info?.split_whitespace().next() == Some("math");
-    (is_math && !text.trim().is_empty()).then(|| whole(text, text))
+    (is_math(info?) && !text.trim().is_empty()).then(|| whole(text, text))
 }
 
 /// A formula with a line of its own that is all of `text`.

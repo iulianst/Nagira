@@ -13,6 +13,7 @@ mod code_line;
 mod copy;
 mod delete_between;
 mod enter;
+mod fences;
 mod format;
 mod join;
 mod levels;

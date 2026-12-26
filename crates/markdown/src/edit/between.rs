@@ -63,7 +63,7 @@ pub fn source_between(text: &str, ending: LineEnding, split: &Split, range: Byte
         out.push_str(&without_levels(above, shared, gap));
         let block_end = here.block_end();
         let lines = here.piece().range.start as usize..block_end;
-        let lines = if piece == last && is_words_or_plain(here.piece()) {
+        let lines = if piece == last && !here.is_bare() {
             tail(here, around, end)
         } else if is_cut && !is_other {
             rest_of_code(here, around, lines.start)
@@ -104,7 +104,7 @@ pub fn source_between(text: &str, ending: LineEnding, split: &Split, range: Byte
 /// Whether something that shows in the piece is in `range`.
 pub(super) fn is_touched(at: Spot<'_>, range: ByteRange) -> bool {
     let piece = at.piece();
-    if matches!(piece.kind, PieceKind::Table | PieceKind::Rule) {
+    if at.is_bare() {
         let (start, end) = (range.start as usize, range.end as usize);
         return start <= at.block_start() && at.block_end() <= end;
     }
@@ -126,7 +126,7 @@ pub(super) fn is_touched(at: Spot<'_>, range: ByteRange) -> bool {
 fn shows_before(at: Spot<'_>, start: usize) -> bool {
     let piece = at.piece();
     let content = piece.content.start as usize;
-    if start <= content || !is_words_or_plain(piece) {
+    if start <= content || at.is_bare() {
         return false;
     }
     if !is_in_words(piece, piece.content) {
@@ -135,10 +135,6 @@ fn shows_before(at: Spot<'_>, start: usize) -> bool {
     let reading = read(at.text, piece, &at.split.definitions);
     let first = reading.shown.first();
     first.is_some_and(|shown| shown.range.end <= start)
-}
-
-fn is_words_or_plain(piece: &Piece) -> bool {
-    !matches!(piece.kind, PieceKind::Table | PieceKind::Rule)
 }
 
 fn clip(range: ByteRange, content: ByteRange) -> ByteRange {
@@ -158,7 +154,7 @@ pub(super) fn first_of_block(split: &Split, piece: usize) -> usize {
 /// What is selected of one block, which can be cut into several pieces.
 fn within(at: Spot<'_>, last: usize, range: ByteRange) -> String {
     let piece = at.piece();
-    if last == at.piece && !is_words_or_plain(piece) {
+    if last == at.piece && at.is_bare() {
         let levels = piece.levels.len();
         let own = (0..levels).find(|&level| starts(piece, level));
         return without_levels(at, own.unwrap_or(levels), at.block_start()..at.block_end());

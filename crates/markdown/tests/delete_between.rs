@@ -5,11 +5,14 @@ mod bare;
 mod common;
 #[path = "common/cuts.rs"]
 mod cuts;
+#[path = "common/math.rs"]
+mod math;
 #[path = "common/shown.rs"]
 mod reading;
 
 use common::{files, nested, nested_with};
 use cuts::{NONE, places, plain, wrong_around};
+use math::with_math;
 use nagira_core::ByteRange;
 use nagira_core::newline::dominant;
 use nagira_markdown::edit::delete_between;
@@ -314,6 +317,7 @@ proptest! {
     fn deleting_keeps_all_the_rest(text in nested_with(NONE), from in 0..5000_usize, to in 0..5000_usize) {
         let text = plain(&text);
         prop_assert_eq!(wrong(&text, from, to), None);
+        prop_assert_eq!(wrong(&with_math(&text), from, to), None);
     }
 
     #[test]

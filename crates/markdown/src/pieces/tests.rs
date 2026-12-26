@@ -288,6 +288,37 @@ fn code_is_cut_by_size_too() {
 }
 
 #[test]
+fn a_math_block_is_one_piece() {
+    let count = |text: &str| split(text).pieces.len();
+    let block = |info: &str, code: &str| format!("```{info}\n{code}```\n");
+    let lines = "x\n".repeat(100);
+    assert_eq!(only(&block("math", &lines)).place, Place::Only);
+    assert_eq!(count(&block(" math  x", &lines)), 1);
+    for info in ["rs", "mathematica", "Math", "", "&#109;athematica"] {
+        assert_eq!(count(&block(info, &lines)), 2, "{info:?}");
+    }
+    // As the parser reads it, which Read mode does too.
+    for info in ["&#109;ath", "math&#32;x", "math&nbsp;x", "math \\`&amp;"] {
+        let text = block(info, &lines).replace("```", "~~~");
+        assert_eq!(count(&text), 1, "{info:?}");
+        assert!(only(&text).is_math(&text), "{info:?}");
+    }
+    let quoted = block("math", &lines).replace('\n', "\n> ");
+    assert_eq!(count(&format!("> {}", quoted.trim_end_matches("> "))), 1);
+    // Without its end it is code.
+    assert_eq!(count(&format!("```math\n{lines}")), 2);
+
+    let line = "x".repeat(127) + "\n";
+    let limit = line.repeat(PIECE_BYTES / 128) + "\n";
+    assert_eq!(
+        only(&block("math", &limit)).content.len() as usize,
+        PIECE_BYTES
+    );
+    assert!(count(&block("math", &(limit + "y\n"))) > 1);
+    assert!(count(&block("math", &line.repeat(17 * 8))) > 1);
+}
+
+#[test]
 fn a_paragraph_over_the_limit_is_source() {
     let line = "x".repeat(127) + "\n";
     let limit = line.repeat(PIECE_BYTES / 128);

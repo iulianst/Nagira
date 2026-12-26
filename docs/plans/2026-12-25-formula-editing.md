@@ -203,13 +203,18 @@ it changed. Known issue 55 goes.
 
 ## Task 3: a `math` block is one piece
 
-**Files:** `crates/markdown/src/pieces.rs`, `lib.rs`, `edit/delete_between.rs`; new `edit/fences.rs`;
+**Files:** `crates/markdown/src/pieces.rs`, `pieces/splitter.rs`, `lib.rs`, `edit/code_line.rs`, `edit/lists.rs`,
+`edit/delete_between.rs` with `delete_between/own.rs`, `edit/between.rs`; new `edit/fences.rs`;
 `crates/render/src/math.rs`; tests.
 
 ```rust
 // pieces.rs
 /// Whether code with this info string is a formula. Read mode and Edit mode ask the same.
 pub fn is_math(info: &str) -> bool;
+impl Piece {
+    /// Whether the piece is a whole `math` block with a closing fence, which has a formula and no text to edit.
+    pub fn is_math(&self, text: &str) -> bool;
+}
 // edit/fences.rs
 /// `edited`, with longer fences if a line of the code would close the block now.
 pub(super) fn with_longer_fences(at: Spot<'_>, edited: Edited) -> Edited;
@@ -218,9 +223,12 @@ pub(super) fn with_longer_fences(at: Spot<'_>, edited: Edited) -> Edited;
 - `is_math`: the first word is `math`, as `of_code` has it today. In Edit mode the fence also has to be closed, and an
   open one is edited as code. Read mode draws both, as today. A block up to `PIECE_BYTES` is one piece, whatever the
   number of its lines. A longer one is cut as other code, and edited as code.
-- The fences get one mark more than the longest line that would close. That is one replacement.
+- The fences get one mark more than the longest line that would close. That is one replacement. `Spot::write_code`
+  asks for it, so typing, deleting and Enter have it, and so does Shift+Tab, which can bring such a line to the left.
 - Deleting the block is `Page::delete_selected` over its bounds, as for a table. It has to leave no fence. So
   `is_bare` in `delete_between.rs` counts a `math` block of one piece as a block without text, and gets the text for it.
+  Copying in `between.rs` asks the same, so a cut takes what it deletes. Text right below the block gets a blank line
+  when that goes, as below a rule.
 
 **Tests:** `a_math_block_is_one_piece` (100 lines: one piece; the same with `rs`: two; 17 KB: more than one).
 `a_closing_line_makes_the_fences_longer`: in `` ```math\nx\n```\n ``, a line break and three backticks typed at 9 give

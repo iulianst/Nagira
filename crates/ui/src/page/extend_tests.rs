@@ -144,6 +144,149 @@ fn select_all_does_not_scroll() {
 }
 
 #[test]
+fn select_all_takes_a_math_block_at_an_end_of_the_page() {
+    for source in [
+        "one\n\n```math\nx\n```\n",
+        "```math\nx\n```\n\none\n",
+        "> ```math\n> x\n> ```\n",
+    ] {
+        let mut rt = open_at(source, 0);
+        let board = rune::clipboard::memory();
+        rt.use_clipboard(&board);
+        select_all(&mut rt);
+        rt.key(primary('c'));
+        settle(&mut rt);
+        let copied = board.text().as_deref().cloned();
+        let wanted = source
+            .trim_end()
+            .trim_start_matches("> ")
+            .replace("\n> ", "\n");
+        assert_eq!(copied, Some(wanted), "{source:?}");
+        press(&mut rt, Key::Delete);
+        assert!(
+            !text(&rt).contains(['`', 'x', 'o']),
+            "{source:?}: {}",
+            shown(&rt)
+        );
+    }
+}
+
+#[test]
+fn a_selection_over_an_edge_of_a_math_block_takes_it_whole() {
+    let block = "```math\nxy\n```";
+    extends(
+        &format!("one|\n\n{block}\n\nend\n"),
+        &[
+            (Key::Down, &format!("one[\n\n{block}\n\nend|\n")),
+            (Key::Up, "one|[\n\n```math\nxy\n```\n\nend\n"),
+        ],
+    );
+    // From its text, and from its language, which is not a part of the text.
+    for (before, keys, after) in [
+        ("```math\nx|y\n```\n\nend\n", &[Key::Down][..], "a|\n"),
+        ("one\n\n```math\nx|y\n```\n", &[Key::Up], "onea|\n"),
+        (
+            "```math|\nxy\n```\n\nend\n",
+            &[Key::Right, Key::Right],
+            "a|nd\n",
+        ),
+        ("> ```math|\n> xy\n> ```\n>\n> end\n", &[Key::Down], "a|\n"),
+        ("one|\n\n```math\nxy\n```\n", &[Key::Down], "onea|\n"),
+        // One key is enough.
+        ("```math\nxy|\n```\n\nend\n", &[Key::Right], "a|end\n"),
+        ("```math|\nxy\n```\n\nend\n", &[Key::Right], "a|end\n"),
+        ("one\n\n```math\n|xy\n```\n", &[Key::Left], "onea|\n"),
+    ] {
+        let mut rt = open(before);
+        for key in keys {
+            press_with(&mut rt, key.clone(), shift());
+        }
+        press(&mut rt, Key::Text("a".into()));
+        assert_eq!(shown(&rt), after, "{before:?}");
+    }
+    // Within its text, a part of it can be selected.
+    let mut rt = open("```math\nx|yz\n```\n\nend\n");
+    press_with(&mut rt, Key::Right, shift());
+    press(&mut rt, Key::Text("a".into()));
+    assert_eq!(shown(&rt), "```math\nxa|z\n```\n\nend\n");
+}
+
+#[test]
+fn a_selection_goes_back_into_the_math_block_it_started_in() {
+    let whole = "one\n\n[```math\nxy\n```|\n\nend\n";
+    let back = "one\n\n```math\nxy|[\n```\n\nend\n";
+    for (key, key_back) in [(Key::Right, Key::Left), (Key::Down, Key::Up)] {
+        let mut rt = open("one\n\n```math\nxy|\n```\n\nend\n");
+        press_with(&mut rt, key, shift());
+        for expected in [whole, back] {
+            press_with(&mut rt, key_back.clone(), shift());
+            assert_eq!(selected(&rt), expected, "{key_back:?}");
+        }
+    }
+    let mut rt = open("one\n\n```math\n|xy\n```\n\nend\n");
+    press_with(&mut rt, Key::Left, shift());
+    press_with(&mut rt, Key::Right, shift());
+    assert_eq!(selected(&rt), "one\n\n|```math\nxy\n```[\n\nend\n");
+}
+
+#[test]
+fn a_plain_arrow_from_a_math_block_goes_to_its_text() {
+    for (before, after) in [
+        ("```math\nx|\n```\n\nend\n", "```math\na|x\n```\n\nend\n"),
+        (
+            "> ```math\n> x|\n> ```\n\nend\n",
+            "> ```math\n> a|x\n> ```\n\nend\n",
+        ),
+        (
+            "- ```math\n  x|\n  ```\n- end\n",
+            "- ```math\n  a|x\n  ```\n- end\n",
+        ),
+    ] {
+        let mut rt = open(before);
+        press_with(&mut rt, Key::Down, shift());
+        press(&mut rt, Key::Left);
+        press(&mut rt, Key::Text("a".into()));
+        assert_eq!(shown(&rt), after, "{before:?}");
+    }
+}
+
+#[test]
+fn a_selection_of_the_source_that_touches_a_math_block_leaves_it() {
+    for (source, before) in [
+        ("one\n\n```math\nx\n```\n", "one\n\n"),
+        ("> one\n>\n> ```math\n> x\n> ```\n", "> one\n>\n"),
+    ] {
+        let mut rt = open_at(source, 0);
+        rt.update(move |s: &mut State, _| {
+            let page = s.page.as_mut().expect("the page");
+            page.select_source(source, 0, before.len());
+        });
+        settle(&mut rt);
+        press(&mut rt, Key::Delete);
+        assert!(!text(&rt).contains("one"), "{source:?}: {}", shown(&rt));
+        assert!(text(&rt).contains("```math"), "{source:?}: {}", shown(&rt));
+    }
+}
+
+#[test]
+fn a_selection_of_the_source_takes_a_math_block_at_its_start() {
+    for source in ["```math\nx\n```\n\none\n", "> ```math\n> x\n> ```\n\none\n"] {
+        let mut rt = open_at(source, 0);
+        rt.update(move |s: &mut State, _| {
+            let page = s.page.as_mut().expect("the page");
+            page.select_source(source, 0, source.len());
+        });
+        settle(&mut rt);
+        press(&mut rt, Key::Delete);
+        assert!(
+            !text(&rt).contains(['`', 'x', 'o']),
+            "{source:?}: {}",
+            shown(&rt)
+        );
+    }
+}
+
+#[test]
 fn a_plain_arrow_goes_to_an_end_of_the_selection() {
     let source = "one\n\ntwo\n\nthree\n\nfour\n";
     for (key, expected) in [

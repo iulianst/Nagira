@@ -8,7 +8,7 @@ use super::super::join::{joined, lines_of, text_start};
 use super::super::levels::starts;
 use super::super::paragraph::Paragraph;
 use super::super::{Edited, Gap, Kept, Spot};
-use super::{has_words, is_bare, is_gone};
+use super::{has_words, is_gone};
 use crate::pieces::{PieceKind, split as split_text, trim_break};
 
 /// The text of the first block up to the selection.
@@ -34,7 +34,7 @@ impl Own {
             PieceKind::Code(None) | PieceKind::Html | PieceKind::Source
         );
         let all = ByteRange::new(start as u32, piece.range.end);
-        if is_bare(piece) || is_plain && is_gone(at, all) {
+        if at.is_bare() || is_plain && is_gone(at, all) {
             let has_item = (0..piece.levels.len()).any(|level| starts(piece, level));
             let blank = if at.is_below_text() && !has_item {
                 at.line_above(piece.levels.len())

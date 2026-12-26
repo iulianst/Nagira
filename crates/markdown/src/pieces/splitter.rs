@@ -6,8 +6,8 @@ use nagira_core::ByteRange;
 use rune_markdown::{CodeBlockKind, Event, Tag, TagEnd};
 
 use super::{
-    Fence, Item, Level, PIECE_BYTES, PIECE_LINES, Piece, PieceKind, Place, line_end, line_start,
-    trim_break,
+    Fence, Item, Level, PIECE_BYTES, PIECE_LINES, Piece, PieceKind, Place, closing_marks,
+    fence_marks, is_math_source, line_end, line_start, trim_break,
 };
 use crate::indent::{CODE_INDENT, Walk};
 
@@ -360,19 +360,13 @@ impl<'a> Splitter<'a> {
     fn push_fenced(&mut self, line: usize, end: usize, code_end: Option<usize>) {
         let mut walk = self.walk(line);
         let indent = walk.indent(CODE_INDENT - 1) as u8;
-        let fence = fence_marks(&self.text[line + walk.bytes()..]);
+        let opening = &self.text[line + walk.bytes()..line_end(self.text, line)];
+        let fence = fence_marks(opening);
         let first = line_end(self.text, line);
         let last = line_start(self.text, trim_break(self.text, end));
-        let closed = last >= first && {
-            let mut walk = self.walk(last);
-            walk.indent(CODE_INDENT - 1);
-            let rest = &self.text[last + walk.bytes()..end];
-            let marks = fence_marks(rest);
-            marks.starts_with(fence)
-                && rest[marks.len()..]
-                    .trim_matches([' ', '\t', '\r', '\n'])
-                    .is_empty()
-        };
+        let closed = last >= first
+            && closing_marks(&self.text[last..end], self.walk(last))
+                .is_some_and(|marks| marks.starts_with(fence));
         let kind = PieceKind::Code(Some(Fence { indent, closed }));
         // Without a closing fence, the lines after the code can have only the markers of containers.
         let lines = if closed {
@@ -384,6 +378,12 @@ impl<'a> Splitter<'a> {
         } else {
             first..code_end.map_or(first, |at| self.end_of_lines(at))
         };
+        let bytes = trim_break(self.text, lines.end).saturating_sub(lines.start);
+        if closed && bytes <= PIECE_BYTES && is_math_source(&opening[fence.len()..]) {
+            let content = lines.start..lines.start + bytes;
+            self.push(kind, line..end, content, Place::Only);
+            return;
+        }
         self.push_lines(kind, line..end, lines);
         if !closed {
             self.extend_open();
@@ -572,15 +572,6 @@ impl<'a> Splitter<'a> {
 fn marker_end(text: &str, start: usize) -> usize {
     let digits = text[start..].bytes().take_while(u8::is_ascii_digit).count();
     start + digits + 1
-}
-
-/// The run of fence characters `line` starts with.
-fn fence_marks(line: &str) -> &str {
-    let rest = match line.chars().next() {
-        Some(mark @ ('`' | '~')) => line.trim_start_matches(mark),
-        _ => line,
-    };
-    &line[..line.len() - rest.len()]
 }
 
 /// Whether `line` has only spaces and quote markers.

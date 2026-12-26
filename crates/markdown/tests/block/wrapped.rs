@@ -24,6 +24,16 @@ fn a_quote_goes_around_all_of_the_blocks() {
 }
 
 #[test]
+fn a_part_of_a_formula_is_in_its_block() {
+    makes(
+        Quote,
+        "```math\n«x»+y\n```\n",
+        "> ```math\n> «x»+y\n> ```\n",
+    );
+    makes(Code, "```math\nx+«y»\n```\n", "x+«y»\n");
+}
+
+#[test]
 fn a_quote_takes_in_whole_items() {
     makes(Quote, "- «a\n- b»\n", "> - «a\n> - b»\n");
     makes(Quote, "- «a\n- b»\n- c\n", "> - «a\n> - b»\n- c\n");

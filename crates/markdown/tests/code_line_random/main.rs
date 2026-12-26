@@ -10,6 +10,7 @@ use nagira_markdown::edit::{
 use nagira_markdown::{PIECE_LINES, split};
 use proptest::prelude::*;
 
+mod closing;
 mod document;
 mod field;
 

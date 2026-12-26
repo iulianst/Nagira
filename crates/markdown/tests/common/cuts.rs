@@ -3,14 +3,14 @@
 use nagira_core::ByteRange;
 use nagira_markdown::{Level, Piece, PieceKind, Split, split};
 
-use super::bare::has_bare_line;
+use super::bare::{has_bare_line, is_bare};
 use super::reading::{letters, shown, words};
 
 /// The places where the caret can be: the ends and the letters of each text, and the ends of what has none.
 pub fn places(text: &str, split: &Split) -> Vec<u32> {
     let mut places = Vec::new();
     for piece in &split.pieces {
-        if matches!(piece.kind, PieceKind::Table | PieceKind::Rule) {
+        if is_bare(text, piece) {
             let block = &text[piece.range.start as usize..piece.range.end as usize];
             let end = piece.range.start as usize
                 + block.trim_end_matches(['\r', '\n', ' ', '>', '\t']).len();

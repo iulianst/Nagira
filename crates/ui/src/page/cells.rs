@@ -317,25 +317,27 @@ impl Page {
         }
     }
 
-    /// Selects as [`Page::select`] does, with whole tables.
+    /// Selects as [`Page::select`] does, with whole tables and formulas.
     pub(super) fn select_whole(&mut self, text: &str, selected: Selected) {
         self.select(self.with_whole_tables(text, selected));
     }
 
-    /// `selected`, with all of a table where it leaves a cell. It has to be asked before the caret goes out of the cell
-    /// that the selection starts in.
+    /// `selected`, with all of a table where it leaves a cell, and with all of a formula where it leaves its text. It has
+    /// to be asked before the caret goes out of the cell that the selection starts in.
     pub(super) fn with_whole_tables(&self, text: &str, selected: Selected) -> Selected {
         let range = selected.range();
-        let whole = match (range.is_empty(), self.cell_of_range(text, range)) {
-            (false, None) => {
-                let start = self.table_edge(text, range.start, false);
-                let end = self.table_edge(text, range.end, true);
-                let own = self.table_of_anchor(text, selected.anchor);
-                own.map_or(ByteRange::new(start, end), |own| {
-                    ByteRange::new(start.min(own.start), end.max(own.end))
-                })
-            }
-            _ => range,
+        let is_inside = range.is_empty()
+            || self.cell_of_range(text, range).is_some()
+            || self.is_in_formula(text, range);
+        let whole = if is_inside {
+            range
+        } else {
+            let start = self.table_edge(text, range.start, false);
+            let end = self.table_edge(text, range.end, true);
+            let own = self.table_of_anchor(text, selected.anchor);
+            own.map_or(ByteRange::new(start, end), |own| {
+                ByteRange::new(start.min(own.start), end.max(own.end))
+            })
         };
         let is_backward = selected.caret < selected.anchor;
         Selected {
@@ -351,6 +353,17 @@ impl Page {
         (self.cell_around(text, piece, range.end) == Some(first)).then_some(first)
     }
 
+    /// Whether all of `range` is in the code of a formula, or in what follows its opening fence.
+    pub(super) fn is_in_formula(&self, text: &str, range: ByteRange) -> bool {
+        let piece = self
+            .piece_before(range.start)
+            .map(|piece| &self.split.pieces[piece]);
+        let holds = |own: ByteRange| own.start <= range.start && range.end <= own.end;
+        piece.is_some_and(|piece| {
+            piece.is_math(text) && (holds(piece.content) || piece.language(text).is_some_and(holds))
+        })
+    }
+
     /// The table with the caret, if a selection from `anchor` starts in its cell. That can be right at the edge of
     /// the table, and then the place alone does not tell.
     fn table_of_anchor(&self, text: &str, anchor: u32) -> Option<ByteRange> {
@@ -363,10 +376,12 @@ impl Page {
         (start <= anchor && anchor <= end).then_some(table)
     }
 
-    /// The end or start of the table that `at` is inside of, or `at` elsewhere.
+    /// The end or start of the table or formula that `at` is inside of, or `at` elsewhere.
     fn table_edge(&self, text: &str, at: u32, is_end: bool) -> u32 {
-        let table = self.piece_before(at).filter(|piece| self.is_table(*piece));
-        match table.and_then(|table| self.bounds(text, table)) {
+        let whole = self
+            .piece_before(at)
+            .filter(|piece| self.is_whole(text, *piece));
+        match whole.and_then(|piece| self.bounds(text, piece)) {
             Some(block) if block.start < at && at < block.end => {
                 if is_end {
                     block.end
@@ -397,8 +412,8 @@ impl Page {
         true
     }
 
-    /// Takes back the end of a selection that was started with a whole table: first to the table, and from there to
-    /// a cell. Returns whether it did.
+    /// Takes back the end of a selection that was started with a whole table or formula: first to all of it, and from
+    /// there into a cell or its text. Returns whether it did.
     pub(super) fn back_to_table(&mut self, text: &str, forward: bool) -> bool {
         let Some(selected) = self.selected else {
             return false;
@@ -426,7 +441,7 @@ impl Page {
         is_past
     }
 
-    /// The table that a selection was started with, and its other end.
+    /// The table or formula that a selection was started with, and its other end.
     fn table_from(&self, text: &str, selected: Selected) -> Option<(usize, u32)> {
         let Selected { anchor, caret } = selected;
         let starts = |piece: &nagira_markdown::Piece| piece.range.start < anchor;
@@ -435,7 +450,9 @@ impl Page {
         } else {
             self.split.pieces.partition_point(starts).checked_sub(1)?
         };
-        let block = self.bounds(text, table).filter(|_| self.is_table(table))?;
+        let block = self
+            .bounds(text, table)
+            .filter(|_| self.is_whole(text, table))?;
         let (near, far) = if caret > anchor {
             (block.start, block.end)
         } else {

@@ -9,6 +9,7 @@ use nagira_core::ByteRange;
 use nagira_core::newline::{LineEnding, normalize};
 
 use super::delete_between::level_of;
+use super::fences::with_longer_fences;
 use super::{Edited, Kept, Spot, changed, edited};
 use crate::indent::{CODE_INDENT, Walk};
 use crate::pieces::{Level, PieceKind, Place, line_end, line_start, trim_break};
@@ -89,6 +90,11 @@ impl<'a> Spot<'a> {
     /// Puts `new` and `after` in place of `range`, which is in the code or on its closing fence. The caret is between
     /// them.
     pub(super) fn write_code(self, range: ByteRange, new: &str, after: &str) -> Edited {
+        with_longer_fences(self, self.with_starts(range, new, after))
+    }
+
+    /// The edit of [`Spot::write_code`] with the fences as they are.
+    fn with_starts(self, range: ByteRange, new: &str, after: &str) -> Edited {
         let (start, end) = (range.start as usize, range.end as usize);
         let line = line_start(self.text, start);
         let own = &self.text[line..start];

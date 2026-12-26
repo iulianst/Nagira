@@ -1,6 +1,11 @@
-//! Lines without the markers of the blocks around them.
+//! Blocks without a text to edit, and lines without the markers of the blocks around them.
 
-use nagira_markdown::{Level, Piece};
+use nagira_markdown::{Level, Piece, PieceKind};
+
+/// Whether the piece has no text to edit, and is selected whole or not at all.
+pub fn is_bare(text: &str, piece: &Piece) -> bool {
+    matches!(piece.kind, PieceKind::Table | PieceKind::Rule) || piece.is_math(text)
+}
 
 /// Whether a line of the piece is without some of the markers and indent around it. What it is then depends
 /// on the line before it.

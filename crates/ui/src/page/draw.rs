@@ -142,7 +142,7 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
         }
         Slot::Row => {
             let depth = page.row_depth(text);
-            let field = active_el(page, body_font(look.scale), look).w_full();
+            let field = active_el(page, text, body_font(look.scale), look).w_full();
             el().w_full()
                 .pb(ITEM_GAP)
                 .pl(depth as f32 * INDENT)
@@ -321,7 +321,7 @@ impl Drawn<'_> {
     /// The field of the piece: the one with the caret, or one that takes the caret when it is clicked.
     fn field(&self, style: TextStyle) -> El {
         if self.page.active.place == Where::Piece(self.index) {
-            return active_el(self.page, style, self.look).w_full();
+            return active_el(self.page, self.text, style, self.look).w_full();
         }
         let field = field(self.text, self.piece, &self.page.split.definitions);
         let start = self.piece.content.start;
@@ -378,7 +378,7 @@ impl Drawn<'_> {
                     page.follow_cell(target, left);
                 }
             };
-            return active_el(self.page, style, look).on_layout_tx(follow);
+            return active_el(self.page, self.text, style, look).on_layout_tx(follow);
         }
         let field = self.page.field_of_cell(self.text, cell);
         let selected = self
@@ -402,7 +402,7 @@ impl Drawn<'_> {
         if self.page.active.place != Where::Language(self.index) {
             return card.child(self.field(style));
         }
-        let line = active_el(self.page, style, self.look).w_full();
+        let line = active_el(self.page, self.text, style, self.look).w_full();
         if self.piece.content.is_empty() {
             return card.child(line);
         }
@@ -488,10 +488,10 @@ fn card(place: Place, t: &tok::Theme) -> El {
 }
 
 /// The field with the caret.
-fn active_el(page: &Page, style: TextStyle, look: &Look) -> El {
+fn active_el(page: &Page, text: &str, style: TextStyle, look: &Look) -> El {
     let active = &page.active;
     let id = active.id;
-    let selected = page.selected_in_active();
+    let selected = page.selected_in_active(text);
     with_input(field_el(&active.edit, &active.field, style, look))
         .text_highlights(selected.map(|range| highlight(range, look)))
         .key(page.active_key())

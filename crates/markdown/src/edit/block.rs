@@ -215,8 +215,11 @@ fn touched(at: Spot<'_>, range: ByteRange) -> impl Iterator<Item = Range<usize>>
 fn is_in(at: Spot<'_>, range: ByteRange) -> bool {
     let content = at.piece().content;
     let is_whole = range.start <= content.start && content.end <= range.end;
+    // A formula is selected whole or not at all from outside of it, but its own text can be selected in part.
+    let is_inside = content.start <= range.start && range.end <= content.end;
+    let is_in_formula = is_inside && at.piece().is_math(at.text);
     // What shows does not have to be read when all of it is in there.
-    is_whole && !content.is_empty() || is_touched(at, range)
+    is_whole && !content.is_empty() || is_in_formula || is_touched(at, range)
 }
 
 /// The pieces of the block that `piece` was cut from.

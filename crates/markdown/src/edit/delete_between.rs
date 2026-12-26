@@ -44,7 +44,7 @@ pub fn delete_between(
     };
     let (first, last) = ends(spot(0), range)?;
     let (first, last) = (spot(first), spot(last));
-    if first.piece == last.piece && !is_bare(first.piece()) {
+    if first.piece == last.piece && !first.is_bare() {
         let content = first.piece().content;
         let start = range.start.max(content.start);
         let end = range.end.min(content.end).max(start);
@@ -73,7 +73,7 @@ fn ends(at: Spot<'_>, range: ByteRange) -> Option<(usize, usize)> {
     let first = pieces.partition_point(|piece| piece.range.end <= range.start);
     let first = first.min(pieces.len().checked_sub(1)?);
     let spot = at.at_piece(first);
-    let is_in_first = if is_bare(spot.piece()) {
+    let is_in_first = if spot.is_bare() {
         start <= spot.block_start()
     } else {
         start <= spot.piece().content.end as usize
@@ -81,7 +81,7 @@ fn ends(at: Spot<'_>, range: ByteRange) -> Option<(usize, usize)> {
     let last = pieces.partition_point(|piece| piece.range.start <= range.end);
     let last = last.checked_sub(1)?;
     let spot = at.at_piece(last);
-    let is_in_last = if is_bare(spot.piece()) {
+    let is_in_last = if spot.is_bare() {
         spot.block_end() <= end
     } else {
         spot.piece().content.start as usize <= end
@@ -95,9 +95,12 @@ fn ends(at: Spot<'_>, range: ByteRange) -> Option<(usize, usize)> {
     (first <= last).then_some((first, last))
 }
 
-/// Whether the piece has no text to edit.
-fn is_bare(piece: &Piece) -> bool {
-    matches!(piece.kind, PieceKind::Table | PieceKind::Rule)
+impl Spot<'_> {
+    /// Whether the piece has no text of its own to edit, so that it is selected whole or not at all.
+    pub(super) fn is_bare(self) -> bool {
+        let piece = self.piece();
+        matches!(piece.kind, PieceKind::Table | PieceKind::Rule) || piece.is_math(self.text)
+    }
 }
 
 fn has_words(piece: &Piece) -> bool {
@@ -112,7 +115,7 @@ fn is_gone(at: Spot<'_>, range: ByteRange) -> bool {
     let piece = at.piece();
     let content = piece.content;
     let range = ByteRange::new(range.start.max(content.start), range.end.min(content.end));
-    if is_bare(piece) || content.is_empty() {
+    if at.is_bare() || content.is_empty() {
         return true;
     }
     if range.start >= range.end {
@@ -216,7 +219,7 @@ impl Cut<'_> {
         let own = Own::of(first, start);
         let Some(end) = end else {
             let is_fenced = matches!(first.piece().kind, PieceKind::Code(Some(_)));
-            let has_no_text = own.is_empty && !is_fenced;
+            let has_no_text = own.is_empty && (first.is_bare() || !is_fenced);
             return if has_no_text {
                 self.keep_empty(&own)
             } else {
@@ -288,7 +291,7 @@ impl Cut<'_> {
         let is_underlined =
             matches!(piece.kind, PieceKind::Heading(_)) && !first.has_heading_marker();
         // Alone, the underline of a heading would be text.
-        if is_bare(piece) || own.is_empty && is_underlined {
+        if first.is_bare() || own.is_empty && is_underlined {
             return "";
         }
         // Code without any line has its text below its block.
@@ -422,9 +425,10 @@ fn shared_between(at: Spot<'_>, from: usize, to: usize) -> usize {
     })
 }
 
-/// Whether the last line of `text`, which ends with a rule or with text in its place, is the rule.
-fn ends_in_rule(text: &str) -> bool {
-    text.trim_end().ends_with(['*', '-', '_'])
+/// Whether the last line of `text`, which ends with a rule, with a fence or with text in the place of its block, is no
+/// text.
+fn ends_in_marks(text: &str) -> bool {
+    text.trim_end().ends_with(['*', '-', '_', '`', '~'])
 }
 
 /// The blank line that keeps `block` out of the piece of `at`, when it comes right below `above`, which
@@ -434,9 +438,10 @@ fn line_between(at: Spot<'_>, above: &str, block: &str, shared: usize, is_item: 
     let piece = at.piece();
     let is_apart = is_line_above_blank(above, above.len());
     let is_closed = match piece.kind {
+        // Text can be in the place of the rule or formula now.
+        PieceKind::Rule => ends_in_marks(above),
+        PieceKind::Code(Some(_)) if at.is_bare() => ends_in_marks(above),
         PieceKind::Code(Some(fence)) => fence.closed,
-        // Text can be in the place of the rule now.
-        PieceKind::Rule => ends_in_rule(above),
         PieceKind::Code(None) => true,
         _ => at.has_heading_marker(),
     };

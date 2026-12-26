@@ -188,7 +188,7 @@ fn the_cell_with_the_caret_is_marked_only_with_its_table() {
     press_with(&mut rt, Key::Right, shift());
     let page = page(&rt);
     assert!(page.is_whole_selected(text(&rt), 0));
-    assert_eq!(page.selected_in_active(), None);
+    assert_eq!(page.selected_in_active(text(&rt)), None);
 }
 
 #[test]

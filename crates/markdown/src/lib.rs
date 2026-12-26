@@ -26,7 +26,7 @@ use build::{Frame, end, mark_task, push_block, push_inline, push_text, start};
 pub use inline::{InlineKind, InlineRange, Signs, inlines, inlines_with_math};
 pub use pieces::{
     Definitions, Fence, Item, Level, PIECE_BYTES, PIECE_LINES, Piece, PieceKind, Place, Resplit,
-    Split, split,
+    Split, is_math, split,
 };
 pub use rune_markdown::Alignment;
 pub use table::{Cell, CellText, Grid};
