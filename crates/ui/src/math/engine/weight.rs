@@ -2,6 +2,7 @@
 //! can take hundreds of megabytes there.
 
 use std::mem;
+use std::rc::Rc;
 
 use ratex_font::{FontId, get_char_metrics};
 use ratex_parser::ParseNode;
@@ -13,6 +14,9 @@ pub(super) const MAX_PIECES: usize = 20_000;
 
 /// How many of them can stretch. Each of these gets about 400 points when it is laid out.
 pub(super) const MAX_STRETCHED: usize = 500;
+
+/// The color of what is in no mark: that of the ink.
+const NO_MARK: &str = "#000000";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct Count {
@@ -37,14 +41,25 @@ impl Count {
 /// `almost_black`. Letters that the `KaTeX` fonts lack go where the engine asks how wide they are. And signs that it would
 /// leave out or take for another one become what it draws.
 pub(super) fn count_and_adapt(nodes: &mut [ParseNode]) -> Count {
+    count(nodes, None)
+}
+
+/// The same for a formula with marks. All that has a color of its own gets the one of the mark around it.
+pub(super) fn count_and_recolor(nodes: &mut [ParseNode]) -> Count {
+    count(nodes, Some(NO_MARK.into()))
+}
+
+/// `mark` is the color of the mark around `nodes`, if there are marks.
+fn count(nodes: &mut [ParseNode], mark: Option<Rc<str>>) -> Count {
     let mut total = Count::default();
     // A list of its own, since a call for each level could overflow the stack.
     let mut waiting = Waiting {
         nodes: Vec::new(),
         copies: 1,
+        mark,
     };
     waiting.all(nodes);
-    while let Some((node, copies)) = waiting.nodes.pop() {
+    while let Some((node, copies, mark)) = waiting.nodes.pop() {
         total.pieces = total.pieces.saturating_add(copies);
         if stretches(node) {
             total.stretched = total.stretched.saturating_add(copies);
@@ -55,6 +70,7 @@ pub(super) fn count_and_adapt(nodes: &mut [ParseNode]) -> Count {
         total.loses_mark |= loses_mark(node);
         adapt(node);
         waiting.copies = copies;
+        waiting.mark = mark.map(|mark| recolor(node, mark));
         waiting.within(node);
     }
     total
@@ -138,6 +154,31 @@ fn adapt(node: &mut ParseNode) {
     }
 }
 
+/// Gives `node` the color of the `mark` around it, instead of its own. The result is the mark for what is in it.
+fn recolor(node: &mut ParseNode, mark: Rc<str>) -> Rc<str> {
+    match node {
+        ParseNode::Html { attributes, .. } => {
+            let style = attributes.get("style");
+            let own = style.and_then(|style| style.strip_prefix("color:"));
+            return own.map_or(mark, Rc::from);
+        }
+        ParseNode::Color { color, .. } => mark.as_ref().clone_into(color),
+        ParseNode::Enclose {
+            background_color,
+            border_color,
+            ..
+        } => {
+            let colors = [background_color, border_color].into_iter().flatten();
+            // With a color that it does not know, the engine draws no background.
+            for color in colors.filter(|color| Color::parse(color).is_some()) {
+                mark.as_ref().clone_into(color);
+            }
+        }
+        _ => {}
+    }
+    mark
+}
+
 fn group(mode: Mode, body: Vec<ParseNode>) -> ParseNode {
     ParseNode::OrdGroup {
         mode,
@@ -205,17 +246,21 @@ fn stretches(node: &ParseNode) -> bool {
 
 /// The nodes still to count.
 struct Waiting<'a> {
-    /// Each with how often it is laid out.
-    nodes: Vec<(&'a mut ParseNode, usize)>,
+    /// Each with how often it is laid out, and the color of the mark around it.
+    nodes: Vec<(&'a mut ParseNode, usize, Option<Rc<str>>)>,
     /// How often the next ones are laid out.
     copies: usize,
+    /// The mark around the next ones, if there are marks.
+    mark: Option<Rc<str>>,
 }
 
 impl<'a> Waiting<'a> {
     fn all(&mut self, nodes: impl IntoIterator<Item = &'a mut ParseNode>) {
         let copies = self.copies;
+        let mark = &self.mark;
+        let nodes = nodes.into_iter();
         self.nodes
-            .extend(nodes.into_iter().map(|node| (node, copies)));
+            .extend(nodes.map(|node| (node, copies, mark.clone())));
     }
 
     /// Adds what `node` holds. Without a `_`, so that a kind that a later version adds has to be thought of.

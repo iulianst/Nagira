@@ -79,7 +79,7 @@ pub struct TexBox {
     /// What is in it, without gaps.
     pub parts: Vec<PartId>,
     /// Whether it is one sign or command without braces, as in `x^2`.
-    is_bare: bool,
+    pub is_bare: bool,
 }
 
 /// What a [`TexBox`] is for.

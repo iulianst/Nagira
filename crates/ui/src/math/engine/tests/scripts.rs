@@ -36,7 +36,7 @@ fn contents(mut nodes: Vec<ParseNode>) -> String {
 }
 
 /// The command `name` with what it takes.
-pub(super) fn with_arguments(name: &str, count: usize) -> String {
+pub(in crate::math::engine) fn with_arguments(name: &str, count: usize) -> String {
     let argument = match name {
         r"\kern" | r"\mkern" | r"\hskip" | r"\mskip" | r"\hspace" | r"\rule" | r"\raisebox" => {
             "{1em}"

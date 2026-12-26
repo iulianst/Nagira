@@ -1020,28 +1020,46 @@ reads the same as before but for what is built: the corpus and random formulas.
 
 ## Task 23: the drawing with marks
 
-**Files:** new `crates/ui/src/math/engine/marks.rs`, `marks/copies.rs`, tests; `math/engine.rs`, `math/no_engine.rs`,
-`math.rs`.
+**Files:** new `crates/ui/src/math/engine/marks.rs`, `marks/copies.rs`, `marks/same.rs`, tests; `math/engine.rs`,
+`engine/svg.rs`, `engine/weight.rs`, `math/no_engine.rs`, `math.rs`.
 
 ```rust
 // math.rs, so that a build without `math` has it too
 /// Where the parts and boxes of a drawn formula are, in em from its left and its baseline, y down.
 pub(crate) struct Places { parts: Vec<Option<Rect>>, boxes: Vec<Rect> }
+pub(crate) struct Rect { left: f32, top: f32, right: f32, bottom: f32 }
 // math/engine/marks.rs
 /// Draws `tex` with squares in its empty boxes. No places if the drawing with marks differs or fails.
 pub(super) fn draw_open(tex: &str, read: Option<&Tex>, is_display: bool, look: Look)
     -> Result<(Bitmap, Option<Places>), String>;
-/// Two copies of the TeX: the one that is drawn, and the one with a mark around each part.
-fn copies(tex: &str, read: &Tex) -> (String, String);
+/// Two copies of the TeX: the one that is drawn, and the one with a mark around each part. With it comes which parts
+/// share a mark.
+fn copies(tex: &str, read: &Tex) -> Copies;
 /// Whether both have the same shapes at the same places, to a millionth of an em, whatever their colors.
 fn are_same(drawn: &DisplayList, marked: &DisplayList) -> bool;
 ```
 
 - A mark is `\htmlStyle{color:#00002a}{…}`, with the number of the part from 1 on. It goes **around the scripts** that
   follow the part too. The color of the part itself is then that of the base and of its `'`, and the boxes have theirs.
-- None inside `\mathbf` and its like, `\operatorname`, the base of `\overset`: the letters there are matched in order.
+- None inside `\mathbf`, `\textbf` and their like, behind a `\bf`, for single signs in `\operatorname`, and for the
+  first sign in the base of `\overset`, in `\pmb`, `\slashed` and `\cancel`: the letters there are matched in order. If
+  their number does not fit, no part of the formula has a place, since a caret would stand at the wrong letter.
+- A name such as `\max`, a bracket such as `\big|` and a letter with an accent, such as `é`, are not one letter each, and
+  the same in any font. So they get a mark there too, without their scripts, as does `\hat{x}` in `\mathbf{\hat{x}_i}`.
+  Else a formula could have as many letters as signs by chance, and a letter the place of another one.
+- A font inside another one, such as the `\mathcal` of `\bm{\mathcal{F}_t}`, gets no mark: the place of the index
+  depends on the letter before it, which a mark hides.
+- What is behind a `\rm` and its like has the mark of its box around it, and so has all that is in a box with a `\colon`.
+  Else the letters of `T_{\rm eff}` would share the mark of the `T`.
 - `\dots`, `\cdots`, `\dotso`, `\dotsc` get what the engine makes of them before the next sign, `\limits` stays with its
-  sign, `\colon` has no mark, own colors get the number of the part. All as in the spec.
+  sign, `\colon` has no mark, own colors get the number of the part. All as in the spec. Nor has a `\color{red}` without
+  braces behind it, which is like a switch.
+- An empty box of a text gets a `\rule` without a size in the copy with marks, so that its place is known too. A box
+  that has only space, as in `\frac{\,}{x}` or `\frac{{\,}}{x}`, gets one at each end. Each box is at least as high as a
+  caret for its letters.
+- **Without places, and so opened as TeX:** a hat over a hat, an operator at the end of a `\mod{…}`, a `\pmod` right
+  behind a `+`. The engine looks through these to the sign next to them, which a mark hides. So are a word with
+  limits, a `\bmod` or a `\slashed` in another font, such as `{\bf \max_x f}`.
 - The rectangle of a letter is its advance, its height and its depth, from the metrics of the font or the borrowed
   letter.
 - The limit of 16 KiB is for `tex`, not for the copies.

@@ -1,5 +1,5 @@
-mod build;
-mod scripts;
+pub(super) mod build;
+pub(super) mod scripts;
 
 use std::thread;
 

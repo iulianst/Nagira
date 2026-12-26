@@ -39,7 +39,8 @@ impl Tex {
     }
 
     /// Whether this is a part that cannot be seen: blanks and comments.
-    pub(super) fn is_hidden(&self, part: &Part) -> bool {
+    #[must_use]
+    pub fn is_hidden(&self, part: &Part) -> bool {
         let end = Place {
             at: part.range.end,
             within: part.within,

@@ -4,6 +4,7 @@
 //! The TeX is from a document that can be from anywhere. So each step has a limit, and what goes over it is an error.
 
 mod borrowed;
+mod marks;
 mod svg;
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,12 @@ use ratex_types::{DisplayList, MathStyle};
 use rune::{SvgRasterOptions, svg_rgba_with_options};
 
 use self::borrowed::Borrowed;
+#[cfg_attr(
+    not(test),
+    expect(unused_imports, reason = "an open formula asks for it")
+)]
+pub(super) use self::marks::draw_open;
+use self::weight::Count;
 use super::{Bitmap, Look, MARGIN, Size};
 
 /// How long a formula can be, in bytes.
@@ -54,17 +61,22 @@ static SIGNS_OF_SMALL_ONES: LazyLock<Vec<&str>> = LazyLock::new(|| {
 
 /// Draws `tex` in the large style or in that of a line of text. An error says why it cannot be drawn.
 pub(super) fn draw(tex: &str, is_display: bool, look: Look) -> Result<Bitmap, String> {
+    check_length(tex)?;
+    let (list, borrowed) = laid_out(tex, is_display)?;
+    Ok(painted(&list, &borrowed, look)?.0)
+}
+
+fn check_length(tex: &str) -> Result<(), String> {
     if tex.len() > MAX_TEX {
         return Err("the formula is too long".to_owned());
     }
+    Ok(())
+}
+
+/// Says where each letter and line of `tex` goes, with the letters that are not in the `KaTeX` fonts.
+fn laid_out(tex: &str, is_display: bool) -> Result<(DisplayList, Borrowed), String> {
     let mut nodes = read(tex, is_display)?;
-    let count = weight::count_and_adapt(&mut nodes);
-    if count.is_too_much() {
-        return Err("the formula has too many pieces".to_owned());
-    }
-    if count.loses_mark {
-        return Err("a letter has a mark that cannot be drawn".to_owned());
-    }
+    check_weight(weight::count_and_adapt(&mut nodes))?;
     let mut borrowed = Borrowed::default();
     let mut list = lay_out(&nodes, is_display, &borrowed)?;
     borrowed = Borrowed::find(&list)?;
@@ -72,13 +84,29 @@ pub(super) fn draw(tex: &str, is_display: bool, look: Look) -> Result<Bitmap, St
         // Now with the room that these letters take.
         list = lay_out(&nodes, is_display, &borrowed)?;
     }
-    let (svg, width) = svg::write(&list, look.ink, &borrowed)?;
+    Ok((list, borrowed))
+}
+
+fn check_weight(count: Count) -> Result<(), String> {
+    if count.is_too_much() {
+        return Err("the formula has too many pieces".to_owned());
+    }
+    if count.loses_mark {
+        return Err("a letter has a mark that cannot be drawn".to_owned());
+    }
+    Ok(())
+}
+
+/// Draws what is laid out. Also says where the picture begins without its margin, which can be left of the formula.
+fn painted(list: &DisplayList, borrowed: &Borrowed, look: Look) -> Result<(Bitmap, f64), String> {
+    let (svg, (left, right)) = svg::write(list, look.ink, borrowed)?;
     let size = Size {
-        width: width as f32,
+        width: (right - left) as f32,
         ascent: list.height as f32,
         descent: list.depth as f32,
     };
-    rasterise(&svg, size, f32::from_bits(look.em))
+    let bitmap = rasterise(&svg, size, f32::from_bits(look.em))?;
+    Ok((bitmap, left))
 }
 
 /// Parses `tex` after the `DEFINITIONS`, with the environments that `environment` makes of those in it.

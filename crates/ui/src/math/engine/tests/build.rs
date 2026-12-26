@@ -360,7 +360,7 @@ const PIECES: &str = r"
 
 const BLANKS: [&str; 7] = ["", "", "", "", " ", " % c\n ", "\r\n"];
 
-fn formulas(depth: u32) -> BoxedStrategy<String> {
+pub(in crate::math::engine) fn formulas(depth: u32) -> BoxedStrategy<String> {
     let pieces = prop::sample::select(PIECES.split_ascii_whitespace().collect::<Vec<_>>());
     let inner = || match depth.checked_sub(1) {
         Some(depth) => formulas(depth),
