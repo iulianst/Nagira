@@ -354,7 +354,9 @@ pub(super) fn lines_of(before: Spot<'_>, after: Spot<'_>) -> String {
         let words = line.trim_end_matches(is_break);
         if is_line && words.len() < line.len() {
             let words = words.trim_end_matches([' ', '\t']);
-            out.push_str(words.strip_suffix('\\').unwrap_or(words));
+            // Of two backslashes, the second one is text.
+            let backslashes = words.len() - words.trim_end_matches('\\').len();
+            out.push_str(&words[..words.len() - backslashes % 2]);
             out.push(' ');
         } else {
             out.push_str(line);
