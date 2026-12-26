@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use nagira_core::signs::is_word_sign;
+use nagira_core::signs::is_name_sign;
 use nagira_markdown::Inline;
 
 use crate::{Item, Role};
@@ -47,8 +47,8 @@ fn own_name(text: &str) -> String {
     let lower = text.chars().flat_map(char::to_lowercase);
     let signs = lower.filter_map(|c| match c {
         ' ' => Some('-'),
-        '-' | '_' => Some(c),
-        _ => is_word_sign(c).then_some(c),
+        '-' => Some(c),
+        _ => is_name_sign(c).then_some(c),
     });
     signs.collect()
 }

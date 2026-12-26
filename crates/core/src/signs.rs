@@ -24,6 +24,17 @@ pub fn is_word_sign(c: char) -> bool {
         )
 }
 
+/// Whether GitHub keeps `c` in the name of a heading, but for the space and the `-`. These are the signs of words, all
+/// else that Unicode calls alphabetic, such as `Ⅷ` and `Ⓐ`, what connects words, such as `_`, and the two joiners, which
+/// change how the letters beside them look.
+#[must_use]
+pub fn is_name_sign(c: char) -> bool {
+    is_word_sign(c)
+        || c.is_alphabetic()
+        || general_category(c) == GeneralCategory::ConnectorPunctuation
+        || matches!(c, '\u{200c}' | '\u{200d}')
+}
+
 /// Whether `c` is not seen, breaks the line, or changes the direction of the text. The space is none of these.
 pub(crate) fn is_unseen(c: char) -> bool {
     let is_kind = match general_category(c) {
@@ -73,6 +84,22 @@ mod tests {
             '_', '-', '.', '²', 'Ⅷ', '❤', '\u{2215}', ' ', '。', '\u{200d}',
         ] {
             assert!(!is_word_sign(c), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn names_have_more_than_the_signs_of_words() {
+        for c in [
+            'a', '日', '\u{94d}', '\u{fe0f}', '٣', '_', '‿', '＿', 'Ⅷ', '〇', 'Ⓐ', '🅰', '\u{200c}',
+            '\u{200d}',
+        ] {
+            assert!(is_name_sign(c), "{c:?}");
+        }
+        for c in [
+            ' ', '-', '.', '‐', '²', '①', '🅊', '❤', '・', '\t', '\u{a0}', '\u{ad}', '\u{200b}',
+            '\u{200e}', '\u{2060}', '\u{3000}', '\u{e000}',
+        ] {
+            assert!(!is_name_sign(c), "{c:?}");
         }
     }
 

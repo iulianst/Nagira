@@ -237,6 +237,19 @@ fn a_heading_goes_to_the_top() {
 }
 
 #[test]
+fn a_name_with_a_joiner_finds_its_heading() {
+    for dest in [
+        "#می\u{200c}خواهم",
+        "#%D9%85%DB%8C%E2%80%8C%D8%AE%D9%88%D8%A7%D9%87%D9%85",
+    ] {
+        let mut rt = reading(&long(&format!("[a]({dest})"), "## می\u{200c}خواهم"));
+        click(&mut rt, "a");
+        assert_eq!(failure(&rt), None, "{dest}");
+        assert!(rt.state.scroll_y > 1_000.0, "{dest}");
+    }
+}
+
+#[test]
 fn a_name_that_no_heading_has_can_lead_to_the_start() {
     let far = "[a](#) [b](#top) [c](#TOP)";
     for (heading, link, is_start) in [
