@@ -1,5 +1,6 @@
 //! Tests of what happens between asking for file work and its result arriving.
 
+mod bytes;
 mod leaving;
 
 use std::fs;
