@@ -159,9 +159,9 @@ pub struct State {
     thumb_len: Arc<Live<f32>>,
     /// The scroll offset when a drag of the thumb began.
     grab_scroll: f32,
-    /// When the last click on a link was, or the one that closed a message, on the clock of Rune in seconds.
+    /// When the last click on a link was, or the one that ended a dialog, on the clock of Rune in seconds.
     link_click: Option<f64>,
-    /// When a button of the mouse or a finger last went down in Read mode or a message, on the same clock.
+    /// When a button of the mouse or a finger last went down in Read mode or a dialog, on the same clock.
     last_press: f64,
     /// The dialog shown over the window, if any.
     dialog: Option<Dialog>,

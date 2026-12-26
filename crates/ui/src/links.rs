@@ -72,7 +72,7 @@ pub(crate) fn remember_click(s: &mut State, tx: &Tx) {
     s.link_click = (!tx.by_keys()).then(|| tx.clock());
 }
 
-/// Whether what is handled now is the rest of a double click that began on a link, or closed a message. As for the system,
+/// Whether what is handled now is the rest of a double click that began on a link, or ended a dialog. As for the system,
 /// the time until the button goes down again counts, not until it is up. The place does not count, since the mouse moves.
 /// While another button is held, or its release got lost, Rune tells of no press, and a click counts.
 pub(crate) fn is_rest_of_click(s: &State, tx: &Tx) -> bool {

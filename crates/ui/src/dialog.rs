@@ -158,11 +158,16 @@ pub fn error_scrim(
     scrim("error-scrim", styled(card, t))
 }
 
-/// Closes the failure, unless this is the rest of a double click on the link that it is about. The rest of a double
-/// click that closes it presses nothing below it.
+/// Closes the failure.
 fn close_failure(s: &mut State, tx: &mut Tx) {
+    once(s, tx, |s, _| crate::close_dialog(s));
+}
+
+/// Does what a press on a dialog asks, unless it is the rest of a double click that brought the dialog up. The rest of a
+/// double click that ends the dialog presses nothing in the next one or on the page.
+fn once(s: &mut State, tx: &mut Tx, act: impl FnOnce(&mut State, &mut Tx)) {
     if !is_rest_of_click(s, tx) {
-        crate::close_dialog(s);
+        act(s, tx);
         remember_click(s, tx);
     }
 }
@@ -200,10 +205,18 @@ pub fn prompt_scrim(s: &State, prompt: &Prompt, t: &tok::Theme, link: rune::Colo
             t,
         )
         .grow(1.0)
-        .on_press(move |s: &mut State, tx: &mut Tx| edits::answer(s, tx, answer))
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            once(s, tx, |s, tx| edits::answer(s, tx, answer));
+        })
     });
-    let card = card("prompt-dialog", question.clone())
+    let card = hear_presses(card("prompt-dialog", question.clone()))
+        .modal_tx(true, |s: &mut State, tx| {
+            once(s, tx, |s, _| crate::close_dialog(s));
+        })
         .child(text(question).font(type_::BODY).color(t.text).wrap())
         .child(row().w_full().gap(crate::CHOICE_GAP).children(buttons));
     scrim("prompt-scrim", styled(card, t))
 }
+
+#[cfg(test)]
+mod tests;
