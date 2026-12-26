@@ -181,12 +181,40 @@ fn command_length(tex: &str) -> (usize, bool) {
     }
     for (command, is_blank) in [(r"\label", true), (r"\href", false), (r"\url", false)] {
         if let Some(after) = after_command(tex, command) {
-            let end = after.find('}').map_or(after.len(), |end| end + 1);
+            let end = end_of_braces(after).unwrap_or(after.len());
             return (command.len() + end, is_blank);
+        }
+    }
+    if after_command(tex, r"\relax").is_some() {
+        return (r"\relax".len(), true);
+    }
+    // Chemistry of nothing makes nothing. No more than that is looked at, as a formula can have thousands of these.
+    if let Some(after) = after_command(tex, r"\ce").or_else(|| after_command(tex, r"\pu")) {
+        let is_something = |sign: char| !sign.is_ascii_whitespace() && !"{}".contains(sign);
+        let nothing = &after[..after.find(is_something).unwrap_or(after.len())];
+        if let Some(end) = end_of_braces(nothing) {
+            return (r"\ce".len() + end, true);
         }
     }
     let sign = tex[1..].chars().next();
     (1 + sign.map_or(0, char::len_utf8), false)
+}
+
+/// Where the braces end that are next in `tex`, with those in them. `None` if they have no end.
+fn end_of_braces(tex: &str) -> Option<usize> {
+    let mut depth = 0;
+    let mut is_escaped = false;
+    for (at, sign) in tex.char_indices() {
+        match sign {
+            _ if is_escaped => {}
+            '{' => depth += 1,
+            '}' if depth <= 1 => return Some(at + 1),
+            '}' => depth -= 1,
+            _ => {}
+        }
+        is_escaped = sign == '\\' && !is_escaped;
+    }
+    None
 }
 
 /// What is after `command`, if `tex` starts with it.

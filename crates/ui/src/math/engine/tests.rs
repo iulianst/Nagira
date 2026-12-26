@@ -389,6 +389,24 @@ fn a_last_row_that_ends_with_an_empty_cell_is_drawn() {
             r"\begin{matrix}\href{https://a.b/c%20d}{a}&b\\c&\end{matrix}",
             r"\begin{matrix}a&b\\c&{}\end{matrix}",
         ),
+        // Braces can be in the braces.
+        (
+            r"\begin{align}a&=b\\c&\label{x{y}z}\end{align}",
+            r"\begin{align}a&=b\\c&{}\end{align}",
+        ),
+        (
+            r"\begin{matrix}\href{https://a.b/{c}\}%20d}{a}&b\\c&\end{matrix}",
+            r"\begin{matrix}a&b\\c&{}\end{matrix}",
+        ),
+        // Nor can these be seen.
+        (
+            r"\begin{matrix}a&b\\c&\relax\end{matrix}",
+            r"\begin{matrix}a&b\\c&{}\end{matrix}",
+        ),
+        (
+            r"\begin{matrix}a&b\\c&\ce{} \pu { {} }\end{matrix}",
+            r"\begin{matrix}a&b\\c&{}\end{matrix}",
+        ),
     ] {
         assert!(drawn(tex).rgba == drawn(same).rgba, "{tex}");
     }
