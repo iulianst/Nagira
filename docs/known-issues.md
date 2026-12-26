@@ -839,6 +839,18 @@ Entry format:
   blocks copied.
 - **Suggested fix:** leave the spaces before the first line of a paragraph out of the copy.
 
+## 111. In Edit mode, what is below code in an item becomes code when the code is deleted
+
+- **Where:** `delete_between` in `crates/markdown/src/edit/delete_between.rs`
+- **Severity:** low: no text is lost, and an undo takes it back
+- **Found:** 2026-12-26, by the random test `deleting_keeps_all_the_rest`, which rarely comes upon it
+- **Problem:** without its indented code, the item is only its marker, and the blank line below it ends it. A paragraph
+  or a line across the page below, with four spaces before it, was in the item and is code of its own then. For a
+  paragraph in the place of the code, the blank line goes too, and all is well.
+- **Reproduce:** open the lines `-     code`, an empty one and `    b` in Edit mode, select from the start of `code` to
+  the start of the `b` and press Delete.
+- **Suggested fix:** take the blank line below the marker out for code as well, as for a paragraph.
+
 ## 140. In Edit mode, text in quotes below a link definition can vanish when its format is taken off
 
 - **Where:** `set_format` in `crates/markdown/src/edit/format.rs`
