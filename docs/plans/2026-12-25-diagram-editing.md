@@ -449,9 +449,12 @@ on Windows was fine too. Field and picture were never more than 0.02 points apar
 ## Task 8: read a flowchart
 
 **Files:** new `crates/markdown/src/flowchart.rs` (the types, and `read`), `flowchart/lines.rs` (header, front matter,
-lines, statements), `flowchart/statement.rs` (one statement: boxes, links, words), `flowchart/open.rs`,
-`flowchart/label.rs` (reading only), `flowchart/tests.rs`, `tests/common/charts.rs` (generated charts, for the UI too,
-which has `common` as its test module `documents`); `lib.rs`; `benches/parse.rs`.
+lines, statements), `flowchart/statement.rs` (one statement: boxes, links, words), `flowchart/statement/marks.rs` (the
+marks of a box), `flowchart/build.rs` (from statements to boxes and arrows, and the limits), `flowchart/open.rs`,
+`flowchart/label.rs` (reading only), `flowchart/tests.rs` with `tests/limits.rs`, `tests/open.rs` and
+`tests/ranges.rs`, `tests/common/charts.rs` (generated charts, for the UI too, which takes it by its path),
+`tests/fixtures/markdown/flowcharts.md` with the 43 usual charts of the trial, which were written for it; `lib.rs`;
+`benches/parse.rs`.
 
 ```rust
 /// What a chart may have. The engine's own limits, given by the one who draws.
@@ -480,9 +483,12 @@ pub enum Direction { Down, Up, Right, Left }
 
 pub struct ChartBox { pub name: String, pub text: String, pub shape: Shape, pub subgraph: Option<u32>, /* … */ }
 pub struct Arrow { pub from: End, pub to: End, pub text: Option<String>, pub kind: ArrowKind, /* … */ }
+pub struct Subgraph { pub name: Option<String>, pub parent: Option<u32>, /* … */ }
 impl Chart {
     pub fn boxes(&self) -> &[ChartBox];
     pub fn arrows(&self) -> &[Arrow];
+    /// `End::Subgraph` and `ChartBox::subgraph` are numbers in it.
+    pub fn subgraphs(&self) -> &[Subgraph];
     /// As the engine draws it: that of the last `direction` line outside all subgraphs and before the first arrow,
     /// else that of the header.
     pub fn direction(&self) -> Direction;
@@ -493,27 +499,46 @@ impl Chart {
     /// Not for start, stop and the like, nor for a box that is there for an empty subgraph.
     pub fn takes_text(&self, part: ChartPart) -> bool;
     pub fn takes_shape(&self, number: u32) -> bool;
-    /// Where the text of the part is in the code, or its name if it has none.
+    /// Where the text of the part is in the code, with its quotes. Without one it is the name of the box or the marks of
+    /// the arrow.
     pub fn place(&self, part: ChartPart) -> ByteRange;
 }
 ```
 
 - `Shape` has the 14 kinds with brackets, `Loose` for an opener without its closer, and `Named` for `@{ }`. It says
-  which marks it has and which of the eight offered ones it is.
+  which marks it has. Which of the eight offered ones it is comes with `Offered` in
+  [task 21](#task-21-shape-kind-direction-and-one-arrow-of-a-list).
 - Order as in the engine: a box is where it is first named, an arrow where its link is, `A & B --> C & D` gives A–C,
-  A–D, B–C, B–D. A box is in the subgraph where it is first named. An arrow to the name of a subgraph has
-  `End::Subgraph`, also if that comes later. With an empty subgraph, the arrow ends at a box with its name, as the
-  engine draws it.
+  A–D, B–C, B–D. A box is in the first subgraph that names it, also if it was named outside before. An arrow to the name
+  of a subgraph has `End::Subgraph`, also if that comes later. With an empty subgraph, the arrow ends at a box with its
+  name, as the engine draws it.
 - **A `\`** is `#92;#8203;` or `#92;`, and each `\` that stands there: in quotes too, but for the last of an odd number
   before a `"`, which only makes the `"` a sign of the text. `\n` is a line break. The engine gets it so in
   [task 10](#task-10-what-the-engine-and-the-reader-see). `#8203;` alone stays as it is typed. The
   `;` of such a sign ends no statement, in the line of the header neither.
 - **Limits:** size and lines first. Boxes, arrows and subgraphs are counted before they are made, also those of a list,
   and reading stops at the first over the limit.
-- **Open lines** (`open.rs`), one pass over each line outside comments, front matter and init directives, with the marks
-  of the one text that it is in. Open is: a quote, bracket, brace or bar without its other one; an arrow at the start or
-  the end; `accDescr {`, `accDescr:`, `accTitle:`, `direction`, `click`, `click A`, `click A href` with nothing behind;
-  and what only the engine leaves open. The text behind `accTitle:` and `accDescr:` is not looked at.
+- **Open lines** (`open.rs`), one pass over each line outside comments, front matter and init directives. Each statement
+  has to be whole: in a form that Mermaid reads to its end as the engine does, or one that Mermaid refuses for sure. All
+  else is open. A list of what is open would always miss something.
+- **Whole** are boxes with an arrow or a `&` between them. A name has letters, and single signs such as `-` and `.`
+  between them. Its text has both its brackets, `@{ }` has only words with a plain or a quoted text, since Mermaid reads
+  it as YAML, and an arrow has the marks of one kind. Behind a box and a space, Mermaid refuses all but an arrow and a
+  `&`. So `A -> B` and `a.b --> c` are whole, and lines that are not understood. The other statements are whole with
+  what belongs to them: `accDescr:`, `accTitle:`, `direction`, `click`, `click A` and `click A href` alone are open.
+- **Words that Mermaid reads on behind:** an `end` with more in its statement is open, and a `subgraph` whose title has
+  the word `click` or ends with the word `end`, without quotes or brackets around it. Empty quotes, `call ()` and
+  `accDescr { }` behind a box are nothing for Mermaid, so they are open too.
+- **More on a line:** Mermaid takes a line with `direction LR` anywhere in it for that alone, so with anything more it
+  is open, also if the `LR` begins the next line. Behind `style`, `classDef`, `accTitle:` and `accDescr:`, and behind a
+  sign such as `#amp;`, nothing can follow a `;`.
+- **Without an end:** an init directive or front matter is open then, since the engine skips all behind it. So is a
+  directive within a line, or in a comment if it hides a line: Mermaid takes it out wherever it is. One without a name,
+  or with a second word behind it, is open as well, since Mermaid takes it for boxes or leaves a part of it. So is a
+  comment such as `%%%{wrap}%% --> B`, of which Mermaid leaves `% --> B`.
+- **Not told** is an `o` or `x` that touches the dashes, as in `A---oB` and `A -- no--> B`. Mermaid always takes it for
+  a head ([known issue 71](../known-issues.md)).
+- **A header or a `direction` line with a word that is no direction** is a line that is not understood.
 
 **Tests:** `a_chart_is_read`, one row for each kind of box, link, list, subgraph, `:::`, `class`, `style`, `linkStyle`,
 `click`, `e1@`, front matter, `;`, with names, texts and ranges. `the_ranges_cover_the_code`: each statement, mark and
@@ -527,7 +552,7 @@ text is the bytes it says, for all generated charts.
 | `accDescr {` · `accDescr:` · `accTitle:` · `direction` · `click` · `click A` · `click A href` | Open |
 | `A -- x; y --> B` · `A>x #gt; y] --> B` · `A["C:\dir\"] --> B` | Open, for the engine |
 | `A>flag] --> B` · `A["a [b"]` · `A[(db)]` · `A[/slanted/]` · `A -->\|one<br>two\| B` · `A --- B` · `A[it's]` | Not |
-| `accDescr: The flow -- from A to B` · `accDescr: 5" wide` · `%% note [x` · `%%{init: {"a": "b"}}%%` · `---` | Not |
+| `accDescr: The flow -- from A to B` · `accDescr: 5" wide` · `%% note [x` · `%%{init: {"a": "b"}}%%` · `---` around front matter | Not |
 
 `the_reader_stops_at_its_limits`: `a&a&…` with 32 KB is `TooLarge` in less than 1 ms and holds under 1 MB; 400 items are
 read and 401 are not; depth 8 and 9; a line of 1,000 and 1,001 bytes. `usual_charts`: of the 43 in `flowcharts.md`, 40

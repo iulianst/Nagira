@@ -9,6 +9,7 @@
 
 mod build;
 pub mod edit;
+pub mod flowchart;
 mod indent;
 mod inline;
 mod math;

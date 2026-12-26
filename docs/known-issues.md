@@ -735,6 +735,8 @@ Entry format:
 - **Problem:** `A&B` without spaces is one box in Mermaid and two here. A box that is named in two subgraphs is in the
   first of them here, and in the one that ends first in Mermaid. `style X` for a box that does not exist makes one in
   Mermaid's drawing and none here. After `direction LR` or `accTitle:` Mermaid does not read the rest of the line.
+  `A---oB` ends at the box `B` with a round head in Mermaid, and at the box `oB` here. The text of
+  `A -- no--> B` is `n` there.
 - **Reproduce:** open a flowchart with the line `A&B --> C`, and compare it with the same one on mermaid.live.
 - **Suggested fix:** report it to Rune.
 

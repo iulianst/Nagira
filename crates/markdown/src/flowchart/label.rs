@@ -1,0 +1,84 @@
+//! What a text of a chart shows.
+
+/// The signs that are written in another way, and what they show.
+const SIGNS: [(&str, char); 14] = [
+    // A `\` that is safe before a line break in Mermaid. This longer way comes before the next one.
+    ("#92;#8203;", '\\'),
+    ("#92;", '\\'),
+    ("#quot;", '"'),
+    ("#59;", ';'),
+    ("#35;", '#'),
+    ("#apos;", '\''),
+    ("&amp;", '&'),
+    ("&lt;", '<'),
+    ("&gt;", '>'),
+    ("&quot;", '"'),
+    ("&apos;", '\''),
+    ("<br>", '\n'),
+    ("<br/>", '\n'),
+    ("<br />", '\n'),
+];
+
+/// The text that `source` shows, with `\n` for a line break. `source` has its quotes, if there are any.
+pub(super) fn shown(source: &str) -> String {
+    let source = source.trim();
+    let quoted = source
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'));
+    let text = without_backticks(quoted.unwrap_or(source).trim());
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(['\\', '#', '&', '<']) {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        rest = if rest.starts_with('\\') {
+            push_backslashes(&mut out, rest, quoted.is_some())
+        } else {
+            push_sign(&mut out, rest)
+        };
+    }
+    out.push_str(rest);
+    let lines: Vec<&str> = out.lines().map(str::trim).collect();
+    lines.join("\n")
+}
+
+/// Without the pair of backticks around a text with Markdown, whose other marks show.
+fn without_backticks(text: &str) -> &str {
+    let inner = text.strip_prefix('`').and_then(|t| t.strip_suffix('`'));
+    inner.filter(|inner| !inner.contains('`')).unwrap_or(text)
+}
+
+/// Adds the sign that `text` begins with, and gives what is behind it.
+fn push_sign<'a>(out: &mut String, text: &'a str) -> &'a str {
+    for (written, sign) in SIGNS {
+        let start = text.get(..written.len());
+        // Only a line break can be in capital letters.
+        let is_it = start.is_some_and(|start| match sign {
+            '\n' => start.eq_ignore_ascii_case(written),
+            _ => start == written,
+        });
+        if is_it {
+            out.push(sign);
+            return &text[written.len()..];
+        }
+    }
+    // The four signs that this is called for are one byte long.
+    out.push_str(&text[..1]);
+    &text[1..]
+}
+
+/// Adds the `\` that `text` begins with, and gives what is behind them. Each one shows, but for that of a `\n`, which is
+/// a line break, and in quotes for one that only makes a `"` a sign of the text.
+fn push_backslashes<'a>(out: &mut String, text: &'a str, is_quoted: bool) -> &'a str {
+    let rest = text.trim_start_matches('\\');
+    let count = text.len() - rest.len();
+    let is_break = rest.starts_with('n');
+    let is_before_quote = is_quoted && count % 2 == 1 && rest.starts_with('"');
+    let shown = count - usize::from(is_break || is_before_quote);
+    out.extend(std::iter::repeat_n('\\', shown));
+    if is_break {
+        out.push('\n');
+        return &rest[1..];
+    }
+    rest
+}
