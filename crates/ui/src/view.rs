@@ -145,7 +145,8 @@ pub(crate) fn doc_area(
                         .h_full()
                         .items_center()
                         .child(doc_viewport(s, t, link, scale, text_width(width), pixels))
-                        .child(s.page.as_ref().map_or_else(el, page::mouse::layer)),
+                        .child(s.page.as_ref().map_or_else(el, page::mouse::layer))
+                        .children(page::float::layer(s, t)),
                 )
                 .child(scroll_track(s, t)),
         )

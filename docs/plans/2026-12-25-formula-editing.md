@@ -587,20 +587,31 @@ each place of the caret, after Undo, a reload and a change of mode. The same in 
 
 ## Task 10: the panel
 
-**Files:** new `crates/ui/src/page/float.rs` and tests; `view.rs`, `page/mouse.rs`, `style.rs`.
+**Files:** new `crates/ui/src/page/float.rs` and tests; `page.rs`, `page/draw.rs`, `page/on_block.rs`,
+`view.rs`.
 
 ```rust
 /// Where the panel goes, in the page area: below what is edited, or above. `caret` is where the caret is from top to
 /// bottom.
 pub(super) fn place(area: [f32; 4], row: [f32; 4], size: [f32; 2], caret: f32) -> [f32; 2];
-/// The panel with `inner`, at its place. It holds the page's own field.
-pub(super) fn el(s: &State, inner: El) -> El;
+/// The panel over the page, if it is open. `view.rs` puts it over the layer for the mouse.
+pub(crate) fn layer(s: &State, t: &Theme) -> Option<El>;
+/// `row` of the page, which the panel belongs to.
+pub(super) fn owner(row: El) -> El;
 ```
 
+- What is edited sets `Page::float.inner`, a function that draws the content with the page's own field. Nothing but the
+  tests does so before task 11. Without it there is no panel.
+- `place` gets the top of the row for the caret until the drawing has a caret of its own (task 25).
 - 8 points from the edges and from the formula. It follows a scroll, and the wheel over it and beside it scrolls the
   page.
 - The place comes from the row in the last frame. In the first frame it is drawn unseen, and it has the focus already.
 - The layer for the mouse of the page does not reach through the panel.
+- A row far out of view is not built. Which rows are in view says on which side the formula is then, and the panel is at
+  that edge, where the text of the page begins. The offset of the scroll does not say it, as a zoom and a change above
+  the view move it too.
+- A row that comes into view says where it is a frame later. Until then the panel stays where it was, or unseen.
+- It is never wider or higher than the page area without the gaps.
 
 **Tests** (`place`, area `[0, 0, 1100, 700]`, panel 400 × 120):
 

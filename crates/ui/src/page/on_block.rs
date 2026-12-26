@@ -8,6 +8,7 @@ use rune::tok::Theme;
 use rune::{Color, El, el};
 
 use super::draw::{Drawn, active_el};
+use super::float::owner;
 use super::selected::Selected;
 use super::{Page, Where};
 use crate::view::formulas::alone_el;
@@ -154,7 +155,7 @@ impl Drawn<'_> {
             .border(FRAME_WIDTH, frame_color(self.look.link, &self.look.t))
             .radius(CARD_RADIUS)
             .child(field);
-        place.child(frame)
+        owner(place.child(frame))
     }
 }
 

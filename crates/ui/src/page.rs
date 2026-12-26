@@ -5,6 +5,7 @@ mod cells;
 mod commands;
 mod composed;
 pub(crate) mod draw;
+pub(crate) mod float;
 mod held;
 mod input;
 mod keys;
@@ -22,6 +23,7 @@ use crate::document::undo::Stop;
 use cells::CellPlace;
 use commands::Known;
 use draw::{Part, Target};
+use float::Float;
 use left::Left;
 use mouse::Mouse;
 use nagira_core::newline::LineEnding;
@@ -73,6 +75,7 @@ pub(crate) struct Page {
     has_moved: bool,
     /// Backspace or Delete deleted a drawn block and is still held down. Its repeats do nothing.
     is_press_spent: bool,
+    float: Float,
 }
 
 /// The field with the caret.
@@ -159,6 +162,7 @@ impl Page {
             revision: 0,
             has_moved: false,
             is_press_spent: false,
+            float: Float::default(),
         };
         page.last_id = last_id;
         page.set_caret(text, caret);

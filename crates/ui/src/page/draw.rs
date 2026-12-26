@@ -11,6 +11,7 @@ use rune::{
 };
 
 use super::cells::place_of;
+use super::float::show_rows;
 use super::input::with_input;
 use super::mouse::Under;
 use super::{Page, Slot, Where, edit_of};
@@ -80,7 +81,8 @@ pub(crate) fn page_el(
             ESTIMATED_ITEM_HEIGHT * scale,
             move |s: &State, i| Cow::Owned(key_of_row(s, i)),
             move |s: &State, i| page_row(s, i, &look),
-        );
+        )
+        .on_visible_rows(show_rows);
     let end = el()
         .key(END_KEY)
         .w_full()
