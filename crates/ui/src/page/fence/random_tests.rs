@@ -30,7 +30,8 @@ enum Act {
     Click(f32, f32),
     /// A click on one of the closed tags in view.
     Tag(usize),
-    Name(&'static str),
+    /// The command that opens the tag of the code with the caret.
+    Language,
 }
 
 impl Act {
@@ -93,7 +94,7 @@ fn act() -> impl Strategy<Value = Act> {
         2 => prop::sample::select(vec!['z', 'z', 'y', 'a']).prop_map(Act::Shortcut),
         2 => (290.0_f32..500.0, 90.0_f32..500.0).prop_map(|(x, y)| Act::Click(x, y)),
         1 => (0..4_usize).prop_map(Act::Tag),
-        1 => of(&["js", "日本", ""]).prop_map(Act::Name),
+        1 => Just(Act::Language),
     ]
 }
 
@@ -269,7 +270,6 @@ impl Model {
                     seen => seen,
                 }
             }
-            Act::Name(_) => self.seen,
             // Of several blocks it is deleted first, and the text is typed then. On a line the page takes a fence for an
             // old one or keeps what it knows.
             _ if is_cut && (before.has_lines_selected() || self.seen != Seen::Old) => Seen::Unknown,
@@ -377,15 +377,7 @@ fn act_on(rt: &mut Runtime<State>, act: &Act) {
                 click_at(rt, x, y);
             }
         }
-        Act::Name(name) => {
-            rt.update(|s, _| {
-                s.on_page(|page, doc| {
-                    page.recorded(doc, Command::Language.step(), |page, doc| {
-                        page.set_language(doc, name)
-                    })
-                });
-            });
-        }
+        Act::Language => rt.update(|s, tx| Command::Language.run(s, tx)),
     }
     settle(rt);
     // Escape and a click beside the text take the keyboard from the page.

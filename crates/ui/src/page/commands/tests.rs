@@ -1,9 +1,9 @@
 use nagira_core::BlockId;
 use nagira_markdown::edit::{BlockType, Format};
-use rune::{Key, Runtime};
+use rune::{Ime, Key, Runtime};
 
 use super::super::keys::tests::press;
-use super::super::tests::{open, open_at, page, put_caret, shown, text};
+use super::super::tests::{assert_focused, open, open_at, page, put_caret, rect_of, shown, text};
 use super::super::{Selected, Where};
 use crate::State;
 use crate::commands::Command;
@@ -233,40 +233,60 @@ fn select_all_and_bold_leaves_the_page_where_it_is() {
 }
 
 #[test]
-fn the_language_of_code_changes_and_nothing_else() {
-    for (before, name, after) in [
-        ("```rust\na|b\n```\n", "c", "```c\na|b\n```\n"),
-        ("```\na|b\n```\n", " c ", "```c\na|b\n```\n"),
-        (
-            "~~~  js x \r\na|b\r\n~~~\r\n",
-            "`",
-            "~~~  ` \r\na|b\r\n~~~\r\n",
-        ),
-        ("> ```js\n> a|b\n> ```\n", "", "> ```\n> a|b\n> ```\n"),
-    ] {
-        let mut rt = open(before);
-        let name = name.to_owned();
-        rt.update(move |s: &mut State, _| {
-            let is_set = s.on_page(|page, doc| page.set_language(doc, &name));
-            assert_eq!(is_set, Some(true));
-        });
-        settle(&mut rt);
-        assert_eq!(shown(&rt), after);
+fn the_command_opens_the_tag() {
+    let lines = |name: &str, caret: usize| {
+        let line = |at| format!("{}line {at}\n", if at == caret { "|" } else { "" });
+        let code: String = (0..300).map(line).collect();
+        format!("a\n\n```{name} {{1}}\n{code}```\n")
+    };
+    for caret in [0, 60, 250] {
+        let mut rt = open(&lines("rust", caret));
+        run(&mut rt, Command::Language);
+        assert_eq!(selected(&rt), lines("[rust|", 300), "from line {caret}");
+        assert_focused(&rt, "in the tag");
+        let [_, top, _, height] = rect_of(&rt, &page(&rt).active_key());
+        assert!(top >= 0.0 && top + height <= 600.0, "at {top} from {caret}");
+        for key in ["j", "s"] {
+            press(&mut rt, Key::Text(key.into()));
+        }
+        press(&mut rt, Key::Enter);
+        assert_eq!(shown(&rt), lines("js", 0));
+        assert_focused(&rt, "in the code");
     }
 }
 
 #[test]
-fn a_language_that_would_break_the_fence_is_refused() {
-    for (source, name) in [("```\na|b\n```\n", "a`b"), ("~~~\na|b\n~~~\n", "~a")] {
-        let mut rt = open(source);
-        rt.update(move |s: &mut State, _| {
-            let is_set = s.on_page(|page, doc| page.set_language(doc, name));
-            assert_eq!(is_set, Some(false));
-        });
-        assert_eq!(shown(&rt), source);
+fn the_command_opens_the_tag_from_a_selection_and_while_text_is_composed() {
+    let mut rt = open_selected("[a\n\n```rs {1}\nx|yz\n```\n");
+    run(&mut rt, Command::Language);
+    assert_eq!(selected(&rt), "a\n\n```[rs| {1}\nxyz\n```\n");
+    // Again from the open tag.
+    press(&mut rt, Key::End);
+    run(&mut rt, Command::Language);
+    assert_eq!(selected(&rt), "a\n\n```[rs| {1}\nxyz\n```\n");
+    assert_eq!(text(&rt), "a\n\n```rs {1}\nxyz\n```\n");
+
+    let mut rt = open("```rs\nx|y\n```\n");
+    rt.ime(Ime::Preedit("é".into(), Some((2, 2)), Vec::new()));
+    settle(&mut rt);
+    run(&mut rt, Command::Language);
+    assert_eq!(selected(&rt), "```[rs|\nxéy\n```\n");
+}
+
+#[test]
+fn the_command_is_greyed_without_a_fence() {
+    for source in [
+        "    a|b\n",
+        "a|b\n",
+        "---\na|: b\n---\n",
+        "<div>a|</div>\n",
+        "| a| |\n|---|\n",
+    ] {
+        assert!(!can_apply(&open(source), Command::Language), "{source:?}");
     }
-    let rt = open("    a|b\n");
-    assert!(!can_apply(&rt, Command::Language));
+    for source in ["```\na|b\n```\n", "> - ~~~ js\n>   a|\n", "```rs|"] {
+        assert!(can_apply(&open(source), Command::Language), "{source:?}");
+    }
 }
 
 #[test]

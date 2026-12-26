@@ -11,7 +11,6 @@ use rune::{Chord, KeyEvent, PopupItem, PopupMenu, Shortcut, Tx};
 use crate::dialog::Dialog;
 use crate::form::Form;
 use crate::mode::Mode;
-use crate::page::Page;
 use crate::{State, form};
 
 /// What a button, a menu item or a shortcut does to what is selected.
@@ -27,7 +26,7 @@ pub(crate) enum Command {
     Restart,
     /// Numbers the list from the end of the one before it.
     Continue,
-    /// Opens the form with the language of the code.
+    /// Opens the tag of the code, where its language is.
     Language,
     /// Puts an empty table on the page.
     InsertTable,
@@ -148,7 +147,8 @@ impl Command {
             Self::Block(BlockType::Quote) => StepKind::Quote,
             Self::Block(BlockType::Code) => StepKind::CodeBlock,
             Self::Restart | Self::Continue => StepKind::Numbering,
-            Self::Language => StepKind::CodeLanguage,
+            // It writes nothing. What is typed in the tag is typing.
+            Self::Language => StepKind::Other,
             Self::InsertTable => StepKind::InsertTable,
             Self::Table(TableEdit::RowAbove | TableEdit::RowBelow | TableEdit::DeleteRow) => {
                 StepKind::TableRow
@@ -222,24 +222,25 @@ impl Command {
 
     /// Does it, once the text being composed is written. The keyboard is with the text after it, or with the form.
     pub(crate) fn run(self, s: &mut State, tx: &mut Tx) {
+        if self == Self::Language {
+            open_language(s, tx);
+            return;
+        }
         s.when_written(tx, move |s, tx| {
             // A question that came up meanwhile has to be answered first.
             if s.dialog.is_some() {
                 return;
             }
-            let form = match self {
-                Self::Link => form_of(s, Form::for_link),
-                Self::Language => form_of(s, Form::for_language),
-                _ => {
-                    s.on_page(|page, doc| {
-                        page.recorded(doc, self.step(), |page, doc| page.change(doc, self));
-                        page.take_focus();
-                    });
-                    s.reveal_page_caret(tx);
-                    return;
-                }
-            };
-            if let Some(form) = form {
+            if self != Self::Link {
+                s.on_page(|page, doc| {
+                    page.recorded(doc, self.step(), |page, doc| page.change(doc, self));
+                    page.take_focus();
+                });
+                s.reveal_page_caret(tx);
+                return;
+            }
+            let page = s.page.as_ref().zip(s.doc.as_ref());
+            if let Some(form) = page.and_then(|(page, doc)| Form::for_link(page, doc.text())) {
                 form::focus(&form, tx);
                 s.dialog = Some(Dialog::Form(form));
             }
@@ -247,8 +248,15 @@ impl Command {
     }
 }
 
-fn form_of(s: &State, form: impl FnOnce(&Page, &str) -> Option<Form>) -> Option<Form> {
-    form(s.page.as_ref()?, s.doc.as_ref()?.text())
+/// Opens the tag of the code with the caret, and scrolls to it. Rune does that only for a field that gets the focus.
+fn open_language(s: &mut State, tx: &mut Tx) {
+    s.on_return(tx, |s, tx| {
+        // A question that came up meanwhile has to be answered first.
+        if s.dialog.is_none() {
+            s.on_page(|page, doc| page.open_own_tag(doc.text()));
+            s.reveal_page_caret(tx);
+        }
+    });
 }
 
 /// Whether what is selected has what `command` makes, and whether the command would change something.

@@ -4,7 +4,9 @@ use rune::a11y::{Action, ActionData};
 use rune::{Ime, Key, KeyEvent, Mods, Runtime};
 
 use crate::State;
+use crate::commands::Command;
 use crate::page::Where;
+use crate::page::commands::tests::run;
 use crate::page::input::tests::{editing, files};
 use crate::page::keys::tests::{press, press_all, press_with, shift};
 use crate::page::selected::Selected;
@@ -170,7 +172,7 @@ fn a_fence_that_was_plain_text_for_a_while_is_still_new() {
 }
 
 #[test]
-fn a_language_set_in_the_form_leaves_the_fence_as_new_or_old_as_it_was() {
+fn a_language_typed_after_the_command_leaves_the_fence_as_new_or_old_as_it_was() {
     for (before, keys, after) in [
         ("|\n\na", "```", "```js\n|\n```\n\na"),
         ("|\n\na", "```rust", "```js\n|\n```\n\na"),
@@ -182,11 +184,8 @@ fn a_language_set_in_the_form_leaves_the_fence_as_new_or_old_as_it_was() {
     ] {
         let mut rt = open(before);
         press_all(&mut rt, keys);
-        rt.update(|s, _| {
-            let is_set = s.on_page(|page, doc| page.set_language(doc, "js"));
-            assert_eq!(is_set, Some(true));
-        });
-        settle(&mut rt);
+        run(&mut rt, Command::Language);
+        press_all(&mut rt, "js");
         press(&mut rt, Key::Enter);
         assert_eq!(shown(&rt), after, "{keys:?} in {before:?}");
     }
@@ -211,7 +210,7 @@ fn text_an_assistive_tool_puts_on_the_line_leaves_the_fence_as_new_or_old_as_it_
 }
 
 #[test]
-fn a_language_set_from_an_item_without_text_leaves_the_fence_below_old() {
+fn the_command_in_an_item_without_text_above_code_leaves_the_fence_below_old() {
     // The caret is on the line of the marker, and the item starts with the code of the file.
     for ending in ["\n", "\r\n"] {
         for gap in ["", "\n"] {
@@ -219,11 +218,8 @@ fn a_language_set_from_an_item_without_text_leaves_the_fence_below_old() {
             let code = |name: &str| format!("  ```{name}\n  c\n  ```\n\nb");
             let mut rt = open(&styled(&format!("- z|\n{gap}{}", code("rust"))));
             press(&mut rt, Key::Backspace);
-            rt.update(|s, _| {
-                let is_set = s.on_page(|page, doc| page.set_language(doc, "js"));
-                assert_eq!(is_set, Some(true));
-            });
-            settle(&mut rt);
+            run(&mut rt, Command::Language);
+            press_all(&mut rt, "js");
             let named = styled(&format!("- \n{}", code("js")));
             assert_eq!(text(&rt), named);
             press(&mut rt, Key::Enter);

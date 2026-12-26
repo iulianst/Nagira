@@ -5,14 +5,14 @@ mod table;
 
 use std::cell::RefCell;
 
+use nagira_core::ByteRange;
 use nagira_core::newline::LineEnding;
-use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::edit::{
-    BlockType, CellSpot, Edited, Format, Formats, Kept, LinkParts, Shifted, State, block_state,
+    BlockType, CellSpot, Edited, Format, Formats, LinkParts, Shifted, State, block_state,
     block_type, can_continue, can_restart, continue_numbers, format_state, formats_at, has_word_at,
     link_at, restart_numbers, set_block, set_block_on_row, set_format, set_link,
 };
-use nagira_markdown::{PieceKind, Place};
+use nagira_markdown::{Piece, PieceKind, Place};
 
 use super::keys::Press;
 use super::selected::Selected;
@@ -105,7 +105,7 @@ impl Page {
             }
             Command::Restart => greyed_unless(can_restart(text, &self.split, self.ends().caret)),
             Command::Continue => greyed_unless(can_continue(text, &self.split, self.ends().caret)),
-            Command::Language => greyed_unless(self.language_place(text).is_some()),
+            Command::Language => greyed_unless(self.own_tag(text).is_some()),
             Command::InsertTable | Command::Table(_) | Command::DeleteTable => {
                 greyed_unless(self.can_change_table(text, command))
             }
@@ -375,55 +375,21 @@ impl Page {
         }
     }
 
-    /// The language of the code with the caret, and what comes before it on its line. `None` for code without a
-    /// line for it, and elsewhere.
-    fn language_place(&self, text: &str) -> Option<ByteRange> {
+    /// The first piece of the code with the caret. `None` for code without a tag, and elsewhere.
+    fn own_tag(&self, text: &str) -> Option<usize> {
         let piece = self.active.place.field_piece()?;
-        let pieces = &self.split.pieces[..=piece];
-        let first = pieces
-            .iter()
-            .rfind(|piece| matches!(piece.place, Place::Only | Place::First))?;
-        let is_code = matches!(first.kind, PieceKind::Code(_));
-        first.language(text).filter(|_| is_code)
+        let pieces = &self.split.pieces;
+        let is_first = |piece: &Piece| matches!(piece.place, Place::Only | Place::First);
+        let first = pieces[..=piece].iter().rposition(is_first)?;
+        let is_code = matches!(pieces[first].kind, PieceKind::Code(_));
+        (is_code && self.info(text, first).is_some()).then_some(first)
     }
 
-    /// The language of the code with the caret.
-    pub(crate) fn language<'a>(&self, text: &'a str) -> Option<&'a str> {
-        let range = self.language_place(text)?;
-        Some(text[range.start as usize..range.end as usize].trim())
-    }
-
-    /// Names the language of the code with the caret. Returns whether the fence can have that name.
-    pub(crate) fn set_language(&mut self, doc: &mut Document, name: &str) -> bool {
-        let text = doc.text();
-        let Some(place) = self.language_place(text) else {
-            return false;
-        };
-        let old = &text[place.start as usize..place.end as usize];
-        let start = place.start as usize + (old.len() - old.trim_start().len());
-        let range = ByteRange::new(start as u32, (start + old.trim().len()) as u32);
-        let fence = text[..place.start as usize].chars().next_back();
-        let name = name.trim();
-        // It would make the fence longer, or no fence at all.
-        let is_fence = |mark: char| fence == Some(mark);
-        let is_refused = name.contains(['\r', '\n'])
-            || name.starts_with(is_fence)
-            || fence == Some('`') && name.contains('`');
-        if is_refused {
-            return false;
+    /// Opens the tag of the code with the caret.
+    pub(crate) fn open_own_tag(&mut self, text: &str) {
+        if let Some(first) = self.own_tag(text) {
+            self.open_tag(text, self.ids[first]);
         }
-        let made = Replacement {
-            range,
-            text: name.to_owned(),
-        };
-        let caret = made.moved(self.caret());
-        let edited = Edited {
-            made,
-            caret,
-            kept: Kept::default(),
-        };
-        self.make(doc, Some(edited));
-        true
     }
 }
 
