@@ -90,6 +90,12 @@ impl Tex {
         (tex.text(), start + byte)
     }
 
+    /// Whether a comment is on one of its lines, but for the last. In one line, it would take the lines below along.
+    pub fn has_comment_above(&self) -> bool {
+        let mut above = self.lines.iter().rev().skip(1);
+        above.any(Line::has_comment)
+    }
+
     /// Whether it has nothing but spaces, of any kind.
     pub fn is_blank(&self) -> bool {
         self.lines.iter().all(|line| line.text.trim().is_empty())

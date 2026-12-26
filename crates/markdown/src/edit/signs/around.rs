@@ -74,6 +74,11 @@ impl<'a> Around<'a> {
         Lines::new(self, before, after)
     }
 
+    /// Whether the formula there is `form`, and all else reads as without it.
+    pub fn has(&self, form: &Form) -> bool {
+        self.lines().is_some_and(|lines| lines.have(form))
+    }
+
     /// The lines of the block before and after the place. `None` if they have to be read with the whole document.
     pub(super) fn own_lines(&self) -> Option<(String, String)> {
         let text = self.at.text;
@@ -88,7 +93,7 @@ impl<'a> Around<'a> {
         if is_like_second_row(&text[next..end]) {
             end = line_end(text, next);
         }
-        let before = above(first.piece()) + &text[first.block_start()..self.place.start];
+        let before = above(first) + &text[first.block_start()..self.place.start];
         let after = text[self.place.end..end].to_owned();
         self.is_as_in_the_document(&before, &after)
             .then_some((before, after))
@@ -139,11 +144,13 @@ fn is_like_second_row(line: &str) -> bool {
     })
 }
 
-/// Lines that open the quotes and items that `piece` goes on in. They have the width that these have in the document.
-fn above(piece: &Piece) -> String {
+/// Lines that open the quotes and items that the piece `at` goes on in. They have the width that these have in the document.
+/// Right below a definition, a line can be text that is code or HTML elsewhere, so one is there too. That has a title, or a
+/// first line in quotes would be it.
+pub(in crate::edit) fn above(at: Spot<'_>) -> String {
     let is_open = |level: &&Level| !matches!(level, Level::Item(item) if item.starts);
     let (mut marks, mut blank) = (String::new(), String::new());
-    for level in piece.levels.iter().take_while(is_open) {
+    for level in at.piece().levels.iter().take_while(is_open) {
         match level {
             Level::Quote => {
                 marks.push_str("> ");
@@ -155,10 +162,18 @@ fn above(piece: &Piece) -> String {
             }
         }
     }
-    if marks.is_empty() {
-        return "\n".to_owned();
+    let start = if marks.is_empty() {
+        "\n".to_owned()
+    } else {
+        [&marks, "x\n", blank.trim_end(), "\n"].concat()
+    };
+    let before = at.piece.checked_sub(1).map(|before| at.at_piece(before));
+    let is_definition = |before: Spot<'_>| before.piece().kind == PieceKind::Source;
+    if before.is_some_and(is_definition) && !at.is_apart() {
+        start + &blank + "[x]: x \"x\"\n"
+    } else {
+        start
     }
-    [&marks, "x\n", blank.trim_end(), "\n"].concat()
 }
 
 /// A marker of an item whose text starts after `width` columns. More than four spaces after it would be code, so a wide

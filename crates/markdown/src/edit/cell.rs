@@ -57,6 +57,17 @@ impl<'a> CellSpot<'a> {
         self.inner.outer(at)
     }
 
+    /// What `kept` has for text in a cell. The rest is for blocks.
+    fn of_text(&self, kept: &Kept) -> Kept {
+        Kept {
+            formats: kept.formats,
+            before: kept.before.clone(),
+            after: kept.after.clone(),
+            new_formula: kept.new_formula.map(|at| self.inner(at)),
+            ..Kept::default()
+        }
+    }
+
     fn range(&self, range: ByteRange) -> ByteRange {
         ByteRange::new(self.inner.inner(range.start), self.inner.inner(range.end))
     }
@@ -69,7 +80,7 @@ impl<'a> CellSpot<'a> {
             self.spot(),
             self.range(range),
             &one_line(new),
-            &of_text(kept),
+            &self.of_text(kept),
         )?;
         self.write(edited)
     }
@@ -77,7 +88,7 @@ impl<'a> CellSpot<'a> {
     /// Deletes the characters shown in `range`. `None` if the table has no form without them.
     #[must_use]
     pub fn delete(&self, range: ByteRange, kept: &Kept) -> Option<Edited> {
-        self.write(delete(self.spot(), self.range(range), &of_text(kept)))
+        self.write(delete(self.spot(), self.range(range), &self.of_text(kept)))
     }
 
     /// The Markdown of `range`, as [`source`] gives it.
@@ -130,22 +141,32 @@ impl<'a> CellSpot<'a> {
 
     /// An edit of the text of the cell, as one of the document.
     pub(super) fn write(&self, edited: Edited) -> Option<Edited> {
-        let (made, [_, caret]) = self.written(&edited.made, [edited.caret; 2])?;
+        let new = edited.kept.new_formula;
+        let places = [edited.caret, new.unwrap_or(edited.caret)];
+        let (made, [caret, place]) = self.written(&edited.made, places)?;
         Some(Edited {
             made,
             caret,
-            kept: edited.kept,
+            kept: Kept {
+                new_formula: new.map(|_| place),
+                ..edited.kept
+            },
         })
     }
 
     fn shifted(&self, shifted: Shifted) -> Option<Shifted> {
         let Shifted { edited, range } = shifted;
-        let (made, [start, end]) = self.written(&edited.made, [range.start, range.end])?;
+        let new = edited.kept.new_formula;
+        let places = [range.start, range.end, new.unwrap_or(range.end)];
+        let (made, [start, end, place]) = self.written(&edited.made, places)?;
         Some(Shifted {
             edited: Edited {
                 made,
                 caret: end,
-                kept: edited.kept,
+                kept: Kept {
+                    new_formula: new.map(|_| place),
+                    ..edited.kept
+                },
             },
             range: ByteRange::new(start, end),
         })
@@ -153,7 +174,11 @@ impl<'a> CellSpot<'a> {
 
     /// The change of the document for `made`, a change of the text of the cell, and where `places` in the new text
     /// are then. `None` if the table would not keep its cells.
-    fn written(&self, made: &Replacement, places: [u32; 2]) -> Option<(Replacement, [u32; 2])> {
+    fn written<const N: usize>(
+        &self,
+        made: &Replacement,
+        places: [u32; N],
+    ) -> Option<(Replacement, [u32; N])> {
         let new = made.apply(&self.inner.text)?;
         let line = &self.grid.lines[Grid::line_of(self.cell.row)];
         let source = escaped(&new);
@@ -274,16 +299,6 @@ impl<'a> CellSpot<'a> {
         }
         let dashes = &self.grid.lines[DASHES];
         is_header(self.table, row, &text[dashes.start..dashes.stop])
-    }
-}
-
-/// What `kept` has for text in a cell. The rest is for blocks.
-fn of_text(kept: &Kept) -> Kept {
-    Kept {
-        formats: kept.formats,
-        before: kept.before.clone(),
-        after: kept.after.clone(),
-        ..Kept::default()
     }
 }
 

@@ -455,3 +455,29 @@ fn a_new_formula_waits_for_its_first_sign() {
     assert_eq!(written("a\n\n", DD, "x"), "a\n\n$$x$$");
     assert_eq!(written("a ` b ", D, "\\text{`c'}"), "refused");
 }
+
+#[test]
+fn a_formula_beside_others_gives_them_other_signs() {
+    let put_in = |text: &str, at, tex| {
+        let written = new_formula(text, at, &Kept::default(), D, tex);
+        let Written::Edited { edited, now, .. } = written else {
+            panic!("{written:?} in {text:?}");
+        };
+        assert_eq!(now, tex, "{text:?}");
+        let made = Made::new(text, edited, None);
+        (made.text, made.caret)
+    };
+    let is = |text: &str, at, after: &str, caret| {
+        assert_eq!(put_in(text, at, "y"), (after.to_owned(), caret), "{text:?}");
+    };
+    is("$x$", 3, "$`x`$$`y`$", 8);
+    is("$x$", 0, "$`y`$$`x`$", 3);
+    is("a $x$$`z`$", 5, "a $`x`$$`y`$$`z`$", 10);
+    is(
+        "| a |\n|---|\n| $x$ |",
+        17,
+        "| a |\n|---|\n| $`x`$$`y`$ |",
+        22,
+    );
+    is("$x$ and $z$", 3, "$`x`$$`y`$ and $z$", 8);
+}

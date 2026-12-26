@@ -2,6 +2,7 @@ use super::*;
 use crate::pieces::split;
 use nagira_core::newline::{dominant, normalize};
 
+mod beside;
 mod keys;
 mod levels;
 
@@ -260,9 +261,9 @@ fn a_letter_beside_lines_goes_alone() {
 
 #[test]
 fn a_link_without_text_goes_beside_a_formula() {
-    deletes("$x$[a|](u)1", "a", "$x$|1");
+    deletes("$x$[a|](u)1", "a", "$`x`$|1");
     deletes("a $`x`$[b|](u) c", "b", "a $`x`$| c");
-    deletes("1[b|](u)$x$", "b", "1|$x$");
+    deletes("1[b|](u)$x$", "b", "1|$`x`$");
     // Without it, the brackets around would be a link.
     deletes("a [$x$[b|](n)](u)", "b", "a [$x$|[](n)](u)");
     deletes("**$x$**[b|](u)**a", "b", "**$x$|**[](u)**a");
@@ -277,37 +278,36 @@ fn an_exclamation_mark_in_a_link_makes_no_image() {
 
 #[test]
 fn marks_beside_a_formula_stay_marks() {
-    // The formula is text then: its signs have to change.
-    types("a |**$x$** b", "y", "a **y|$x$** b");
-    types("|**$x$ b**", "y", "**y|$x$ b**");
+    types("a |**$x$** b", "y", "a **y|$`x`$** b");
+    types("|**$x$ b**", "y", "**y|$`x`$ b**");
     types("|~~$$\nx\n$$~~", "y", "~~y|$$\nx\n$$~~");
-    deletes("y |**$x$**", " ", "y|$x$");
-    deletes("**$x$** |y", " ", "$x$|y");
+    deletes("y |**$x$**", " ", "y|$`x`$");
+    deletes("**$x$** |y", " ", "$`x`$|y");
     // Text beside a link, code or bold text does not go into it to keep the formula.
-    types("[b](u)|$x$", "y", "[b](u)y|$x$");
-    types("$x$|`a`", "y", "$x$y|`a`");
-    types("$x$|**b**", "y", "$x$y|**b**");
+    types("[b](u)|$x$", "y", "[b](u)y|$`x`$");
+    types("$x$|`a`", "y", "$`x`$y|`a`");
+    types("$x$|**b**", "y", "$`x`$y|**b**");
     // Nor does what was formatted lose that.
-    types("**$x$|**", "s", "**$x$s|**");
-    types("**word $x$|**", "s", "**word $x$s|**");
-    types("**a `b` $x$| c**", "s", "**a `b` $x$s| c**");
+    types("**$x$|**", "s", "**$`x`$s|**");
+    types("**word $x$|**", "s", "**word $`x`$s|**");
+    types("**a `b` $x$| c**", "s", "**a `b` $`x`$s| c**");
     deletes("*a $x$-|*b*", "-", "*a $x$|*b*");
-    deletes("~~word\u{e9}|$x$ more~~", "\u{e9}", "~~word|$x$ more~~");
-    deletes("~~$x$[l|](u)b~~", "l", "~~$x$|b~~");
+    deletes("~~word\u{e9}|$x$ more~~", "\u{e9}", "~~word|$`x`$ more~~");
+    deletes("~~$x$[l|](u)b~~", "l", "~~$`x`$|b~~");
     // Also where the marks go and the formula was behind them.
-    deletes("one |_a b_$x$", " ", "one|a b$x$");
-    deletes("> one\n|_a b_$x$", "\n", "> one|a b$x$");
-    deletes("$x$_a b_ |two", " ", "$x$a b|two");
+    deletes("one |_a b_$x$", " ", "one|a b$`x`$");
+    deletes("> one\n|_a b_$x$", "\n", "> one|a b$`x`$");
+    deletes("$x$_a b_ |two", " ", "$`x`$a b|two");
     // Also with signs in the TeX that could be marks.
-    types("**conv $f *g$| now**", "s", "**conv $f *g$s| now**");
-    types("**a $a_{i}*b$| b**", "s", "**a $a_{i}*b$s| b**");
+    types("**conv $f *g$| now**", "s", "**conv $`f *g`$s| now**");
+    types("**a $a_{i}*b$| b**", "s", "**a $`a_{i}*b`$s| b**");
     // Behind a price too.
-    types("at $5 **a $x$| b**", "$y$", "at $5 **a $x$$y$| b**");
-    types("$5 *$x$|*", "$", "$5 *$x$$|*");
+    types("at $5 **a $x$| b**", "$y$", "at $5 **a $`x`$$y$| b**");
+    types("$5 *$x$|*", "$", "$5 *$`x`$$|*");
     // Two that become one formula, or have one between them.
-    deletes("**a $$x$$-|$$y$$ b**", "-", "**a $$x$$|$$y$$ b**");
-    deletes("**$$\nx\n$$ |$$\ny\n$$**", " ", "**$$\nx\n$$|$$\ny\n$$**");
-    deletes("~~a $x$-|`b`$y$ c~~", "-", "~~a $x$|`b`$y$ c~~");
+    deletes("**a $$x$$-|$$y$$ b**", "-", "**a $`x`$|$`y`$ b**");
+    deletes("**$$\nx\n$$ |$$\ny\n$$**", " ", "**$`\nx\n`$|$`\ny\n`$**");
+    deletes("~~a $x$-|`b`$y$ c~~", "-", "~~a $`x`$|`b`$y$ c~~");
 }
 
 #[test]

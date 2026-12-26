@@ -10,7 +10,7 @@ use super::code_line::Lines;
 use super::join::text_start;
 use super::levels::runs_on;
 use super::paragraph::Paragraph;
-use super::{Edited, Kept, Spot, changed, delete, is_blank, push_apart};
+use super::{Edited, Kept, Spot, changed, delete_alone, is_blank, push_apart};
 use crate::indent::{CODE_INDENT, Walk};
 use crate::pieces::{
     Level, Piece, PieceKind, Place, Split, line_end, line_start, split as split_text, trim_break,
@@ -35,6 +35,34 @@ pub fn delete_between(
     split: &Split,
     range: ByteRange,
 ) -> Option<Edited> {
+    let first = split
+        .pieces
+        .partition_point(|piece| piece.range.end < range.start);
+    let last = split
+        .pieces
+        .partition_point(|piece| piece.range.start <= range.end);
+    let at = Spot {
+        text,
+        ending,
+        split,
+        piece: 0,
+    };
+    let kept = Kept::default();
+    at.keeping(
+        first..last.max(first),
+        (range, ""),
+        &kept,
+        |_, at, range| delete_blocks(at.text, ending, at.split, range),
+    )
+}
+
+/// As [`delete_between`], in a text whose formulas hold.
+fn delete_blocks(
+    text: &str,
+    ending: LineEnding,
+    split: &Split,
+    range: ByteRange,
+) -> Option<Edited> {
     let split = with_whole_blocks(split, range);
     let spot = |piece| Spot {
         text,
@@ -48,7 +76,11 @@ pub fn delete_between(
         let content = first.piece().content;
         let start = range.start.max(content.start);
         let end = range.end.min(content.end).max(start);
-        return Some(delete(first, ByteRange::new(start, end), &Kept::default()));
+        return Some(delete_alone(
+            first,
+            ByteRange::new(start, end),
+            &Kept::default(),
+        ));
     }
     let start = range.start as usize;
     let end = range.end as usize;
@@ -354,7 +386,7 @@ impl Cut<'_> {
                 ..Lines::default()
             };
         }
-        let made = delete(last, ByteRange::new(content.start, end), &Kept::default());
+        let made = delete_alone(last, ByteRange::new(content.start, end), &Kept::default());
         let caret = new.len() + made.caret as usize - start;
         new.push_str(&applied(last, &made, start..last.block_end()));
         Lines {
@@ -518,7 +550,7 @@ fn emptied(at: Spot<'_>, edited: &Edited, kept: &Kept) -> Option<Edited> {
     let split = split_text(&text);
     let spot = Spot::find(&text, at.ending, &split, caret)?;
     let letter = ByteRange::new(caret, caret + 1);
-    let last = delete(spot, letter, &Kept::default());
+    let last = delete_alone(spot, letter, &Kept::default());
     let (made, caret) = last.made.apart_at(&text, last.caret);
     let after = made.apply(&text)?;
     Some(Edited {

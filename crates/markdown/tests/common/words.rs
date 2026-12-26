@@ -4,7 +4,7 @@ use nagira_markdown::edit::Reading;
 use nagira_markdown::{Piece, PieceKind};
 use proptest::prelude::*;
 
-const WORDS: [&str; 27] = [
+const WORDS: [&str; 32] = [
     "a",
     "b c",
     "*x*",
@@ -32,6 +32,11 @@ const WORDS: [&str; 27] = [
     "<https://a.b>",
     "1.",
     "é",
+    "$x$",
+    "$$x$$",
+    "$`x`$",
+    "**$x$**",
+    "$5",
 ];
 const GAPS: [&str; 9] = [" ", " ", " ", "", "", ".", "\n", "  \n", "\\\n"];
 const PREFIXES: [(&str, &str); 7] = [

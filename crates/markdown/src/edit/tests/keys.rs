@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Clone, Copy, Debug)]
-enum Key {
+pub(super) enum Key {
     Enter,
     HardBreak,
     Backspace,
@@ -76,7 +76,7 @@ fn before(at: Spot<'_>, caret: u32) -> Option<ByteRange> {
     Some(ByteRange::new(caret - length as u32, caret))
 }
 
-fn presses(key: Key, before: &str, after: &str) {
+pub(super) fn presses(key: Key, before: &str, after: &str) {
     check(
         before,
         |page| assert!(page.press(key), "{key:?} in {before:?}"),

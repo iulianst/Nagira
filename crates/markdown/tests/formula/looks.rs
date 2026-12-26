@@ -94,6 +94,23 @@ impl Edit {
     }
 }
 
+/// `text` with the formulas that have the TeX of `formula` written like that one.
+fn own_signs(text: &str, formula: &str) -> String {
+    let tex = formula.trim_matches(['$', '`']);
+    let mut out = String::new();
+    let mut at = 0;
+    for (own, _, (start, end)) in super::formulas(text) {
+        out.push_str(&text[at..start as usize]);
+        at = end as usize;
+        out.push_str(if own == tex {
+            formula
+        } else {
+            &text[start as usize..at]
+        });
+    }
+    out + &text[at..]
+}
+
 /// The characters that `text` shows.
 fn characters(text: &str) -> Vec<String> {
     let split = split(text);
@@ -134,8 +151,9 @@ proptest! {
         let is_same = characters(&text(formula)) == characters(&text(image));
         let made = |own: &str| edit.of(&text(own), before.replace(OBJECT, own).len());
         if is_same && let (Some(with_formula), Some(with_image)) = (made(formula), made(image)) {
-            let wanted = with_image.replace(image, formula);
-            prop_assert_eq!(with_formula, wanted, "{:?} in {:?}, {:?}", edit, before, behind);
+            // Only the signs of a formula can be others.
+            prop_assert_eq!(own_signs(&with_formula, formula), with_image.replace(image, formula),
+                "{:?} in {:?}, {:?}", edit, before, behind);
         }
     }
 }

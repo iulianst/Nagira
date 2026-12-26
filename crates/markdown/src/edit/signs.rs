@@ -4,7 +4,7 @@
 mod around;
 mod tex;
 
-pub(super) use around::Around;
+pub(super) use around::{Around, above};
 pub(super) use tex::{Line, Tex, is_blank_line};
 
 use crate::Signs;
@@ -74,17 +74,37 @@ const ORDER: [(Try, bool, Joined); 12] = [
 
 /// The first form of `tex` that works. `padded` is how many backticks are around it now, if they have a space beside them.
 pub(super) fn choose(around: &Around<'_>, first: Signs, tex: Tex, padded: Option<u32>) -> Choice {
-    let tex = tex.without_empty_lines(first);
-    let without_waiting = tex.clone().without_waiting(first);
-    if without_waiting.is_blank() {
+    let texts = texts(tex, first);
+    if texts[1].is_blank() {
         return Choice::Empty;
     }
     let Some(lines) = around.lines() else {
         return Choice::None;
     };
-    forms(&lines, first, [tex, without_waiting], padded)
+    forms(&lines, first, texts, padded)
         .find(|form| lines.have(form))
         .map_or(Choice::None, Choice::Written)
+}
+
+/// The forms of `tex` with all its lines, to try with other signs around the formulas beside it.
+pub(super) fn whole_forms(
+    around: &Around<'_>,
+    first: Signs,
+    tex: Tex,
+    padded: Option<u32>,
+) -> Vec<Form> {
+    let Some(lines) = around.lines() else {
+        return Vec::new();
+    };
+    let forms = forms(&lines, first, texts(tex, first), padded);
+    forms.filter(|form| form.joined.is_none()).collect()
+}
+
+/// `tex`, and `tex` without what waits.
+fn texts(tex: Tex, first: Signs) -> [Tex; 2] {
+    let tex = tex.without_empty_lines(first);
+    let without_waiting = tex.clone().without_waiting(first);
+    [tex, without_waiting]
 }
 
 /// The forms to try, each one once. `texts` are the TeX and the TeX without what waits.

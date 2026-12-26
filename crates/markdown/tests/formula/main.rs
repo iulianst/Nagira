@@ -7,6 +7,7 @@ use nagira_markdown::{Cell, Grid, Signs, split};
 use proptest::prelude::*;
 
 mod again;
+mod beside;
 mod document;
 mod looks;
 mod outline;
@@ -102,8 +103,8 @@ fn check(
 /// can read otherwise then, as it can without a letter.
 fn is_cut(text: &str, (start, end): (u32, u32), after: &str) -> bool {
     let (before, rest) = (&text[..start as usize], &text[end as usize..]);
-    // A quote mark goes with a line that is empty then.
-    let is_mark = |char: char| "*_~> \t\r\n".contains(char);
+    // A quote mark goes with a line that is empty then, and a link that is empty goes too.
+    let is_mark = |char: char| "[]*_~> \t\r\n".contains(char);
     let (first, last) = (
         before.trim_end_matches(is_mark),
         rest.trim_start_matches(is_mark),
@@ -144,8 +145,13 @@ fn check_one(
         Written::Edited { edited, now, shown } => (edited, now, shown),
         Written::Emptied(edited) => {
             let after = undone(text, &edited)?;
+            let place = formulas(text)[number].2;
+            let (before, behind) = (&text[..place.0 as usize], &text[place.1 as usize..]);
+            // `[]` makes a label of the brackets that come to stand behind it, and a `$` with a backtick is another sign.
             let is_right = has_all_others(text, &after, number)
-                || is_cut(text, formulas(text)[number].2, &after);
+                || is_cut(text, place, &after)
+                || before.ends_with("[]")
+                || before.ends_with('$') && behind.starts_with('`');
             return if is_right {
                 Ok(After::Gone)
             } else {
@@ -159,7 +165,8 @@ fn check_one(
     let is_empty = made.text.is_empty() && made.range.is_empty();
     let is_inside = start <= made.range.start && made.range.end <= end;
     // An edit of a `math` block can make its fences longer.
-    if !is_empty && !is_inside && signs.is_some() {
+    let has_others = !is_empty && !is_inside && signs.is_some();
+    if has_others && works_alone(text, number, &after) {
         return Err(format!("{made:?} is outside"));
     }
     let written = formulas(&after).get(number).cloned();
@@ -187,9 +194,19 @@ fn check_one(
             return Err(format!("{made:?} is more than what changed"));
         }
     }
-    let (was, is) = (Outline::of(text, number), Outline::of(&after, number));
-    if was.out != is.out {
-        return Err(format!("{:?} was {:?} in {after:?}", is.out, was.out));
+    let (mut was, mut is) = (
+        Outline::of(text, number).out,
+        Outline::of(&after, number).out,
+    );
+    if has_others {
+        // The large style goes with the signs.
+        (was, is) = (
+            was.replace("\"true", "\"false"),
+            is.replace("\"true", "\"false"),
+        );
+    }
+    if was != is {
+        return Err(format!("{is:?} was {was:?} in {after:?}"));
     }
     let (tex, caret) = shown.unwrap_or_else(|| {
         let before = normalize(&new[..caret], LineEnding::Lf);
@@ -207,6 +224,44 @@ fn check_one(
         return Err(format!("{now:?} waits"));
     }
     Ok(After::Changed(after, tex))
+}
+
+/// Whether the formula `number` can be as in `after` but for its row of backticks, with all else as in `text`.
+fn works_alone(text: &str, number: usize, after: &str) -> bool {
+    let Some((tex, _, (from, to))) = formulas(after).get(number).cloned() else {
+        return false;
+    };
+    let source = &after[from as usize..to as usize];
+    let inside = source.trim_start_matches('$').trim_start_matches('`');
+    let sign = source.len() - inside.len();
+    let Some(inside) = source.get(sign..source.len() - sign) else {
+        return false;
+    };
+    let (_, _, (start, end)) = formulas(text)[number];
+    let was = Outline::of(text, number).out;
+    // One backtick is tried, and the shortest row that is nowhere.
+    let around = [
+        &text[..start as usize],
+        " ",
+        inside,
+        " ",
+        &text[end as usize..],
+    ]
+    .concat();
+    let is_row = |count: &usize| around.split(|c| c != '`').any(|row| row.len() == *count);
+    let free = (1..=around.len()).find(|count| !is_row(count)).unwrap_or(1);
+    [1, free].into_iter().any(|count| {
+        let ticks = "`".repeat(count);
+        let source = format!("${ticks}{inside}{ticks}$");
+        let after = [&text[..start as usize], &source, &text[end as usize..]].concat();
+        let is_there = formulas(&after).get(number).is_some_and(|is| is.0 == tex);
+        is_there && Outline::of(&after, number).out == was
+    })
+}
+
+/// Whether `before` ends within brackets. What they hold can be the label of a link, which goes with a change of it.
+fn is_in_brackets(before: &str) -> bool {
+    before.rfind('[') > before.rfind(']')
 }
 
 /// How many lines of two texts are the same from their start, and from their end.
@@ -239,7 +294,7 @@ fn has_all_others(text: &str, after: &str, number: usize) -> bool {
     let (was, is) = (formulas(text), formulas(after));
     let mut left = is.iter();
     let mut others = was.iter().enumerate().filter(|(at, _)| *at != number);
-    others.all(|(_, (tex, ..))| left.any(|found| found.0 == *tex))
+    others.all(|(_, (tex, ..))| left.any(|found| letters(&found.0) == letters(tex)))
 }
 
 fn apply(text: &str, edited: &Edited) -> Result<String, String> {

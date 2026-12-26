@@ -6,7 +6,7 @@ use nagira_core::replacement::is_inside_crlf;
 
 use super::{Paragraph, Wanted};
 use crate::edit::marks::{Link, code_marks, with_less_format, write};
-use crate::edit::shown::{IMAGE, Shown, read};
+use crate::edit::shown::read;
 use crate::edit::{is_blank, push_apart};
 use crate::pieces::{Piece, PieceKind, line_end, split, trim_break};
 
@@ -43,15 +43,6 @@ pub(super) struct Change<'a> {
     pub caret: usize,
 }
 
-/// How often the text that an edit made is read again, once for each formula in it that is a part of something else.
-const MOST_READINGS: usize = 4;
-
-impl Wanted<'_> {
-    fn is_formula(&self) -> bool {
-        self.text == IMAGE && self.source.starts_with('$')
-    }
-}
-
 impl Paragraph<'_> {
     /// The first way to write `change` that fits. `text` is what it puts in, with the caret at
     /// `caret` in it. `first` is where the caret was, which is tried first.
@@ -64,7 +55,6 @@ impl Paragraph<'_> {
     ) -> Written {
         let mut all_but_new = None;
         let mut other_block = None;
-        let mut formula = None;
         let mut places = self.places(&change.gone);
         if let Some(first) = first.and_then(|first| places.iter().position(|&at| at == first)) {
             places[..=first].rotate_right(1);
@@ -75,22 +65,12 @@ impl Paragraph<'_> {
                 match self.fit(&written.source, &change.wanted) {
                     Fit::Exact => return written,
                     Fit::AllButNew => all_but_new = all_but_new.or(Some(written)),
-                    _ if formula.is_none()
-                        && with_marks
-                        && self.makes_formula(&written.source, &change.wanted) =>
-                    {
-                        formula = Some(written);
-                    }
                     _ if index == 0 && with_marks && self.is_other_block(&written.source) => {
                         other_block = Some(written);
                     }
                     _ => {}
                 }
             }
-        }
-        // Text that makes a formula is written as it is, with the marks beside it.
-        if let Some(written) = formula {
-            return written;
         }
         // Text that makes another kind of block is Markdown being written.
         if let (None, Some(written)) = (&all_but_new, other_block) {
@@ -101,7 +81,7 @@ impl Paragraph<'_> {
             let written = self.write_area(change, &area, wanted)?;
             let fit = self.fit(&written, &change.wanted);
             (fit != Fit::Wrong && (fit == least || least == Fit::Characters)).then(|| Written {
-                caret: self.caret_in(&written, change),
+                caret: self.caret_in(&written, change.caret),
                 source: written,
             })
         };
@@ -248,9 +228,8 @@ impl Paragraph<'_> {
         piece
     }
 
-    /// How well `source` shows what is wanted.
     fn fit(&self, source: &str, wanted: &[Wanted<'_>]) -> Fit {
-        let shown = self.shown_in(source, wanted);
+        let shown = read(source, &self.piece_in(source), self.definitions).shown;
         let same = shown.len() == wanted.len()
             && shown.iter().zip(wanted).all(|(is, want)| {
                 is.text == want.text
@@ -278,86 +257,6 @@ impl Paragraph<'_> {
             }
         }
         fit
-    }
-
-    /// What `source` shows. A formula in `wanted` is one character also where it is text now or in another formula:
-    /// what is beside it needs other signs then, and those come later. So text beside a formula is written as beside
-    /// an image.
-    fn shown_in<'s>(&self, source: &'s str, wanted: &[Wanted<'_>]) -> Vec<Shown<'s>> {
-        let piece = self.piece_in(source);
-        let shown = read(source, &piece, self.definitions).shown;
-        let mut again: Option<(String, Vec<Shown<'static>>)> = None;
-        let mut formulas = Vec::new();
-        let mut readings = 0;
-        for own in formulas_in(source, wanted) {
-            let state = match &again {
-                None => reads_as(&shown, &own),
-                Some((_, shown)) => reads_as(shown, &own),
-            };
-            match state {
-                ReadsAs::Formula => continue,
-                ReadsAs::Text => {}
-                ReadsAs::Other if readings == MOST_READINGS => break,
-                ReadsAs::Other => {
-                    // It is read again with commas in its place: they are only text, and marks see them as they see a `$`.
-                    readings += 1;
-                    let mut plain = again.map_or_else(|| source.to_owned(), |(plain, _)| plain);
-                    plain.replace_range(own.clone(), &",".repeat(own.len()));
-                    let shown = read(&plain, &piece, self.definitions).shown;
-                    let shown = shown.into_iter().map(owned).collect();
-                    again = Some((plain, shown));
-                }
-            }
-            formulas.push(own);
-        }
-        let shown = again.map_or(shown, |(_, shown)| shown);
-        if formulas.is_empty() {
-            shown
-        } else {
-            with_formulas(shown, &formulas)
-        }
-    }
-
-    /// Whether `source` shows what is wanted, but for text that is a formula there, with its signs.
-    fn makes_formula(&self, source: &str, wanted: &[Wanted<'_>]) -> bool {
-        let shown = read(source, &self.piece_in(source), self.definitions).shown;
-        if shown.len() >= wanted.len() {
-            return false;
-        }
-        let mut wanted = wanted.iter().peekable();
-        for is in &shown {
-            let own = &source[is.range.clone()];
-            // An image takes the text of a link: a `!` typed before that is text.
-            let is_formula = is.text == IMAGE && own.starts_with('$');
-            if is_formula && wanted.peek().is_some_and(|want| want.text != IMAGE) {
-                let mut rest = own;
-                while let Some(first) = rest.chars().next() {
-                    // Marks and addresses in the formula are no text of their own.
-                    let want = wanted.next_if(|want| rest.starts_with(&*want.source));
-                    // Text typed behind a link does not go into it.
-                    if want
-                        .is_some_and(|want| want.is_new && want.link.is_none() && is.link.is_some())
-                    {
-                        return false;
-                    }
-                    rest = &rest[want.map_or(first.len_utf8(), |want| want.source.len())..];
-                }
-                continue;
-            }
-            let is_same = wanted.next().is_some_and(|want| {
-                let formats = want.formats.map(|mark| mark.is_some());
-                let has_formats =
-                    want.is_gap() || is.formats.map(|marks| marks.is_some()) == formats;
-                is.text == want.text
-                    && is.code.is_some() == want.code.is_some()
-                    && is.link.is_some() == want.link.is_some()
-                    && has_formats
-            });
-            if !is_same {
-                return false;
-            }
-        }
-        wanted.next().is_none()
     }
 
     /// Whether `source` is no longer a paragraph, when read without what is around it.
@@ -452,91 +351,15 @@ impl Paragraph<'_> {
         Some([self.source.get(..start)?, &again, self.source.get(end..)?].concat())
     }
 
-    /// Where the caret is in `source`, which is `change` as [`Paragraph::fit`] reads it.
-    fn caret_in(&self, source: &str, change: &Change<'_>) -> usize {
-        let shown = self.shown_in(source, &change.wanted);
-        let before = change.caret.checked_sub(1).and_then(|at| shown.get(at));
-        before.map_or(self.piece.content.start as usize, |before| before.range.end)
+    /// Where the caret is in `source` when it is after `count` characters.
+    fn caret_in(&self, source: &str, count: usize) -> usize {
+        let piece = self.piece_in(source);
+        let shown = read(source, &piece, self.definitions).shown;
+        count
+            .checked_sub(1)
+            .and_then(|at| shown.get(at))
+            .map_or(piece.content.start as usize, |before| before.range.end)
     }
-}
-
-fn owned(shown: Shown<'_>) -> Shown<'static> {
-    Shown {
-        range: shown.range,
-        text: shown.text.into_owned().into(),
-        formats: shown.formats,
-        code: shown.code,
-        link: shown.link,
-    }
-}
-
-/// What a formula is in a text where it was one before.
-enum ReadsAs {
-    Formula,
-    /// Each of its characters shows, all in the same format.
-    Text,
-    /// It is a part of something else, or its characters are marks there.
-    Other,
-}
-
-fn reads_as(shown: &[Shown<'_>], own: &Range<usize>) -> ReadsAs {
-    let first = shown.partition_point(|shown| shown.range.start < own.start);
-    let last = shown.partition_point(|shown| shown.range.start < own.end);
-    let inside = &shown[first..last];
-    if matches!(inside, [one] if one.text == IMAGE && one.range == *own) {
-        return ReadsAs::Formula;
-    }
-    let mut end = own.start;
-    let is_text = inside.iter().all(|shown| {
-        let is_next = shown.range.start == end && shown.text != IMAGE && !shown.text.is_empty();
-        let first = &inside[0];
-        end = shown.range.end;
-        is_next
-            && (shown.formats, shown.code, shown.link) == (first.formats, first.code, first.link)
-    });
-    if is_text && end == own.end {
-        ReadsAs::Text
-    } else {
-        ReadsAs::Other
-    }
-}
-
-/// Where the formulas in `wanted` are in `source`, which has the characters of `wanted` in this order, and marks.
-fn formulas_in(source: &str, wanted: &[Wanted<'_>]) -> Vec<Range<usize>> {
-    let mut out = Vec::new();
-    if !wanted.iter().any(Wanted::is_formula) {
-        return out;
-    }
-    let mut from = 0;
-    for want in wanted {
-        let Some(at) = source[from..].find(&*want.source) else {
-            continue;
-        };
-        let start = from + at;
-        from = start + want.source.len();
-        if want.is_formula() {
-            out.push(start..from);
-        }
-    }
-    out
-}
-
-/// `shown` with one character for each of `formulas`, which are in order.
-fn with_formulas<'s>(shown: Vec<Shown<'s>>, formulas: &[Range<usize>]) -> Vec<Shown<'s>> {
-    let mut out = Vec::with_capacity(shown.len());
-    let mut formulas = formulas.iter().peekable();
-    for mut is in shown {
-        while formulas.next_if(|own| own.end <= is.range.start).is_some() {}
-        let own = formulas.peek().filter(|own| own.start <= is.range.start);
-        if let Some(own) = own {
-            if own.start < is.range.start {
-                continue;
-            }
-            (is.range, is.text) = ((*own).clone(), IMAGE.into());
-        }
-        out.push(is);
-    }
-    out
 }
 
 /// The part of a paragraph whose marks are written again.

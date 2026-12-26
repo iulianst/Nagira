@@ -8,7 +8,7 @@ use common::{files, nested};
 use nagira_core::ByteRange;
 use nagira_core::newline::dominant;
 use nagira_markdown::edit::{Shifted, link_at, read, set_link};
-use nagira_markdown::{Split, split};
+use nagira_markdown::{InlineKind, Split, inlines_with_math, split};
 use proptest::prelude::*;
 use words::{Look, is_words, looks, place, words};
 
@@ -32,11 +32,24 @@ fn set(
     set_link(text, dominant(text), split, range, label, to)
 }
 
+fn is_in_formula(text: &str, split: &Split, at: u32) -> bool {
+    let inlines = |piece| inlines_with_math(text, piece, &split.definitions);
+    let mut inlines = split.pieces.iter().flat_map(inlines);
+    inlines.any(|inline| {
+        let is_formula = matches!(inline.kind, InlineKind::Math { .. });
+        is_formula && inline.range.start < at && at < inline.range.end
+    })
+}
+
 fn check(text: &str, range: (usize, usize), label: usize, to: usize) -> Result<(), String> {
     let before = split(text);
     let (start, end) = (place(text, range.0), place(text, range.1));
     let range = ByteRange::new(start.min(end), start.max(end));
     let (label, to) = (LABELS[label], ADDRESSES[to]);
+    // The caret is never within the source of a formula.
+    if is_in_formula(text, &before, start) || is_in_formula(text, &before, end) {
+        return Ok(());
+    }
     let is_put_in = link_at(text, &before, range).is_some_and(|parts| parts.text.is_empty());
     let Some(shifted) = set(text, &before, range, label, to) else {
         return Ok(());

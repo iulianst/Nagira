@@ -6,6 +6,7 @@
 //! `docs/round-trip-fidelity.md`.
 
 mod alone;
+mod beside;
 mod between;
 mod block;
 mod cell;
@@ -38,6 +39,7 @@ use nagira_core::{ByteRange, Replacement};
 
 use crate::indent::{TAB, Walk};
 use crate::pieces::{Piece, PieceKind, Split, line_end, line_start, trim_break};
+use beside::{Ground, Made, Plan, keep_formulas};
 use marks::code_marks;
 use paragraph::{Paragraph, blank_lines};
 
@@ -107,6 +109,8 @@ pub struct Kept {
     pub is_row: bool,
     /// Set when Enter split text and the spaces there went.
     pub gap: Option<Gap>,
+    /// A formula that the edits made out of text starts here. It can be text again, if what is typed next needs that.
+    pub new_formula: Option<u32>,
 }
 
 /// The spaces that went where text was split. They come back when it is joined again.
@@ -203,6 +207,53 @@ impl Formats {
 }
 
 impl<'a> Spot<'a> {
+    /// Makes an edit of the text of `pieces`, which are here, so that their formulas stay formulas. `gone` goes, and `typed`
+    /// comes.
+    fn keeping(
+        self,
+        pieces: Range<usize>,
+        (gone, typed): (ByteRange, &str),
+        kept: &Kept,
+        rule: impl Fn(&Ground<'_>, Spot<'_>, ByteRange) -> Option<Edited>,
+    ) -> Option<Edited> {
+        let plan = Plan {
+            pieces: self.with_beside(pieces),
+            gone,
+            typed: &[typed],
+            kept,
+            made: Made::Always,
+        };
+        let shifted = keep_formulas(self.text, self.split, &plan, &|ground| {
+            let edited = rule(ground, ground.spot(self), ground.range(gone))?;
+            let range = ByteRange::new(edited.caret, edited.caret);
+            Some(Shifted { edited, range })
+        })?;
+        Some(shifted.edited)
+    }
+
+    /// `pieces`, and the ones right above and below them that have a `$`: without a blank line between, an edit can make one
+    /// block of two.
+    fn with_beside(self, pieces: Range<usize>) -> Range<usize> {
+        let has_dollar = |piece: &Piece| {
+            piece.kind.has_words()
+                && self.text[piece.range.start as usize..piece.range.end as usize].contains('$')
+        };
+        let is_right_above = |piece: usize| {
+            let above = self.at_piece(piece);
+            let kind = above.piece().kind;
+            let is_text = kind.has_words()
+                || matches!(kind, PieceKind::Empty | PieceKind::Html | PieceKind::Source);
+            is_text && above.has_text_below(above.block_end())
+        };
+        let all = &self.split.pieces;
+        let is_above = |above: &usize| has_dollar(&all[*above]) && is_right_above(*above);
+        let first = pieces.start.checked_sub(1).filter(is_above);
+        let has_below = !pieces.is_empty()
+            && all.get(pieces.end).is_some_and(has_dollar)
+            && is_right_above(pieces.end - 1);
+        first.unwrap_or(pieces.start)..pieces.end + usize::from(has_below)
+    }
+
     /// The piece whose text or syntax the caret is in. `None` when it is in blank lines, which are in
     /// no block.
     #[must_use]
@@ -253,9 +304,19 @@ impl<'a> Spot<'a> {
     }
 }
 
-/// Puts `new` in place of `range`. `None` for a space that Markdown cannot hold.
+/// Puts `new` in place of `range`. A formula beside it stays one. `None` for a space that Markdown cannot hold.
 #[must_use]
 pub fn insert(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option<Edited> {
+    at.keeping(
+        at.piece..at.piece + 1,
+        (range, new),
+        kept,
+        |ground, at, range| insert_alone(at, range, &ground.typed(new), &ground.kept),
+    )
+}
+
+/// As [`insert`], in a text whose formulas hold.
+fn insert_alone(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option<Edited> {
     let edited = insert_text(at, range, new, kept)?;
     // The blank line is for the first line of the item, not for text further down in it.
     let is_right_below = kept.blank.is_some_and(|blank| {
@@ -319,9 +380,20 @@ fn apart_from_below(at: Spot<'_>, edited: Edited) -> Edited {
 }
 
 /// Deletes the characters shown in `range`, and whole units it touches. `kept` is what the edit before
-/// left.
+/// left. The formulas beside them stay formulas.
 #[must_use]
 pub fn delete(at: Spot<'_>, range: ByteRange, kept: &Kept) -> Edited {
+    let edited = at.keeping(
+        at.piece..at.piece + 1,
+        (range, ""),
+        kept,
+        |ground, at, range| Some(delete_alone(at, range, &ground.kept)),
+    );
+    edited.unwrap_or_else(|| delete_alone(at, range, kept))
+}
+
+/// As [`delete`], in a text whose formulas hold.
+fn delete_alone(at: Spot<'_>, range: ByteRange, kept: &Kept) -> Edited {
     let piece = at.piece();
     if is_in_words(piece, range) && !range.is_empty() {
         let paragraph = Paragraph::new(at);

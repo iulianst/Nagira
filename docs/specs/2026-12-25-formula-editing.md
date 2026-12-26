@@ -344,10 +344,17 @@ Each edit is one replacement. It writes in one box only, but for a part that is 
   `f[a](` it reads as a link. It gets `` $`…`$ `` then. So it does with a `$$` in it or a `$` at its start, as when the
   `x` of `\text{$x$}` is deleted. Such TeX cannot be drawn with any signs, but the next key can mend it.
 - While a formula is open, its first signs come back as soon as they work again.
-- **Where no signs work,** an edit of the text is made and the formula is text, as with formats that Markdown cannot
-  hold: that is so after a `\` typed right before it. An edit of the TeX itself is not made then, and a note says why,
-  or the open formula would turn into text. That is so for a `` ` `` in the TeX, as in `` \text{`c'} ``, after a lone
-  one in the text before it.
+- **A new formula out of text** is made only on purpose, of `$` that are typed as text: with the one that completes it,
+  or when a deletion takes away what kept it from being one, such as the `10` of `$5-$10`. The signs of a formula never
+  make one with a `$` of the text.
+- **Where no signs work,** typing and deleting text is done all the same, and the formula is text, as with formats that
+  Markdown cannot hold: that is so after a `\` typed right before it. Bold, the other formats and a link are not made.
+  An edit of the TeX itself is not made either, and a note says why, or the open formula would turn into text. That is
+  so for a `` ` `` in the TeX, as in `` \text{`c'} ``, after a lone one in the text before it.
+- **Small limits.** An edit that would have to join a line with only `+` or `*` to the one below it is not made. A
+  formula deleted between two pieces of inline code that touch it cannot be typed again there, since the two are one
+  then. A formula pasted over all of a bold text is not bold. And if the formula in the short link `[$x$]` needs other
+  signs, the link goes, since its definition has the old ones.
 - **A line of the TeX can begin a block,** which ends a formula in `$…$` or `$$…$$` over several lines: one that starts
   with `+ `, `- `, `* `, `1. `, `>`, `# `, a fence or an HTML block, or that has only `=`, `-` or the dashes of a table.
   Typing a space in `+b` is enough. There are more, such as `***`, `1) `, a `#` alone, and `2. ` in a line of an item

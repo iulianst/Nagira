@@ -426,27 +426,39 @@ blocks) and random ones, in paragraphs, headings, quotes, items, cells, `$$` and
 
 ## Task 6: text beside a formula
 
-**Files:** new `crates/markdown/src/edit/beside.rs` and tests; `edit.rs`, `edit/cell.rs`, `edit/join.rs`,
-`edit/format.rs`.
+**The rule:** after an edit of the text, each formula that was there is still one, with the same TeX, and a new one is
+made only of `$` that the user typed as text, never with a sign of a formula that was there.
+
+- **On purpose** is what makes a formula of such text: the `$` that completes it, or a deletion or a join that takes
+  away what kept it from being one, as in `$5-$10` without the `10`. Until the caret has gone elsewhere, that formula
+  counts as text for the next edit, which can make text of it again.
+- **Where no signs can keep a formula,** a format or a link is not made, as Bold on the `10` of `$5-$10`. Typed text and
+  a deletion are made, and the formula is text. The spec names that case: a `\` right before it is the usual one.
+- It is **one edit**, not a repair after it: the rules never see a text in which a formula is text.
+
+**How:** the rules work on a text in which each formula has signs that hold whatever stands beside it: a row of backticks
+that nothing around has. For typing and deleting, a sign that nothing around has stands for each `$` of the text, so none
+becomes part of a formula meanwhile. The parser reads each way of writing with the formulas in it, and no rule has to
+guess. The result then gets the signs back that each formula had. The parser reads that once more, and only a formula
+that is none with them gets one backtick, two, or the shortest free row. If that keeps not all, every formula gets the
+free row, one that is none even then is given up, and the others get their old signs back where these work.
+
+**Files:** new `crates/markdown/src/edit/beside.rs`, `edit/beside/held.rs` and tests; `edit.rs`, `edit/cell.rs`,
+`edit/join.rs`, `edit/delete_between.rs`, `edit/format.rs`, `edit/link.rs`, new `edit/formula/both.rs`. What
+`paragraph/ways.rs` has since task 5 to guess at text beside a formula goes.
 
 ```rust
-/// `made`, with other signs for each formula that stood as one before and does not any more, or reads otherwise now.
-/// `new` is one that an edit has just made out of text, which stays text. The caret and the range move along. An edit
-/// without a range gives the empty one at its caret.
-pub(super) fn with_signs(text: &str, split: &Split, made: Shifted, new: Option<u32>) -> Shifted;
 pub struct Kept {
     /* … */
-    /// A formula that the last edit made out of text starts here.
+    /// A formula that the last edits made out of text starts here.
     pub new_formula: Option<u32>,
 }
 ```
 
-- `insert`, `delete`, joining, `delete_between`, `set_format`, `set_link` and their forms in a cell end with it. Text
+- `insert`, `delete`, joining, `delete_between`, `set_format`, `set_link` and their forms in a cell go through it. Text
   without a `$` leaves at once.
-- Only the formulas that the edit touches are tried, and the two on both sides of a gap that is gone. First each alone.
-  Then both: the first gets the backticks of the last step unread, and `choose` goes over that text for the second. Both
-  have to stand then. If nothing works, the edit is made as it is. `write_new` does the same beside a formula.
-- The pieces after the edit come from `Split::update`, not from a new `split` at each key.
+- `FormulaSpot::write` and `write_new` do the same if no form of the TeX works beside another formula: each form is tried
+  with other signs around that one. The parser reads the formula there and all else as before, or the edit is refused.
 - In a cell `new_formula` is moved into its text and back: `CellSpot` makes a new `Kept` and would drop it.
 - `set_block` does nothing if a formula has a comment before a line break and the block would have one line.
 
@@ -466,10 +478,12 @@ pub struct Kept {
 | `$x$` | Bold over all | `**$x$**` |
 | `$5-$`, new at 0, also in a cell | `1`, then `0`, at the end | `$5-$10` |
 | `$a % c\nb$` | Heading 3 | As before |
+| `see $a$ now and $b$` | `is` at 7 | `` see $`a`$is now and $b$ ``: the second one keeps its signs |
 
-`deleting_between_two_formulas_keeps_both`, for all pairs of signs. Random edits of text with formulas in it: each
-formula that was not touched has its TeX, or is text only where `choose` gives `None`. The random tests of Edit mode get
-formulas in their words.
+`deleting_between_two_formulas_keeps_both`, for all pairs of signs. Random keys one after the other, in text with several
+formulas, prices, cells, items and quotes: the parser reads each formula that was not deleted with its TeX, or no signs
+could keep it, and signs change only where the old ones do not work. The random tests of Edit mode get formulas in their
+words.
 
 **Commit:** `feat(markdown): keep a formula when text is put beside it`
 

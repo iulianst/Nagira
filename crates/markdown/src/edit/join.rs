@@ -15,6 +15,30 @@ use crate::pieces::{Level, Piece, PieceKind, Place, line_end, line_start, trim_b
 /// the block above. `gap` is what the last split of text left.
 #[must_use]
 pub fn backspace_at_start(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
+    keep_both(at, at.piece.saturating_sub(1), gap, delete_before)
+}
+
+/// Makes an edit at `at` that can join the pieces `first` and the one after it. Their formulas stay formulas.
+fn keep_both(
+    at: Spot<'_>,
+    first: usize,
+    gap: Option<&Gap>,
+    rule: impl Fn(Spot<'_>, Option<&Gap>) -> Option<Edited>,
+) -> Option<Edited> {
+    let pieces = first..(first + 2).min(at.split.pieces.len());
+    let kept = Kept {
+        gap: gap.cloned(),
+        ..Kept::default()
+    };
+    at.keeping(
+        pieces,
+        (ByteRange::default(), ""),
+        &kept,
+        |ground, at, _| rule(at, ground.kept.gap.as_ref()),
+    )
+}
+
+fn delete_before(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
     let piece = at.piece();
     match piece.kind {
         PieceKind::Table | PieceKind::Cell | PieceKind::Rule => return None,
@@ -54,6 +78,10 @@ pub fn backspace_at_start(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
 /// split of text left.
 #[must_use]
 pub fn delete_at_end(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
+    keep_both(at, at.piece, gap, delete_after)
+}
+
+fn delete_after(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
     let next = at.piece + 1;
     let after = at.at_piece(next);
     let next = at.split.pieces.get(next)?;

@@ -10,7 +10,7 @@ use proptest::prelude::*;
 
 use super::document::document;
 use super::outline::Outline;
-use super::{apply, formulas, letters, write};
+use super::{Formula, apply, formulas, is_in_brackets, letters, write};
 
 /// The edit that types a comma at `caret`, as the page does for a letter.
 fn comma(text: &str, caret: u32, kept: &Kept) -> Option<Edited> {
@@ -35,9 +35,13 @@ fn check(text: &str, number: usize) -> Result<(), String> {
     };
     let number = number % all.len();
     let (before, behind) = (&text[..start as usize], &text[end as usize..]);
+    let line = &before[before.rfind(['\r', '\n']).map_or(0, |at| at + 1)..];
     // Text after a label is an address, and after three backticks it is the name of a language. One `\` waits.
-    let is_other = before.contains("]: ") || before.ends_with("```") || tex == "\\";
-    if before.ends_with('$') || behind.starts_with('$') || is_other {
+    let is_other = before.contains("]: ")
+        || line.contains("```")
+        || tex.trim() == "\\"
+        || is_in_brackets(before);
+    if is_other {
         return Ok(());
     }
     let Written::Emptied(gone) = write(text, number, Some(signs), "", 0) else {
@@ -49,7 +53,21 @@ fn check(text: &str, number: usize) -> Result<(), String> {
         return Ok(());
     };
     // Where a letter would come to another place, by the rules for text, there is none for the formula either.
-    if apply(&left, &comma)? != [before, ",", behind].concat() {
+    let with_comma = [before, ",", behind].concat();
+    if apply(&left, &comma)? != with_comma {
+        return Ok(());
+    }
+    // Its signs can have kept text beside it from being a formula.
+    let mut others = all.clone();
+    others.remove(number);
+    let ends = |text: &str, all: &[Formula]| -> Vec<usize> {
+        let end = |formula: &Formula| match formula.2 {
+            (_, end) if end <= start => end as usize,
+            (start, _) => text.len() - start as usize,
+        };
+        all.iter().map(end).collect()
+    };
+    if ends(&with_comma, &formulas(&with_comma)) != ends(text, &others) {
         return Ok(());
     }
     // The first and the last line can be empty.

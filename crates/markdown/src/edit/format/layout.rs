@@ -80,12 +80,15 @@ impl<'a> Layout<'a> {
         layout
     }
 
-    /// Whether the character is no text: a space or line break, or an image.
+    /// Whether the character is no text: a space or line break, or an image. A formula is as text.
     pub fn is_blank(&self, at: usize) -> bool {
-        matches!(
-            self.paragraph.reading.shown[at].text.as_ref(),
-            "" | " " | "\n" | IMAGE
-        )
+        let shown = &self.paragraph.reading.shown[at];
+        matches!(shown.text.as_ref(), "" | " " | "\n" | IMAGE) && !self.is_formula(at)
+    }
+
+    pub fn is_formula(&self, at: usize) -> bool {
+        let shown = &self.paragraph.reading.shown[at];
+        shown.text == IMAGE && self.paragraph.source[shown.range.clone()].starts_with('$')
     }
 
     /// Whether the character can be left out of the marks at their edge. A space in inline code cannot, unless

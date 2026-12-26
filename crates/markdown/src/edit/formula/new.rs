@@ -4,7 +4,8 @@ use nagira_core::Replacement;
 use nagira_core::newline::LineEnding;
 
 use super::Written;
-use crate::edit::signs::{Around, Choice, Tex, choose};
+use super::both::{self, No};
+use crate::edit::signs::{Around, Tex};
 use crate::edit::{CellSpot, Edited, Spot, changed};
 use crate::inline::Signs;
 use crate::pieces::Split;
@@ -58,14 +59,11 @@ fn write(
     }
     let tex = Tex::new(tex, ending, &around.prefix(), caret);
     let (given, at) = tex.shown();
-    let form = match choose(&around, first, tex, None) {
-        Choice::Written(form) => form,
-        Choice::Empty => return Some(Written::Emptied(Edited::moved(made.range.start as usize))),
-        Choice::None => return None,
+    let (mut edited, form) = match both::write(&around, first, tex, None) {
+        Ok(written) => written,
+        Err(No::Tex) => return Some(Written::Emptied(Edited::moved(made.range.start as usize))),
+        Err(No::Signs) => return None,
     };
-    let mut edited = around
-        .at
-        .changed(around.place.clone(), &form.source, form.caret);
     if let Some(cell) = &cell {
         edited = cell.write(edited)?;
     }

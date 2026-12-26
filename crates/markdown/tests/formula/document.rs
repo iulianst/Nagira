@@ -20,12 +20,13 @@ const FORMULAS: [&str; 14] = [
     "$x*y$",
 ];
 /// What stands beside them.
-const WORDS: [&str; 26] = [
+const WORDS: [&str; 29] = [
     "a", "b c", "é", " ", " ", " ", " ", "\n", "(", ")", "*", "**", "**b**", "[a](u)", "[a]",
-    "`c`", "`", "$5 ", " 6$", "<b>", "\\", "\"", ": ", "&amp;", "!", "  \n",
+    "`c`", "`", "$5 ", " 6$", "<b>", "\\", "\"", ": ", "&amp;", "!", "  \n", "[$x$]", "[$x$][]",
+    "[a $x$]",
 ];
 /// What the first line of a block starts with, and the later ones.
-const PREFIXES: [(&str, &str); 14] = [
+const PREFIXES: [(&str, &str); 16] = [
     ("", ""),
     ("", ""),
     ("", ""),
@@ -40,6 +41,8 @@ const PREFIXES: [(&str, &str); 14] = [
     ("> 1. ", ">    "),
     ("- > ", "  > "),
     ("   - ", "     "),
+    ("[b]: u\n    ", ""),
+    ("[b]: u\n", ""),
 ];
 /// Parts of TeX, with the starts of blocks at the starts of lines.
 const TEX: [&str; 40] = [
@@ -122,7 +125,7 @@ fn block() -> impl Strategy<Value = String> {
 pub fn document() -> impl Strategy<Value = String> {
     let blocks = prop::collection::vec(block(), 1..4);
     let gap = prop::sample::select(vec!["\n\n", "\n\n", "\n"]);
-    let end = prop::sample::select(vec!["", "\n", "\n\n[a]: u\n"]);
+    let end = prop::sample::select(vec!["", "\n", "\n\n[a]: u\n[$x$]: u\n[a $x$]: u\n"]);
     let ending = prop::sample::select(vec!["\n", "\n", "\r\n", "\r"]);
     (blocks, gap, end, ending)
         .prop_map(|(blocks, gap, end, ending)| (blocks.join(gap) + end).replace('\n', ending))

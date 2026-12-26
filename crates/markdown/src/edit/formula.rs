@@ -1,5 +1,6 @@
 //! A formula that is edited: its TeX as it shows, and what an edit of that makes of the document.
 
+mod both;
 mod new;
 mod source;
 
@@ -8,11 +9,12 @@ use std::ops::Range;
 use nagira_core::ByteRange;
 use nagira_core::newline::{LineEnding, normalize};
 
-use super::signs::{Around, Choice, Form, Tex, choose};
+use super::signs::{Around, Form, Tex};
 use super::{CellSpot, Edited, Kept, Spot, delete, insert};
 use crate::inline::{InlineKind, Signs, inlines_with_math};
 use crate::pieces::{PieceKind, line_end, line_start};
 use crate::table::{Cell, Grid};
+use both::No;
 use source::{Difference, Source};
 
 pub use new::write_new;
@@ -179,18 +181,15 @@ impl<'a> FormulaSpot<'a> {
         let ending = self.at.ending;
         let given = (tex, at);
         let tex = self.source.with(old, tex, at, ending, &around.prefix());
-        let form = match choose(&around, first, tex, self.source.padded) {
-            Choice::Written(form) => form,
-            Choice::Empty => return self.emptied(),
-            Choice::None => return Written::Refused,
+        let (edited, form) = match both::write(&around, first, tex, self.source.padded) {
+            Ok(written) => written,
+            Err(No::Tex) => return self.emptied(),
+            Err(No::Signs) => return Written::Refused,
         };
         if form.source == old {
             let edited = Edited::moved(self.outer(self.place.start + form.caret) as usize);
             return Written::of(edited, &form, around.at, given);
         }
-        let edited = around
-            .at
-            .changed(self.place.clone(), &form.source, form.caret);
         let edited = match &self.cell {
             None => Some(edited),
             Some(cell) => cell.write(edited),

@@ -373,6 +373,17 @@ impl Definitions {
         out
     }
 
+    /// These, and for each pair of `labels` the second one with the address of the first. One that has none is left out.
+    pub(crate) fn with_labels(&self, labels: &[(String, String)]) -> Self {
+        let mut out = self.clone();
+        for (old, new) in labels {
+            if let Some(link) = self.0.get(old) {
+                Arc::make_mut(&mut out.0).insert(new, link.clone());
+            }
+        }
+        out
+    }
+
     fn of(found: &ReferenceDefinitions<'_>) -> Self {
         let mut owned = ReferenceDefinitions::new();
         for (label, link) in found.iter() {

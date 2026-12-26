@@ -249,3 +249,61 @@ fn a_cell_takes_formats_and_links() {
         assert_eq!(linked.as_deref(), Some(expected), "{source:?}");
     }
 }
+
+#[test]
+fn a_formula_in_a_cell_stays_one_beside_text() {
+    let table = |cell: &str| format!("| a |\n|--|\n| {cell} |");
+    let is = |source: &str, new: &str, expected: &str| {
+        assert_eq!(
+            typed(&table(source), new),
+            Some(table(expected)),
+            "{source}"
+        );
+    };
+    is("$x$^", "s", "$`x`$s^");
+    is("^$x\\|y$", "a", "a^$`x\\|y`$");
+    is("b\\|$x$^ c", "s", "b\\|$`x`$s^ c");
+    assert_eq!(deleted(&table("$x$^ ^$y$")), Some(table("$`x`$^$`y`$")));
+}
+
+#[test]
+fn a_formula_made_in_a_link_of_a_cell_can_be_text_again() {
+    let cell_at = |text: &str, act: &dyn Fn(&CellSpot<'_>) -> Option<Edited>, caret: u32| {
+        let split = split(text);
+        let table = Spot::find(text, LineEnding::Lf, &split, caret).expect("a piece");
+        let grid = Grid::of(text, table.piece()).expect("a table");
+        let cell = CellSpot::new(table, &grid, grid.cell_at(caret).expect("a cell"));
+        let edited = act(&cell).expect("it is made");
+        let text = edited.made.apply(text).expect("it fits");
+        (text, edited.caret, edited.kept)
+    };
+    let text = "| h |\n|---|\n| **a |";
+    let here = |caret| ByteRange::new(caret, caret);
+    let link = |cell: &CellSpot<'_>| Some(cell.set_link(here(15), "$5-$", "u")?.edited);
+    let (text, caret, kept) = cell_at(text, &link, 15);
+    assert_eq!(text, "| h |\n|---|\n| *[$5-$](u)*a |");
+    let (text, ..) = cell_at(&text, &|cell| cell.insert(here(caret), "1", &kept), caret);
+    assert_eq!(text, "| h |\n|---|\n| *[$5-$1](u)*a |");
+}
+
+#[test]
+fn a_formula_made_in_a_cell_can_be_text_again() {
+    let mut text = "| a\\|b |\n|--|\n| c | "
+        .replace("| c |", "| c\\|$5- |")
+        .trim_end()
+        .to_owned();
+    let mut caret = text.rfind(" |").expect("a cell") as u32;
+    let mut kept = Kept::default();
+    for new in ["$", "1", "0"] {
+        let split = split(&text);
+        let table = Spot::find(&text, LineEnding::Lf, &split, caret).expect("a piece");
+        let grid = Grid::of(&text, table.piece()).expect("a table");
+        let cell = CellSpot::new(table, &grid, grid.cell_at(caret).expect("a cell"));
+        let edited = cell
+            .insert(ByteRange::new(caret, caret), new, &kept)
+            .expect("it is typed");
+        text = edited.made.apply(&text).expect("it fits");
+        (caret, kept) = (edited.caret, edited.kept);
+    }
+    assert_eq!(text, "| a\\|b |\n|--|\n| c\\|$5-$10 |");
+}
