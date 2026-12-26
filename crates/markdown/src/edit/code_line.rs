@@ -134,7 +134,7 @@ impl<'a> Spot<'a> {
         let content = self.piece().content.start as usize;
         let mut is_at_first = line_start(self.text, range.start) <= content;
         let count = change.code.split('\n').count();
-        let prefix = if count > 1 {
+        let prefix = if count > 1 || needs_line {
             self.piece().prefix(self.text)
         } else {
             String::new()
@@ -145,10 +145,12 @@ impl<'a> Spot<'a> {
         for (index, (code, new)) in lines.enumerate() {
             let (is_first, is_last) = (index == 0, index + 1 == count);
             let end = range.end + change.rest.len();
-            let (own, head) = match is_first {
-                true => (start.own, change.head.as_str()),
-                false if code.is_empty() && !is_last => (prefix.trim_end(), ""),
-                false => (prefix.as_str(), ""),
+            let (own, head) = if is_first && !needs_line {
+                (start.own, change.head.as_str())
+            } else if code.is_empty() && !is_last {
+                (prefix.trim_end(), "")
+            } else {
+                (prefix.as_str(), "")
             };
             let needs = Needs {
                 markers: start.markers.filter(|_| is_first),
@@ -233,13 +235,18 @@ impl<'a> Spot<'a> {
     /// fence, and nothing but blanks.
     pub(super) fn is_blank_line_of_code(self, line: usize) -> bool {
         let source = rest_of_line(self.text, line);
+        let walk = self.line_of_code(source);
+        walk.is_some_and(|walk| is_blank_code(&walk.rest(source)))
+    }
+
+    /// Where the code of `line` starts. `None` if the line would be out of the fenced block.
+    pub(super) fn line_of_code(self, line: &str) -> Option<Walk<'_>> {
         let needs = Needs {
             markers: None,
             indent: false,
             blank: false,
         };
-        let walk = self.code_start(source, needs);
-        walk.is_some_and(|walk| is_blank_code(&walk.rest(source)))
+        self.code_start(line, needs)
     }
 
     /// Walks the quote marks and indents that `line` has. `markers` is as in [`Start`].

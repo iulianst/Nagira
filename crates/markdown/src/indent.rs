@@ -129,6 +129,11 @@ impl<'a> Walk<'a> {
         self.left > 0
     }
 
+    /// The columns of a tab taken in part that are not taken yet.
+    pub(crate) fn columns_left(self) -> usize {
+        self.left
+    }
+
     /// Which byte of the line byte `at` of [`Walk::rest`] is. One in a part of a tab is before that tab.
     pub(crate) fn place_in_rest(self, at: usize) -> usize {
         match at.checked_sub(self.left) {

@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 90
+Next number: 91
 
 Entry format:
 
@@ -579,7 +579,8 @@ Entry format:
 - **Severity:** low: it needs a file that starts with a line across the page and has another one, and no text is lost
 - **Found:** 2026-12-25
 - **Problem:** `---`, `a: b` and `---` at the start of a file are front matter. So text such as `a: b` that is typed or
-  pasted between the two lines leaves the page with all that is there.
+  pasted between the two lines leaves the page with all that is there. A `---` typed in code further down does the same
+  if the file starts with `---` and a key. Changes on a diagram are refused then (`Fenced::write`).
 - **Reproduce:** open the lines `---`, `a` and `---` in Edit mode, and paste `a: b` over `a`.
 - **Suggested fix:** for a table, give the header a `|` at both ends then. A paragraph has no such form without a
   backslash.
@@ -826,3 +827,14 @@ Entry format:
 - **Reproduce:** open `- i`, an empty line, `> p`, `>`, `  >     x` and `>     x` in Edit mode, select from the start of
   the `p` to the start of the first `x` and press Delete.
 - **Suggested fix:** start the line that comes first with the markers of the first line of the quote.
+
+## 90. In Edit mode, the caret goes past the tab when a letter is typed before a definition in a quote in an item
+
+- **Where:** `Spot::code_lines` in `crates/markdown/src/edit/code_line.rs`
+- **Severity:** low: the letter is written in the right place, but the next key acts one character further on
+- **Found:** 2026-12-26, by the random test `a_letter_typed_in_code_and_taken_back_changes_nothing`
+- **Problem:** the column where the markers of the line end is taken from the line before the edit. A tab behind the `>`
+  is partly in it. With the letter before that tab, the column is behind the letter, and the caret one character more.
+- **Reproduce:** open the line `1. >`, a tab and `[a]: x` in Edit mode, put the caret before the tab, type `x` and press
+  Backspace. The tab goes and the `x` stays.
+- **Suggested fix:** for the caret, take the end of the markers from what is before the edit on the line.

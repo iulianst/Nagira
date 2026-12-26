@@ -10,7 +10,10 @@ use nagira_markdown::edit::{
 use nagira_markdown::{PIECE_LINES, split};
 use proptest::prelude::*;
 
+#[path = "../common/mod.rs"]
+mod common;
 mod document;
+mod fenced;
 mod field;
 
 use document::{Around, document, indented};

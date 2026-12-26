@@ -230,6 +230,16 @@ fn an_indent_is_kept_in_a_fence_with_one() {
 }
 
 #[test]
+fn the_first_line_of_code_gets_the_indent_of_its_fence() {
+    check(
+        Act::Put("a\nb"),
+        "  ```\n  ```\n",
+        (6, 6),
+        "  ```\n  a\n  b\n  ```\n",
+    );
+}
+
+#[test]
 fn a_line_of_open_code_stays_in_its_quote_and_item() {
     check(Act::Enter, ">~~~\n", (5, 5), ">~~~\n>\n>");
     check(Act::Put("\nb"), "> ~~~\n", (6, 6), "> ~~~\n>\n> b");

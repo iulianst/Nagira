@@ -50,7 +50,7 @@ pub fn read(text: &str) -> (Vec<String>, String) {
     (blocks, with_newlines(&code))
 }
 
-fn with_newlines(text: &str) -> String {
+pub fn with_newlines(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 

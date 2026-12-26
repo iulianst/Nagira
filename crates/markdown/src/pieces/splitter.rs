@@ -363,16 +363,8 @@ impl<'a> Splitter<'a> {
         let fence = fence_marks(&self.text[line + walk.bytes()..]);
         let first = line_end(self.text, line);
         let last = line_start(self.text, trim_break(self.text, end));
-        let closed = last >= first && {
-            let mut walk = self.walk(last);
-            walk.indent(CODE_INDENT - 1);
-            let rest = &self.text[last + walk.bytes()..end];
-            let marks = fence_marks(rest);
-            marks.starts_with(fence)
-                && rest[marks.len()..]
-                    .trim_matches([' ', '\t', '\r', '\n'])
-                    .is_empty()
-        };
+        let closed =
+            last >= first && is_closing_fence(&self.text[last..end], self.walk(last), fence);
         let kind = PieceKind::Code(Some(Fence { indent, closed }));
         // Without a closing fence, the lines after the code can have only the markers of containers.
         let lines = if closed {
@@ -581,6 +573,17 @@ fn fence_marks(line: &str) -> &str {
         _ => line,
     };
     &line[..line.len() - rest.len()]
+}
+
+/// Whether `line` closes the code that `fence` opened. `walk` is behind the markers and indents of the blocks around it.
+pub(crate) fn is_closing_fence(line: &str, mut walk: Walk<'_>, fence: &str) -> bool {
+    walk.indent(CODE_INDENT - 1);
+    let rest = &line[walk.bytes()..];
+    let marks = fence_marks(rest);
+    marks.starts_with(fence)
+        && rest[marks.len()..]
+            .trim_matches([' ', '\t', '\r', '\n'])
+            .is_empty()
 }
 
 /// Whether `line` has only spaces and quote markers.

@@ -54,7 +54,7 @@ Four tasks of the plan for formulas (`2026-12-25-formula-editing.md`) are needed
 
 | Task there | What it gives | Needed here before |
 |---|---|---|
-| F2, two faults in the rules for code | `edit/code_line.rs`: `with_starts(at, edited, wanted)`, `Spot::code_with`. It is stage 1 of the spec but for `edit/fenced.rs` | Task 1 |
+| F2, two faults in the rules for code | `edit/code_line.rs`: `Spot::write_code` writes lines of code and gives each what it lacks, `Spot::line_of_code` reads one. It is stage 1 of the spec but for `edit/fenced.rs` | Task 1 |
 | F3, a `math` block is one piece | `is_math(info)`, `edit/fences.rs`, `is_bare` with the text of the block | Task 2 |
 | F9, the caret on a `math` block | `Where::On(usize)`, `page/on_block.rs`, and each match on `Where` looked at | Task 4 |
 | F10, the panel | `page/float.rs`: `place(area, row, size, caret)`, `el(s, inner)`, and a mouse layer that does not reach through | Task 12b |
@@ -155,8 +155,9 @@ on the page follow each other, but for 11b, which can be built at any time befor
 
 ## Task 1: changes in the code of a block
 
-**Needs:** F2. **Files:** new `crates/markdown/src/edit/fenced.rs`, `edit/fenced/tests.rs`, `tests/fenced.rs`, and
-`tests/fixtures/markdown/flowcharts.md` with the 43 usual charts of the trial, which were written for it; `edit.rs`.
+**Needs:** F2. **Files:** new `crates/markdown/src/edit/fenced.rs`, `edit/fenced/tests.rs`,
+`tests/code_line_random/fenced.rs`, and `tests/fixtures/markdown/flowcharts.md` with the 43 usual charts of the trial,
+which were written for it; `edit.rs`, `edit/code_line.rs`, `indent.rs`, `pieces.rs`, `pieces/splitter.rs`.
 
 ```rust
 /// Bytes of the code of a block, and what comes in their place.
@@ -179,16 +180,25 @@ impl<'a> Fenced<'a> {
 }
 ```
 
-- `with_starts` of F2 gives each written line what it lacks. New lines get the line ending of the document, and the
-  quote marks and indents of the line before them. For new code in a block without a line, they get those of the fence.
+- `write_code` of F2 writes each change and gives each written line what it lacks. New lines get the line ending of the
+  document, and the quote marks and indents of the first line of the block. For new code in a block without a line, they
+  get those of the fence.
+- **What a change has the same at its ends as the code** is not written. So a line break that is in the old and in the
+  new text stays as it is.
 - **Whole lines** that go take their own prefixes and their own line breaks along: such a change starts at the start of
-  its line in the document. The code has no break after its last line. So a change that takes the last lines with the
-  break before them is one of whole lines too, and the line above keeps its own break.
+  its line in the document. The code has no break after its last line. So a change that takes lines with the break
+  before them is one of whole lines too, and the line above keeps its own break.
 - A change that joins two lines ends behind the prefix of the second.
+- Changes that touch, or that write on the same line, are made as one.
 - The one replacement goes from the first change to the last, with what is between them as it is in the document.
-- `write` reads the lines that it wrote with the walk of `code_with`, and does not split the document again: all other
-  lines are the same bytes. The random test does split it.
-- A tab that is partly indent has columns that are no byte. A change that starts within them gives `None`.
+- `write` reads the lines of the block again with the walk of F2 (`line_of_code`), and does not split the document
+  again. The rule for a closing fence is that of the splitter (`is_closing_fence`). The random test does split it.
+- In a document that starts with `---` or `+++` as front matter does, but has no end of it, a line of code with the same
+  marks would be that end. It is refused.
+- A tab that is partly indent has columns that are no byte. If other text comes before it on its line, or a change
+  starts or ends within these columns, those that stay become spaces.
+- A CR and a LF that meet would be one line break. What keeps them apart is added by `Replacement::apart`, as in each
+  edit. `write` counts with it.
 
 **Tests:** `a_change_keeps_the_block_around_it`:
 
@@ -204,14 +214,18 @@ impl<'a> Fenced<'a> {
 | `` ```mermaid⏎```⏎ `` | `flowchart TD⏎    A[New]` | `` ```mermaid⏎flowchart TD⏎    A[New]⏎```⏎ `` |
 | `` ```mermaid⏎A⏎```⏎ `` | `` ``` `` for `A` | `None` |
 
-`one_replacement_for_two_changes`: in the first document, `LR` and `C` give one replacement that starts at `TD` and ends
-behind `B`. `the_code_is_that_of_read_mode`: for the fixtures and random documents, `code` is the text of the block in
-`parse`, but for its line breaks. `a_place_goes_there_and_back`, for each byte.
+`a_line_that_closes_the_block_is_not_written`: longer fences, one with an indent, and one that a joined line makes.
+`a_line_that_ends_front_matter_is_not_written`. `one_replacement_for_two_changes`: in the first document, `LR` and `C`
+give one replacement that starts at `TD` and ends behind `B`. `what_is_between_two_changes_stays`, also on one line and
+beside whole lines. `the_code_of_the_fixtures_is_that_of_read_mode`, and the same for the 43 charts and random documents:
+`code` is the text of the block in `parse`, but for its line breaks and the blanks in blank lines
+([known issue 77](../known-issues.md)). `a_place_goes_there_and_back`, for each byte.
 
-Random test `changes_stay_in_the_block`, in `tests/fenced.rs`: blocks in quotes, items, both, with `~~~`, CR, CRLF,
-mixed endings, tabs, a fence with an indent, without a final break; one to four random changes. The document still has
-the same pieces, the block has the wanted code, no byte outside the replacement differs, and between two changes
-neither.
+Random test `changes_stay_in_the_block`, in `tests/code_line_random/fenced.rs`, which has the documents of F2: blocks
+in quotes, items, both, with `~~~`, CR, CRLF, mixed endings, tabs, a fence with an indent, without a final break; one to
+four random changes. The document still has the same pieces, the block has the wanted code, no byte outside the
+replacement differs, and between two changes neither. Only a line that could close the block or front matter is
+refused.
 
 **Commit:** `feat(markdown): change the code of a fenced block in place`
 

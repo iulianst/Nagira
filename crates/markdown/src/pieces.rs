@@ -14,6 +14,7 @@ use rune_markdown::{LinkDef, Parser, ReferenceDefinitions};
 use crate::indent::{CODE_INDENT, TAB, Walk};
 use crate::{front_matter, options};
 use splitter::Splitter;
+pub(crate) use splitter::is_closing_fence;
 
 /// The most lines of code, HTML or source in one piece.
 pub const PIECE_LINES: usize = 64;
@@ -373,6 +374,11 @@ impl Definitions {
 }
 
 impl Split {
+    /// Whether the document starts like front matter without an end, so that a line far below can end it.
+    pub(crate) fn has_open_front(&self) -> bool {
+        self.front == Front::Open
+    }
+
     /// Whether the piece is of raw HTML that nothing ends but the end of what is around it.
     #[must_use]
     pub fn is_open_html(&self, text: &str, piece: usize) -> bool {
