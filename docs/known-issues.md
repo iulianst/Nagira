@@ -809,3 +809,14 @@ Entry format:
   follow the link.
 - **Reproduce:** open ``[see `code` here](https://example.com)`` in Read mode and point at the edge of the code.
 - **Suggested fix:** in Rune: count the padding within a link as a part of it.
+
+## 94. Enter does not press the focused button of a dialog
+
+- **Where:** `choice` in `crates/ui/src/style.rs`, for the buttons of prompts and messages, and its other uses
+- **Severity:** low: the space bar presses the button, and Escape closes the dialog
+- **Found:** 2026-12-26
+- **Problem:** Rune presses a focused element with Enter only if it has `press_on_return()`, and these buttons do not. So
+  Enter does nothing in the prompt about unsaved edits, also when Save has the focus.
+- **Reproduce:** type a letter in an open file, choose another file in the list, go to Save with Tab and press Enter.
+- **Suggested fix:** add `press_on_return()` to the buttons, and decide which button Enter presses when none has the
+  focus.
