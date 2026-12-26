@@ -37,13 +37,24 @@ impl<'a> CellSpot<'a> {
         }
     }
 
-    fn spot(&self) -> Spot<'_> {
+    /// The text of the cell, as one piece.
+    pub(super) fn spot(&self) -> Spot<'_> {
         Spot {
             text: &self.inner.text,
             ending: self.table.ending,
             split: &self.split,
             piece: 0,
         }
+    }
+
+    /// Where byte `at` of the document is in the text of the cell.
+    pub(super) fn inner(&self, at: u32) -> u32 {
+        self.inner.inner(at)
+    }
+
+    /// Where byte `at` of the text of the cell is in the document.
+    pub(super) fn outer(&self, at: u32) -> u32 {
+        self.inner.outer(at)
     }
 
     fn range(&self, range: ByteRange) -> ByteRange {
@@ -118,7 +129,7 @@ impl<'a> CellSpot<'a> {
     }
 
     /// An edit of the text of the cell, as one of the document.
-    fn write(&self, edited: Edited) -> Option<Edited> {
+    pub(super) fn write(&self, edited: Edited) -> Option<Edited> {
         let (made, [_, caret]) = self.written(&edited.made, [edited.caret; 2])?;
         Some(Edited {
             made,

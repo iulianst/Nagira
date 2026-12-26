@@ -4,8 +4,9 @@ use nagira_core::ByteRange;
 use nagira_core::newline::dominant;
 use nagira_core::replacement::is_inside_crlf;
 use nagira_markdown::edit::{
-    Edited, Kept, Spot, backspace_at_start, backspace_on_row, delete, delete_at_end, delete_on_row,
-    enter, enter_on_row, hard_break, indent, insert, insert_on_row, read, unindent,
+    Edited, Kept, Spot, backspace_at_start, backspace_on_row, delete, delete_at_end,
+    delete_between, delete_on_row, enter, enter_on_row, hard_break, indent, insert, insert_on_row,
+    read, unindent,
 };
 use nagira_markdown::{Piece, PieceKind, Split, split};
 use proptest::prelude::*;
@@ -424,5 +425,63 @@ proptest! {
     #[test]
     fn keys_keep_the_text_of_a_nested_document(text in common::nested()) {
         prop_assert_eq!(check(&text), Ok(()));
+    }
+}
+
+/// Text of which a part can become a formula, an image, a link or code once the next block is joined to it.
+fn halves() -> impl Strategy<Value = String> {
+    let parts = [
+        "a", "b1", "$", "$$", "$`", "`$", "`", "``", "![", "[", "](u)", "]", "*", "**", "~~",
+        "<i ", ">", "\\", " ", " ", "5", "|", "(", "é",
+    ];
+    let words = prop::collection::vec(prop::sample::select(parts.to_vec()), 1..7);
+    let block = (
+        prop::sample::select(vec!["", "", "# ", "- ", "> ", "- > "]),
+        words,
+    )
+        .prop_map(|(marker, words)| format!("{marker}{}", words.concat()));
+    prop::collection::vec(block, 2..4).prop_map(|blocks| blocks.join("\n\n"))
+}
+
+/// Deletes from the end of each piece to the start of the next one, with each of the keys that do so.
+fn check_joined(text: &str) -> Result<(), String> {
+    let letters =
+        |text: &str| -> String { text.chars().filter(|char| char.is_alphanumeric()).collect() };
+    let split = split(text);
+    let ending = dominant(text);
+    let spot = |piece| Spot {
+        text,
+        ending,
+        split: &split,
+        piece,
+    };
+    for (piece, pair) in split.pieces.windows(2).enumerate() {
+        let is_text =
+            |piece: &Piece| matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_));
+        if !pair.iter().all(is_text) {
+            continue;
+        }
+        let range = ByteRange::new(pair[0].content.end, pair[1].content.start);
+        let edits = [
+            backspace_at_start(spot(piece + 1), None),
+            delete_at_end(spot(piece), None),
+            delete_between(text, ending, &split, range),
+        ];
+        for edited in edits.into_iter().flatten() {
+            let after = edited.made.apply(text).ok_or("the range does not fit")?;
+            if letters(&after) != letters(text) {
+                return Err(format!("{after:?} from {text:?}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2_000))]
+
+    #[test]
+    fn joined_blocks_keep_their_letters(text in halves()) {
+        prop_assert_eq!(check_joined(&text), Ok(()));
     }
 }

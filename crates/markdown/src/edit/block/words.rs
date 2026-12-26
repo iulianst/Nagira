@@ -4,7 +4,7 @@ use nagira_core::newline::is_break;
 
 use super::super::Spot;
 use super::super::enter::heading_start;
-use super::super::shown::{Shown, read};
+use super::super::shown::{IMAGE, Shown, read};
 use super::BlockType;
 use super::draft::{Becomes, Part, Step};
 use super::items::without_marker;
@@ -164,10 +164,11 @@ fn in_one_line(at: Spot<'_>) -> Vec<Part> {
 }
 
 /// Where what makes the line break at byte `at` starts: at the backslash or spaces of a hard one, or at the spaces
-/// that do not show before a soft one.
+/// that do not show before a soft one. One in a formula or image has nothing more.
 fn break_start(shown: &[Shown<'_>], at: usize) -> usize {
     let index = shown.partition_point(|shown| shown.range.end <= at);
-    let Some(own) = shown.get(index).filter(|shown| shown.range.start <= at) else {
+    let own = shown.get(index).filter(|shown| shown.range.start <= at);
+    let Some(own) = own.filter(|own| own.text != IMAGE) else {
         return at;
     };
     let hidden = shown[..index].iter().rev();

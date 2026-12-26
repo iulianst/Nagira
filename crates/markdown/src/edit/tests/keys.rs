@@ -315,6 +315,17 @@ fn backspace_joins_blocks() {
 }
 
 #[test]
+fn joined_text_that_becomes_a_formula_or_an_image_stays() {
+    presses(Backspace, "$5\n\n|6$", "$5|6$");
+    presses(Backspace, "It is $5\n\n|or 6$ now", "It is $5|or 6$ now");
+    presses(Backspace, "a *b $5\n\n|6$* c", "a *b $5|6$* c");
+    presses(Backspace, "![a\n\n|b](u)", "![a|b](u)");
+    presses(Backspace, "[a\n\n|](u)", "[a|](u)");
+    presses(Backspace, "[\n\n|](u)", "[|](u)");
+    presses(Delete, "# $a|\n# b$", "# $a|b$");
+}
+
+#[test]
 fn backspace_beside_blocks_without_text() {
     presses(Backspace, "a\n\n---\n\n|b", "a\n\n|b");
     presses(Backspace, "# a\n---\n|b", "# a\n|b");

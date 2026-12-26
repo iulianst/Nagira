@@ -15,6 +15,7 @@ mod delete_between;
 mod enter;
 mod fences;
 mod format;
+mod formula;
 mod join;
 mod levels;
 mod link;
@@ -25,10 +26,6 @@ mod paragraph;
 mod rows;
 mod shift;
 mod shown;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "an edit of a formula will use it")
-)]
 mod signs;
 mod state;
 mod table;
@@ -51,6 +48,7 @@ pub use copy::source;
 pub use delete_between::delete_between;
 pub use enter::{enter, hard_break, row_above, row_below};
 pub use format::{Format, format_state, formats_at, has_word_at, set_format};
+pub use formula::{FormulaSpot, Written, write_new};
 pub use join::{backspace_at_start, delete_at_end};
 pub use link::{LinkParts, link_at, set_link};
 pub use lists::{indent, indent_item, leave_item, toggle_task, unindent, unindent_item};

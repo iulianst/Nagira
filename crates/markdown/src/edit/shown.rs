@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use crate::inline::{InlineKind, InlineRange, inlines};
+use crate::inline::{InlineKind, InlineRange, inlines_with_math};
 use crate::pieces::{Definitions, Piece};
 
 /// Stands for an image or a formula, which show no text of their own.
@@ -100,7 +100,7 @@ impl Reading<'_> {
 /// Reads `piece`, a paragraph or heading of `text`.
 #[must_use]
 pub fn read<'a>(text: &'a str, piece: &Piece, definitions: &Definitions) -> Reading<'a> {
-    let inlines = inlines(text, piece, definitions);
+    let inlines = inlines_with_math(text, piece, definitions);
     let marks = marks(text, &inlines);
     let content = piece.content.start as usize..piece.content.end as usize;
     let mut shown: Vec<(Range<usize>, Cow<'a, str>)> = Vec::new();

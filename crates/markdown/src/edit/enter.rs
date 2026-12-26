@@ -8,7 +8,7 @@ use super::levels::{Relevel, starts};
 use super::lists::{leave_item, leave_quote, outdent};
 use super::paragraph::{Cut, Paragraph};
 use super::{Above, Edited, Gap, Kept, Spot, insert_plain, is_blank};
-use crate::inline::{InlineKind, inlines};
+use crate::inline::{InlineKind, inlines_with_math};
 use crate::pieces::{Level, Piece, PieceKind, Place, line_end, line_start, trim_break};
 
 /// How many pieces on each side are searched for a hard line break to copy.
@@ -348,7 +348,7 @@ fn near_break(at: Spot<'_>) -> Option<&'static str> {
             if piece.kind != PieceKind::Paragraph {
                 return None;
             }
-            let inlines = inlines(at.text, piece, &at.split.definitions);
+            let inlines = inlines_with_math(at.text, piece, &at.split.definitions);
             let found = inlines
                 .iter()
                 .find(|inline| inline.kind == InlineKind::HardBreak)?;

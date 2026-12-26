@@ -118,6 +118,11 @@ fn text_joins_and_the_first_block_keeps_its_type() {
 }
 
 #[test]
+fn text_that_becomes_a_formula_stays() {
+    check(&[("It is $5« or\n\nso» 6$ now", "It is $5| 6$ now")]);
+}
+
+#[test]
 fn of_a_whole_document_only_its_last_line_break_stays() {
     check(&[
         ("«one\n\ntwo»\n", "|\n"),

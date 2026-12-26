@@ -2,7 +2,10 @@
 
 use nagira_core::ByteRange;
 use nagira_markdown::edit::{IMAGE, read};
-use nagira_markdown::{Block, InlineKind, Piece, PieceKind, Place, Split, inlines, parse, split};
+use nagira_markdown::{
+    Block, InlineKind, InlineRange, Piece, PieceKind, Place, Split, inlines, inlines_with_math,
+    parse, split,
+};
 use nagira_render::{Field, Item, Span, UnitKind, field, items};
 use proptest::prelude::*;
 
@@ -267,6 +270,12 @@ fn check_edited(text: &str) -> Result<(), String> {
     let split = split(text);
     for piece in &split.pieces {
         if !matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_)) {
+            continue;
+        }
+        // An edit takes a formula as one character. The field still shows its source.
+        let is_formula = |inline: &InlineRange| matches!(inline.kind, InlineKind::Math { .. });
+        let inlines = inlines_with_math(text, piece, &split.definitions);
+        if inlines.iter().any(is_formula) {
             continue;
         }
         let field = field(text, piece, &split.definitions);

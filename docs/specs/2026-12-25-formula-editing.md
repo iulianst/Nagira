@@ -94,6 +94,8 @@ gets places by itself. No new dependency is needed.
   rules of [math](2026-12-24-math.md). `$5-$` is a formula until the next key. So a formula that an edit has just made
   out of text can become text again: until the caret has gone elsewhere, what follows beside it does not change its
   signs. Else `$5-$10` and `$HOME/$USER` could not be typed.
+- Bold, italic, struck, code and a link do nothing on the `10` of `$5-$10`, as on other text that Markdown has no form
+  for: a mark there would make a formula of `$5-$`.
 - **A click** in a formula opens it, with the caret at the nearest place.
 - **The arrow keys** go into it: Right from the text before it goes to its start, Left from behind to its end. Up and
   Down go to the nearest place, if the formula is on its own line. Within text they go past it. A formula that has only

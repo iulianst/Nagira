@@ -5,7 +5,7 @@ mod around;
 mod tex;
 
 pub(super) use around::Around;
-pub(super) use tex::Tex;
+pub(super) use tex::{Line, Tex, is_blank_line};
 
 use crate::Signs;
 use around::{Lines, without_indents};
@@ -15,6 +15,8 @@ use around::{Lines, without_indents};
 pub(super) struct Form {
     pub signs: Signs,
     pub tex: Tex,
+    /// If line breaks became spaces, all of the TeX with these, also what waits.
+    pub joined: Option<Tex>,
     /// The TeX with its signs, as the document has it.
     pub source: String,
     /// Where the caret is in `source`.
@@ -96,18 +98,21 @@ fn forms<'a>(
     ORDER
         .into_iter()
         .filter_map(move |(signs, is_short, joined)| {
+            let join = |text: &Tex| match joined {
+                Joined::No => Some(text.clone()),
+                Joined::Before => text.joined(false),
+                Joined::Around => text.joined(true),
+            };
             let text = &texts[usize::from(is_short)];
             let signs = match signs {
                 Try::First => first,
                 Try::OneTick => Signs::Ticks(1),
                 Try::FreeTicks => Signs::Ticks(free_ticks(lines, text)),
             };
-            let tex = match joined {
-                Joined::No => text.clone(),
-                Joined::Before => text.joined(false)?,
-                Joined::Around => text.joined(true)?,
-            };
-            let form = Form::new(signs, tex, padded);
+            let mut form = Form::new(signs, join(text)?, padded);
+            if !matches!(joined, Joined::No) {
+                form.joined = join(&texts[0]);
+            }
             let is_new = !tried.contains(&form.source);
             is_new.then(|| {
                 tried.push(form.source.clone());
@@ -159,6 +164,7 @@ impl Form {
         Self {
             signs,
             tex,
+            joined: None,
             source: [sign, &ticks, space, &inside, space, &ticks, sign].concat(),
             caret: sign.len() + ticks.len() + space.len() + caret,
         }

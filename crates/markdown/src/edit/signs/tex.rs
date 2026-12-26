@@ -17,8 +17,6 @@ pub(in crate::edit) struct Line {
     pub text: String,
     /// Whether the edit wrote in it.
     pub is_edited: bool,
-    /// Whether an edited line before it went because it was empty.
-    pub is_behind: bool,
 }
 
 /// The lines of a formula. There is at least one.
@@ -31,7 +29,13 @@ pub(in crate::edit) struct Tex {
 
 impl Line {
     fn is_blank(&self) -> bool {
-        self.text.trim_matches(BLANKS).is_empty()
+        is_blank_line(&self.text)
+    }
+
+    /// Whether it has nothing but spaces and signs that can wait. No block begins with these.
+    fn is_waiting(&self) -> bool {
+        let waits = |char: char| char.is_whitespace() || matches!(char, '\\' | '$');
+        self.text.trim_matches(waits).is_empty()
     }
 
     /// Whether a comment is in it, which would take all that a joined line brings. A `%` with an escaped `\` before it
@@ -55,7 +59,6 @@ impl Tex {
                     start: if index == 0 { "" } else { &*start }.to_owned(),
                     text: text.to_owned(),
                     is_edited: true,
-                    is_behind: false,
                 })
                 .collect(),
             caret: place_in(&caret),
@@ -72,6 +75,19 @@ impl Tex {
             out.push_str(&line.text);
         }
         out
+    }
+
+    /// The TeX and the caret in it, without an empty first and last line.
+    pub fn shown(&self) -> (String, usize) {
+        let mut tex = self.clone();
+        let last = tex.lines.len() - 1;
+        if last > 0 {
+            tex.keep_lines(|at, line| at != 0 && at != last || !line.is_blank());
+        }
+        let (line, byte) = tex.caret;
+        let above = tex.lines.iter().take(line);
+        let start: usize = above.map(|line| line.text.len() + 1).sum();
+        (tex.text(), start + byte)
     }
 
     /// Whether it has nothing but spaces, of any kind.
@@ -94,12 +110,9 @@ impl Tex {
     fn keep_lines(&mut self, is_kept: impl Fn(usize, &Line) -> bool) {
         let caret = self.caret;
         let mut kept: Vec<Line> = Vec::with_capacity(self.lines.len());
-        let mut is_behind = false;
         for (at, mut line) in std::mem::take(&mut self.lines).into_iter().enumerate() {
             let has_caret = caret.0 == at;
             if !is_kept(at, &line) {
-                // The line break behind the edit is that of the next line now.
-                is_behind |= line.is_edited;
                 if has_caret {
                     let end = |last: &Line| (kept.len() - 1, last.text.len());
                     self.caret = kept.last().map_or((0, 0), end);
@@ -109,7 +122,6 @@ impl Tex {
             if has_caret {
                 self.caret.0 = kept.len();
             }
-            line.is_behind |= std::mem::take(&mut is_behind);
             if kept.is_empty() {
                 line.start.clear();
             }
@@ -170,7 +182,8 @@ impl Tex {
     }
 
     /// With a space in place of the line break before each line that was edited, and of the one behind the last of them
-    /// too if `with_next` is set. `None` if there is no such break, or if a comment would take the line behind it along.
+    /// too if `with_next` is set. `None` if there is no such break, or if a comment would take the line behind it along. A
+    /// line that waits stays below a comment.
     pub fn joined(&self, with_next: bool) -> Option<Self> {
         let mut out = Self {
             lines: Vec::with_capacity(self.lines.len()),
@@ -180,19 +193,20 @@ impl Tex {
         for (at, line) in self.lines.iter().enumerate() {
             // An empty last line is where the sign stands, so its break is the one behind what was edited.
             let is_end = at + 1 == self.lines.len() && line.is_blank();
-            let is_behind =
-                line.is_edited || line.is_behind || at > 0 && self.lines[at - 1].is_edited;
+            let is_behind = line.is_edited || at > 0 && self.lines[at - 1].is_edited;
             let goes = line.is_edited && !is_end || with_next && is_behind;
+            // The lines before the one above were asked when that was joined with them.
+            let is_below_comment = at > 0 && self.lines[at - 1].has_comment();
+            let stays = !goes || is_below_comment && line.is_waiting();
             let index = out.lines.len();
-            let Some(last) = out.lines.last_mut().filter(|_| goes) else {
+            let Some(last) = out.lines.last_mut().filter(|_| !stays) else {
                 if self.caret.0 == at {
                     out.caret.0 = index;
                 }
                 out.lines.push(line.clone());
                 continue;
             };
-            // The lines before that one were asked when it was joined with them.
-            if self.lines[at - 1].has_comment() {
+            if is_below_comment {
                 return None;
             }
             is_changed = true;
@@ -207,6 +221,11 @@ impl Tex {
         }
         is_changed.then_some(out)
     }
+}
+
+/// Whether `line` has nothing but spaces and tabs.
+pub(in crate::edit) fn is_blank_line(line: &str) -> bool {
+    line.trim_matches(BLANKS).is_empty()
 }
 
 /// The line that `text` ends in, and how much of that line it has.

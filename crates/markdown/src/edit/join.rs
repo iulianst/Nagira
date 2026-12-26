@@ -279,8 +279,16 @@ pub(super) fn joined(at: Spot<'_>, text: &str, gap: Option<&Gap>) -> (String, us
     let paragraph = Paragraph::from_source(&source, whole, &at.split.definitions);
     let space = ByteRange::new(own.len() as u32, own.len() as u32 + 1);
     let edited = paragraph.delete(space, &Kept::default());
-    let mut joined = edited.made.apply(&source).unwrap_or(source);
-    let caret = edited.caret as usize;
+    let mut joined = edited.made.apply(&source).unwrap_or_default();
+    let mut caret = edited.caret as usize;
+    // Together, the texts can be a formula, an image or a link that goes with the space. Only marks can go with it.
+    let letters = |text: &str| {
+        let letters = text.chars().filter(|char| !" *_~`".contains(*char));
+        letters.count()
+    };
+    if letters(&joined) != letters(&source) {
+        (joined, caret) = ([own, text].concat(), own.len());
+    }
     // Two pieces of code with other marks: right beside each other, neither would be code.
     let before_text = joined.strip_suffix(text);
     let between_code = before_text

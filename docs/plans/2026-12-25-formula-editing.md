@@ -324,8 +324,9 @@ what the parser reads in the whole document. There are 12 forms in the order, so
 
 ## Task 5: a formula in its document
 
-**Files:** new `crates/markdown/src/edit/formula.rs`, `edit/formula/tests.rs`, `tests/formula.rs`; `edit.rs`,
-`edit/shown.rs`, `edit/paragraph.rs`.
+**Files:** new `crates/markdown/src/edit/formula.rs`, `edit/formula/source.rs`, `edit/formula/new.rs`,
+`edit/formula/tests.rs`, `tests/formula/`; `edit.rs`, `edit/cell.rs`, `edit/shown.rs`, `edit/paragraph.rs`,
+`edit/enter.rs`, `edit/link/block.rs`.
 
 ```rust
 /// A formula that is edited. Its TeX is without prefixes, with `|` for the `\|` of a cell, and without the empty first
@@ -338,20 +339,24 @@ impl<'a> FormulaSpot<'a> {
     /// `None` for a `math` block.
     pub fn signs(&self) -> Option<Signs>;
     pub fn range(&self) -> ByteRange;
-    pub fn has_lines(&self) -> bool;
+    /// Whether Enter can put a line break in it. `first` are the signs it had when it was opened.
+    pub fn has_lines(&self, first: Option<Signs>) -> bool;
     /// Where byte `at` of the TeX is in the document, and the other way round.
     pub fn place(&self, at: usize) -> u32;
     pub fn at(&self, caret: u32) -> usize;
     /// What makes the formula `tex`, whose caret is at `at`. `first` are the signs it had when it was opened.
-    pub fn write(&self, first: Signs, tex: &str, at: usize) -> Written;
+    /// A `math` block has none.
+    pub fn write(&self, first: Option<Signs>, tex: &str, at: usize) -> Written;
 }
 /// The same for a formula that is not in the text yet, or not any more. `comma` is the edit of `text` that types a
 /// comma there. `tex` has its empty first and last lines.
-pub fn write_new(text: &str, ending: LineEnding, split: &Split, comma: Edited, first: Signs, tex: &str, caret: usize)
-    -> Written;
+pub fn write_new(text: &str, ending: LineEnding, split: &Split, comma: &Edited, first: Signs, tex: &str,
+    caret: usize) -> Written;
 pub enum Written {
     /// `now` is the TeX that the document has then. It is behind `tex` while something waits.
-    Edited { edited: Edited, now: String },
+    /// `shown` is there if that is not the TeX that was given: line breaks became spaces, or spaces at the start of a
+    /// line went where they are not read. It is the TeX to show from then on, with what waits, and its caret.
+    Edited { edited: Edited, now: String, shown: Option<(String, usize)> },
     /// Nothing is left but what waits. The formula goes, with its signs.
     Emptied(Edited),
     /// No signs hold it.
@@ -362,8 +367,14 @@ pub enum Written {
 - The replacement is what differs between the old and the new source of the formula, cut to whole characters. If the
   text is as before, it is empty.
 - A line break gets the ending of the document and the prefix of the line before it. In a cell `|` becomes `\|`.
-- The empty lines of the new TeX go before `choose` reads it, and then the empty first and last lines of the source come
-  back. So in `$$a$$` the line that Enter opens waits too.
+- The empty lines of the new TeX go before it is compared with the old one, and then the empty first and last lines of
+  the source come back. So in `$$a$$` the line that Enter opens waits too.
+- Each line that stays keeps what it starts with, also a line of a quote without its `>`. The lines are compared one by
+  one, since what waits can make the change longer than what was typed. A line counts as edited if it is new, has other
+  text, or is below another line because the one between them went. A line that was only pushed down does not, nor does
+  the last one if it only has more that waits.
+- The TeX line has to follow when line breaks are joined, or the next key would bring them back. `shown` says how. A
+  marker alone on a line, as `+`, begins an item once the next line is joined to it: such an edit is refused.
 - `Emptied` goes through `delete`, so marks around nothing and blank lines go by the rules of today.
 - From here on `edit/shown.rs` reads with `inlines_with_math`, and a formula shows as `IMAGE`. Else `delete` takes the
   signs in the TeX for marks and writes outside the formula: 2..7 of `a $x*y$ b*` would give `a  *b*`.
@@ -379,7 +390,7 @@ pub enum Written {
 
 | Document | New TeX | Document then |
 |---|---|---|
-| `> $$\n> a\n> $$\n` | `ab` | `> $$\n> ab\n> $$\n`, 8..8 |
+| `> $$\n> a\n> $$\n` | `ab` | `> $$\n> ab\n> $$\n`, 8..9: all edits take a line break right behind along |
 | The same with CRLF | `a\nb` | `> $$\r\n> a\r\n> b\r\n> $$\r\n` |
 | `$$\na\n$$`, `$$a$$` | `a\n` | As before, `now` is `a` |
 | `$$\na\nb\n$$` | `b` | `$$\nb\n$$`, 3..5 |
@@ -399,19 +410,17 @@ In a cell with `$a$`, the new TeX `a|` gives `$a\|$`, and `tex()` is `a|` again.
 `$x$ b`, `- $x$`, `> $$\n> x\n> $$\n` and `- a\n\n  $$x$$\n` gives the same text with `y`. In an empty document `$$` and
 `x` give `$$x$$`.
 
-Random tests in `tests/formula.rs`, over the corpus, hard texts (`` ` ``, `$`, `\`, `%`, `|`, brackets, blanks, starts
-of blocks) and random ones, in paragraphs, headings, quotes, items, cells, `$$` and `math` blocks, with LF, CRLF and CR:
+Random tests in `tests/formula/`, over the corpus, hard texts (`` ` ``, `$`, `\`, `%`, `|`, brackets, blanks, starts of
+blocks) and random ones, in paragraphs, headings, quotes, items, cells, `$$` and `math` blocks, with LF, CRLF and CR:
 
-- `opening_and_writing_the_same_changes_nothing`: the replacement is empty.
-- `an_edit_changes_only_what_it_has_to`: all bytes outside the range of the formula are the same. Within it, the source
-  is that of the new TeX with signs, prefixes and joined breaks, as `choose` says, and nothing more.
-- `the_place_still_has_one_formula`: with the text of `now`, or none after `Emptied`. All other blocks and formulas read
-  as before.
-- `an_edit_can_be_taken_back`: `Change::revert` gives the first bytes.
-- `lines_stay_lines`: in a `$$`, a line break at each place and then a letter, and deleting all of each line, leave one
-  formula, with and without empty first and last lines.
-- `typing_and_taking_away` for each formula of the corpus, letter by letter: the signs change only where the spec allows
-  it.
+- `writing_the_same_changes_nothing`: the replacement is empty.
+- `an_edit_changes_only_its_formula`: all bytes outside of the formula are the same, and all lines of it that stay. The
+  document has `now` there, and all other blocks and formulas read as before. The caret is where it was asked for, and
+  `Change::revert` gives the first bytes. After `Emptied` only the formula is gone, with marks and spaces beside it.
+- `lines_stay_lines`: in a `$$`, a line break at each place and then a text, and deleting all of a line, leave one
+  formula with all of its TeX, with and without empty first and last lines.
+- `each_formula_of_the_corpus_can_be_typed` and taken away, letter by letter: the signs change only behind a `\ `.
+- `a_formula_that_went_comes_back`, with the same bytes, where a letter would come back too.
 
 **Commit:** `feat(markdown): change the TeX of a formula in its document`
 
@@ -449,7 +458,7 @@ pub struct Kept {
 | `$x$` | `,` at 3 | `$x$,`, 4 |
 | `$x$` | `a` at 0 | `` a$`x`$ ``, 1 |
 | `$x$` | `\` at 0 | `\$x$`, 1: text now |
-| `**$x$**` | `s` at 5 | `$x$**s**`, 6: by the rules of today for marks |
+| `**$x$**` | `s` at 5 | `` **$`x`$s** ``, 8: both stay bold |
 | `$x$ $y$` | delete 3..4 | `` $`x`$$`y`$ ``, 5 |
 | `$$\nx\n$$ $$\ny\n$$` | delete 7..8 | Both formulas are there |
 | `$$a$$` | `$` at 5 | `` $`a`$$ ``, 6 |
@@ -492,7 +501,8 @@ impl Formulas {
 }
 ```
 
-- `inlines_with_math` becomes `inlines`, and the old one goes. Bold goes around a formula whole, and inline code and a
+- `inlines_with_math` becomes `inlines`, and the old one goes. In `crates/render/tests/field.rs`, `check_edited` no longer
+  leaves out the pieces with a formula. Bold goes around a formula whole, and inline code and a
   link treat it as an image.
 - `is_apart`: `Dollars`, not alone, directly in a paragraph. A formula that is too wide gets smaller, as in Read mode.
 - **Drawings are asked for in one place, and read in another.** Each row asks when it is built, with `Formulas::get`, as
