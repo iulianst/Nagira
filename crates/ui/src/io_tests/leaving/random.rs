@@ -1,12 +1,18 @@
-//! The same in random orders, compared with a model of what the user allowed.
+//! The same in random orders, compared after each event with the table of the plan, and with what the user allowed.
+//! Left out are text that is being composed, other dialogs than questions and messages, saves that fail, and a watcher
+//! that tells of a file that is gone or cannot be read.
 
 use std::collections::{HashSet, VecDeque};
 
 use proptest::prelude::*;
 
+use super::table::{self, Disk, Question, Reply, Table};
 use super::*;
 use crate::io::Done;
 use crate::links::open::follow;
+
+/// The files, each with its name as its text at the start.
+const NAMES: [&str; 3] = ["a.md", "b.md", "c.md"];
 
 /// What happens to the app. A number says which file, or which button.
 #[derive(Clone, Debug)]
@@ -18,13 +24,15 @@ enum Event {
     Open(usize),
     /// By a link.
     Follow(usize),
-    /// On the window.
+    /// On the window, also while a question is up.
     Drop(usize),
     Close,
+    /// Any file of the list, from a menu that can be older than the question.
+    CloseListed(usize),
     Quit,
     Answer(usize),
     /// Another program writes the shown file, and the watcher may tell so.
-    Outside(bool),
+    Outside(What, bool),
     /// Another program makes the shown file one that cannot be read, and the watcher does not tell.
     Garble,
     /// Another program deletes a file that is not shown.
@@ -33,6 +41,16 @@ enum Event {
     Work,
     /// What it found reaches the app.
     Arrive,
+}
+
+/// What another program writes.
+#[derive(Clone, Copy, Debug)]
+enum What {
+    New,
+    /// What the file had at the start.
+    First,
+    /// What it has.
+    Same,
 }
 
 fn event() -> impl Strategy<Value = Event> {
@@ -45,9 +63,10 @@ fn event() -> impl Strategy<Value = Event> {
         3 => (0..3usize).prop_map(Event::Follow),
         1 => (0..3usize).prop_map(Event::Drop),
         1 => Just(Event::Close),
+        1 => (0..3usize).prop_map(Event::CloseListed),
         1 => Just(Event::Quit),
         5 => (0..3usize).prop_map(Event::Answer),
-        2 => any::<bool>().prop_map(Event::Outside),
+        3 => outside(),
         1 => Just(Event::Garble),
         1 => (0..3usize).prop_map(Event::Vanish),
         5 => Just(Event::Work),
@@ -55,151 +74,42 @@ fn event() -> impl Strategy<Value = Event> {
     ]
 }
 
-/// What the app has to respect.
-struct Model {
-    files: Vec<PathBuf>,
+fn outside() -> impl Strategy<Value = Event> {
+    let what = prop_oneof![2 => Just(What::New), 1 => Just(What::First), 1 => Just(What::Same)];
+    (what, any::<bool>()).prop_map(|(what, is_told)| Event::Outside(what, is_told))
+}
+
+/// What the app has to respect, whatever the table says.
+struct Rules {
     /// The text that the latest answer let go, and the file it was for, if it was for another one.
     let_go: Option<(String, Option<PathBuf>)>,
     /// Every text that was in a file after a job, since another program can write over what was saved.
     written: HashSet<String>,
-    /// What the worker found and the app does not know yet.
-    found: VecDeque<Done>,
-    /// The file that was asked for last, unless something else came of it.
-    wanted: Option<PathBuf>,
-    /// The app may have ended, a file is gone or cannot be read, or one was dropped on a question: nothing certain
-    /// comes of it.
-    is_unclear: bool,
-    /// Whether the watcher told of each change by another program, and none came during a save (known issue 121).
-    is_told: bool,
-    /// How many texts were made, so that each is another one.
-    texts: usize,
 }
 
-impl Model {
-    fn next_text(&mut self) -> String {
-        self.texts += 1;
-        format!("{}.", self.texts)
-    }
-
-    /// The user or the system does `event`.
-    fn happens(&mut self, s: &mut State, tx: &mut Tx, event: &Event) {
-        // A dialog covers the window.
+impl Rules {
+    /// Notes what the user does to the edits, before it happens.
+    fn note(&mut self, s: &State, event: &Event) {
         let is_covered = s.dialog.is_some();
         match event {
-            Event::Type if !is_covered => {
-                let text = self.next_text();
-                if let Some(doc) = &mut s.doc {
-                    doc.set_caret(doc.text().len());
-                    doc.paste(&text);
-                }
-            }
-            Event::Undo | Event::Redo if !is_covered => {
-                if let Some(doc) = &mut s.doc {
-                    let is_undo = matches!(event, Event::Undo);
-                    if is_undo { doc.undo() } else { doc.redo() }
-                }
-            }
-            Event::Save if !is_covered && s.doc.is_some() => {
-                self.let_go = None;
-                edits::save(s, tx);
-            }
-            Event::Open(which) if !is_covered => {
-                let path = self.files[*which].clone();
-                self.wanted = Some(path.clone());
-                edits::leave_or_run(s, tx, Next::Open(path));
-            }
-            Event::Follow(which) if !is_covered && s.doc.is_some() => {
-                let path = self.files[*which].clone();
-                let name = path.file_name().expect("a name").to_string_lossy();
-                follow(s, &name, tx);
-                self.wanted = Some(path.clone());
-            }
-            Event::Drop(which) => {
-                let path = self.files[*which].clone();
-                self.is_unclear |= is_covered;
-                drop_open(s, std::slice::from_ref(&path), tx);
-                self.wanted = Some(path);
-            }
-            Event::Close if !is_covered => {
-                if let Some(path) = s.shown_path().map(Path::to_path_buf) {
-                    self.wanted = None;
-                    edits::leave_or_run(s, tx, Next::Close(path));
-                }
-            }
-            Event::Quit => {
-                self.wanted = None;
-                self.is_unclear = true;
-                edits::quit_request(s, tx);
-            }
-            Event::Answer(which) => self.answer(s, tx, *which),
-            Event::Outside(is_told) => {
-                let Some(path) = s.shown_path().map(Path::to_path_buf) else {
+            // So does whatever changes the text.
+            Event::Save if !is_covered => self.let_go = None,
+            Event::Answer(which) => {
+                let Some(Dialog::Prompt(prompt)) = &s.dialog else {
                     return;
                 };
-                fs::write(&path, self.next_text()).expect("it writes");
-                let is_saving = s.doc.as_ref().is_some_and(Document::is_saving);
-                self.is_told &= *is_told && !is_saving;
-                if *is_told {
-                    edits::apply_disk(s, load_file(&path).expect("it loads"));
-                }
-            }
-            Event::Garble => {
-                if let Some(path) = s.shown_path() {
-                    fs::write(path, [0xff]).expect("it writes");
-                    self.is_unclear = true;
-                }
-            }
-            Event::Vanish(which) => {
-                let path = &self.files[*which];
-                if s.shown_path() != Some(path) {
-                    let _ = fs::remove_file(path);
-                    self.is_unclear = true;
-                }
-            }
-            Event::Work => {
-                self.found.extend(io::end_one_held(s));
-                let texts = self.files.iter().map(fs::read_to_string);
-                self.written.extend(texts.flatten());
-            }
-            Event::Arrive => {
-                if let Some(done) = self.found.pop_front() {
-                    io::apply(s, tx, done);
-                }
+                let target = match (prompt.answers()[*which], prompt.next()) {
+                    // After a reload the leave that waited can come at once.
+                    (Answer::Reload, _) => Some(None),
+                    (Answer::Discard, next) => {
+                        Some(next.and_then(Next::file).map(Path::to_path_buf))
+                    }
+                    _ => None,
+                };
+                self.let_go = target.and_then(|target| Some((unsaved_text(s)?.1, target)));
             }
             _ => {}
         }
-    }
-
-    fn answer(&mut self, s: &mut State, tx: &mut Tx, which: usize) {
-        let (answers, next) = match &s.dialog {
-            Some(Dialog::Prompt(Prompt::Unsaved(next))) => (
-                [Answer::Save, Answer::Discard, Answer::Cancel],
-                Some(next.clone()),
-            ),
-            Some(Dialog::Prompt(Prompt::Changed(next))) => (
-                [Answer::Overwrite, Answer::Reload, Answer::Cancel],
-                next.clone(),
-            ),
-            _ => return close_dialog(s),
-        };
-        let answer = answers[which];
-        let target = match (answer, &next) {
-            (Answer::Discard, Some(Next::Open(path) | Next::Follow(path, _))) => {
-                Some(Some(path.clone()))
-            }
-            // After a reload the leave that waited can come at once.
-            (Answer::Discard | Answer::Reload, _) => Some(None),
-            _ => None,
-        };
-        self.let_go = target.and_then(|target| Some((unsaved_text(s)?.1, target)));
-        // Only what the question was about can still happen.
-        self.wanted = match next {
-            Some(Next::Open(path) | Next::Follow(path, _)) if answer != Answer::Cancel => {
-                Some(path)
-            }
-            _ => None,
-        };
-        edits::answer(s, tx, answer);
     }
 
     /// Checks that the text that was there `before` is on the page or was saved, unless the user let it go.
@@ -215,7 +125,9 @@ impl Model {
             return Err(format!("the edits {text:?} are lost"));
         }
         // A question about another file takes back what was answered before.
-        if let Some(Dialog::Prompt(Prompt::Unsaved(Next::Open(_) | Next::Follow(..)))) = &s.dialog {
+        if let Some(Dialog::Prompt(Prompt::Unsaved(next))) = &s.dialog
+            && next.file().is_some()
+        {
             self.let_go = None;
         }
         Ok(())
@@ -238,67 +150,275 @@ fn unsaved_text(s: &State) -> Option<(PathBuf, String)> {
     Some((s.shown_path()?.to_path_buf(), doc.text().to_owned()))
 }
 
+/// The app and the table side by side.
+struct Pair {
+    files: Vec<PathBuf>,
+    table: Table,
+    /// What the worker found and the app does not know yet.
+    found: VecDeque<Done>,
+    /// How many texts were made, so that each is another one.
+    texts: usize,
+}
+
+impl Pair {
+    fn next_text(&mut self) -> String {
+        self.texts += 1;
+        format!("{}.", self.texts)
+    }
+
+    /// The user or the system does `event`, to both.
+    fn happens(&mut self, s: &mut State, tx: &mut Tx, event: &Event) {
+        // A dialog covers the window.
+        let is_free = s.dialog.is_none() && s.doc.is_some();
+        match event {
+            Event::Type if is_free => {
+                let text = self.next_text();
+                let doc = s.doc.as_mut().expect("a document");
+                doc.set_caret(doc.text().len());
+                doc.paste(&text);
+                self.table.types(&text);
+            }
+            Event::Undo if is_free => {
+                s.doc.as_mut().expect("a document").undo();
+                self.table.undoes();
+            }
+            Event::Redo if is_free => {
+                s.doc.as_mut().expect("a document").redo();
+                self.table.redoes();
+            }
+            Event::Save if is_free => {
+                edits::save(s, tx);
+                self.table.saves();
+            }
+            Event::Open(file) if s.dialog.is_none() => {
+                edits::leave_or_run(s, tx, Next::Open(self.files[*file].clone()));
+                self.table.asks(table::Next::Show {
+                    file: *file,
+                    by_link: false,
+                });
+            }
+            Event::Follow(file) if is_free => {
+                let name = self.files[*file].file_name().expect("a name");
+                follow(s, &name.to_string_lossy(), tx);
+                self.table.looks_up(*file, true);
+            }
+            Event::Drop(file) => {
+                drop_open(s, &[self.files[*file].clone()], tx);
+                self.table.looks_up(*file, false);
+            }
+            Event::Close if is_free => {
+                let path = s.shown_path().expect("a path").to_path_buf();
+                let file = self.number_of(&path);
+                edits::leave_or_run(s, tx, Next::Close(path));
+                self.table.asks(table::Next::Close(file));
+            }
+            Event::CloseListed(file) if s.index_of(&self.files[*file]).is_some() => {
+                edits::leave_or_run(s, tx, Next::Close(self.files[*file].clone()));
+                self.table.asks(table::Next::Close(*file));
+            }
+            Event::Quit => {
+                if edits::quit_request(s, tx) == QuitResponse::Quit {
+                    s.request.has_quit = true;
+                }
+                self.table.closes_the_window();
+            }
+            Event::Answer(which) => self.answers(s, tx, *which),
+            Event::Outside(what, is_told) => self.is_written(s, tx, *what, *is_told),
+            Event::Garble => {
+                if let Some(path) = s.shown_path() {
+                    self.texts += 1;
+                    let bytes = [&[0xff], self.texts.to_string().as_bytes()].concat();
+                    fs::write(path, &bytes).expect("it writes");
+                    let file = self.number_of(path);
+                    self.table.disk[file] = Disk::Garbled(bytes);
+                }
+            }
+            Event::Vanish(file) => {
+                let path = &self.files[*file];
+                if s.shown_path() != Some(path) {
+                    let _ = fs::remove_file(path);
+                    self.table.disk[*file] = Disk::Gone;
+                }
+            }
+            Event::Work => {
+                self.found.extend(io::end_one_held(s));
+                self.table.works();
+            }
+            Event::Arrive => {
+                if let Some(done) = self.found.pop_front() {
+                    io::apply(s, tx, done);
+                }
+                self.table.hears();
+            }
+            _ => {}
+        }
+    }
+
+    fn answers(&mut self, s: &mut State, tx: &mut Tx, which: usize) {
+        let Some(Dialog::Prompt(prompt)) = &s.dialog else {
+            close_dialog(s);
+            self.table.replies(Reply::Cancel);
+            return;
+        };
+        let answer = prompt.answers()[which];
+        edits::answer(s, tx, answer);
+        self.table.replies(match answer {
+            Answer::Save => Reply::Save,
+            Answer::Discard => Reply::Discard,
+            Answer::Overwrite => Reply::Overwrite,
+            Answer::Reload => Reply::Reload,
+            Answer::Cancel => Reply::Cancel,
+        });
+    }
+
+    /// Another program writes the shown file.
+    fn is_written(&mut self, s: &mut State, tx: &mut Tx, what: What, is_told: bool) {
+        let Some(path) = s.shown_path().map(Path::to_path_buf) else {
+            return;
+        };
+        let file = self.number_of(&path);
+        let text = match (what, &self.table.disk[file]) {
+            (What::Same, Disk::Text(text)) => text.clone(),
+            (What::First, _) => NAMES[file].to_owned(),
+            _ => self.next_text(),
+        };
+        fs::write(&path, &text).expect("it writes");
+        self.table.disk[file] = Disk::Text(text);
+        if is_told {
+            super::is_told(s, tx, &path);
+            self.table.is_told();
+        }
+    }
+
+    fn number_of(&self, path: &Path) -> usize {
+        let place = self.files.iter().position(|file| file == path);
+        place.expect("one of the files")
+    }
+
+    fn next_of(&self, next: &Next) -> table::Next {
+        match next {
+            Next::Show(path) | Next::Open(path) | Next::Follow(path, _) => table::Next::Show {
+                file: self.number_of(path),
+                by_link: matches!(next, Next::Follow(..)),
+            },
+            Next::Close(path) => table::Next::Close(self.number_of(path)),
+            Next::Quit => table::Next::Quit,
+        }
+    }
+
+    /// Checks that the app is where the table is.
+    fn compare(&self, s: &State) -> Result<(), String> {
+        let differs = |what: &str, app: &dyn std::fmt::Debug, table: &dyn std::fmt::Debug| {
+            Err(format!("{what}: {app:?}, and in the table {table:?}"))
+        };
+        let table = &self.table;
+        if (s.request.has_quit, table.has_quit) != (false, false) {
+            return match (s.request.has_quit, table.has_quit) {
+                (true, true) => Ok(()),
+                (app, table) => differs("has quit", &app, &table),
+            };
+        }
+        let page = s.doc.as_ref().and_then(|doc| {
+            let file = self.number_of(s.shown_path()?);
+            Some((file, doc.text(), doc.is_dirty()))
+        });
+        let expected = table.page.as_ref();
+        let expected = expected.map(|page| (page.file, page.text(), page.is_edited()));
+        if page != expected {
+            return differs("the page", &page, &expected);
+        }
+        let mut failures = 0;
+        let mut dialog = s.dialog.as_ref();
+        while let Some(Dialog::Error(failure)) = dialog {
+            failures += 1;
+            dialog = failure.then.as_deref();
+        }
+        if failures != table.failures.len() {
+            return differs("messages", &failures, &table.failures);
+        }
+        let question = match dialog {
+            Some(Dialog::Prompt(Prompt::Unsaved(next))) => {
+                Some(Question::Unsaved(self.next_of(next)))
+            }
+            Some(Dialog::Prompt(Prompt::Changed(asked))) => Some(Question::Changed {
+                next: asked.next.as_ref().map(|next| self.next_of(next)),
+                version: match &*asked.version {
+                    Seen::Text { text, .. } => Disk::Text(text.clone()),
+                    Seen::Other(Some(bytes)) => Disk::Garbled(bytes.clone()),
+                    Seen::Other(None) => Disk::Gone,
+                },
+                is_again: asked.is_again,
+            }),
+            _ => None,
+        };
+        if question != table.question {
+            return differs("the question", &question, &table.question);
+        }
+        let listed = s.files.iter();
+        let listed = listed.map(|listed| (self.number_of(&listed.file.path), listed.missing));
+        let listed: Vec<_> = listed.collect();
+        if listed != table.listed {
+            return differs("the list", &listed, &table.listed);
+        }
+        for (path, expected) in self.files.iter().zip(&table.disk) {
+            let disk = match fs::read(path) {
+                Ok(bytes) => String::from_utf8(bytes)
+                    .map_or_else(|err| Disk::Garbled(err.into_bytes()), Disk::Text),
+                Err(_) => Disk::Gone,
+            };
+            if disk != *expected {
+                return differs("a file", &disk, expected);
+            }
+        }
+        Ok(())
+    }
+}
+
 fn run(name: &str, events: &[Event]) -> Result<(), String> {
     let dir = std::env::temp_dir().join(format!("nagira-leaving-{}-{name}", std::process::id()));
     fs::create_dir_all(&dir).expect("a folder");
-    let files = ["a.md", "b.md", "c.md"].map(|file| {
+    let files = NAMES.map(|file| {
         let path = dir.join(file);
         fs::write(&path, file).expect("it writes");
         open_files::resolve(&path)
     });
-    let mut model = Model {
+    let mut pair = Pair {
         files: files.to_vec(),
+        table: Table::new(&NAMES),
+        found: VecDeque::new(),
+        texts: 0,
+    };
+    let mut rules = Rules {
         let_go: None,
         written: HashSet::new(),
-        found: VecDeque::new(),
-        wanted: None,
-        is_unclear: false,
-        is_told: true,
-        texts: 0,
     };
     let mut rt = Runtime::new(opened(&files[0]), view, (900.0, 700.0), env());
     io::hold(&mut rt.state);
     let mut result = Ok(());
     rt.update(|s, tx| {
-        for event in events {
+        // In the end all work is done, and then nothing waits any more.
+        let rest = [Event::Work, Event::Arrive];
+        for event in events.iter().chain(rest.iter().cycle().take(60)) {
             let is_edit = matches!(event, Event::Type | Event::Undo | Event::Redo);
-            let before = unsaved_text(s).filter(|_| !is_edit);
-            model.happens(s, tx, event);
-            result = model.check(s, before);
-            // Edits that are let go for a quit leave no document, and the app ends.
-            let has_ended = s.doc.is_none() && s.active.is_some();
-            if result.is_err() || has_ended {
+            let text = |s: &State| s.doc.as_ref().map(|doc| doc.text().to_owned());
+            let (old, before) = (text(s), unsaved_text(s).filter(|_| !is_edit));
+            rules.note(s, event);
+            pair.happens(s, tx, event);
+            if is_edit && text(s) != old {
+                rules.let_go = None;
+            }
+            let texts = files.iter().map(fs::read_to_string);
+            rules.written.extend(texts.flatten());
+            result = pair
+                .compare(s)
+                .and_then(|()| rules.check(s, before))
+                .map_err(|err| format!("after {event:?}: {err}"));
+            if result.is_err() || s.request.has_quit {
                 return;
             }
         }
-        // All work ends, and then nothing waits any more.
-        for _ in 0..100 {
-            let before = unsaved_text(s);
-            model.happens(s, tx, &Event::Work);
-            model.happens(s, tx, &Event::Arrive);
-            result = model.check(s, before);
-            if result.is_err() {
-                return;
-            }
-        }
-        if model.is_unclear {
-            return;
-        }
-        let is_done = s.loading.is_none() && !s.doc.as_ref().is_some_and(Document::is_saving);
-        if !is_done {
-            result = Err("something waits for ever".to_owned());
-        } else if s.dialog.is_none()
-            && let Some(path) = &model.wanted
-            && s.shown_path() != Some(path)
-        {
-            result = Err(format!("{path:?} is not shown"));
-        } else if s.dialog.is_none()
-            && model.is_told
-            && unsaved_text(s).is_none()
-            && let (Some(path), Some(doc)) = (s.shown_path(), &s.doc)
-            && fs::read_to_string(path).ok().as_deref() != Some(doc.text())
-        {
-            result = Err(format!("{:?} is not what the file has", doc.text()));
+        if s.dialog.is_none() && !(s.request.is_empty() && pair.table.is_at_rest()) {
+            result = Err(format!("something waits for ever: {:?}", s.request));
         }
     });
     result

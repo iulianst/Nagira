@@ -9,8 +9,8 @@ use rune::{OpenUrlError, Tx};
 
 use crate::changes::set_missing;
 use crate::dialog::Next;
-use crate::files::{Purpose, request_load, supersede};
-use crate::io::{FileKind, Job};
+use crate::files::{is_shown, look_up};
+use crate::io::FileKind;
 use crate::mode::Mode;
 use crate::view::item_key;
 use crate::{State, edits, undo};
@@ -43,13 +43,19 @@ pub(crate) fn follow(s: &mut State, dest: &str, tx: &mut Tx) {
             open_address(s, &address, tx);
             return;
         }
-        Ok(Goal::Heading(name)) if go_to_name(s, &name, tx) => return,
+        Ok(Goal::Heading(name)) if go_to_name(s, &name, tx) => {
+            // A file that was asked for before does not take the page away. A quit stands.
+            if !edits::is_quitting(s) {
+                edits::supersede(s);
+            }
+            return;
+        }
         Ok(Goal::Heading(_)) => Message::HeadingNotFound,
         // A phone hands over single documents, without their folders.
         Ok(Goal::File { .. }) if s.phone.is_some() => Message::NoFolder,
         Ok(Goal::File { path, heading }) => {
             let shown = in_message(&address);
-            look_up(s, tx, path, Followed { heading, shown });
+            look_up(s, tx, path, Some(Followed { heading, shown }));
             return;
         }
         Err(refusal) => message_of(refusal),
@@ -94,25 +100,8 @@ pub(super) fn report_unopened(s: &mut State, address: &str, opened: &Result<(), 
     }
 }
 
-/// Asks for the one name of the file at `path`, and what is there. [`resolved`] takes the answer.
-fn look_up(s: &mut State, tx: &mut Tx, path: PathBuf, followed: Followed) {
-    let number = supersede(s);
-    let job = Job::Resolve {
-        path,
-        number,
-        followed: Some(followed),
-    };
-    s.submit(tx, job);
-}
-
-/// Goes on with a link to a file once its one name `path` is known, and what is there.
-pub(crate) fn resolved(
-    s: &mut State,
-    tx: &mut Tx,
-    path: PathBuf,
-    kind: FileKind,
-    followed: Followed,
-) {
+/// Takes the one name `path` of the file that a link leads to, and what is there. If it can open, it waits for its turn.
+pub(crate) fn resolved(s: &mut State, path: PathBuf, kind: FileKind, followed: Followed) {
     // The document that is shown is there, whatever became of its file.
     let failure = match kind {
         _ if is_shown(s, &path) => None,
@@ -125,21 +114,13 @@ pub(crate) fn resolved(
     };
     match failure {
         Some(failure) => s.report(failure, &followed.shown),
-        None => edits::leave_or_run(s, tx, Next::Follow(path, followed)),
+        None => s.request.put(Next::Follow(path, followed)),
     }
 }
 
-/// Whether the document of the file at `path` is shown.
-fn is_shown(s: &State, path: &Path) -> bool {
-    s.doc.is_some() && s.shown_path() == Some(path)
-}
-
-/// Opens the file at `path` for a link. The file that is shown already is not read again. It only goes to the heading,
-/// and not at all in the modes that have no links.
-pub(crate) fn open_followed(s: &mut State, tx: &mut Tx, path: PathBuf, followed: Followed) {
-    if !is_shown(s, &path) {
-        request_load(s, tx, path, Purpose::Follow(followed));
-    } else if s.mode == Mode::Read && !go_to_name(s, followed.name(), tx) {
+/// Goes to the heading that a link leads to in the shown file. The modes that have no links stay where they are.
+pub(crate) fn go_to_heading(s: &mut State, tx: &mut Tx, followed: &Followed) {
+    if s.mode == Mode::Read && !go_to_name(s, followed.name(), tx) {
         s.report(Message::HeadingNotFound, &followed.shown);
     }
 }

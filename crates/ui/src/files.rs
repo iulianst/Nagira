@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use crate::changes::watch_shown;
 use crate::dialog::{Dialog, Failure, Next};
 use crate::document::Document;
-use crate::edits::{self, AfterSave};
+use crate::edits;
 use crate::io::Job;
-use crate::links::open::open_followed;
+use crate::links::open::{Followed, go_to_heading};
 use crate::mode::Mode;
 use crate::{FILE_MODES_FILE, OPEN_FILES_FILE, State, math, window_title};
 use nagira_core::open_files::{self, OpenFile};
@@ -18,10 +18,7 @@ use nagira_i18n::Message;
 use nagira_render::{Item, reading_items};
 use rune::{FileDialogOptions, Tx};
 
-pub(crate) use loads::{
-    LoadRequest, Pending, Purpose, keep_edits, loaded, mark_old, quits_after_reload, request_load,
-    stop_reload, supersede,
-};
+pub(crate) use loads::{LoadRequest, loaded, read_again, take_early};
 
 /// A file in the list: what it is, and whether it was last found missing. A missing file stays in
 /// the list, struck through, until it is found again or closed.
@@ -90,8 +87,9 @@ impl State {
 
     /// Makes `loaded` the shown document, with its display items.
     pub(crate) fn show_loaded(&mut self, loaded: Loaded) {
-        // What waited for the replaced document's save no longer applies.
-        self.after_save = AfterSave::default();
+        // The save that follows was for the document that is replaced, and so was what the user let go.
+        self.save_again = None;
+        self.request.end_permission();
         self.doc = Some(Document::from_text(&loaded.text, loaded.has_bom));
         self.items = loaded.items;
         self.items_revision += 1;
@@ -228,25 +226,27 @@ pub(crate) fn load_file(path: &Path) -> Result<Loaded, CoreError> {
     })
 }
 
-/// Opens the file the user picked at `path`, under the one name it is listed by.
-fn resolve_then_open(s: &mut State, tx: &mut Tx, path: PathBuf) {
-    let number = supersede(s);
-    let followed = None;
-    s.submit(
-        tx,
-        Job::Resolve {
-            path,
-            number,
-            followed,
-        },
-    );
+/// Asks for the one name that the file at `path` is listed by, and shows it. If a link is `followed`, it also asks what
+/// is there. While a quit waits, nothing else is asked for.
+pub(crate) fn look_up(s: &mut State, tx: &mut Tx, path: PathBuf, followed: Option<Followed>) {
+    if edits::is_quitting(s) {
+        return;
+    }
+    edits::supersede(s);
+    let number = s.request.look_up();
+    let job = Job::Resolve {
+        path,
+        number,
+        followed,
+    };
+    s.submit(tx, job);
 }
 
 /// Opens the first file dropped on the window: it joins the list and is shown. A failed load
 /// keeps the current document and title. The dropped file is only ever read.
 pub(crate) fn drop_open(s: &mut State, files: &[PathBuf], tx: &mut rune::Tx) {
     if let Some(path) = files.first() {
-        resolve_then_open(s, tx, path.clone());
+        look_up(s, tx, path.clone(), None);
     }
 }
 
@@ -257,33 +257,40 @@ pub(crate) fn open_file_dialog(s: &mut State, tx: &mut Tx) {
         ..Default::default()
     };
     tx.open_file(options, |s: &mut State, result, tx| match result {
-        Ok(Some(path)) => resolve_then_open(s, tx, path),
+        Ok(Some(path)) => look_up(s, tx, path, None),
         Ok(None) => {}
         Err(err) => s.report(Message::OpenFailed, &err),
     });
 }
 
-/// Does a leave the user asked for, once it is clear to go ahead.
-pub(crate) fn run_next(s: &mut State, tx: &mut Tx, next: Next) {
+/// Does `next`, which leaves no edits behind but those of the text at revision `let_go`.
+pub(crate) fn run_next(s: &mut State, tx: &mut Tx, next: Next, let_go: Option<u64>) {
     match next {
-        Next::Show(path) => {
-            if let Some(index) = s.index_of(&path) {
-                show_file(s, tx, index);
-            }
-        }
-        Next::Close(path) => {
-            if let Some(index) = s.index_of(&path) {
-                close_file(s, tx, index);
-            }
-        }
-        Next::Open(path) => open_path(s, tx, path),
-        Next::Follow(path, followed) => open_followed(s, tx, path, followed),
+        Next::Follow(path, followed) if is_shown(s, &path) => go_to_heading(s, tx, &followed),
+        // The file that is shown already keeps its unsaved edits, so it is not read again.
+        Next::Show(path) | Next::Open(path) if is_shown(s, &path) => tx.scroll_to_y("doc", 0.0),
+        Next::Show(path) if s.index_of(&path).is_none() => {}
+        Next::Show(_) | Next::Open(_) | Next::Follow(..) => loads::read(s, tx, next, let_go),
+        Next::Close(path) => match s.index_of(&path) {
+            Some(index) => close_file(s, tx, index),
+            // It was closed meanwhile, and a file can still wait.
+            None => edits::go_on(s, tx),
+        },
         Next::Quit => {
             // Quitting from here does not pass through the quit request, which flushes too.
             s.io.flush();
             tx.quit();
+            #[cfg(test)]
+            {
+                s.request.has_quit = true;
+            }
         }
     }
+}
+
+/// Whether the document of the file at `path` is shown.
+pub(crate) fn is_shown(s: &State, path: &Path) -> bool {
+    s.doc.is_some() && s.shown_path() == Some(path)
 }
 
 /// Lists `path`, if it is not listed, and shows it as the document, in the mode it was last shown in. Rune keeps the
@@ -293,7 +300,8 @@ pub(crate) fn show_opened(s: &mut State, tx: &mut Tx, path: PathBuf, loaded: Loa
     let index = s.join(path);
     s.files[index].missing = false;
     // A prompt about the replaced document would now name this one.
-    let waiting = edits::drop_prompts(s);
+    edits::end_question(s);
+    edits::drop_form(s);
     s.images.clear();
     s.formulas.clear();
     s.diagrams.clear();
@@ -302,18 +310,6 @@ pub(crate) fn show_opened(s: &mut State, tx: &mut Tx, path: PathBuf, loaded: Loa
     s.mark_opened(index);
     watch_shown(s);
     tx.set_title(window_title(s));
-    if waiting == Some(Next::Quit) {
-        edits::leave_or_run(s, tx, Next::Quit);
-    }
-}
-
-/// Shows the file at `path`, listing it when it is not listed. A failed load leaves the list and
-/// the shown document untouched.
-pub(crate) fn open_path(s: &mut State, tx: &mut Tx, path: PathBuf) {
-    match s.index_of(&path) {
-        Some(index) => show_file(s, tx, index),
-        None => request_load(s, tx, path, Purpose::Show),
-    }
 }
 
 /// Asks to show or close the listed file at `index`, through the unsaved-edits check.
@@ -324,32 +320,17 @@ pub(crate) fn leave_listed(s: &mut State, tx: &mut Tx, index: usize, next: fn(Pa
     }
 }
 
-/// Shows `files[index]` as the document. The file that is shown already keeps its unsaved edits,
-/// so it is not read again.
-pub(crate) fn show_file(s: &mut State, tx: &mut Tx, index: usize) {
-    if s.active == Some(index) && s.doc.is_some() {
-        supersede(s);
-        tx.scroll_to_y("doc", 0.0);
-        return;
-    }
-    if let Some(listed) = s.files.get(index) {
-        let path = listed.file.path.clone();
-        request_load(s, tx, path, Purpose::Show);
-    }
-}
-
-/// Closes `files[index]`. When it was the shown document, a neighbour takes its place; with the
-/// last file closed the document area empties and the title drops back to the app name.
+/// Closes `files[index]`. When it was the shown document, the file that is on its way takes its place, or else a
+/// neighbour; with the last file closed the document area empties and the title drops back to the app name.
 pub(crate) fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
     if index >= s.files.len() {
         return;
     }
     let was_active = s.active == Some(index);
+    let is_page_awaited = s.request.awaits_file();
     let closed = s.files.remove(index).file.path;
-    // A file being loaded to be shown is what the user chose last: no neighbour stands in for it.
-    s.loading = s.loading.take().filter(|pending| pending.path != closed);
-    s.closed.push(closed);
-    let chosen = s.loading.as_ref().is_some_and(|pending| !pending.reload);
+    s.request.forget(&closed);
+    edits::forget(s, &closed);
     s.save_open_files();
     if was_active {
         s.active = None;
@@ -359,21 +340,26 @@ pub(crate) fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
         s.images.clear();
         s.formulas.clear();
         s.diagrams.clear();
+        s.request.take_reading_again();
+        edits::end_question(s);
         watch_shown(s);
         tx.set_title(window_title(s));
         tx.scroll_to_y("doc", 0.0);
-        let neighbour = s.files.get(index).or(s.files.last());
-        if let Some(neighbour) = neighbour.filter(|_| !chosen) {
-            // It is no choice of the user: a file that is still looked up for a link takes its place.
-            let path = neighbour.file.path.clone();
-            loads::read(s, tx, path, Purpose::Show);
-        }
     } else if let Some(a) = s.active {
         // Closing a file before the shown one shifts its index left; later ones are unchanged.
         if index < a {
             s.active = Some(a - 1);
         }
     }
+    // A file that was to be shown on the empty page can be the closed one too.
+    let is_left_empty = s.active.is_none() && (was_active || is_page_awaited);
+    if is_left_empty && !s.request.has_file() {
+        let neighbour = s.files.get(index).or(s.files.last());
+        if let Some(path) = neighbour.map(|listed| listed.file.path.clone()) {
+            loads::show_stand_in(s, tx, path);
+        }
+    }
+    edits::go_on(s, tx);
 }
 
 /// The file name the panel shows for `path`.

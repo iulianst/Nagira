@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 use nagira_core::open_files;
 use rune::{QuitResponse, Runtime};
 
-use super::tests::helpers::{env, opened, settle};
+use super::tests::helpers::{asked_change, env, opened, settle};
 use super::*;
 use crate::dialog::{Answer, Dialog, Next, Prompt};
+use crate::document::Seen;
 use crate::files::drop_open;
 
 /// Two Markdown files, `a.md` and `b.md`, in a folder unique to `name`.
@@ -193,10 +194,20 @@ fn unsaved(next: Next) -> Dialog {
 /// Has the watcher report that another program wrote `text` to the shown file.
 fn changed_outside(rt: &mut Runtime<State>, path: &Path, text: &str) {
     fs::write(path, text).expect("write");
+    rt.update(|s, tx| is_told(s, tx, path));
+}
+
+/// The watcher tells what `path` has, and the app takes it at its next poll.
+fn is_told(s: &mut State, tx: &mut Tx, path: &Path) {
     let loaded = load_file(path).expect("loads");
-    rt.update(|s, _| {
-        edits::apply_disk(s, loaded);
-    });
+    tell(s, tx, path, loaded);
+}
+
+/// The watcher tells that `path` has `loaded`, which can be older than what is there now.
+fn tell(s: &mut State, tx: &mut Tx, path: &Path, loaded: Loaded) {
+    let path = path.to_path_buf();
+    *s.changes.lock().expect("the change") = Some(Change::Read { path, loaded });
+    crate::poll(s, 0.0, tx);
 }
 
 #[test]

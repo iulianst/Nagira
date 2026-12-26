@@ -8,6 +8,7 @@ reload-from-disk = Reload from disk
 cancel = Cancel
 unsaved-question = Save the changes to { $name }?
 changed-question = { $name } changed on disk while it has unsaved edits.
+changed-again-question = { $name } changed again on disk.
 
 mode-read = Read
 mode-source = Source Edit

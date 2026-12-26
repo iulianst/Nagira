@@ -535,7 +535,7 @@ fn another_document_takes_the_diagrams_away() {
     assert_eq!(rt.state.diagrams.count(), 0);
     ask(&rt);
     rt.update(|s, tx| {
-        let number = s.load_number;
+        let number = s.request.look_up();
         picked(s, tx, number, "b.md".to_owned(), Ok(document(&["b"])));
     });
     assert_eq!(rt.state.diagrams.count(), 0);

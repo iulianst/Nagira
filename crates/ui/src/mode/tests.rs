@@ -5,8 +5,9 @@ use nagira_core::file_modes;
 use rune::{PopupEntry, Runtime};
 
 use super::*;
+use crate::dialog::Next;
 use crate::edit_tests::scratch_file;
-use crate::files::show_file;
+use crate::files::leave_listed;
 use crate::tests::helpers::{click, close_from_menu, config_folder, env, has_text, opened, settle};
 use crate::{FILE_MODES_FILE, PATHS, startup, view};
 
@@ -28,7 +29,7 @@ fn pick(rt: &mut Runtime<State>, mode: Mode) {
 }
 
 fn show(rt: &mut Runtime<State>, index: usize) {
-    rt.update(move |s, tx| show_file(s, tx, index));
+    rt.update(move |s, tx| leave_listed(s, tx, index, Next::Show));
     settle(rt);
 }
 

@@ -57,7 +57,7 @@ fn a_caret_that_went_elsewhere_starts_a_new_step() {
 fn a_save_starts_a_new_step_and_keeps_the_others() {
     let mut doc = with_caret("a\r\nb", 1);
     types(&mut doc, "x");
-    let write = doc.start_save();
+    let write = doc.start_save(1, false);
     doc.saved(write.text);
     types(&mut doc, "y");
     assert_eq!(doc.steps(Way::Undo), [Typing, Typing]);

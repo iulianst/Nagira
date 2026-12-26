@@ -17,6 +17,7 @@ pub enum Message {
     Cancel,
     UnsavedQuestion,
     ChangedQuestion,
+    ChangedAgainQuestion,
     ReadMode,
     SourceMode,
     EditMode,
@@ -129,7 +130,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 115] = [
+    pub const ALL: [Self; 116] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -137,6 +138,7 @@ impl Message {
         Self::Cancel,
         Self::UnsavedQuestion,
         Self::ChangedQuestion,
+        Self::ChangedAgainQuestion,
         Self::ReadMode,
         Self::SourceMode,
         Self::EditMode,
@@ -259,6 +261,7 @@ impl Message {
             Self::Cancel => "cancel",
             Self::UnsavedQuestion => "unsaved-question",
             Self::ChangedQuestion => "changed-question",
+            Self::ChangedAgainQuestion => "changed-again-question",
             Self::ReadMode => "mode-read",
             Self::SourceMode => "mode-source",
             Self::EditMode => "mode-edit",

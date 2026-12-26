@@ -21,7 +21,7 @@ use nagira_i18n::Message;
 use rune::{FileHandle, Tx, Waker};
 
 use crate::dialog::Next;
-use crate::document::Write;
+use crate::document::{Seen, Write};
 use crate::edits::SaveEnd;
 use crate::files::{self, LoadRequest, Loaded, load_file};
 use crate::links::open::{self, Followed};
@@ -52,7 +52,7 @@ pub(crate) enum Job {
     Save {
         path: PathBuf,
         write: Write,
-        /// Write even when the file is not the one the document last saw.
+        /// Write over the change that the user was asked about.
         overwrite: bool,
     },
     /// Write the settings file.
@@ -98,6 +98,7 @@ impl Job {
                 result: Err(LoadFailure {
                     error: unread(&request.path),
                     gone: false,
+                    bytes: None,
                 }),
             },
             Self::Save {
@@ -131,8 +132,8 @@ impl Job {
 #[derive(Debug)]
 pub(crate) enum Saved {
     Written,
-    /// The file changed on disk, so nothing was written.
-    Changed,
+    /// The file has something else than expected, so nothing was written.
+    Changed(Seen),
     Failed(CoreError),
 }
 
@@ -180,6 +181,8 @@ pub(crate) struct LoadFailure {
     pub(crate) error: CoreError,
     /// Whether there is no file at the path.
     pub(crate) gone: bool,
+    /// What the file has, if that is no text.
+    pub(crate) bytes: Option<Vec<u8>>,
 }
 
 /// Where jobs are done.
@@ -320,6 +323,7 @@ fn run(job: Job) -> Option<Done> {
             let result = load_file(&request.path).map_err(|error| LoadFailure {
                 error,
                 gone: kind_at(&request.path) == FileKind::Gone,
+                bytes: fs::read(&request.path).ok(),
             });
             Done::Loaded { request, result }
         }
@@ -328,7 +332,7 @@ fn run(job: Job) -> Option<Done> {
             write,
             overwrite,
         } => {
-            let outcome = save_document(&path, &write, overwrite);
+            let outcome = save_document(&path, &write);
             Done::Saved {
                 path,
                 text: write.text,
@@ -368,9 +372,9 @@ fn stored(result: Result<(), CoreError>) -> Done {
     Done::Stored(result)
 }
 
-fn save_document(path: &Path, write: &Write, overwrite: bool) -> Saved {
-    if !overwrite && changed_on_disk(path, &write.expected, write.has_bom) {
-        return Saved::Changed;
+fn save_document(path: &Path, write: &Write) -> Saved {
+    if let Some(seen) = change_on_disk(path, &write.expected) {
+        return Saved::Changed(seen);
     }
     match save::write(path, write.has_bom, &write.text, FILES) {
         Ok(()) => Saved::Written,
@@ -378,25 +382,42 @@ fn save_document(path: &Path, write: &Write, overwrite: bool) -> Saved {
     }
 }
 
-/// Whether the file at `path` no longer holds `text`, with or without a BOM. A file that is gone
-/// counts as unchanged, since a save recreates it; one that can't be read counts as changed.
-fn changed_on_disk(path: &Path, text: &str, has_bom: bool) -> bool {
-    match Source::load(path) {
-        Ok(source) => !is_same_file((source.text(), source.has_bom()), (text, has_bom)),
-        Err(_) => path.exists(),
-    }
+/// What the file at `path` has, if that is none of what is `expected`. A file that is gone counts as unchanged, since a
+/// save recreates it.
+fn change_on_disk(path: &Path, expected: &[Arc<Seen>]) -> Option<Seen> {
+    let Ok(source) = Source::load(path) else {
+        let seen = Seen::Other(fs::read(path).ok());
+        let is_expected = expected.iter().any(|expected| **expected == seen);
+        return (path.exists() && !is_expected).then_some(seen);
+    };
+    let (own, has_own_bom) = (source.text(), source.has_bom());
+    let is_expected = expected.iter().any(|expected| {
+        matches!(&**expected, Seen::Text { text, has_bom }
+            if is_same_file((own, has_own_bom), (text, *has_bom)))
+    });
+    (!is_expected).then(|| Seen::Text {
+        text: own.to_owned(),
+        has_bom: has_own_bom,
+    })
 }
 
 /// Applies what a job found.
 pub(crate) fn apply(s: &mut State, tx: &mut Tx, done: Done) {
     match done {
-        Done::Resolved { path, number, .. }
-            if number != s.load_number || s.closed.contains(&path) => {}
-        Done::Resolved { path, followed, .. } => match followed {
-            Some((followed, kind)) => open::resolved(s, tx, path, kind, followed),
-            None => edits::leave_or_run(s, tx, Next::Open(path)),
-        },
-        Done::Loaded { request, result } => files::loaded(s, tx, request, result),
+        Done::Resolved {
+            path,
+            number,
+            followed,
+        } => {
+            if s.request.is_found(number, Some(&path)) {
+                match followed {
+                    Some((followed, kind)) => open::resolved(s, path, kind, followed),
+                    None => s.request.put(Next::Open(path)),
+                }
+                edits::go_on(s, tx);
+            }
+        }
+        Done::Loaded { request, result } => files::loaded(s, tx, &request, result),
         Done::Picked {
             number,
             name,

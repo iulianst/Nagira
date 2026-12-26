@@ -12,11 +12,25 @@ fn scratch(name: &str, text: &str) -> PathBuf {
 #[test]
 fn a_file_changed_on_disk_is_seen_and_a_missing_one_is_not() {
     let path = scratch("disk", "first");
-    assert!(!changed_on_disk(&path, "first", false));
-    assert!(changed_on_disk(&path, "first", true));
-    assert!(changed_on_disk(&path, "other", false));
+    let seen = |text: &str, has_bom| Seen::Text {
+        text: text.to_owned(),
+        has_bom,
+    };
+    let other = |bytes: &[u8]| Seen::Other(Some(bytes.to_vec()));
+    let found = |expected| change_on_disk(&path, &[Arc::new(expected)]);
+    let first = Some(seen("first", false));
+    assert_eq!(found(seen("first", false)), None);
+    assert_eq!(found(seen("first", true)), first);
+    assert_eq!(found(seen("other", false)), first);
+    assert_eq!(found(other(b"first")), first);
+    let either = [seen("other", false), seen("first", false)].map(Arc::new);
+    assert_eq!(change_on_disk(&path, &either), None);
+    fs::write(&path, [0xff]).expect("write");
+    assert_eq!(found(seen("first", false)), Some(other(&[0xff])));
+    assert_eq!(found(other(&[0xff])), None);
+    assert_eq!(found(other(&[0xfe])), Some(other(&[0xff])));
     fs::remove_file(&path).expect("remove");
-    assert!(!changed_on_disk(&path, "first", false));
+    assert_eq!(found(seen("first", false)), None);
 }
 
 #[test]
@@ -63,7 +77,7 @@ fn a_job_that_panics_still_answers_with_its_failure() {
         write: Write {
             text: "a".to_owned(),
             has_bom: false,
-            expected: String::new(),
+            expected: Vec::new(),
             number: 3,
         },
         overwrite: false,

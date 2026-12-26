@@ -1,6 +1,6 @@
 //! The bytes on the disk in random orders: files with and without a BOM and with all line endings, changed by other
-//! programs, while reads, saves and what the watcher tells are on their way. Known issues 95 and 120 are left out: what
-//! Overwrite writes over, and a save that is forgotten after Discard.
+//! programs, while reads, saves and what the watcher tells are on their way. Known issue 120 is left out: a save that is
+//! forgotten after Discard.
 
 use std::collections::HashSet;
 
@@ -28,7 +28,7 @@ enum Event {
     Close,
     Quit,
     Answer(usize),
-    /// Another program writes the shown file, or deletes it.
+    /// Another program writes the shown file, also what it had at the start, or deletes it.
     Outside(usize),
     /// The watcher reads the shown file, if it changed.
     Look,
@@ -51,7 +51,7 @@ fn event() -> impl Strategy<Value = Event> {
         1 => Just(Event::Close),
         1 => Just(Event::Quit),
         5 => (0..3usize).prop_map(Event::Answer),
-        3 => (0..6usize).prop_map(Event::Outside),
+        3 => (0..7usize).prop_map(Event::Outside),
         3 => Just(Event::Look),
         5 => Just(Event::Poll),
         5 => Just(Event::Work),
@@ -81,6 +81,8 @@ struct Model {
     known: HashSet<(PathBuf, Vec<u8>)>,
     /// What was read and may not be on the page yet.
     read: Vec<(PathBuf, Vec<u8>)>,
+    /// What the question was about when the user last chose Overwrite.
+    agreed: Option<(PathBuf, Vec<u8>)>,
     /// Every text that was on the page of each file.
     pages: HashSet<(PathBuf, String)>,
     /// The file of a save that was asked for, until it is written or the user is told.
@@ -146,11 +148,13 @@ impl Model {
         }
         let after = fs::read(&path).map_err(|err| err.to_string())?;
         let (text, has_bom) = decode(&after);
-        if let Some(before) = before.filter(|_| !is_overwrite) {
-            if !self.known.contains(&(path.clone(), before.clone())) {
+        if let Some(before) = before {
+            let seen = (path.clone(), before.clone());
+            let is_agreed = is_overwrite && self.agreed.as_ref() == Some(&seen);
+            if !is_agreed && !self.known.contains(&seen) {
                 return Err(format!("{:?} was written over", decode(&before)));
             }
-            if decode(&before).1 != has_bom {
+            if !is_overwrite && decode(&before).1 != has_bom {
                 return Err(format!("the BOM of {before:?} changed"));
             }
         }
@@ -224,6 +228,10 @@ impl Model {
                 };
                 if kind == 5 {
                     let _ = fs::remove_file(path);
+                } else if kind == 6 {
+                    let first = self.read.iter().find(|(read, _)| read == path);
+                    let (_, bytes) = first.expect("it was read at the start");
+                    fs::write(path, bytes).expect("it writes");
                 } else {
                     fs::write(path, self.content(kind)).expect("it writes");
                 }
@@ -266,11 +274,21 @@ impl Model {
                 };
                 // The edits that a waiting save was for can go too.
                 self.owed = None;
+                if answers[which] == Answer::Overwrite
+                    && let Some(Dialog::Prompt(Prompt::Changed(asked))) = &s.dialog
+                    && let Seen::Text { text, has_bom } = &*asked.version
+                {
+                    let bytes = [if *has_bom { BOM } else { "" }, text].concat();
+                    let path = s.shown_path().expect("a path").to_path_buf();
+                    self.agreed = Some((path, bytes.into_bytes()));
+                }
                 edits::answer(s, tx, answers[which]);
             }
             _ => {}
         }
-        if s.dialog.is_some() {
+        // A quit does what the worker has left, which is not seen here. Only edits can be lost by it.
+        let is_saved = !s.doc.as_ref().is_some_and(Document::is_dirty);
+        if s.dialog.is_some() || s.request.has_quit && is_saved {
             self.owed = None;
         }
         self.pages.extend(Self::page(s));
@@ -293,8 +311,15 @@ impl Model {
                 self.happens(s, tx, event)?;
             }
         }
+        if s.dialog.is_none() && !s.request.has_quit && !s.request.is_empty() {
+            return Err(format!("something waits for ever: {:?}", s.request));
+        }
         if let Some(path) = &self.owed {
             return Err(format!("the save of {path:?} was not made"));
+        }
+        if s.request.has_quit {
+            // Its last save can end after the page was seen for the last time.
+            return Ok(());
         }
         let (Some(path), Some(doc)) = (s.shown_path(), &s.doc) else {
             return Ok(());
@@ -318,6 +343,7 @@ fn run(start: usize, events: &[Event]) -> Result<(), String> {
         files: Vec::new(),
         known: HashSet::new(),
         read: Vec::new(),
+        agreed: None,
         pages: HashSet::new(),
         owed: None,
         is_news: false,

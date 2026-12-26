@@ -1,7 +1,7 @@
 //! Headless tests of the document's modes, the source editor, saving, and the prompts about unsaved
 //! edits and changes on disk.
 
-use super::tests::helpers::{click, env, opened, primary, settle};
+use super::tests::helpers::{asked_change, click, env, opened, primary, settle};
 use super::*;
 use crate::changes::*;
 use crate::dialog::Next;
@@ -275,8 +275,8 @@ fn a_file_changed_on_disk_while_edited_asks_and_reload_takes_the_disk_text() {
     *rt.state.changes.lock().expect("not poisoned") = Some(disk_change(&file));
     assert!(poll_changes(&mut rt));
     assert_eq!(
-        rt.state.dialog,
-        Some(Dialog::Prompt(Prompt::Changed(None))),
+        asked_change(&rt.state),
+        Ok(None),
         "the edits are kept and the prompt asks"
     );
     assert_eq!(text_of(&rt), "# A\nx");
@@ -296,7 +296,7 @@ fn saving_over_a_file_changed_on_disk_asks_before_overwriting() {
     fs::write(&file, "# Other\n").expect("write");
     press(&mut rt, primary('s'));
     rt.frame(0.0);
-    assert_eq!(rt.state.dialog, Some(Dialog::Prompt(Prompt::Changed(None))));
+    assert_eq!(asked_change(&rt.state), Ok(None));
     assert_eq!(fs::read(&file).expect("reads"), b"# Other\n");
     click(&mut rt, "prompt-Overwrite");
     settle(&mut rt);
@@ -444,10 +444,7 @@ fn a_pending_leave_survives_the_file_changing_before_the_save() {
         edits::leave_or_run(s, tx, next);
         edits::answer(s, tx, Answer::Save);
     });
-    assert!(matches!(
-        rt.state.dialog,
-        Some(Dialog::Prompt(Prompt::Changed(Some(Next::Close(_)))))
-    ));
+    assert!(matches!(asked_change(&rt.state), Ok(Some(Next::Close(_)))));
     rt.update(|s, tx| edits::answer(s, tx, Answer::Overwrite));
     assert_eq!(fs::read(&path).expect("reads"), b"mine!");
     assert!(rt.state.files.is_empty(), "the close went ahead");
@@ -473,7 +470,7 @@ fn undoing_every_edit_does_not_hide_that_the_file_changed() {
     rt.update(|s, tx| {
         edits::save(s, tx);
     });
-    assert_eq!(rt.state.dialog, Some(Dialog::Prompt(Prompt::Changed(None))));
+    assert_eq!(asked_change(&rt.state), Ok(None));
 }
 
 #[test]
@@ -709,7 +706,7 @@ fn a_save_writes_the_text_as_it_is() {
     doc.record(StepKind::Typing);
     let (text, caret) = (doc.text().to_owned(), doc.edit.range());
     let steps = doc.steps(Way::Undo);
-    let write = doc.start_save();
+    let write = doc.start_save(1, false);
     assert_eq!(write.text, text);
     assert_eq!(doc.text(), text);
     assert_eq!(doc.edit.range(), caret);

@@ -1,6 +1,7 @@
 //! Links to files while there are unsaved edits, or while another file is on its way.
 
 use super::*;
+use crate::tests::helpers::asked_change;
 
 #[test]
 fn unsaved_edits_are_asked_about_first() {
@@ -130,8 +131,8 @@ fn a_link_takes_the_place_of_a_file_that_waits() {
         if is_reload {
             rt.update(io::run_held);
             settle(&mut rt);
-            let changed = Dialog::Prompt(Prompt::Changed(Some(Next::Open(c))));
-            assert_eq!(rt.state.dialog, Some(changed));
+            let changed = Ok(Some(Next::Open(c)));
+            assert_eq!(asked_change(&rt.state), changed);
             answer(&mut rt, Answer::Reload);
         }
         click(&mut rt, "a");
@@ -172,5 +173,24 @@ fn a_file_closed_after_the_click_does_not_come_back() {
         run_jobs(&mut rt);
         assert_eq!(rt.state.dialog, None, "{link}, {is_reload}");
         assert_eq!(rt.state.index_of(&closed), None, "{link}, {is_reload}");
+    }
+}
+
+#[test]
+fn a_heading_that_is_clicked_later_keeps_the_page() {
+    let files = [("a.md", "[a](b.md) [x](#x)\n\n# X"), ("b.md", "b")];
+    // While the first is looked up, and while it is read.
+    for steps in [0, 1] {
+        let docs = folder("heading", &files);
+        let a = docs.join("a.md");
+        let mut rt = held(&a);
+        click(&mut rt, "a");
+        for _ in 0..steps {
+            rt.update(io::run_held);
+        }
+        click(&mut rt, "x");
+        run_jobs(&mut rt);
+        assert_eq!(rt.state.shown_path(), Some(a.as_path()), "{steps}");
+        assert_eq!(rt.state.files.len(), 1, "{steps}");
     }
 }

@@ -1,12 +1,21 @@
 //! What the view's tests share.
 
 use crate::changes::*;
+use crate::dialog::{Next, Prompt};
 use crate::view::panel::*;
 use crate::*;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use std::fs;
 use std::thread;
 use std::time::{Duration, Instant};
+
+/// What waits for the answer to the question about a change of the file. An error is what is up in its place.
+pub(crate) fn asked_change(s: &State) -> Result<Option<Next>, Option<Dialog>> {
+    match &s.dialog {
+        Some(Dialog::Prompt(Prompt::Changed(asked))) => Ok(asked.next.clone()),
+        other => Err(other.clone()),
+    }
+}
 
 pub(crate) fn state_of(markdown: &str) -> State {
     State::new(reading_items(markdown))

@@ -78,16 +78,27 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     if s.is_composing() && changes_document(s) {
         // The text being composed is an edit too, once it is written.
-        s.when_written(tx, |s, _| {
-            apply_pending(s);
+        s.when_written(tx, |s, tx| {
+            take_change(s, tx);
         });
         return true;
     }
-    apply_pending(s) || arrived
+    take_change(s, tx) || arrived
+}
+
+/// Applies the pending change, if any, and goes on with what waited: also one that draws nothing can end a wait. Returns
+/// whether there was one.
+fn take_change(s: &mut State, tx: &mut Tx) -> bool {
+    let has_change = s.changes.lock().is_ok_and(|slot| slot.is_some());
+    if has_change {
+        apply_pending(s);
+        edits::go_on(s, tx);
+    }
+    has_change
 }
 
 /// Whether the pending change is one of the shown document. The app's own save is reported too, and
-/// changes nothing.
+/// changes nothing, unless the file is being read again: then its text takes the place of the edits.
 fn changes_document(s: &State) -> bool {
     let Ok(slot) = s.changes.lock() else {
         return false;
@@ -95,7 +106,8 @@ fn changes_document(s: &State) -> bool {
     let (path, is_new) = match slot.as_ref() {
         Some(Change::Read { path, loaded }) => {
             let holds = |doc: &Document| doc.holds(&loaded.text, loaded.has_bom);
-            (path, !s.doc.as_ref().is_some_and(holds))
+            let is_held = s.doc.as_ref().is_some_and(holds);
+            (path, !is_held || s.request.is_reading_again())
         }
         Some(Change::Unreadable { path, .. }) => (path, true),
         Some(Change::Gone(_)) | None => return false,

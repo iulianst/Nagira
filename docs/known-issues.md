@@ -821,19 +821,6 @@ Entry format:
 - **Suggested fix:** add `press_on_return()` to the buttons, and decide which button Enter presses when none has the
   focus.
 
-## 95. Overwrite also writes over a change that came after the question
-
-- **Where:** `save_document` in `crates/ui/src/io.rs`
-- **Severity:** medium: what another program wrote is lost, but it has to write twice within moments
-- **Found:** 2026-12-26
-- **Problem:** Overwrite writes the file without looking at it. If the file changed once more after the question about
-  the first change came up, and the watcher has not told of it, that second change is lost without a word. With a
-  working watcher that takes about 150 ms. Where no changes are told, it takes as long as the question is open.
-- **Reproduce:** type a letter in an open file and let another program write it. When the question comes, let the
-  program write other text, and press Overwrite at once.
-- **Suggested fix:** give the save the text that the question was about as `expected`, and ask again if the file has
-  another one.
-
 ## 120. A save that is still under way is forgotten when the edits are thrown away
 
 - **Where:** `answer` and `saved` in `crates/ui/src/edits.rs`
@@ -852,14 +839,9 @@ Entry format:
 - **Where:** `show_opened` in `crates/ui/src/files.rs`, which starts the watch after the file was read
 - **Severity:** low: a window of milliseconds, and a save still asks before it writes over the change
 - **Found:** 2026-12-26
-- **Problem:** the page shows the text that was read, until the file changes once more. A similar case: after a save that
-  found another text, Cancel, and undoing the edit, the document counts as saved, though the file differs.
-  And another one: a program writes the file right after a save has written it, and the watcher tells of that before
-  the app knows that its save has ended. After Cancel the document counts as saved, so closing it asks nothing, though
-  only the page still has that text.
+- **Problem:** the page shows the text that was read, until the file changes once more.
 - **Reproduce:** found by a random test that writes a file right after it was read.
-- **Suggested fix:** compare the file once when its watch starts, mark the document as stale when a save finds another
-  text, and let the end of a save keep a mark that was set during it.
+- **Suggested fix:** compare the file once when its watch starts.
 
 ## 122. Tab goes to links out of view in a paragraph that is taller than the window
 

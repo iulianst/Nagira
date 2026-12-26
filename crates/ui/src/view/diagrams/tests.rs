@@ -404,7 +404,7 @@ fn a_document_without_diagrams_takes_all_away() {
     page.wait();
     assert!(has_text(&page.rt, "One"));
     page.rt.update(|s, tx| {
-        let number = s.load_number;
+        let number = s.request.look_up();
         picked(s, tx, number, "b.md".to_owned(), Ok(loaded("text")));
     });
     settle(&mut page.rt);

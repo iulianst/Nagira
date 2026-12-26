@@ -6,7 +6,7 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 use super::*;
 use crate::edit_tests::scratch_file;
 use crate::edits::leave_or_run;
-use crate::tests::helpers::{centre, env, opened, settle};
+use crate::tests::helpers::{asked_change, centre, env, opened, settle};
 use crate::view;
 
 /// The app with `file` open and one unsaved letter at the end of it.
@@ -49,12 +49,7 @@ fn a_double_click_on_save_overwrites_nothing() {
     ask(&mut rt, Next::Quit);
     let save = place_of(&rt, "prompt-Save");
     click(&mut rt, save);
-    let is_about_the_change = |rt: &Runtime<State>| {
-        matches!(
-            rt.state.dialog,
-            Some(Dialog::Prompt(Prompt::Changed(Some(Next::Quit))))
-        )
-    };
+    let is_about_the_change = |rt: &Runtime<State>| asked_change(&rt.state) == Ok(Some(Next::Quit));
     assert!(is_about_the_change(&rt));
     click(&mut rt, save);
     assert!(is_about_the_change(&rt));
@@ -108,4 +103,53 @@ fn a_key_answers_a_prompt_right_after_a_click() {
         assert_eq!(rt.state.dialog, None);
         assert_eq!(fs::read(&file).expect("it reads").ends_with(b"!"), is_saved);
     }
+}
+
+/// Clicks beside the dialog before what changed is drawn.
+fn click_beside(rt: &mut Runtime<State>) {
+    rt.pointer_move(5.0, 5.0);
+    rt.pointer_down(5.0, 5.0);
+    rt.pointer_up(5.0, 5.0);
+    rt.frame(0.0);
+}
+
+#[test]
+fn a_click_beside_a_question_that_was_replaced_answers_nothing() {
+    let file = scratch_file("dialog-replaced", b"a");
+    let mut rt = edited(&file);
+    ask(&mut rt, Next::Open(file.with_file_name("other.md")));
+    rt.update(|s, tx| leave_or_run(s, tx, Next::Quit));
+    click_beside(&mut rt);
+    let asked = Some(Dialog::Prompt(Prompt::Unsaved(Next::Quit)));
+    assert_eq!(rt.state.dialog, asked);
+    rt.frame(1.0);
+    click_beside(&mut rt);
+    assert_eq!(rt.state.dialog, None);
+}
+
+#[test]
+fn a_click_beside_a_message_closes_no_other_that_came_since() {
+    let file = scratch_file("dialog-message", b"a");
+    let mut rt = Runtime::new(opened(&file), view, (900.0, 700.0), env());
+    rt.update(|s, _| s.report(Message::OpenFailed, &"first"));
+    settle(&mut rt);
+    rt.update(|s, _| s.report(Message::SaveFailed, &"second"));
+    click_beside(&mut rt);
+    let is_second =
+        matches!(&rt.state.dialog, Some(Dialog::Error(shown)) if shown.detail == "second");
+    assert!(is_second, "{:?}", rt.state.dialog);
+}
+
+#[test]
+fn a_question_about_a_newer_change_has_a_text_of_its_own() {
+    let question = |is_again| {
+        Prompt::Changed(Changed {
+            next: None,
+            version: Seen::Other(None).into(),
+            is_again,
+        })
+        .question(&Localizer::for_locale(None), "a.md")
+    };
+    assert_ne!(question(false), question(true));
+    assert!(question(true).contains("again"), "{}", question(true));
 }

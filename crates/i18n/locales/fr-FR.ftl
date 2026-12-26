@@ -8,6 +8,7 @@ reload-from-disk = Recharger depuis le disque
 cancel = Annuler
 unsaved-question = Enregistrer les modifications apportées à { $name } ?
 changed-question = { $name } a été modifié sur le disque alors qu’il contient des modifications non enregistrées.
+changed-again-question = { $name } a de nouveau été modifié sur le disque.
 
 mode-read = Lecture
 mode-source = Édition du code source

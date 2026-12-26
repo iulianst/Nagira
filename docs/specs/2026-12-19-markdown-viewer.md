@@ -111,7 +111,9 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
     unsaved edits asks Save, Discard or Cancel. Showing the file that is already shown keeps its edits.
   - A file changed on disk while it is shown: a clean document takes the new text at once; a document with
     unsaved edits asks Overwrite, Reload from disk or Cancel. Saving over a file that changed on disk asks
-    the same question first.
+    the same question first. Overwrite writes only over the version of the file that the question was about: if
+    the file has changed again by then, Nagira asks again and says so. With a program that writes all the time it
+    asks each time; Reload from disk and Cancel are the ways out.
   - A discard keeps the edits until the next file has loaded. A quit, open or close that was waiting when
     the file changed on disk goes ahead after Overwrite or Reload from disk.
   - A file that cannot be opened, saved or reloaded, and settings or a file list that cannot be read or

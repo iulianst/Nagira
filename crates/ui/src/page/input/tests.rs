@@ -13,7 +13,7 @@ use crate::page::selected::Selected;
 use crate::page::tests::{
     assert_focused, click_at, click_box, field_rect, open, open_at, page, put_caret, shown, text,
 };
-use crate::tests::helpers::{env, primary, settle};
+use crate::tests::helpers::{asked_change, env, primary, settle};
 use crate::{State, edits, io, quit_request, show_mode, startup, view};
 
 fn key(rt: &mut Runtime<State>, key: Key) {
@@ -469,7 +469,7 @@ fn a_change_on_disk_during_a_composition_loses_nothing() {
     let mut rt = composing(&file);
     disk(&mut rt, &file, "b\n");
     assert_eq!(text(&rt), "にa\n");
-    assert_eq!(rt.state.dialog, Some(Dialog::Prompt(Prompt::Changed(None))));
+    assert_eq!(asked_change(&rt.state), Ok(None));
     assert!(rt.state.doc.as_ref().is_some_and(Document::is_dirty));
 }
 

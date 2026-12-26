@@ -1,12 +1,14 @@
 //! The dialogs over the window: the settings dialog, the forms of the page, and the prompts that ask before
 //! unsaved edits are left, replaced or thrown away.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use nagira_i18n::{Localizer, Message};
 use rune::tok::{self, type_};
 use rune::{El, Tx, col, row, text};
 
+use crate::document::Seen;
 use crate::form::Form;
 use crate::links::open::Followed;
 use crate::links::{hear_presses, is_rest_of_click, remember_click};
@@ -45,7 +47,18 @@ pub enum Prompt {
     /// The file changed on disk while the document has unsaved edits. Answered by overwriting the
     /// file with the edits, or by reloading the file and dropping the edits, and then doing the
     /// leave that was waiting, if any; or by cancelling.
-    Changed(Option<Next>),
+    Changed(Changed),
+}
+
+/// What a question about a file that changed is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Changed {
+    /// What waits for the answer.
+    pub next: Option<Next>,
+    /// What the file had when the question came. Overwrite writes over nothing newer.
+    pub version: Arc<Seen>,
+    /// Whether the user was told of another version before.
+    pub is_again: bool,
 }
 
 /// What a leave of the shown document does, once its unsaved edits are answered.
@@ -61,6 +74,16 @@ pub enum Next {
     Follow(PathBuf, Followed),
     /// Quit the app.
     Quit,
+}
+
+impl Next {
+    /// The file to show, if it is about one.
+    pub(crate) fn file(&self) -> Option<&Path> {
+        match self {
+            Self::Show(path) | Self::Open(path) | Self::Follow(path, _) => Some(path),
+            Self::Close(_) | Self::Quit => None,
+        }
+    }
 }
 
 /// A button of a prompt.
@@ -96,12 +119,27 @@ impl Prompt {
     fn question(&self, localizer: &Localizer, name: &str) -> String {
         match self {
             Self::Unsaved(_) => localizer.text_with(Message::UnsavedQuestion, &[("name", name)]),
-            Self::Changed(_) => localizer.text_with(Message::ChangedQuestion, &[("name", name)]),
+            Self::Changed(changed) => {
+                let question = if changed.is_again {
+                    Message::ChangedAgainQuestion
+                } else {
+                    Message::ChangedQuestion
+                };
+                localizer.text_with(question, &[("name", name)])
+            }
+        }
+    }
+
+    /// What waits for the answer.
+    pub(crate) fn next(&self) -> Option<&Next> {
+        match self {
+            Self::Unsaved(next) => Some(next),
+            Self::Changed(changed) => changed.next.as_ref(),
         }
     }
 
     /// The buttons, the first one the default answer.
-    fn answers(&self) -> &'static [Answer] {
+    pub(crate) fn answers(&self) -> &'static [Answer] {
         match self {
             Self::Unsaved(_) => &[Answer::Save, Answer::Discard, Answer::Cancel],
             Self::Changed(_) => &[Answer::Overwrite, Answer::Reload, Answer::Cancel],
@@ -137,6 +175,7 @@ pub fn error_scrim(
     // A phone on its side has little height.
     let lines = (height - FAILURE_HEIGHT) / DETAIL_LINE_HEIGHT;
     let what = s.localizer.text(failure.what);
+    let shown = Dialog::Error(failure.clone());
     let ok = choice(
         "error-ok".to_owned(),
         s.localizer.text(Message::Ok),
@@ -145,9 +184,9 @@ pub fn error_scrim(
         t,
     )
     .grow(1.0)
-    .on_press(close_failure);
+    .on_press(press_on(&shown, |s, _| crate::close_dialog(s)));
     let card = hear_presses(card("error-dialog", what.clone()))
-        .modal_tx(true, close_failure)
+        .modal_tx(true, press_on(&shown, |s, _| crate::close_dialog(s)))
         .child(text(what).font(type_::BODY).color(t.text).wrap())
         .child(
             text(failure.detail.clone())
@@ -161,17 +200,19 @@ pub fn error_scrim(
     scrim("error-scrim", styled(card, t))
 }
 
-/// Closes the failure.
-fn close_failure(s: &mut State, tx: &mut Tx) {
-    once(s, tx, |s, _| crate::close_dialog(s));
-}
-
-/// Does what a press on a dialog asks, unless it is the rest of a double click that brought the dialog up. The rest of a
-/// double click that ends the dialog presses nothing in the next one or on the page.
-fn once(s: &mut State, tx: &mut Tx, act: impl FnOnce(&mut State, &mut Tx)) {
-    if !is_rest_of_click(s, tx) {
-        act(s, tx);
-        remember_click(s, tx);
+/// Does what a press on the dialog `drawn` asks, unless another one has come up since that was drawn, or it is the
+/// rest of a double click that brought the dialog up. The rest of a double click that ends the dialog presses nothing
+/// in the next one or on the page.
+fn press_on(
+    drawn: &Dialog,
+    act: impl Fn(&mut State, &mut Tx) + Send + Sync + 'static,
+) -> impl Fn(&mut State, &mut Tx) + Send + Sync + 'static {
+    let drawn = drawn.clone();
+    move |s, tx| {
+        if s.dialog.as_ref() == Some(&drawn) && !is_rest_of_click(s, tx) {
+            act(s, tx);
+            remember_click(s, tx);
+        }
     }
 }
 
@@ -198,6 +239,7 @@ pub(crate) fn styled(card: El, t: &tok::Theme) -> El {
 pub fn prompt_scrim(s: &State, prompt: &Prompt, t: &tok::Theme, link: rune::Color) -> El {
     let name = s.shown_path().map(crate::file_name).unwrap_or_default();
     let question = prompt.question(&s.localizer, &name);
+    let asked = Dialog::Prompt(prompt.clone());
     let buttons = prompt.answers().iter().enumerate().map(|(index, answer)| {
         let answer = *answer;
         choice(
@@ -208,14 +250,13 @@ pub fn prompt_scrim(s: &State, prompt: &Prompt, t: &tok::Theme, link: rune::Colo
             t,
         )
         .grow(1.0)
-        .on_press(move |s: &mut State, tx: &mut Tx| {
-            once(s, tx, |s, tx| edits::answer(s, tx, answer));
-        })
+        .on_press(press_on(&asked, move |s, tx| edits::answer(s, tx, answer)))
     });
     let card = hear_presses(card("prompt-dialog", question.clone()))
-        .modal_tx(true, |s: &mut State, tx| {
-            once(s, tx, |s, tx| edits::answer(s, tx, Answer::Cancel));
-        })
+        .modal_tx(
+            true,
+            press_on(&asked, |s, tx| edits::answer(s, tx, Answer::Cancel)),
+        )
         .child(text(question).font(type_::BODY).color(t.text).wrap())
         .child(row().w_full().gap(crate::CHOICE_GAP).children(buttons));
     scrim("prompt-scrim", styled(card, t))

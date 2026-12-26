@@ -34,6 +34,7 @@ mod page;
 mod picker;
 mod popup;
 mod preferences;
+mod request;
 mod source;
 mod style;
 mod tasks;
@@ -51,8 +52,7 @@ use colors::Colors;
 use diagrams::Diagrams;
 use dialog::Dialog;
 use document::Document;
-use edits::AfterSave;
-use files::{Listed, Loaded, Pending, file_name, load_file, run_next};
+use files::{Listed, Loaded, file_name, load_file, run_next};
 use images::Images;
 use io::{Inbox, Io};
 use math::Formulas;
@@ -65,6 +65,7 @@ use nagira_i18n::{Localizer, Message};
 use nagira_render::{Item, reading_items};
 use page::Page;
 use preferences::use_language;
+use request::Request;
 use rune::{KeyEvent, Live, PopupMenuRequest, Tx};
 use style::{CHOICE_GAP, choice, code_font, scrim, selection_fill};
 use watch::Watch;
@@ -183,16 +184,10 @@ pub struct State {
     io: Io,
     /// What the file worker has found, waiting for the UI thread to apply it.
     done: Inbox,
-    /// The document being read, if one is.
-    loading: Option<Pending>,
-    /// The text with unsaved edits that the answer being carried out lets go. The file that it asks for takes it along.
-    let_go: Option<String>,
-    /// How many documents have been asked for, to tell the latest request apart.
-    load_number: u64,
-    /// The files that were closed since then, which the request does not bring back.
-    closed: Vec<PathBuf>,
-    /// What happens when the save under way ends.
-    after_save: AfterSave,
+    /// What the user asked for last and has not got yet.
+    request: Request,
+    /// The text when another save was asked for while one was under way, which it follows.
+    save_again: Option<String>,
     /// Set on a phone: files are opened with the system's picker, and there is no file panel.
     phone: Option<Phone>,
     /// The last pop-up menu Rune asked the window to draw, on a system without native ones.
@@ -238,11 +233,8 @@ impl Default for State {
             unread: Vec::new(),
             io: Io::default(),
             done: Inbox::default(),
-            loading: None,
-            let_go: None,
-            load_number: 0,
-            closed: Vec::new(),
-            after_save: AfterSave::default(),
+            request: Request::default(),
+            save_again: None,
             phone: None,
             popup: None,
         }

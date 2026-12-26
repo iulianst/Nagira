@@ -1,6 +1,8 @@
 //! The shown document as the editor holds it: its text, what the file holds as last saved, and the
 //! file's BOM and line-ending style, so a save writes the bytes back exactly.
 
+use std::sync::Arc;
+
 use nagira_core::history::{Change, StepKind};
 use nagira_core::newline::{self, LineEnding};
 use nagira_core::{ByteRange, Replacement, is_same_file};
@@ -17,10 +19,29 @@ pub struct Write {
     pub text: String,
     /// Whether to write a BOM before it.
     pub has_bom: bool,
-    /// The text the file held when it was last loaded or saved.
-    pub expected: String,
-    /// Which of the document's saves this is. Only the latest one's end counts.
+    /// What it may write over: what the file had when it was last loaded or saved, the text of a save that is still
+    /// under way, and the version that the user chose to write over.
+    pub expected: Vec<Arc<Seen>>,
+    /// The number of its job. Only the end of the latest save counts.
     pub number: u64,
+}
+
+/// What a file was seen to have.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Seen {
+    /// A text, without its BOM.
+    Text { text: String, has_bom: bool },
+    /// Bytes that are no text. `None` if not even these could be read.
+    Other(Option<Vec<u8>>),
+}
+
+/// The version of the file that the user was told of last, as another than the document last saw. The file can have
+/// changed once more since, also back.
+#[derive(Clone, Debug)]
+struct Told {
+    version: Arc<Seen>,
+    /// Whether that was while a save was under way.
+    is_during_save: bool,
 }
 
 /// An open document. The editor's text is `edit.text`; `saved` is the text the file holds as last
@@ -34,13 +55,15 @@ pub struct Document {
     saved: String,
     /// Whether the file starts with a UTF-8 BOM, which a save writes back.
     has_bom: bool,
-    /// Whether the file was seen to differ from `saved` while there were edits. Until a save or a
+    /// Set when the file was seen to differ from `saved` while there were edits. Until a save or a
     /// reload, the document counts as unsaved even with every edit undone.
-    stale: bool,
+    is_stale: bool,
+    /// Kept until a save or a reload, also when the file has again what the document last saw.
+    told: Option<Told>,
     /// The text of the save asked for last, until it ends.
     saving: Option<String>,
-    /// How many saves have been asked for.
-    saves: u64,
+    /// The number of that save.
+    save_number: u64,
     /// The style of the file's line breaks: a new break takes it.
     ending: LineEnding,
     /// The steps that led to the text.
@@ -57,9 +80,10 @@ impl Document {
             edit,
             saved: text.to_owned(),
             has_bom,
-            stale: false,
+            is_stale: false,
+            told: None,
             saving: None,
-            saves: 0,
+            save_number: 0,
             ending: newline::dominant(text),
         }
     }
@@ -92,7 +116,7 @@ impl Document {
     /// Whether the text has edits the file does not hold, or is about to lose to a save under way:
     /// one that writes other text than this.
     pub fn is_dirty(&self) -> bool {
-        self.stale
+        self.is_stale
             || self.edit.text != self.saved
             || self
                 .saving
@@ -102,13 +126,32 @@ impl Document {
 
     /// Records that the file on disk no longer holds what this document last saw.
     pub fn mark_stale(&mut self) {
-        self.stale = true;
+        self.is_stale = true;
+    }
+
+    /// As [`Document::mark_stale`], when the user is told that the file holds `version`.
+    pub fn tell_stale(&mut self, version: Arc<Seen>) {
+        self.mark_stale();
+        self.told = Some(Told {
+            version,
+            is_during_save: self.is_saving(),
+        });
+    }
+
+    /// Whether the file holds something else than this document last saw.
+    pub fn is_stale(&self) -> bool {
+        self.is_stale
+    }
+
+    /// The version of the file that the user was told of last.
+    pub fn told_version(&self) -> Option<&Arc<Seen>> {
+        self.told.as_ref().map(|told| &told.version)
     }
 
     /// Records that the file holds what this document last saw after all. Returns whether it had
     /// been marked stale.
     pub fn clear_stale(&mut self) -> bool {
-        std::mem::take(&mut self.stale)
+        std::mem::take(&mut self.is_stale)
     }
 
     /// Whether the file holding `text` (with or without a BOM) is the one this document last saw,
@@ -127,33 +170,43 @@ impl Document {
     /// text a save that follows the one under way was asked for with.
     pub fn will_write_all(&self, queued: Option<&str>) -> bool {
         let last = queued.or(self.saving.as_deref());
-        !self.stale && self.saving.is_some() && last == Some(self.edit.text.as_str())
+        !self.is_stale && self.saving.is_some() && last == Some(self.edit.text.as_str())
     }
 
     /// Whether the save numbered `number` is the one under way.
     pub fn is_latest_save(&self, number: u64) -> bool {
-        self.saving.is_some() && self.saves == number
+        self.saving.is_some() && self.save_number == number
     }
 
-    /// What to write now. The document is saving until [`Document::saved`] or
-    /// [`Document::not_saved`].
-    pub fn start_save(&mut self) -> Write {
+    /// What to write now, with the job `number`. With `overwrite` it also goes over the version that the user was told
+    /// of. The document is saving until [`Document::saved`] or [`Document::not_saved`].
+    pub fn start_save(&mut self, number: u64, overwrite: bool) -> Write {
         self.end_run();
-        self.saving = Some(self.edit.text.clone());
-        self.saves += 1;
+        // A save that is still under way writes its text before this one.
+        let earlier = self.saving.replace(self.edit.text.clone());
+        self.save_number = number;
+        if let Some(told) = &mut self.told {
+            told.is_during_save = false;
+        }
+        let has_bom = self.has_bom;
+        let own = [Some(self.saved.clone()), earlier].into_iter().flatten();
+        let own = own.map(|text| Arc::new(Seen::Text { text, has_bom }));
+        let told = self.told_version().filter(|_| overwrite).cloned();
+        let expected = own.chain(told).collect();
         Write {
-            number: self.saves,
+            number,
             text: self.edit.text.clone(),
             has_bom: self.has_bom,
-            expected: self.saved.clone(),
+            expected,
         }
     }
 
-    /// Records that the file now holds `text`.
+    /// Records that the file now holds `text`, but for a change that was found while that was written.
     pub fn saved(&mut self, text: String) {
         self.saving = None;
         self.saved = text;
-        self.stale = false;
+        self.told.take_if(|told| !told.is_during_save);
+        self.is_stale &= self.told.is_some();
     }
 
     /// Records that the save ended without writing.

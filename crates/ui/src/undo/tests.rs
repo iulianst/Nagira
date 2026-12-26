@@ -363,10 +363,12 @@ fn cancel_stops_a_reload_that_has_not_arrived() {
     io::hold(&mut rt.state);
     hit(&mut rt, typed("1"));
     fs::write(&path, "theirs").expect("write");
-    for answer in [Answer::Reload, Answer::Cancel] {
-        disk_reports(&mut rt, &path);
-        rt.update(move |s, tx| edits::answer(s, tx, answer));
-    }
+    disk_reports(&mut rt, &path);
+    rt.update(|s, tx| edits::answer(s, tx, Answer::Reload));
+    rt.update(|s, tx| {
+        edits::quit_request(s, tx);
+        edits::answer(s, tx, Answer::Cancel);
+    });
     rt.update(io::run_held);
     assert_eq!(text_of(&rt), "a1");
 }

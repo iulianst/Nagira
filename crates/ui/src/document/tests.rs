@@ -98,7 +98,7 @@ fn undo_gives_back_the_original_bytes() {
 
 /// Saves as the worker does.
 fn save_to(doc: &mut Document, path: &Path) {
-    let write = doc.start_save();
+    let write = doc.start_save(1, false);
     nagira_core::save::write(path, write.has_bom, &write.text, crate::FILES).expect("saves");
     doc.saved(write.text);
 }
@@ -218,7 +218,7 @@ mod properties {
                 doc.edit.set_selection(start, end);
                 match edit {
                     Edit::Save => {
-                        let write = doc.start_save();
+                        let write = doc.start_save(1, false);
                         prop_assert_eq!(&write.text, &before);
                         doc.saved(write.text);
                         prop_assert_eq!(doc.text(), before);
@@ -324,7 +324,7 @@ fn a_replacement_marks_the_document_unsaved() {
     };
     doc.replace(made);
     assert!(doc.is_dirty());
-    assert_eq!(doc.start_save().text, "axb");
+    assert_eq!(doc.start_save(1, false).text, "axb");
 }
 
 #[test]
