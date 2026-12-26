@@ -559,6 +559,8 @@ Entry format:
   then follows the `> >` of the code and is in the inner quote, when it was in the outer one.
 - **Reproduce:** open these lines in Edit mode, select from the start of `code` to the end of `a`, and press Delete:
   `> >     code`, an empty line, `a`, and `>x`. That gives `> > x`.
+  The same comes with one quote in an item, from the start of its code to the end of a heading in it: with `- a`,
+  `  >     code`, `  > Title`, `  > ===` and `  b`, the `b` can go into the quote.
 - **Suggested fix:** keep the line break when the block below has other levels than the line that is left.
 
 ## 53. In Edit mode, only dashes typed in the header of a table in an item can make another table
