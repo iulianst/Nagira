@@ -51,6 +51,26 @@ fn the_first_word_names_the_language() {
 }
 
 #[test]
+fn no_name_loses_its_colors() {
+    for (info, language) in [
+        ("python=12", "python"),
+        ("js{1,3}", "javascript"),
+        ("{r, echo=FALSE}", "r"),
+    ] {
+        assert_eq!(name(info), Some(language), "{info:?}");
+    }
+}
+
+#[test]
+fn a_tag_has_at_most_64_characters() {
+    assert_eq!(tag_of("rust {1,3}"), "rust");
+    assert_eq!(tag_of("{1,3}"), "");
+    let long = "é".repeat(TAG_CHARS);
+    assert_eq!(tag_of(&long), long);
+    assert_eq!(tag_of(&format!("{long}é")), format!("{long}…"));
+}
+
+#[test]
 fn names_that_the_engine_lacks_are_added() {
     let added = [
         ("node", "javascript"),

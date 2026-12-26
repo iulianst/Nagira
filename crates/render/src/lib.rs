@@ -18,7 +18,7 @@ use std::borrow::Cow;
 use nagira_core::ByteRange;
 use nagira_markdown::{Alignment, Block, Definitions, Grid, Inline, Piece, Task, parse};
 
-pub use code::{COLORED_BYTES, Code, CodeKind, CodeSpan, Language};
+pub use code::{COLORED_BYTES, Code, CodeKind, CodeSpan, Language, tag_of};
 pub use field::{Field, Unit, UnitKind, cell_field, field};
 pub use math::{Math, reading_items};
 
@@ -95,6 +95,8 @@ pub struct Row {
     pub boxes: Vec<TaskBox>,
     /// The language of a code block, if it has colors.
     pub language: Option<Language>,
+    /// The tag of a code block with a fence. It is empty if the fence names no language.
+    pub tag: Option<String>,
 }
 
 /// A task box in the text of a row.
@@ -184,17 +186,14 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
             Block::CodeBlock {
                 range,
                 info,
+                written,
                 closed,
                 text,
             } => {
                 let role = code_role(info.as_deref(), *closed);
-                out.push(Item::Row(code_row(
-                    role,
-                    depth,
-                    *range,
-                    info.as_deref(),
-                    text,
-                )));
+                let info = info.as_deref();
+                let row = code_row(role, depth, *range, info, *written, text);
+                out.push(Item::Row(row));
             }
             Block::Quote { blocks, .. } => push_blocks(blocks, depth + 1, out),
             Block::List { ordered, items, .. } => {
@@ -216,6 +215,7 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 source: *range,
                 boxes: Vec::new(),
                 language: None,
+                tag: None,
             })),
             Block::Table {
                 range,
@@ -245,11 +245,19 @@ fn inline_row(role: Role, depth: u32, source: ByteRange, inlines: &[Inline<'_>])
         source,
         boxes: Vec::new(),
         language: None,
+        tag: None,
     }
 }
 
-/// Builds the row of a code block with this `role` and `info`.
-fn code_row(role: Role, depth: u32, source: ByteRange, info: Option<&str>, text: &str) -> Row {
+/// Builds the row of a code block with this `role`, whose fence has `info`, `written` so in the document.
+fn code_row(
+    role: Role,
+    depth: u32,
+    source: ByteRange,
+    info: Option<&str>,
+    written: Option<&str>,
+    text: &str,
+) -> Row {
     let text = without_final_break(text);
     Row {
         role,
@@ -260,7 +268,8 @@ fn code_row(role: Role, depth: u32, source: ByteRange, info: Option<&str>, text:
         math: math::of_code(info, text).into_iter().collect(),
         source,
         boxes: Vec::new(),
-        language: info.and_then(Language::of_info),
+        language: written.or(info).and_then(Language::of_info),
+        tag: written.map(tag_of),
     }
 }
 
@@ -417,6 +426,7 @@ fn mark_item<'a>(
                 source,
                 boxes: Vec::new(),
                 language: None,
+                tag: None,
             }),
         );
     }

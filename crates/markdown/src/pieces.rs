@@ -11,6 +11,7 @@ use std::sync::Arc;
 use nagira_core::ByteRange;
 use rune_markdown::{LinkDef, Parser, ReferenceDefinitions};
 
+use crate::fenced_text::after_fence;
 use crate::indent::{CODE_INDENT, TAB, Walk};
 use crate::{front_matter, options};
 use splitter::Splitter;
@@ -118,13 +119,8 @@ impl Piece {
         if !is_first || !matches!(self.kind, PieceKind::Code(Some(_))) {
             return None;
         }
-        // Before the fence are only blanks and markers. What follows it can be long, so it is not looked at from its end.
-        let start = self.range.start as usize;
-        let before = &text[start..text.len().min(self.content.start as usize)];
-        let fence = start + before.find(['`', '~'])?;
-        let end = trim_break(text, line_end(text, fence));
-        let info = text[fence..end].trim_start_matches(&text[fence..=fence]);
-        Some(ByteRange::new((end - info.len()) as u32, end as u32))
+        let end = text.len().min(self.content.start as usize);
+        after_fence(text, self.range.start as usize, end)
     }
 
     /// The content of the piece without what the quotes and items around it add to its lines.

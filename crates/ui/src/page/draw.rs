@@ -482,6 +482,7 @@ fn rule(depth: u32) -> Row {
         source: nagira_core::ByteRange::default(),
         boxes: Vec::new(),
         language: None,
+        tag: None,
     }
 }
 

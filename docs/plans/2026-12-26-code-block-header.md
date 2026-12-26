@@ -45,7 +45,8 @@ line and keys of its own.
 
 **Commit:** `feat(render): find the written name of a language and the code of a block`.
 **Files:** new `crates/markdown/src/fenced_text.rs` and `fenced_text/tests.rs`; `lib.rs`, `build.rs`, `pieces.rs`;
-`crates/render/src/lib.rs`, `code.rs`, `code/tests.rs`, `tests.rs`; `crates/ui/src/page/draw.rs` (`rule`: a field).
+`crates/render/src/lib.rs`, `math.rs`, `code.rs`, `code/tests.rs`, `tests.rs`, `crates/render/tests/code.rs` (both
+modes); `crates/ui/src/page/draw.rs` (`rule`: a field).
 
 ```rust
 // nagira-markdown, fenced_text.rs
@@ -85,7 +86,11 @@ pub fn tag_of(info: &str) -> String;
   `\r\n`. For random documents of fences, `> `, `- `, `1. `, tabs, blanks, `<div>` and letters, with both line endings,
   they are equal without blanks and line breaks.
 - `code_of_an_open_block`: `~~~\na\n\n\n` gives `a\n\n`, ` ```\n\n``` ` and ` ``` ` give an empty text.
+- `code_has_only_its_own_text`, `code_of_a_block_in_pieces_is_whole`: marks, indents, the three line breaks, a null
+  character, and a block of more than four pieces in a quote.
 - `no_name_loses_its_colors`, a **guard:** `python=12`, `js{1,3}`, `{r, echo=FALSE}` have the language of before.
+
+**Test of today that changes:** `a_diagram_in_a_list_has_its_marker_in_a_row_of_its_own` compares two rows: also the tag.
 
 ## Task 2: the line in Read mode
 
