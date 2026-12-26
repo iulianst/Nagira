@@ -570,7 +570,7 @@ fn changed(old: &str, start: usize, new: &str, caret: usize) -> Edited {
     };
     let mut before = same(old, new);
     // The two bytes of a CRLF change together.
-    if old[..before].ends_with('\r') {
+    if is_inside_crlf(old, before) || is_inside_crlf(new, before) {
         before -= 1;
     }
     let pairs = old[before..].chars().rev().zip(new[before..].chars().rev());

@@ -10,6 +10,7 @@ use bare::has_bare_line;
 use common::{files, nested, nested_with};
 use nagira_core::ByteRange;
 use nagira_core::newline::{LineEnding, dominant};
+use nagira_core::replacement::is_inside_crlf;
 use nagira_markdown::edit::{read, source_between};
 use nagira_markdown::{Level, Piece, PieceKind, Split, split};
 use proptest::prelude::*;
@@ -99,8 +100,9 @@ fn a_table_and_a_rule_come_whole_or_not_at_all() {
 
 /// What reads differently when the text between two places is copied and pasted.
 fn lost(text: &str, from: usize, to: usize) -> Option<String> {
+    // The caret is never inside a CRLF.
     let places: Vec<usize> = (0..=text.len())
-        .filter(|&at| text.is_char_boundary(at))
+        .filter(|&at| text.is_char_boundary(at) && !is_inside_crlf(text, at))
         .collect();
     let (from, to) = (places[from % places.len()], places[to % places.len()]);
     let range = ByteRange::new(from.min(to) as u32, from.max(to) as u32);
