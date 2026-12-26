@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 101
+Next number: 145
 
 Entry format:
 
@@ -125,7 +125,6 @@ Entry format:
   Windows, save a file owned by another account and check its owner.
 - **Suggested fix:** copy the list with `acl_get_file` and `acl_set_file` on macOS; on Windows rewrite in
   place when the owner is not the current user.
-
 
 ## 14. The Android app crashes at launch on a Galaxy S8
 
@@ -827,6 +826,18 @@ Entry format:
     a change there or in Rune. To find out first: whether Narrator reads the property from other apps than Office.
   - While a formula is edited its field has to keep the TeX, since the caret moves in it. There the place of the caret
     could be said, such as "numerator".
+
+## 110. A paragraph with four spaces before it, right below a table in a quote, is copied as code
+
+- **Where:** `source_between` in `crates/markdown/src/edit/between.rs`
+- **Severity:** low: only the copy reads differently, and the document stays as it is
+- **Found:** 2026-12-26
+- **Problem:** the parser reads an indented line without a `>` below a table in a quote as a paragraph. Copied together
+  with an indented block below it, it keeps its four spaces, and without the table above it that is code.
+- **Reproduce:** run `whole_blocks_read_the_same` in `crates/markdown/tests/between.rs` with some thousand cases. One
+  that fails: `> | a | b |`, `> |---|---|`, `> | c | d |`, `    code`, a blank line, `      more`, with the last two
+  blocks copied.
+- **Suggested fix:** leave the spaces before the first line of a paragraph out of the copy.
 
 ## 140. In Edit mode, text in quotes below a link definition can vanish when its format is taken off
 
