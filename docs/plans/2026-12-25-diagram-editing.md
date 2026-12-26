@@ -483,7 +483,7 @@ pub enum Direction { Down, Up, Right, Left }
 
 pub struct ChartBox { pub name: String, pub text: String, pub shape: Shape, pub subgraph: Option<u32>, /* … */ }
 pub struct Arrow { pub from: End, pub to: End, pub text: Option<String>, pub kind: ArrowKind, /* … */ }
-pub struct Subgraph { pub name: Option<String>, pub parent: Option<u32>, /* … */ }
+pub struct Subgraph { pub name: Option<String>, pub title: ByteRange, pub parent: Option<u32>, /* … */ }
 impl Chart {
     pub fn boxes(&self) -> &[ChartBox];
     pub fn arrows(&self) -> &[Arrow];
@@ -518,7 +518,7 @@ impl Chart {
   `;` of such a sign ends no statement, in the line of the header neither.
 - **A text with a formula,** `$$…$$` anywhere in it, has no `\n`: Mermaid takes it for the start of a word such as
   `\neq`, also outside of the `$$`. Only in `@{ }`, which is YAML, `\n` is a line break before Mermaid looks for a
-  formula, and `\\n` is the start of a word.
+  formula, and `\\n` is the start of a word. That holds for a text in quotes: without them YAML keeps each `\`.
 - **Limits:** size and lines first. Boxes, arrows and subgraphs are counted before they are made, also those of a list,
   and reading stops at the first over the limit.
 - **Open lines** (`open.rs`), one pass over each line outside comments, front matter and init directives. Each statement
@@ -568,8 +568,8 @@ with characters taken out, put in and swapped.
 
 ## Task 9: change the text of a part
 
-**Files:** new `crates/markdown/src/flowchart/edit.rs`, `flowchart/edit/wanted.rs`, `flowchart/edit/tests.rs`,
-`tests/flowchart_random.rs`; `flowchart/label.rs`.
+**Files:** new `crates/markdown/src/flowchart/edit.rs`, `flowchart/edit/text.rs`, `flowchart/edit/wanted.rs`,
+`flowchart/edit/tests.rs`, `tests/flowchart_random.rs`; `flowchart/label.rs`.
 
 ```rust
 pub enum Action {
@@ -584,8 +584,7 @@ pub enum Refused {
     /// No way of writing it gives the wanted chart.
     Unwritable,
     TooLarge,
-    /// A line is not understood, and `linkStyle` counts the arrows.
-    Counted,
+    // Task 19: Counted, if a line is not understood and `linkStyle` counts the arrows
 }
 
 pub struct Changed {
@@ -601,21 +600,40 @@ pub fn change(code: &str, chart: &Chart, action: &Action, limits: &Limits) -> Re
 ```
 
 - **`wanted.rs`** has `Meaning`: direction, boxes with name, text, shape, subgraph and what styles them, arrows with
-  ends, text, kind, length and style, the unknown lines as they are. `wanted(meaning, action)` is what has to come out,
-  and `is_alike(wanted, got)` compares. A new box is found by not being there before.
-- `change` tries at most four ways. The first that is alike and keeps the order of boxes and arrows is taken, else the
-  first that is alike.
-- **Texts** (`label.rs`): the last mention with a text is changed, else `[text]` goes behind the first mention, before a
-  `:::`. Quotes come when they are needed and stay when they are there. For a text that is deleted whole, a box gets
-  `" "` and an arrow loses its marks.
-- **Two things that only Mermaid minds.** A text within an arrow (`-. no .->`) needs quotes if it has a `.` or a `=`.
-  And a `&` that follows new marks at once, as in `A&B`, needs a blank on both sides.
-- **A text with a `\`** always gets quotes, and each `\` is `#92;`: `A["C:#92;new"]`. If the text has a line break, it
-  is `#92;#8203;`: after a `<br>` Mermaid makes a `\` of `#92;` too soon, and a line break of the `\n`. Without quotes a
-  `\` is never written: before `n` Mermaid breaks the line, 13.0.0 before `N` too, and 11.12.2 drops it before
+  ends, text, kind, length and style, subgraphs, the unknown lines as they are. `meaning.with_text(part, text)` is what
+  has to come out, and the two are compared. A new text leaves the order of boxes and arrows alone, so for now they have
+  to be equal. Tasks 19 and 20 compare without the order, and find a new box by its not being there before.
+- `change` tries at most four ways, and the first that is alike is taken. Where an action can change the order (task 19
+  on), the first that is alike and keeps it comes before.
+- **Texts:** the last mention with a text is changed, else `[text]` goes behind the first mention, before a
+  `:::`. `@{ }` without a label gets one. Quotes stay when they are there, and come for all but the texts that were seen
+  to be safe without: letters, digits, spaces, `,!?'+_`, a backtick, and one `-`, `/`, `:`, `.` or `%` alone. In `@{ }`
+  they always come, since YAML takes `no` for more than a word. For a text that is deleted whole, a box gets `" "` and an
+  arrow loses its marks. A text that is there already changes nothing.
+- **What stays in a text keeps its bytes** (`edit/text.rs`): the new text is laid beside the parts of the old one, which are
+  signs, codes, line breaks, tags and formulas, for the longest common part. So `&nbsp;`, `<b>`, `&gt;`, each kind of
+  `<br>` and blanks that do not show stay as they are typed. Quotes only come for a new sign that needs them, or if two
+  signs now touch, or are at an end, that were not seen to be safe there (`SETTLED` has those that were). A
+  part whose neighbour is new is looked at again: `a#b` with `a#35;b` is `a#35;35;b`, and a `<` that begins a tag or a
+  comment without an end stays while all up to the next `<` or `>`, or the `-->`, is the same. Only a `\` is written anew, as below.
+  In `@{ }` Mermaid reads a pair of `*` as Markdown without backticks too. They show here, as in a text with Markdown.
+- **What only Mermaid minds.** A text within an arrow (`-. no .->`) needs quotes for a new `.` or `=`, and a blank if
+  it begins or ends with an `o` or `x` that would touch the dashes. A `&` that touches new marks, as in `A&B`, needs a
+  blank on both sides. A blank between a bracket or bar and a quote mark, as in `A[ "f(x)" ]`, is an error, so new quotes
+  take the place of the one before them. An `&` before a word is `&amp;`, since a browser reads `&copy` without a `;`. And
+  a line such as `A[style:#quot;a#quot;]` loses its last `;`, so no such line is written, unless it ends in a `;` that ends
+  a statement.
+- **A text with a `\`** always gets quotes, and each `\` is `#92;`: `A["C:#92;new"]`. If the text has a line break or
+  keeps a tag, it is `#92;#8203;`: after a `<br>` or a `<b>` Mermaid makes a `\` of `#92;` too soon, and a line break of
+  the `\n`. Without quotes a `\` is never written: before `n` Mermaid breaks the line, 13.0.0 before `N` too, and 11.12.2 drops it before
   punctuation. The field shows a `\` alone, and what is copied has it alone.
-- **`Unwritable`** is what no way fits; `%%{`; and a backtick at the start of a text that needs quotes, since the two
-  begin a text with Markdown in Mermaid, which then has no end. No way may give a `Loose` shape that was not there. A
+- **A text with a formula** has `$$` twice. Between them Mermaid 12.2.0 gives everything to TeX, where `#92;` and
+  `&lt;` are errors that take the whole chart away. So there a `\` is written as it is, in quotes, and it breaks no line
+  (task 8). `Unwritable` is a `"`, a `<`, a code such as `#a;`, with a line break, a tag or a bare `<` in the text an `&` or
+  a `>`, and in `@{ }` an odd number of `\`, of which YAML takes one.
+- **`Unwritable`** is what no way fits; `%%{`; a `%%` behind a `;`, also that of a code, which the engine takes for a
+  comment; `direction LR`, which Mermaid takes for one in a text too; control characters; and a backtick at the start of
+  a text that needs quotes, since the two begin a text with Markdown in Mermaid, which then has no end. No way may give a `Loose` shape that was not there. A
   text with Markdown stays one: `Meaning` has that.
 - **One arrow of a list** needs task 21. Until then such a text is `Unwritable`.
 
@@ -658,14 +676,16 @@ pub fn change(code: &str, chart: &Chart, action: &Action, limits: &Limits) -> Re
 again. The same loop reads `A["C:\Xab"]` and `A@{ label: "C:\Xab" }` of a document: `C:\Xab`, but for `n` and `"`.
 
 `only_the_text_changes`: `A[One]` with `Two` is one change, 11..14. `over_a_limit`: a text that makes the line 1,001
-bytes long, or the code over 32 KB, is `TooLarge`. `at_most_four_readings`, counted in all random edits.
+bytes long, or the code over 32 KB, is `TooLarge`. That there are at most four readings is asserted in `change` itself,
+so in all random edits too. Tables of their own have the other places of a text, the signs, and formulas.
 
 **Random tests** (`tests/flowchart_random.rs`, spec test 2). `flowcharts_in_documents` puts generated charts into a
 document in quotes, items, both, with both fences, all line endings, tabs and no final break, and makes up to five
 random actions with `Fenced::write`. After each: the document has the same blocks, the block is one diagram, the chart
 is the wanted one, no byte outside the changes differs, lines that are not understood are the same, the others keep
-their prefixes, and turning the replacements around gives the first bytes. But for texts with a backtick or `%%{`,
-broken code and the limits, no text is refused, and no chart gets a `Loose` shape or a line that is not understood.
+their prefixes, and turning the replacements around gives the first bytes. No text is refused, but for the
+limits, an arrow of a list, broken code, and the texts above that are `Unwritable`. No chart gets a `Loose` shape or a
+line that is not understood.
 Tasks 19 to 21 add their actions. 256 cases in the usual run, 100,000 by hand before each stage is merged.
 
 **Commit:** `feat(markdown): change the text of a box or an arrow`
@@ -696,7 +716,7 @@ pub(crate) fn allows(code: &str, items: usize) -> bool;
 | In quotes of a flowchart or a block diagram: `\n`, but for a text with a formula, as task 8 reads it | `<br>` |
 | There: the last `\` of an odd number before a `"` | As it is: the engine takes the two for a quote mark |
 | There: each other `\` | The pair |
-| In a flowchart, in a text with a formula and without quotes: `\n` | The pair and `n` |
+| In a flowchart, in a text or a title of a subgraph with a formula and without quotes: `\n` | The pair and `n` |
 
 - In quotes of the other types the engine keeps a `\`. It stays there, since a name can be in quotes in one place and
   without them in another. So it does in quotes without an end.

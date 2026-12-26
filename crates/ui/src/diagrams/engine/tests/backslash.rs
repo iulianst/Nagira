@@ -135,6 +135,14 @@ fn a_formula_beside_quotes_has_no_line_break() {
     assert_eq!(texts, ["\"$$a$$\" \\nu b"]);
 }
 
+#[test]
+fn a_formula_in_the_title_of_a_subgraph_has_no_line_break() {
+    for title in ["s [$$\\neq$$]", "s [ $$\\neq$$ ]", "s [\"$$\\neq$$\"]"] {
+        let texts = drawn_texts(&format!("graph TD\nsubgraph {title}\nA\nend"));
+        assert!(has(&texts, "$$\\neq$$"), "{title}: {texts:?}");
+    }
+}
+
 /// There it is YAML first, in which `\n` is a line break and two `\` are one.
 #[test]
 fn a_formula_in_settings_has_line_breaks() {

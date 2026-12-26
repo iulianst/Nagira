@@ -25,7 +25,7 @@ const NAMES: [&str; 19] = [
     "s1",
 ];
 
-const TEXTS: [&str; 37] = [
+const TEXTS: [&str; 39] = [
     "Start",
     "Two words",
     "a - b",
@@ -42,6 +42,8 @@ const TEXTS: [&str; 37] = [
     "one<br/>two",
     "a\\nb",
     "#35;1",
+    " Two blanks ",
+    "#9829; &copy <b>b</b>",
     "A #amp; B",
     "say 'hi'",
     "x -> y",

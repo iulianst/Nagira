@@ -375,7 +375,8 @@ fn a_text_shows_its_signs() {
 #[test]
 fn a_formula_has_no_line_break() {
     for (source, marks, settings) in [
-        ("$$x \\neq y$$", "$$x \\neq y$$", "$$x\neq y$$"),
+        // YAML keeps a `\` outside of quotes.
+        ("$$x \\neq y$$", "$$x \\neq y$$", "$$x \\neq y$$"),
         ("\"$$x \\neq y$$\"", "$$x \\neq y$$", "$$x\neq y$$"),
         ("\"$$x \\\\neq y$$\"", "$$x \\\\neq y$$", "$$x \\\\neq y$$"),
         ("\"a\\nb $$x$$\"", "a\\nb $$x$$", "a\nb $$x$$"),

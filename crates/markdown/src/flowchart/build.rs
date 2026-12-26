@@ -77,7 +77,7 @@ impl<'a> Builder<'a> {
         let mut subgraph = self.open.last().copied();
         match &kind {
             Kind::Chain { groups, links } => self.add_chain(groups, links)?,
-            Kind::Subgraph { name, .. } => self.add_subgraph(*name)?,
+            Kind::Subgraph { name, title } => self.add_subgraph(*name, *title)?,
             Kind::End => match self.open.pop() {
                 Some(own) => {
                     let own = &mut self.subgraphs[own as usize];
@@ -111,13 +111,14 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    fn add_subgraph(&mut self, name: Option<ByteRange>) -> Result<(), Unread> {
+    fn add_subgraph(&mut self, name: Option<ByteRange>, title: ByteRange) -> Result<(), Unread> {
         self.count(1)?;
         if self.open.len() >= self.limits.depth {
             return Err(Unread::TooLarge);
         }
         self.subgraphs.push(Subgraph {
             name: name.map(|name| self.text(name).to_owned()),
+            title,
             parent: self.open.last().copied(),
             start: self.statements.len() as u32,
             end: None,

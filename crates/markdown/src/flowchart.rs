@@ -6,6 +6,7 @@
 //! [`Unread::Open`] and is not edited.
 
 mod build;
+mod edit;
 mod label;
 mod lines;
 mod open;
@@ -14,6 +15,7 @@ mod statement;
 use nagira_core::ByteRange;
 
 use build::Builder;
+pub use edit::{Action, Changed, Refused, change};
 use label::Site;
 use statement::Statement;
 
@@ -197,6 +199,8 @@ pub struct Arrow {
 pub struct Subgraph {
     /// Its name in the code. Without one, no arrow can go to it.
     pub name: Option<String>,
+    /// Its title in the code, with its quotes. Without brackets that is its name.
+    pub title: ByteRange,
     /// The subgraph that it is in.
     pub parent: Option<u32>,
     /// The statement that opens it.

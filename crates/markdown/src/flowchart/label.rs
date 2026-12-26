@@ -19,11 +19,13 @@ const SIGNS: [(&str, char); 14] = [
     ("<br />", '\n'),
 ];
 
-/// Where a text is. A `\` means something else in each.
+/// Where a text is, for what a sign means there.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Site {
-    /// Between the brackets of a box, or at an arrow.
+    /// Between the brackets of a box, or the bars behind an arrow.
     Marks,
+    /// Between the marks of an arrow, as in `-- text -->`.
+    Link,
     /// In `@{ }`, which is YAML for Mermaid.
     Settings,
 }
@@ -31,13 +33,13 @@ pub(super) enum Site {
 impl Site {
     /// Whether the last of `count` signs `\` before an `n` makes it a line break. In a text with a formula they are TeX,
     /// as in `\neq`. YAML has made one of each two before Mermaid looks for a formula, and a line break of one that is left.
-    fn breaks_line(self, count: usize, has_formula: bool) -> bool {
+    pub(super) fn breaks_line(self, count: usize, has_formula: bool) -> bool {
         !has_formula || self == Self::Settings && count % 2 == 1
     }
 }
 
 /// Whether Mermaid reads a part of `text` as TeX: what is between two `$$`.
-fn has_formula(text: &str) -> bool {
+pub(super) fn has_formula(text: &str) -> bool {
     text.matches("$$").nth(1).is_some()
 }
 
@@ -49,32 +51,41 @@ pub(super) fn shown(source: &str, site: Site) -> String {
         .and_then(|rest| rest.strip_suffix('"'));
     let text = without_backticks(quoted.unwrap_or(source).trim());
     let has_formula = has_formula(text);
+    // YAML reads a `\` in quotes only.
+    let site = quoted.map_or(Site::Marks, |_| site);
+    let out = signs_of(text, quoted.is_some(), |count| {
+        site.breaks_line(count, has_formula)
+    });
+    let lines: Vec<&str> = out.lines().map(str::trim).collect();
+    lines.join("\n")
+}
+
+/// `text` with the sign that each code stands for, and its blanks as they are. `is_quoted` and `breaks_line` are for
+/// [`push_backslashes`].
+pub(super) fn signs_of(text: &str, is_quoted: bool, breaks_line: impl Fn(usize) -> bool) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find(['\\', '#', '&', '<']) {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
         rest = if rest.starts_with('\\') {
-            push_backslashes(&mut out, rest, quoted.is_some(), |count| {
-                site.breaks_line(count, has_formula)
-            })
+            push_backslashes(&mut out, rest, is_quoted, &breaks_line)
         } else {
             push_sign(&mut out, rest)
         };
     }
     out.push_str(rest);
-    let lines: Vec<&str> = out.lines().map(str::trim).collect();
-    lines.join("\n")
+    out
 }
 
 /// Without the pair of backticks around a text with Markdown, whose other marks show.
-fn without_backticks(text: &str) -> &str {
+pub(super) fn without_backticks(text: &str) -> &str {
     let inner = text.strip_prefix('`').and_then(|t| t.strip_suffix('`'));
     inner.filter(|inner| !inner.contains('`')).unwrap_or(text)
 }
 
 /// Adds the sign that `text` begins with, and gives what is behind it.
-fn push_sign<'a>(out: &mut String, text: &'a str) -> &'a str {
+pub(super) fn push_sign<'a>(out: &mut String, text: &'a str) -> &'a str {
     for (written, sign) in SIGNS {
         let start = text.get(..written.len());
         // Only a line break can be in capital letters.
@@ -94,7 +105,7 @@ fn push_sign<'a>(out: &mut String, text: &'a str) -> &'a str {
 
 /// Adds the `\` that `text` begins with, and gives what is behind them. Each one shows, but for that of a `\n`, which is
 /// a line break if `breaks_line` says so for their number, and in quotes for one that only makes a `"` a sign of the text.
-fn push_backslashes<'a>(
+pub(super) fn push_backslashes<'a>(
     out: &mut String,
     text: &'a str,
     is_quoted: bool,
@@ -111,4 +122,10 @@ fn push_backslashes<'a>(
         return &rest[1..];
     }
     rest
+}
+
+/// Whether `source` is a text with Markdown, which has a backtick at each of its quotes.
+pub(super) fn is_markdown(source: &str) -> bool {
+    let inner = source.strip_prefix("\"`");
+    inner.is_some_and(|inner| inner.ends_with("`\""))
 }

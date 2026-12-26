@@ -1,0 +1,441 @@
+//! How a text is written: what it can have, and what stays of the old one.
+
+use super::check;
+
+#[test]
+fn signs_that_mean_something() {
+    check(&[
+        (
+            "A[One]",
+            "A",
+            "#1 #ab ##35;x",
+            Some("A[\"#1 #ab ##35;35;x\"]"),
+        ),
+        ("A[One]", "A", "#x;", Some("A[\"#35;x;\"]")),
+        // A browser reads some of these without their `;`.
+        (
+            "A[One]",
+            "A",
+            "Q&A &copy &#1",
+            Some("A[\"Q&A &amp;copy &amp;#1\"]"),
+        ),
+        (
+            "A[One]",
+            "A",
+            "50% a/b step 1: go! a-b, it's",
+            Some("A[50% a/b step 1: go! a-b, it's]"),
+        ),
+        ("A[One]", "A", "a//b", Some("A[\"a//b\"]")),
+        ("A[One]", "A", "-a", Some("A[\"-a\"]")),
+        ("A[One]", "A", "The End.", Some("A[\"The End.\"]")),
+        ("A[One]", "A", "friend", Some("A[friend]")),
+        ("A[One]", "A", "a\tb", Some("A[\"a\tb\"]")),
+        ("A[One]", "A", "50%% a%%", Some("A[\"50%% a%%\"]")),
+        // The engine takes what is behind the `;` for a comment, and no code for a `%` is known to it.
+        ("A[One]", "A", "a; %%b", None),
+        ("A[One]", "A", "\"%%", None),
+        // Mermaid takes the line for a direction, for more of the code, or its last `;` away.
+        ("A[One]", "A", "direction LR", None),
+        ("A[One]", "A", "a\u{2028}b", None),
+        ("A[One]", "A", "a\u{0}b", None),
+        ("A[One]", "A", "style:\"a\"", None),
+        (
+            "A[One]",
+            "A",
+            "style: \"a\"",
+            Some("A[\"style: #quot;a#quot;\"]"),
+        ),
+        (r#"A["`**a**`"]"#, "A", "a`b", None),
+        ("A[One]", "A", "``", None),
+    ]);
+}
+
+/// Mermaid refuses a blank between the marks and a quote mark, but not one behind the quotes.
+#[test]
+fn quotes_have_no_blank_before_them() {
+    check(&[
+        ("A[ One ]", "A", "f(x)", Some("A[\"f(x)\" ]")),
+        ("A[ One ]", "A", "Two", Some("A[ Two ]")),
+        ("A(( ))", "A", "a=b", Some("A((\"a=b\"))")),
+        ("A[/ \"One\" /]", "A", "(x)", Some("A[/\"(x)\" /]")),
+        ("A[ One ]", "A", "", Some("A[\" \" ]")),
+        ("A -->|  yes | B", "-", "a=b", Some("A -->|\"a=b\" | B")),
+        ("A -->| yes | B", "-", "no", Some("A -->| no | B")),
+        ("A --  yes --> B", "-", "a=b", Some("A --  \"a=b\" --> B")),
+        (
+            "A@{ label:  One }",
+            "A",
+            "Two",
+            Some("A@{ label:  \"Two\" }"),
+        ),
+    ]);
+}
+
+/// The engine shows them as they are typed, and Mermaid as a heart, a blank and bold.
+#[test]
+fn signs_that_only_mermaid_reads_stay() {
+    check(&[
+        (
+            "A[\"A dec char:#9829;\"]",
+            "A",
+            "One dec char:#9829;",
+            Some("A[\"One dec char:#9829;\"]"),
+        ),
+        (
+            "A[<b>H</b><sub>2</sub>&nbsp;&copy x]",
+            "A",
+            "<b>He</b><sub>2</sub>&nbsp;&copy y",
+            Some("A[<b>He</b><sub>2</sub>&nbsp;&copy y]"),
+        ),
+        (
+            "A -->|\"<i>a</i>\"| B",
+            "-",
+            "<i>b</i>\n\\",
+            Some("A -->|\"<i>b</i><br>#92;#8203;\"| B"),
+        ),
+        // With a tag, Mermaid would make a line break of `#92;n`, as with a `<br>`.
+        (
+            "A[\"H<sub>2</sub>O\"]",
+            "A",
+            "H<sub>2</sub>O \\n",
+            Some("A[\"H<sub>2</sub>O #92;#8203;n\"]"),
+        ),
+        ("A[\"a <b>b</b>\"]", "A", "$$a>b$$ <b>b</b>", None),
+        (
+            "A[\"a <b>b</b>\"]",
+            "A",
+            "$$a>b$$ \\n",
+            Some("A[\"$$a>b$$ #92;n\"]"),
+        ),
+        // Those that are new, or were only text, are text.
+        (
+            "A[\"#9829; &nbsp;\"]",
+            "A",
+            "#9830; &nbsp <b>",
+            Some("A[\"#35;9830; &amp;nbsp &lt;b>\"]"),
+        ),
+        (
+            "A[\"#35;9829; &amp;nbsp; &lt;b>\"]",
+            "A",
+            "#9829; &nbsp; <b> x",
+            Some("A[\"#35;9829; &amp;nbsp; &lt;b> x\"]"),
+        ),
+    ]);
+}
+
+/// What stays in the text keeps its bytes, as each edit does. They can mean more than what shows.
+#[test]
+fn the_rest_of_the_text_keeps_its_bytes() {
+    let rows = [
+        // Codes in a tag, and a comment.
+        (
+            r"<a href='x?a=1&amp;b=2'>y</a>",
+            r"<a href='x?a=1&b=2'>z</a>",
+            r"<a href='x?a=1&amp;b=2'>z</a>",
+        ),
+        ("One<!-- c --> y", "One<!-- c --> z", "One<!-- c --> z"),
+        // The same sign as a code and as a text.
+        (
+            "#35;9829; is #9829;",
+            "#9829; is #9829;!",
+            "#35;9829; is #9829;!",
+        ),
+        (
+            "&lt;b> is <b>bold</b>",
+            "<b> is <b>bolder</b>",
+            "&lt;b> is <b>bolder</b>",
+        ),
+        (
+            "&amp;nbsp; is &nbsp;",
+            "x &nbsp; is &nbsp; y",
+            "x &amp;nbsp; is &nbsp; y",
+        ),
+        // Changes at both ends.
+        (
+            "H<sub>2</sub>O",
+            "2 H<sub>2</sub>O, wet",
+            "2 H<sub>2</sub>O, wet",
+        ),
+        // Blanks and line breaks that do not show.
+        ("<br>One", "\nOne!", "<br>One!"),
+        ("<br>One", "One!", "One!"),
+        ("One<br>", "One!", "One!<br>"),
+        ("a<br>\u{a0}b", "a\nbc", "a<br>\u{a0}bc"),
+        ("  One  ", "One!", "  One!  "),
+        ("a <br> b", "a\nbc", "a <br> bc"),
+        // They are beside a line break, and the word next to them changes.
+        ("One <br> two", "Ones\ntwo", "Ones <br> two"),
+        ("One <br> two", "One\nTwo", "One <br> Two"),
+        ("1 <br> 2 <br> 3", "a\nb\n3", "a <br> b <br> 3"),
+        (
+            "One<br>\u{a0}\u{a0}two",
+            "One\nTwo",
+            "One<br>\u{a0}\u{a0}Two",
+        ),
+        ("a <br> <br> b", "x\n\ny", "x <br> <br> y"),
+        ("a <br> b", "c", "c"),
+        // Each way to write a sign or a line break.
+        ("a<br>b<br/>c", "a\nb\ncd", "a<br>b<br/>cd"),
+        ("a\\nb", "a\nbc", "a\\nbc"),
+        ("a &gt; b &amp; c", "a > b & cd", "a &gt; b &amp; cd"),
+        ("&quot;a&quot; b", "\"a\" bc", "&quot;a&quot; bc"),
+        ("it#apos;s a#59; b", "it's a; bc", "it#apos;s a#59; bc"),
+        ("&#9829; y", "&#9829; z", "&#9829; z"),
+        // What begins a tag or a comment, far from the change.
+        ("One <y two", "Two <y two", "Two <y two"),
+        (
+            "One<!-- a<br>b --> y",
+            "One<!-- a\nb --> z",
+            "One<!-- a<br>b --> z",
+        ),
+        // A text of nothing but line breaks that do not show.
+        ("<br>", "One", "One<br>"),
+        (" <br><br>", "One", " One<br><br>"),
+    ];
+    for (old, text, new) in rows {
+        let [old, new] = [old, new].map(|own| format!("A[\"{own}\"] --> B"));
+        check(&[(&old, "A", text, Some(&new))]);
+    }
+}
+
+/// Quotes only come for what is new.
+#[test]
+fn a_text_without_quotes_stays_so() {
+    check(&[
+        (
+            "A[Fish & chips]",
+            "A",
+            "Fish & chip",
+            Some("A[Fish & chip]"),
+        ),
+        ("A[a * b = c]", "A", "a * b = cd", Some("A[a * b = cd]")),
+        ("A[a * b = c]", "A", "a * b == c", Some("A[\"a * b == c\"]")),
+        ("A[One <y]", "A", "Two <y", Some("A[Two <y]")),
+        // A tag with quote marks or brackets, which cannot be in quotes or needs none.
+        (
+            "A[<a href=\"x.y\">link</a>]",
+            "A",
+            "<a href=\"x.y\">links</a>",
+            Some("A[<a href=\"x.y\">links</a>]"),
+        ),
+        (
+            "A -->|<i x=\"y\">a</i>| B",
+            "-",
+            "<i x=\"y\">b</i>",
+            Some("A -->|<i x=\"y\">b</i>| B"),
+        ),
+        // What was within an arrow.
+        ("A -- v1.2 --> B", "-", "v1.3", Some("A -- v1.3 --> B")),
+        ("A -- x=1 --> B", "-", "y=1", Some("A -- y=1 --> B")),
+        ("A == a.b ==> B", "-", "a.bc", Some("A == a.bc ==> B")),
+        // What is at an end now, or beside another sign.
+        ("A[Tom &amp; Co]", "A", "Tom &", Some("A[Tom &amp;]")),
+        ("A[<b>Hi</b> you]", "A", "<b>Hi</b>", Some("A[<b>Hi</b>]")),
+        ("A[a = b]", "A", "a =", Some("A[a =]")),
+        ("A[5 * 3]", "A", "* 3", Some("A[* 3]")),
+        ("A[cost $5]", "A", "$5", Some("A[$5]")),
+        ("A[a = b = c]", "A", "a == c", Some("A[a == c]")),
+        // Only before an `n` a tag makes a difference to it.
+        (
+            "A[\"C:#92;Temp<br>x\"]",
+            "A",
+            "C:\\Temp\ny",
+            Some("A[\"C:#92;Temp<br>y\"]"),
+        ),
+        (
+            "A[\"C:#92;new\"]",
+            "A",
+            "C:\\new\ny",
+            Some("A[\"C:#92;#8203;new<br>y\"]"),
+        ),
+        // An empty text has a blank, which goes again.
+        ("A[\" \"]", "A", "x", Some("A[\"x\"]")),
+        ("A[cost $1; ok]", "A", "cost $2; ok", Some("A[cost $2; ok]")),
+        (
+            "A[The end is it]",
+            "A",
+            "The end was it",
+            Some("A[The end was it]"),
+        ),
+        ("A[friend]", "A", "end", Some("A[\"end\"]")),
+        ("A[`code`]", "A", "code2", Some("A[`code2`]")),
+        ("A[`code`]", "A", "f(x)", Some("A[\"f(x)\"]")),
+        ("A[\" `code` \"]", "A", "f(x)", Some("A[\" `f(x)` \"]")),
+        // One backtick alone is only a sign.
+        (
+            "A@{ label: \"`One\" }",
+            "A",
+            "One",
+            Some("A@{ label: \"One\" }"),
+        ),
+        ("A -->|`yes`| B", "-", "no", Some("A -->|`no`| B")),
+        ("A[/a&nbsp;b]", "A", "/a&nbsp;c", Some("A[\"/a&nbsp;c\"]")),
+        // The tag cannot be in quotes.
+        ("A -->|<i x=\"y\">a</i>| B", "-", "<i x=\"y\">(a)</i>", None),
+    ]);
+}
+
+/// What is typed beside a part that stays must not become a part of it, nor two parts one.
+#[test]
+fn new_signs_beside_old_ones_mean_nothing() {
+    check(&[
+        ("A[\"a#b\"]", "A", "a#35;b", Some("A[\"a#35;35;b\"]")),
+        (
+            "A[\"a#9829 b;\"]",
+            "A",
+            "a#9829b;",
+            Some("A[\"a#35;9829b;\"]"),
+        ),
+        ("A[\"a & lt;\"]", "A", "a &lt;", Some("A[\"a &amp;lt;\"]")),
+        ("A[\"&copy a\"]", "A", "&copya", Some("A[\"&amp;copya\"]")),
+        ("A[\"a < b>\"]", "A", "a <b>", Some("A[\"a &lt;b>\"]")),
+        ("A[\"a <b c\"]", "A", "a <b c>", Some("A[\"a &lt;b c>\"]")),
+        (
+            "A[\"<!-- a>b\"]",
+            "A",
+            "<!-- a>b -->",
+            Some("A[\"&lt;!-- a>b -->\"]"),
+        ),
+        (
+            "A[\"a <b <c\"]",
+            "A",
+            "a <b <c>",
+            Some("A[\"a &lt;b &lt;c>\"]"),
+        ),
+        ("A[\"$ a$\"]", "A", "$$a$$", Some("A[\"$$a$$\"]")),
+        ("A[\"$$#92;nu$\"]", "A", "$$\\nu$$", Some("A[\"$$\\nu$$\"]")),
+        (
+            "A[\"$$\\nu$$ a\"]",
+            "A",
+            "$$\\nu$$ ab",
+            Some("A[\"$$\\nu$$ ab\"]"),
+        ),
+        (
+            "A[\"$$\\nu$$ a\"]",
+            "A",
+            "$$\\nu$ a",
+            Some("A[\"$$#92;nu$ a\"]"),
+        ),
+        ("A[\"a\\nb\"]", "A", "a\nb$$c$$", Some("A[\"a<br>b$$c$$\"]")),
+        ("A[a-b]", "A", "a--b", Some("A[\"a--b\"]")),
+        ("A[a-x-b]", "A", "a--b", Some("A[\"a--b\"]")),
+        ("A[a/b]", "A", "/b", Some("A[\"/b\"]")),
+    ]);
+}
+
+/// Mermaid takes a `;` at the end of a line away, and nothing changes.
+#[test]
+fn a_color_and_a_semicolon_at_the_end_of_the_line() {
+    check(&[
+        (
+            "A[One]; style A fill:#f00;",
+            "A",
+            "Two",
+            Some("A[Two]; style A fill:#f00;"),
+        ),
+        (
+            "A[One]; ",
+            "A",
+            "style:\"a\"",
+            Some("A[\"style:#quot;a#quot;\"]; "),
+        ),
+        ("A[One]", "A", "style:\"a\"", None),
+        // It takes one for each of the two words, so the next one is that of the text.
+        ("A[One];", "A", "style classDef:\"a\"", None),
+    ]);
+}
+
+/// Between `$$`, Mermaid gives all signs to TeX as they are, and there `#92;` is an error.
+#[test]
+fn texts_with_a_formula() {
+    check(&[
+        ("A[One]", "A", r"$$\neq$$", Some(r#"A["$$\neq$$"]"#)),
+        (
+            r#"A["$$\neq$$"]"#,
+            "A",
+            r"$$\neq$",
+            Some(r#"A["$$#92;neq$"]"#),
+        ),
+        (
+            "A[One]",
+            "A",
+            "$$\\nu$$ C:\\new\n\\",
+            Some(r#"A["$$\nu$$ C:#92;#8203;new<br>#92;#8203;"]"#),
+        ),
+        (
+            "A[One]",
+            "A",
+            "$$x\n\\nu$$",
+            Some(r#"A["$$x<br>#92;#8203;nu$$"]"#),
+        ),
+        (
+            "A[One]",
+            "A",
+            r#"$$a_1$$ "b" < $$x$"#,
+            Some(r#"A["$$a_1$$ #quot;b#quot; &lt; $$x$"]"#),
+        ),
+        (
+            "A --> B",
+            "-",
+            r"$$\sqrt{x}$$",
+            Some(r#"A -->|"$$\sqrt{x}$$"| B"#),
+        ),
+        ("A[One]", "A", "$$a & b$$", Some("A[\"$$a & b$$\"]")),
+        ("A[One]", "A", "$$a < b$$", None),
+        ("A[One]", "A", "$$\"a\"$$", None),
+        ("A[One]", "A", "$$#a;$$", None),
+        ("A[One]", "A", "$$a &lt; b$$", None),
+        ("A[One]", "A", "$$a & b$$\nx", None),
+        ("A[One]", "A", "$$a > b$$\nx", None),
+        // What was beside the formula before can be there again, though Mermaid minds.
+        (
+            "A[\"$$a > b$$<br>x\"]",
+            "A",
+            "$$a > b$$\ny",
+            Some("A[\"$$a > b$$<br>y\"]"),
+        ),
+        (
+            r"A[$$\alpha$$ is small]",
+            "A",
+            r"$$\alpha$$ is big",
+            Some(r"A[$$\alpha$$ is big]"),
+        ),
+        // A `<` that was there does to a formula what a tag does.
+        ("A[\"a < b\"]", "A", "$$a > b$$ < b", None),
+        (
+            "A[\"$$a > b$$ < b\"]",
+            "A",
+            "$$a > b$$ < c",
+            Some("A[\"$$a > b$$ < c\"]"),
+        ),
+        // YAML makes one of each two.
+        (
+            "A@{ label: \"x\" }",
+            "A",
+            r"$$\\neq$$ C:\new",
+            Some(r#"A@{ label: "$$\\neq$$ C:#92;new" }"#),
+        ),
+        // It makes a line break of `\n` before Mermaid looks for a formula.
+        (
+            r#"A@{ label: "a\nb $$x$$" }"#,
+            "A",
+            "a\nc $$x$$",
+            Some(r#"A@{ label: "a\nc $$x$$" }"#),
+        ),
+        ("A@{ label: \"x\" }", "A", r"$$\neq$$", None),
+        ("A@{ label: \"x\" }", "A", r"$$\\\alpha$$", None),
+    ]);
+}
+
+/// A comment with a line break is not kept whole, and each of these begins one.
+#[test]
+fn many_comments_in_each_other_take_no_time() {
+    let old = format!("{}<br>-->", "<!--".repeat(200));
+    let text = old.replace("<br>", "\n");
+    check(&[(
+        &format!("A[\"{old} y\"]"),
+        "A",
+        &format!("{text} z"),
+        Some(&format!("A[\"{old} z\"]")),
+    )]);
+}

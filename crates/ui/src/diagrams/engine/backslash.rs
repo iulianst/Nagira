@@ -60,7 +60,9 @@ fn without_breaks_in_tex(source: &str) -> Cow<'_, str> {
     else {
         return Cow::Borrowed(source);
     };
-    let mut places: Vec<_> = chart.parts().map(|part| chart.place(part)).collect();
+    let titles = chart.subgraphs().iter().map(|own| own.title);
+    let parts = chart.parts().map(|part| chart.place(part));
+    let mut places: Vec<_> = parts.chain(titles).collect();
     // The arrows of a list have the same text.
     places.sort_unstable_by_key(|place| place.start);
     places.dedup();

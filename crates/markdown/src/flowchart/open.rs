@@ -33,7 +33,9 @@ pub(super) fn is_open(
     };
     is_lost_to_direction(line.text.trim_start(), others.is_empty(), next)
         || has_open_tag(line, statements, is_in_tag)
-        || loses_its_end(&line.text[..last.start - line.start])
+        || COLOR_WORDS
+            .iter()
+            .any(|word| loses_its_end(&line.text[..last.start - line.start], word))
         || !is_whole(last.text)
         || others.iter().any(|own| {
             // For Mermaid, the `;` can belong to a color, a text for screen readers or a sign.
@@ -88,14 +90,17 @@ pub(super) fn is_in_tag(text: &str, is_in: bool) -> bool {
     })
 }
 
-/// Whether Mermaid takes the last `;` of a line away that begins with `text`. It does so for colors, and looks for them
-/// in names and texts too.
-fn loses_its_end(text: &str) -> bool {
-    ["style", "classDef"].iter().any(|word| {
-        let behind = text
-            .split_once(word)
-            .and_then(|(_, own)| own.split_once(':'));
-        behind.is_some_and(|(_, value)| value.contains('#'))
+/// The words that Mermaid looks for colors behind, one after the other.
+pub(super) const COLOR_WORDS: [&str; 2] = ["style", "classDef"];
+
+/// Whether Mermaid takes the `;` behind `text`, the last one of a line, away when it looks for colors behind `word`. It does
+/// so in names and texts too, if there is a `:` later with a `#` in the same word.
+pub(super) fn loses_its_end(text: &str, word: &str) -> bool {
+    let behind = text.split_once(word).map_or("", |(_, behind)| behind);
+    let mut values = behind.split(':').skip(1);
+    values.any(|value| {
+        let first = value.split(char::is_whitespace).next();
+        first.is_some_and(|first| first.contains('#'))
     })
 }
 
