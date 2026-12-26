@@ -3,6 +3,7 @@
 use nagira_core::ByteRange;
 use nagira_markdown::{Inline, parse_for_reading};
 
+use crate::flat::Addresses;
 use crate::{Item, Role, Row, Style, inline_row, items};
 
 /// A formula within a display text, which has its source in its place.
@@ -28,6 +29,7 @@ pub(crate) fn push_paragraph(
     depth: u32,
     source: ByteRange,
     inlines: &[Inline<'_>],
+    addresses: &mut Addresses,
     out: &mut Vec<Item>,
 ) {
     if !inlines.iter().any(is_display) {
@@ -36,6 +38,7 @@ pub(crate) fn push_paragraph(
             depth,
             source,
             inlines,
+            addresses,
         )));
         return;
     }
@@ -51,7 +54,7 @@ pub(crate) fn push_paragraph(
             )) => (Some(formula_row(depth, source, tex, written)), words),
             _ => (None, part),
         };
-        out.extend(words_row(depth, source, words).map(Item::Row));
+        out.extend(words_row(depth, source, words, addresses).map(Item::Row));
         out.extend(formula.map(Item::Row));
     }
 }
@@ -75,6 +78,8 @@ fn formula_row(depth: u32, source: ByteRange, tex: &str, written: &str) -> Row {
         spans: Vec::new(),
         images: Vec::new(),
         math: vec![whole(written, tex)],
+        links: Vec::new(),
+        name: None,
         source,
         boxes: Vec::new(),
         language: None,
@@ -83,7 +88,12 @@ fn formula_row(depth: u32, source: ByteRange, tex: &str, written: &str) -> Row {
 
 /// The row of the text beside a formula, without the spaces and line breaks at its edges. `None` when nothing is left.
 /// Wider spaces beside words stay, such as those of `&emsp;`: they are there to be seen.
-fn words_row(depth: u32, source: ByteRange, words: &[Inline<'_>]) -> Option<Row> {
+fn words_row(
+    depth: u32,
+    source: ByteRange,
+    words: &[Inline<'_>],
+    addresses: &mut Addresses,
+) -> Option<Row> {
     let first = words.iter().position(has_words)?;
     let last = words.iter().rposition(has_words)?;
     let mut words = words[first..=last].to_vec();
@@ -93,7 +103,7 @@ fn words_row(depth: u32, source: ByteRange, words: &[Inline<'_>]) -> Option<Row>
     if let Some(Inline::Text(text)) = words.last_mut() {
         *text = text.trim_ascii_end().to_owned().into();
     }
-    let row = inline_row(Role::Paragraph, depth, source, &words);
+    let row = inline_row(Role::Paragraph, depth, source, &words, addresses);
     // Wide spaces alone would be a blank line. The box of code can be seen.
     let is_blank = row.text.trim().is_empty() && row.spans.iter().all(|s| s.style != Style::Code);
     (!is_blank).then_some(row)

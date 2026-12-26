@@ -11,15 +11,20 @@
 
 mod code;
 mod field;
+mod flat;
+mod headings;
 mod math;
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use nagira_core::ByteRange;
 use nagira_markdown::{Alignment, Block, Definitions, Grid, Inline, Piece, Task, parse};
 
 pub use code::{COLORED_BYTES, Code, CodeKind, CodeSpan, Language};
 pub use field::{Field, Unit, UnitKind, cell_field, field};
+use flat::{Addresses, flatten};
+pub use headings::heading_named;
 pub use math::{Math, reading_items};
 
 /// What a row is; the view layer maps this to fonts, colours and layout.
@@ -69,9 +74,22 @@ pub struct Image {
     /// Byte offsets into the text.
     pub range: ByteRange,
     /// Its destination, as the Markdown gives it.
-    pub dest: String,
+    pub dest: Arc<str>,
     /// Its alt text.
     pub alt: String,
+}
+
+/// The most links of one text that work. The others have only the color: with 100,000 each move of the mouse over them
+/// took 30 ms.
+pub const MAX_LINKS: usize = 10_000;
+
+/// A link within a display text. It has a text and an address.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct Link {
+    /// Byte offsets into the text.
+    pub range: ByteRange,
+    /// Its destination, as the Markdown gives it.
+    pub dest: Arc<str>,
 }
 
 /// One display row of the document.
@@ -89,6 +107,10 @@ pub struct Row {
     pub images: Vec<Image>,
     /// The formulas in `text`, in order.
     pub math: Vec<Math>,
+    /// The links in `text`, in order.
+    pub links: Vec<Link>,
+    /// The text that the name of a heading is made of, if that is not `text`.
+    pub name: Option<String>,
     /// The source byte range of the block this row came from.
     pub source: ByteRange,
     /// The task boxes in the markers of `text`.
@@ -129,6 +151,8 @@ pub struct Cell {
     pub images: Vec<Image>,
     /// The formulas in `text`, in order.
     pub math: Vec<Math>,
+    /// The links in `text`, in order.
+    pub links: Vec<Link>,
 }
 
 /// A GFM table with a header row and body rows, every row holding one cell per column.
@@ -155,31 +179,54 @@ pub enum Item {
     Table(Table),
 }
 
+impl Item {
+    /// The links of the row, or of cell `cell` of the table, counted from the head row by row.
+    #[must_use]
+    pub fn links(&self, cell: Option<usize>) -> &[Link] {
+        match self {
+            Self::Row(row) => &row.links,
+            Self::Table(table) => cell
+                .and_then(|cell| table.cell(cell))
+                .map_or(&[], |cell| &cell.links),
+        }
+    }
+}
+
+impl Table {
+    /// The cell with this number, counted from the head row by row.
+    fn cell(&self, number: usize) -> Option<&Cell> {
+        let columns = self.head.len();
+        let Some(number) = number.checked_sub(columns) else {
+            return self.head.get(number);
+        };
+        let row = self.rows.get(number.checked_div(columns)?)?;
+        row.get(number % columns)
+    }
+}
+
 /// Maps the parsed block tree to display items, in document order.
 #[must_use]
 pub fn items(blocks: &[Block<'_>]) -> Vec<Item> {
     // Rows are large, so a list that grows from nothing copies many bytes.
     let mut out = Vec::with_capacity(blocks.len());
-    push_blocks(blocks, 0, &mut out);
+    push_blocks(blocks, 0, &mut Addresses::default(), &mut out);
     out
 }
 
 /// Appends items for `blocks`, at nesting depth `depth`.
-fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
+fn push_blocks(blocks: &[Block<'_>], depth: u32, addresses: &mut Addresses, out: &mut Vec<Item>) {
     for block in blocks {
         match block {
             Block::Heading {
                 level,
                 range,
                 inlines,
-            } => out.push(Item::Row(inline_row(
-                Role::Heading(*level),
-                depth,
-                *range,
-                inlines,
-            ))),
+            } => out.push(Item::Row(Row {
+                name: headings::name_text(inlines),
+                ..inline_row(Role::Heading(*level), depth, *range, inlines, addresses)
+            })),
             Block::Paragraph { range, inlines } => {
-                math::push_paragraph(depth, *range, inlines, out);
+                math::push_paragraph(depth, *range, inlines, addresses, out);
             }
             Block::CodeBlock {
                 range,
@@ -196,11 +243,11 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                     text,
                 )));
             }
-            Block::Quote { blocks, .. } => push_blocks(blocks, depth + 1, out),
+            Block::Quote { blocks, .. } => push_blocks(blocks, depth + 1, addresses, out),
             Block::List { ordered, items, .. } => {
                 for (index, item) in items.iter().enumerate() {
                     let before = out.len();
-                    push_blocks(&item.blocks, depth + 1, out);
+                    push_blocks(&item.blocks, depth + 1, addresses, out);
                     let marker = marker(*ordered, index, item.task.map(|task| task.checked));
                     let row = mark_item(out, before, depth + 1, item.range, &marker);
                     add_box(row, item.task, marker.len());
@@ -213,6 +260,8 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 spans: Vec::new(),
                 images: Vec::new(),
                 math: Vec::new(),
+                links: Vec::new(),
+                name: None,
                 source: *range,
                 boxes: Vec::new(),
                 language: None,
@@ -222,19 +271,28 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, out: &mut Vec<Item>) {
                 alignments,
                 head,
                 rows,
-            } => out.push(Item::Table(table(alignments, head, rows, depth, *range))),
+            } => out.push(Item::Table(table(
+                alignments, head, rows, depth, *range, addresses,
+            ))),
         }
     }
 }
 
 /// Builds a row holding flattened inline text and its styled spans.
-fn inline_row(role: Role, depth: u32, source: ByteRange, inlines: &[Inline<'_>]) -> Row {
+fn inline_row(
+    role: Role,
+    depth: u32,
+    source: ByteRange,
+    inlines: &[Inline<'_>],
+    addresses: &mut Addresses,
+) -> Row {
     let Cell {
         text,
         spans,
         images,
         math,
-    } = flatten(inlines);
+        links,
+    } = flatten(inlines, addresses);
     Row {
         role,
         depth,
@@ -242,6 +300,8 @@ fn inline_row(role: Role, depth: u32, source: ByteRange, inlines: &[Inline<'_>])
         spans,
         images,
         math,
+        links,
+        name: None,
         source,
         boxes: Vec::new(),
         language: None,
@@ -258,6 +318,8 @@ fn code_row(role: Role, depth: u32, source: ByteRange, info: Option<&str>, text:
         spans: Vec::new(),
         images: Vec::new(),
         math: math::of_code(info, text).into_iter().collect(),
+        links: Vec::new(),
+        name: None,
         source,
         boxes: Vec::new(),
         language: info.and_then(Language::of_info),
@@ -271,6 +333,7 @@ fn table(
     body: &[Vec<Vec<Inline<'_>>>],
     depth: u32,
     source: ByteRange,
+    addresses: &mut Addresses,
 ) -> Table {
     let columns = column_alignments
         .len()
@@ -288,15 +351,21 @@ fn table(
     Table {
         depth,
         alignments,
-        head: cells_of(head, columns),
-        rows: body.iter().map(|row| cells_of(row, columns)).collect(),
+        head: cells_of(head, columns, addresses),
+        rows: body
+            .iter()
+            .map(|row| cells_of(row, columns, addresses))
+            .collect(),
         source,
     }
 }
 
 /// Flattens one table row's cells and pads it to `columns` cells.
-fn cells_of(cells: &[Vec<Inline<'_>>], columns: usize) -> Vec<Cell> {
-    let mut out: Vec<Cell> = cells.iter().map(|inlines| flatten(inlines)).collect();
+fn cells_of(cells: &[Vec<Inline<'_>>], columns: usize, addresses: &mut Addresses) -> Vec<Cell> {
+    let mut out: Vec<Cell> = cells
+        .iter()
+        .map(|inlines| flatten(inlines, addresses))
+        .collect();
     out.resize_with(columns, Cell::default);
     out
 }
@@ -414,6 +483,8 @@ fn mark_item<'a>(
                 spans: Vec::new(),
                 images: Vec::new(),
                 math: Vec::new(),
+                links: Vec::new(),
+                name: None,
                 source,
                 boxes: Vec::new(),
                 language: None,
@@ -443,75 +514,20 @@ fn add_box(row: Option<&mut Row>, task: Option<Task>, len: usize) {
 /// Prepends a list marker and a space to a row's text, shifting what is in it.
 fn prefix_marker(row: &mut Row, marker: &str) {
     let shift = (marker.len() + 1) as u32; // the marker plus its space
+    if matches!(row.role, Role::Heading(_)) && row.name.is_none() {
+        row.name = Some(row.text.clone());
+    }
     row.text.insert_str(0, marker);
     row.text.insert(marker.len(), ' ');
     let spans = row.spans.iter_mut().map(|span| &mut span.range);
     let boxes = row.boxes.iter_mut().map(|task| &mut task.at);
     let images = row.images.iter_mut().map(|image| &mut image.range);
     let math = row.math.iter_mut().map(|math| &mut math.range);
-    for range in spans.chain(boxes).chain(images).chain(math) {
+    let links = row.links.iter_mut().map(|link| &mut link.range);
+    for range in spans.chain(boxes).chain(images).chain(math).chain(links) {
         range.start += shift;
         range.end += shift;
     }
-}
-
-/// Flattens inlines to display text plus the styled spans, images and formulas keyed into that text.
-fn flatten(inlines: &[Inline<'_>]) -> Cell {
-    let mut cell = Cell::default();
-    flatten_into(inlines, &mut cell);
-    cell
-}
-
-fn flatten_into(inlines: &[Inline<'_>], cell: &mut Cell) {
-    for inline in inlines {
-        match inline {
-            Inline::Text(t) | Inline::Html(t) => cell.text.push_str(t),
-            Inline::Code(code) => {
-                let start = cell.text.len();
-                cell.text.push_str(code);
-                cell.spans.push(Span {
-                    range: ByteRange::new(start as u32, cell.text.len() as u32),
-                    style: Style::Code,
-                });
-            }
-            Inline::Emphasis { inlines } => styled(inlines, cell, Style::Emphasis),
-            Inline::Strong { inlines } => styled(inlines, cell, Style::Strong),
-            Inline::Strikethrough { inlines } => styled(inlines, cell, Style::Strikethrough),
-            Inline::Link { inlines, .. } => styled(inlines, cell, Style::Link),
-            Inline::Image { dest, alt } => {
-                let start = cell.text.len();
-                cell.text.push_str(&image_text(alt));
-                cell.images.push(Image {
-                    range: ByteRange::new(start as u32, cell.text.len() as u32),
-                    dest: dest.to_string(),
-                    alt: alt.to_string(),
-                });
-            }
-            Inline::Math {
-                tex,
-                source,
-                is_display,
-            } => {
-                let start = cell.text.len();
-                cell.text.push_str(&source.replace('\n', " "));
-                cell.math.push(Math {
-                    range: ByteRange::new(start as u32, cell.text.len() as u32),
-                    tex: tex.clone(),
-                    is_display: *is_display,
-                });
-            }
-        }
-    }
-}
-
-/// Flattens an inline's children, wrapping the result in one styled span.
-fn styled(inlines: &[Inline<'_>], cell: &mut Cell, style: Style) {
-    let start = cell.text.len();
-    flatten_into(inlines, cell);
-    cell.spans.push(Span {
-        range: ByteRange::new(start as u32, cell.text.len() as u32),
-        style,
-    });
 }
 
 #[cfg(test)]

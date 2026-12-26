@@ -758,16 +758,6 @@ Entry format:
 - **Reproduce:** open a flowchart with the line `A&B --> C`, and compare it with the same one on mermaid.live.
 - **Suggested fix:** report it to Rune.
 
-## 72. Many images with one long address fill the memory
-
-- **Where:** `flatten_into` in `crates/render/src/lib.rs`
-- **Severity:** medium: only a document that is made for it does this
-- **Found:** 2026-12-25
-- **Problem:** each image keeps its own copy of its address. Images that get theirs from one definition copy it each
-  time, so a file of 1 MB with 400 images takes 400 MB.
-- **Reproduce:** open a document with 400 times `![a][r]` and the line `[r]: ` with an address of a megabyte.
-- **Suggested fix:** share the address (`Arc<str>`), as is planned for links.
-
 ## 73. An image from a site with an umlaut in its name is not loaded
 
 - **Where:** `encoded` in `crates/core/src/images.rs`
@@ -787,3 +777,14 @@ Entry format:
 - **Problem:** one of its formulas is `\ce{ș}`, which only the feature `mhchem` can read.
 - **Reproduce:** `cargo nextest run -p nagira-ui --features math letters_of_other_fonts_are_drawn`
 - **Suggested fix:** draw that formula only with `mhchem`.
+
+## 91. A heading over two lines has another name than on GitHub
+
+- **Where:** `Event::SoftBreak` in `crates/markdown/src/lib.rs`, and `own_name` in `crates/render/src/headings.rs`
+- **Severity:** low: only for a heading that is underlined with `===` or `---` and has more than one line
+- **Found:** 2026-12-26
+- **Problem:** a line break within a text is a space in the tree, which becomes `-` in the name. GitHub leaves it out. So
+  a link that was made there does not find the heading.
+- **Reproduce:** open a document with `[x](#ab)` and the heading `a`, `b`, `===`, each on its own line, and click the
+  link.
+- **Suggested fix:** let the tree tell a line break from a space, and leave it out of the name.
