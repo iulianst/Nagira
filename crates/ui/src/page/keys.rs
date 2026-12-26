@@ -497,7 +497,7 @@ impl Page {
 }
 
 /// Whether anything in `range` of a field is seen. An image is.
-fn shows(field: &Field, range: ByteRange) -> bool {
+pub(super) fn shows(field: &Field, range: ByteRange) -> bool {
     let shared = |other: &ByteRange| {
         let start = other.start.max(range.start);
         other.end.min(range.end).saturating_sub(start)

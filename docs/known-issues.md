@@ -739,16 +739,16 @@ Entry format:
 - **Suggested fix:** when an edit in a `[..]` is refused, try it again with braces around all that is in it:
   `\sqrt[{{a}^{2c}}]{x}`. All boxes in it get another number then, and the edit is no longer only in the box of the caret.
 
-## 100. In Edit mode, Up can need a second press where the line above is shorter than the place of the caret
+## 101. In Edit mode, Up and Down can skip a line beside an image whose text wraps
 
-- **Where:** `move_line` in Rune, and `go_vertically` in `crates/ui/src/page/vertical.rs`
-- **Severity:** low: seen once in about 1300 starts, in a cell with bold text that wraps
+- **Where:** `go_vertically` and `past_image` in `crates/ui/src/page/vertical.rs`
+- **Severity:** low: only while an image shows its text and not its picture, and that text takes more than one line. No
+  text changes
 - **Found:** 2026-12-26
-- **Problem:** Rune takes the caret to the end of the line above, but does not note that it is meant to be at an end. If
-  the line breaks at that very byte, the caret is drawn at the start of the next line, where it came from. The press
-  after it goes up.
-- **Reproduce:** in the last row of a table with two columns, write nine times
-  ``w **bold one** and `code` then *more of it* `` in both cells, in a window 900 wide. Put the caret behind the 161st sign
-  of the second row and press Up.
-- **Suggested fix:** ask the page for the place in the line above each time, as is done at the end of a line that wraps.
-  Or have Rune keep the side of the break.
+- **Problem:** the caret has no place in an image. Where the next line begins with words and goes on with the start of the
+  image, a point in the image gives its nearer end, which can be on the line after that. The words of the line between
+  are passed over.
+- **Reproduce:** a paragraph of nine times `text `, then `![alt alt alt alt](u) `, then twelve times `word `, in a window
+  420 wide. Put the caret at the end of the first line and press Down: it goes to the end of the image on the third line.
+- **Suggested fix:** don't ask what is at a point. Go through the places that the caret can have, with the line of each,
+  and take the one on the next line that is nearest to the column.
