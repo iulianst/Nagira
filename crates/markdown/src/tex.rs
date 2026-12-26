@@ -15,7 +15,8 @@ use nagira_core::ByteRange;
 
 pub use commands::commands;
 pub use edit::{
-    Deletion, Script, TexEdited, delete, delete_part, fraction, insert, script, type_sign,
+    Deletion, GridEdit, Script, TexEdited, change_grid, delete, delete_part, fraction, insert,
+    script, type_sign,
 };
 
 use read::Reader;
@@ -61,9 +62,9 @@ pub enum PartKind {
     Switch,
     /// `^`, `_` and `'`, after what they stand at.
     Scripts,
-    /// A command with boxes, a group, `\left…\right`.
+    /// A command with boxes, a group, `\left…\right`, or a grid such as a matrix.
     Built,
-    /// One piece for the caret, such as `\ce{…}`, `\color{red}{x}` or an environment.
+    /// One piece for the caret, such as `\ce{…}`, `\color{red}{x}` or an environment that is no grid.
     Whole,
 }
 
@@ -109,6 +110,13 @@ pub enum BoxName {
     Text,
     /// The letters of a font such as `\mathbf`, or of the name of a function.
     Letters,
+    /// A cell of a matrix or of another grid.
+    Cell {
+        /// The number of its row, from 0 on.
+        row: u32,
+        /// The number of its column, from 0 on.
+        column: u32,
+    },
     /// Any other box, such as the one below a hat, or braces by themselves.
     Group,
 }

@@ -1258,24 +1258,44 @@ empty one. The random test of task 28 with selections, names and words. Then the
 
 ## Task 32: rows and columns in the TeX
 
-**Files:** `crates/markdown/src/tex.rs`; new `tex/grid.rs`, tests; `crates/ui/src/page/formula/drawing.rs` and the
-catalogs, since the names of the boxes are matched there: "row 2, column 1".
+**Files:** `crates/markdown/src/tex.rs`; new `tex/read/environment.rs`, `tex/edit/grid.rs` and `tex/edit/grid/cells.rs`,
+since it is an edit like the others there, tests; the tests of the engine and of the marks in `crates/ui`.
 
-`BoxName::Cell { row: u32, column: u32 }` for the matrices, `cases`, `aligned` and `array` without lines. Others stay
-one piece, and so does one with a `\cr`. `Whole` stays for them. TeX with `\hline` is not read, as before.
+**Still to do, where both are together (`math-edit`):** `crates/ui/src/page/formula/drawing.rs` and the catalogs, since
+the names of the boxes are matched there: "row 2, column 1".
+
+`BoxName::Cell { row: u32, column: u32 }`, from 0 on, for the matrices without a star, `smallmatrix`, `cases`, `aligned`
+and `array` without lines. The part is `Built` then. Others stay one piece, and so does one with a `\cr`, with a
+`\notag` or `\nonumber`, behind which nothing can be in a row, or with a `\ce` or `\pu` that is not plain. A plain one
+begins with a letter or digit and has no command, `&` or comment in it. What rows and cells the engine makes of others is
+not known to the reader. `Whole` stays for them. TeX with `\hline` is not read, as before.
 
 ```rust
 pub enum GridEdit { RowAbove, RowBelow, ColumnLeft, ColumnRight, DeleteRow, DeleteColumn }
 pub fn change_grid(tex: &str, read: &Tex, place: Place, edit: GridEdit) -> Option<TexEdited>;
 ```
 
-In an empty cell the caret is behind its blanks. A new row is written like the row beside it, with its blanks and
-breaks. The last row or column that goes takes the grid along.
+- In an empty cell the caret is behind its blanks, but before the line break in front of the `\end`. Those blanks are not
+  of the cell, and those behind what is in a cell are.
+- The cells are those that the engine draws. It leaves out what is behind a last `\\` if nothing comes there, but not in a
+  `smallmatrix`. So a row that has only one empty cell needs a `\\` behind it at the end, and gets one.
+- `[2pt]` behind a `\\` is of the row above it.
+- A new row is written like the row beside it, with its blanks and breaks, and has as many cells as the longest row. A new
+  column goes only into rows that have the column beside it. An `array` gets and loses a letter with it.
+- A row that goes takes its own comments along, and so does a cell that is the only one of the last row. When a column
+  goes, a comment behind its cell can stay. Those of other cells stay, and no edit makes a blank line, which would
+  end a formula in Markdown. With a `\r` by itself and a `\n` in one formula there is no edit: a line can end there for
+  Markdown and not for a comment.
+- The last row or column that goes takes the grid along.
+- Backspace and Delete in an empty cell do nothing, unless all cells are empty: then the grid goes. An empty cell gets a
+  square like each empty box. In a cell where nothing is drawn, such as `\color{red}`, the caret is in its row and
+  column.
 
 **Tests:** in `\begin{pmatrix} a & b \\ c & d \end{pmatrix}`, a row below the first gives
 `\begin{pmatrix} a & b \\ & \\ c & d \end{pmatrix}`, a column right of the first
 `\begin{pmatrix} a & & b \\ c & & d \end{pmatrix}`, without the first row `\begin{pmatrix} c & d \end{pmatrix}`. The
-same with each row on its own line, and with a comment. Random edits: the other cells have their bytes.
+same with each row on its own line, and with a comment. Random edits: the other cells have their bytes, and the engine
+has the same rows and cells as the reader, before and after.
 
 **Commit:** `feat(markdown): change the rows and columns of a matrix`
 

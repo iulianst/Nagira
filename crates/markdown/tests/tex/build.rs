@@ -135,9 +135,9 @@ pub(super) fn check_put(
     let selected = selected.filter(|_| !parts.is_empty()).map(range);
     let edited = insert(tex, read, place, selected, template);
     if let (Some(range), Some(edited)) = (selected, &edited)
-        && (template.starts_with(r"\begin") || template.starts_with(r"\text"))
+        && template.starts_with(r"\text")
     {
-        // What is in a matrix cannot be seen as parts, and in a text blanks can be seen, and a `'` is no script.
+        // In a text blanks can be seen, and a `'` is no script.
         let (after, _) = made(tex, edited)?;
         // Scripts of nothing and a switch at the start stay where they are.
         let selected = parts.iter().map(|id| &read.parts()[id.index()]);

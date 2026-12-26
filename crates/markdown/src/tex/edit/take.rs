@@ -161,7 +161,7 @@ fn end_with_brace(within: &TexBox) -> u32 {
 }
 
 /// Takes the part `owner` of the empty box `id` away, and leaves what is in its other boxes. Of scripts only the one
-/// with this box goes.
+/// with this box goes, and a grid goes only if all of its cells are empty.
 pub(super) fn take_away(tex: &str, read: &Tex, owner: PartId, id: BoxId) -> Option<TexEdited> {
     let part = &read.parts[owner.index()];
     if part.kind == PartKind::Scripts {
@@ -170,8 +170,14 @@ pub(super) fn take_away(tex: &str, read: &Tex, owner: PartId, id: BoxId) -> Opti
         let range = ByteRange::new(start, end_with_brace(within));
         return take_script(tex, read, owner, range);
     }
-    if part.boxes.iter().all(|&id| read.is_empty_box(id)) {
+    let is_cell = |id: BoxId| matches!(read.boxes[id.index()].name, BoxName::Cell { .. });
+    let is_empty = |&id: &BoxId| read.is_empty_box(id) || is_cell(id) && read.is_blank_box(tex, id);
+    if part.boxes.iter().all(is_empty) {
         return take_sign(tex, read, read.with_strokes(tex, owner, false), true);
+    }
+    if is_cell(id) {
+        // The other cells are of no use without their rows and columns.
+        return None;
     }
     if read.boxes[part.within.index()].is_bare {
         return in_braces(tex, read, part.within, |tex, read| {

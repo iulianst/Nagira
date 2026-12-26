@@ -4,6 +4,7 @@
 //! The picture never comes from the marked drawing. Where that differs from the other one, there are no places.
 
 mod copies;
+mod grid;
 mod same;
 
 use std::mem;
@@ -26,6 +27,9 @@ const PRIME: u32 = 0x2032;
 /// How far a box of letters reaches above and below its line at least, for the size of the letters. A caret is as tall.
 const ABOVE: f64 = 0.75;
 const BELOW: f64 = 0.25;
+
+/// How far the middle of such a box is above its line.
+const TO_MIDDLE: f64 = (ABOVE - BELOW) / 2.0;
 
 /// Draws `tex` with a square in each empty box. `read` is what the reader makes of it.
 ///
@@ -297,6 +301,7 @@ fn places(
         parts: vec![None; read.parts().len()],
         boxes: vec![None; read.boxes().len()],
         lines: vec![None; read.boxes().len()],
+        is_on_line: vec![false; read.boxes().len()],
     };
     finder.find_drawn();
     finder.fill_gaps();
@@ -331,6 +336,8 @@ struct Finder<'a> {
     boxes: Vec<Option<Sides>>,
     /// The line of a letter of each box.
     lines: Vec<Option<Line>>,
+    /// Whether that letter stands on the line of its box, and not only in a part such as a fraction.
+    is_on_line: Vec<bool>,
 }
 
 impl Finder<'_> {
@@ -359,6 +366,7 @@ impl Finder<'_> {
                 line = hatted.or(standing).or(line);
                 inner_line = inner.or(own_line).or(inner_line);
             }
+            self.is_on_line[number] = line.is_some();
             line = line.or(inner_line);
             if sides.is_none() {
                 let mark = mark_of_box(self.read, number);
@@ -366,6 +374,7 @@ impl Finder<'_> {
                 // A point is on the line of the letters, but does not say their size.
                 let point = sides.map(|[.., y]| (y, 1.0));
                 line = self.drawn.line(mark).or(point);
+                self.is_on_line[number] = line.is_some();
             }
             self.lines[number] = line;
             self.boxes[number] = sides;
@@ -393,6 +402,11 @@ impl Finder<'_> {
         // What is around a box comes before it.
         for (number, owner) in owners.into_iter().enumerate() {
             if self.boxes[number].is_some() {
+                continue;
+            }
+            if let Some((part, _, own)) = owner
+                && self.fill_grid(part, own)
+            {
                 continue;
             }
             self.boxes[number] = Some(match owner {

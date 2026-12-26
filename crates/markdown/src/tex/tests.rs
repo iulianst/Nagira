@@ -265,6 +265,7 @@ fn commands_with_their_signs_and_pieces_are_one_part() {
     check(r"\color{red} y", "Whole 0..11, Space 11..12, Sign 12..13");
     check(r"\textcolor{red}{\{x}", "Whole 0..20");
     check("\\ce{A{}% }\n^2+}z", "Whole 0..15, Sign 15..16");
+    check(r"\ce{}\pu{/}", "Whole 0..5, Whole 5..11");
     check(r"\kern{1em}~\,", "Space 0..10, Space 10..11, Space 11..13");
     check(
         r"\operatorname*{a}\limits_b",
@@ -290,9 +291,89 @@ fn commands_with_their_signs_and_pieces_are_one_part() {
 }
 
 #[test]
-fn an_environment_is_one_piece() {
-    let matrix = r"\begin{pmatrix} a & \frac{b}{c} \\[2pt] {d} & % \end
-        \begin{cases} x \\ y \end{cases} \end{pmatrix}";
+fn each_cell_of_a_grid_is_a_box() {
+    // The blanks before a cell are not in it, and those behind it are.
+    check(
+        r"\begin{pmatrix} a & \\[2pt]b\end{pmatrix}",
+        "Built 0..41 (Cell { row: 0, column: 0 } 16..18: Sign 16..17, Space 17..18) \
+         (Cell { row: 0, column: 1 } 20..20: ) (Cell { row: 1, column: 0 } 27..28: Sign 27..28)",
+    );
+    for name in [
+        "matrix",
+        "pmatrix",
+        "bmatrix",
+        "Bmatrix",
+        "vmatrix",
+        "Vmatrix",
+        "smallmatrix",
+        "cases",
+        "aligned",
+    ] {
+        let tex = format!(r"\begin{{{name}}}a&b\\c\end{{{name}}}");
+        assert_eq!(cells(&tex), [(0, 0), (0, 1), (1, 0)], "{tex}");
+    }
+    for (rows, count) in [
+        ("", 1),
+        (r"a\\", 1),
+        ("a\\\\ % c\n ", 1),
+        (r"a\\\\", 2),
+        (r"a\\{}", 2),
+        (r"\\&\\[1em]", 3),
+        ("a\\\\% c\n[1em]", 1),
+        (r"a\\ [b]", 2),
+    ] {
+        let tex = format!(r"\begin{{matrix}}{rows}\end{{matrix}}");
+        assert_eq!(cells(&tex).len(), count, "{tex}");
+    }
+    assert_eq!(cells(r"\begin{smallmatrix}a\\\end{smallmatrix}").len(), 2);
+    let reactions = r"\begin{aligned}\ce{2H2 + SO4^{2-}}&\ce {A^2- ->[x] B v}\end{aligned}";
+    assert_eq!(cells(reactions).len(), 2);
+    for columns in ["{lcr}", " { l c }", "{c}"] {
+        let tex = format!(r"\begin{{array}}{columns}a\end{{array}}");
+        assert_eq!(cells(&tex).len(), 1, "{tex}");
+    }
+    refused(&[
+        r"\begin{matrix}a\\[2pt\end{matrix}",
+        r"\begin{matrix}a\\[\foo]b\end{matrix}",
+        r"\begin{matrix}a\end{matrix}\limits",
+    ]);
+}
+
+/// The row and the column of each cell in `tex`.
+fn cells(tex: &str) -> Vec<(u32, u32)> {
+    let read = read(tex);
+    let cells = read.boxes().iter().filter_map(|within| match within.name {
+        BoxName::Cell { row, column } => Some((row, column)),
+        _ => None,
+    });
+    cells.collect()
+}
+
+#[test]
+fn other_environments_are_one_piece() {
+    for tex in [
+        r"\begin{align}a&b\end{align}",
+        r"\begin{matrix*}[r]a\end{matrix*}",
+        r"\begin{matrix}a\cr b\end{matrix}",
+        // The reader cannot know what the engine makes of chemistry, and nothing can be behind the last ones.
+        r"\begin{matrix}\ce{A\\B}&c\end{matrix}",
+        r"\begin{matrix}\ce{A_{2}\\B}&c\end{matrix}",
+        r"\begin{matrix}\ce{A^{2-}&b}\\c\end{matrix}",
+        r"\begin{matrix}a&{\ce{A\\B}}\end{matrix}",
+        r"\begin{matrix}a\\\ce{}\end{matrix}",
+        r"\begin{matrix}a\\\textcolor{red}{\pu{}}\end{matrix}",
+        r"\begin{matrix}\ce{A\alpha}&b\end{matrix}",
+        r"\begin{aligned}a&=b\notag\\c\end{aligned}",
+        r"\begin{aligned}a&=b\nonumber\end{aligned}",
+        r"\begin{array}{c|c}a&b\end{array}",
+        r"\begin{array}a\end{array}",
+        r"\begin{array}{}a\end{array}",
+        r"\begin{gather*}a\\[2pt]\end{gather*}",
+    ] {
+        check(tex, &format!("Whole 0..{}", tex.len()));
+    }
+    let matrix = r"\begin{dcases} a & \frac{b}{c} \\[2pt] {d} & % \end
+        \begin{cases} x \\ y \end{cases} \end{dcases}";
     let tex = format!("a{matrix}^2");
     let read = read(&tex);
     assert_eq!(read.parts().len(), 4);

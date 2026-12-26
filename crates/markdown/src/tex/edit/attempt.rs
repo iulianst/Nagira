@@ -7,12 +7,13 @@ use nagira_core::{ByteRange, Replacement};
 use super::TexEdited;
 use super::find::slice;
 use crate::tex::scan::Scanner;
-use crate::tex::{BoxId, Place, Tex, TexBox};
+use crate::tex::{BoxId, BoxName, Place, Stop, Tex, TexBox};
 
 /// An edit that is not made yet, and what has to come out of it.
 pub(super) struct Attempt {
     pub made: Replacement,
-    /// The numbers of the old stops that go or change. All others have to be there after the edit.
+    /// The numbers of the old stops that go or change. All others have to be there after the edit, but the first one of a
+    /// cell can move behind blanks.
     pub gone: Range<usize>,
     /// The bytes of the new stops in their place.
     pub stops: Vec<u32>,
@@ -41,7 +42,7 @@ impl Attempt {
 
     /// The parts beside the edit have the bytes they had. So they are the same parts if the same places are around and
     /// in them, in boxes of the same kinds.
-    fn keeps_what_is_beside(&self, was: &Tex, now: &Tex) -> bool {
+    pub(super) fn keeps_what_is_beside(&self, was: &Tex, now: &Tex) -> bool {
         let (before, behind) = was.stops.split_at(self.gone.start);
         let behind = &behind[self.gone.len()..];
         if now.stops.len() != before.len() + self.stops.len() + behind.len() {
@@ -49,6 +50,17 @@ impl Attempt {
         }
         let (now_before, rest) = now.stops.split_at(before.len());
         let (new, now_behind) = rest.split_at(self.stops.len());
+        let starts_cell = |stop: &Stop| {
+            let name = was.boxes[stop.place.within.index()].name;
+            stop.is_first && matches!(name, BoxName::Cell { .. })
+        };
+        // The blanks at the start of a cell are before it. So it starts behind those that come first then.
+        let is_moved = |was: &Stop, now: &Stop| {
+            was.place.at == self.made.range.start
+                && was.place.within == now.place.within
+                && now.is_first
+                && starts_cell(was)
+        };
         // A box behind the edit gets another number if boxes come or go in the edit.
         let first_boxes = before.iter().filter(|stop| stop.is_first).count();
         let last_boxes = behind.iter().filter(|stop| stop.is_first).count();
@@ -68,7 +80,7 @@ impl Attempt {
         before
             .iter()
             .zip(now_before)
-            .all(|(was, now)| was.place == now.place)
+            .all(|(was, now)| was.place == now.place || is_moved(was, now))
             && behind
                 .iter()
                 .zip(now_behind)
@@ -130,7 +142,9 @@ pub(super) fn in_braces(
 pub(super) fn needs_blank(before: &str, after: &str) -> bool {
     let is_of_name = |sign: char| sign.is_ascii_alphabetic() || sign == '@';
     let rest = before.trim_end_matches(is_of_name);
-    after.starts_with(is_of_name) && rest.len() < before.len() && rest.ends_with('\\')
+    // Two are the line break of a grid, which has no name.
+    let backslashes = rest.len() - rest.trim_end_matches('\\').len();
+    after.starts_with(is_of_name) && rest.len() < before.len() && backslashes % 2 == 1
 }
 
 /// `text` for `range`, with a blank on each side where a name would go on, and where `text` starts in it.

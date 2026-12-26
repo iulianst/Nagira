@@ -56,6 +56,28 @@ impl<'a> Scanner<'a> {
         Some(name)
     }
 
+    /// Reads what is in braces, up to the first `}`.
+    pub(super) fn take_braces(&mut self) -> Option<&'a str> {
+        let rest = self.tex[self.at..].strip_prefix('{')?;
+        let inside = &rest[..rest.find('}')?];
+        self.at += inside.len() + 2;
+        Some(inside)
+    }
+
+    /// Reads the room below a row, such as `[2pt]`, behind its line break. The engine finds it behind comments, but not
+    /// behind a blank. `None` if it has no end, or more than a length in it.
+    pub(super) fn take_gap(&mut self) -> Option<()> {
+        let start = self.at;
+        self.skip_comments();
+        let Some(rest) = self.tex[self.at..].strip_prefix('[') else {
+            self.at = start;
+            return Some(());
+        };
+        let gap = &rest[..rest.find(']')?];
+        self.at += gap.len() + 2;
+        (!gap.contains(['\\', '%', '{', '}', '['])).then_some(())
+    }
+
     /// Whether a blank or a comment is next.
     pub(super) fn is_at_blanks(&self) -> bool {
         self.next()

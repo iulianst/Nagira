@@ -238,6 +238,8 @@ Within `\text`, where TeX takes no parts, the buttons are greyed, and a name aft
 - The right-click menu has row above and below, column left and right, delete row, delete column, as in tables. `cases`
   and `aligned` have the same.
 - The spaces and line breaks between other cells stay. A new row is written like the row beside it.
+- Backspace and Delete in an empty cell do nothing while another cell has something in it: rows and columns are deleted
+  with the menu. Once all cells are empty, they delete the whole grid.
 
 ### Chemistry
 

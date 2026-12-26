@@ -17,7 +17,8 @@ use super::find::slice;
 use super::take::{has_scripts, script_before};
 use super::{TexEdited, type_sign};
 use crate::tex::read::reaches_on;
-use crate::tex::{BoxId, BoxName, Part, PartId, PartKind, Place, Stop, Tex};
+use crate::tex::scan::is_blank;
+use crate::tex::{BoxId, BoxName, Part, PartId, PartKind, Place, Stop, Tex, TexBox};
 
 /// Stands in a template for a box.
 const BOX: char = '¦';
@@ -137,8 +138,8 @@ fn put_script(
 
 /// Puts in the `template`, which has a `¦` for each box. What is in `selected`, whole parts of the box of `place`, goes
 /// into the first one. The caret is in the first empty box, or else behind what was selected, and without a box behind
-/// all of it. A template without a box takes the place of what is selected. In a matrix, whose cells are no boxes, the
-/// caret is behind it.
+/// all of it. A template without a box takes the place of what is selected. A grid can be one piece with what was selected,
+/// such as some chemistry, and the caret is behind it then.
 ///
 /// `None` in a text, and where the edit cannot be read again.
 #[must_use]
@@ -357,7 +358,8 @@ impl Filled {
     }
 
     /// Whether the content is all of one box, and the caret has the same stops in it as in `was`, those that it had
-    /// behind the byte `start`. In a text it has others, and the cells of a matrix are no boxes.
+    /// behind the byte `start`. In a text it has others, and in a grid that is one piece with it none. The blanks at the
+    /// end of a cell are of the template.
     fn keeps_content(&self, start: u32, was: &[Stop], alone: &Tex) -> bool {
         let content = self.content;
         if content.start == content.end {
@@ -368,9 +370,17 @@ impl Filled {
             part.kind == PartKind::Whole && start < content.start && content.end < end
         };
         if alone.parts.iter().any(is_around) {
-            return true;
+            // The engine could take a row or column of its own from the content for one of the grid, but not from braces.
+            let own = slice(&self.text, content);
+            let is_in_braces = self.text[..content.start as usize].ends_with('{');
+            return is_in_braces || !own.contains('&') && !own.contains(r"\\");
         }
-        let Some(within) = alone.boxes.iter().find(|within| within.range == content) else {
+        let is_all = |within: &&TexBox| {
+            let ByteRange { start, end } = within.range;
+            let rest = self.text.get(content.end as usize..end as usize);
+            start == content.start && rest.is_some_and(|rest| rest.chars().all(is_blank))
+        };
+        let Some(within) = alone.boxes.iter().find(is_all) else {
             return false;
         };
         let stops = alone.number_after(content.start)..alone.number_after(content.end);

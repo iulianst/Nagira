@@ -12,6 +12,7 @@ use ratex_parser::parse_node::AtomFamily;
 use ratex_parser::{ParseNode, parse};
 
 use super::scripts::with_arguments;
+use crate::math::engine;
 
 /// Stands in the empty box that is new, to find it again. No formula of the tests has it.
 const NEW: &str = "ω";
@@ -138,8 +139,12 @@ fn closing(nodes: &str, start: usize) -> usize {
 }
 
 /// How the engine reads `tex`, without the bytes that all is at. `None` if it cannot.
-fn nodes(tex: &str) -> Option<String> {
-    let mut nodes = format!("{:?}", parse(tex).ok()?);
+pub(super) fn nodes(tex: &str) -> Option<String> {
+    Some(without_places(format!("{:?}", engine::parse(tex).ok()?)))
+}
+
+/// `nodes` as text, without the bytes that all is at.
+pub(super) fn without_places(mut nodes: String) -> String {
     while let Some(start) = nodes.find("Some(SourceLocation") {
         let end = closing(&nodes, start + 4);
         nodes.replace_range(start..=end, "None");
@@ -163,11 +168,11 @@ fn nodes(tex: &str) -> Option<String> {
         );
         nodes = nodes.replace(&space, "");
     }
-    Some(nodes)
+    nodes
 }
 
 /// `nodes` without groups, and without scripts that have nothing in them. A script still says what it is of.
-fn flat(mut nodes: String) -> String {
+pub(super) fn flat(mut nodes: String) -> String {
     const GROUP: &str = "OrdGroup { mode: Math, body: ";
     const NOTHING: &str = ", sup: None, sub: None, loc: None }";
     const SCRIPTS: &str = "SupSub { mode: Math, base: ";
@@ -356,7 +361,8 @@ const PIECES: &str = r"
     \displaystyle \color{red} \color{red}{x} \textcolor{red}{x} {} {#} ^2 _1 ' ^{#} _{#} '^2 ^\alpha ^{} \frac12
     \frac{#}{#} \frac{#}{} \sqrt[#]{#} \sqrt·x \hat·x \hat{#} \mathbf{#} \left(#\middle|#\right) \big( \mod{#} \mod{#}
     \mod{\mod{#}} \pmod{#} \operatorname{#} \operatorname*{#} \overset{#}{#} \underset{#}{=} \overbrace{#} \text{a·b}
-    \begin{matrix}a&b\end{matrix} \mathop{#} \mathrel{#} \mathbin·a \bm{#} \xrightarrow[#]{#} \underline{#}";
+    \begin{matrix}a&b\end{matrix} \begin{pmatrix}#&\\·&#\end{pmatrix} \begin{cases}#\\[2pt]&·#\\\end{cases}
+    \begin{aligned}a&=#\\&+#\end{aligned} \mathop{#} \mathrel{#} \mathbin·a \bm{#} \xrightarrow[#]{#} \underline{#}";
 
 const BLANKS: [&str; 7] = ["", "", "", "", " ", " % c\n ", "\r\n"];
 

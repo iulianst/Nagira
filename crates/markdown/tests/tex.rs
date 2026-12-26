@@ -2,15 +2,18 @@
 
 #[path = "tex/build.rs"]
 mod build;
+#[path = "tex/grid.rs"]
+mod grid;
 
 use nagira_core::Replacement;
 use nagira_markdown::tex::{
-    Deletion, Part, PartId, PartKind, Place, Script, Tex, TexEdited, delete, delete_part, fraction,
-    script, type_sign,
+    Deletion, GridEdit, Part, PartId, PartKind, Place, Script, Tex, TexEdited, delete, delete_part,
+    fraction, script, type_sign,
 };
 use proptest::prelude::*;
 
 use self::build::{TEMPLATES, check_part_built, check_put};
+use self::grid::{EDITS, check_grid, grids};
 
 /// The formulas that the engine is tested with.
 const CORPUS: &str = include_str!("../../ui/src/math/corpus.txt");
@@ -50,6 +53,8 @@ enum Key {
     Script(Script),
     /// A template, by its number. The other numbers are of the parts that are selected, if any.
     Put(usize, Option<(usize, usize)>),
+    /// Changes the rows or columns.
+    Grid(GridEdit),
     Backspace,
     Delete,
     /// Deletes the part with this number.
@@ -293,6 +298,7 @@ fn check(tex: &str, place: usize, key: Key) -> Result<(), String> {
         Key::Sign(sign) => check_typed(tex, &read, place, sign),
         Key::Fraction | Key::Script(_) => check_part_built(tex, &read, place, key),
         Key::Put(template, selected) => check_put(tex, &read, place, template, selected),
+        Key::Grid(edit) => check_grid(tex, &read, place, edit),
         Key::Backspace => check_deleted(tex, &read, place, false),
         Key::Delete => check_deleted(tex, &read, place, true),
         Key::Part(_) if read.parts().is_empty() => Ok(()),
@@ -309,6 +315,7 @@ fn check(tex: &str, place: usize, key: Key) -> Result<(), String> {
 fn keys() -> impl Strategy<Value = Key> {
     prop_oneof![
         3 => (0..SIGNS.len()).prop_map(Key::Sign),
+        2 => prop::sample::select(EDITS.to_vec()).prop_map(Key::Grid),
         1 => Just(Key::Backspace),
         1 => Just(Key::Delete),
         1 => any::<usize>().prop_map(Key::Part),
@@ -327,6 +334,7 @@ const FORMULA_PIECES: &str = r"
     \color{red}{x} \ce{H2O} \kern{1em} {} {#} {#} ^2 _i ^{#} _{#} ^\alpha ^{} \frac12 \frac{#}{#} \frac{#}{}
     \frac{}{#} \frac{}{} x^\frac{#}{} \sqrt[#]{#} \sqrt[]{#} \sqrt·x \hat·x \hat{#} \mathbf{#} \left(#\middle|#\right)
     \left(#\right] \xrightarrow[#]{#} \mod{#} \pmod·n \operatorname{#} \overset{#}{#} \begin{matrix}a&b\end{matrix}
+    \begin{pmatrix}#&#\\·&·\end{pmatrix} \begin{cases}·#·\\[2pt]&#\\\end{cases} \begin{array}{cc}#\\·\\&\end{array}
     \text{@} \text{@} \underline{#} \sum \iff \int\limits \overbrace{#} \underbrace{#} \operatorname*{#} \mod{#}
     \frac{\sum}{} \frac{}{\iff} \frac{\overbrace{#}}{} \frac{\mod{#}}{} \mod{\frac{#}{}} \left(#\middle|\right)
     \left(#\middle|^2\middle|\right)";
@@ -379,7 +387,8 @@ fn each_key_at_each_place_of_the_corpus() {
         ];
         let puts = (0..TEMPLATES.len()).map(|template| Key::Put(template, None));
         let others = [Key::Backspace, Key::Delete].into_iter().chain(builds);
-        for key in signs.chain(others).chain(puts) {
+        let grids = EDITS.into_iter().map(Key::Grid);
+        for key in signs.chain(others).chain(puts).chain(grids) {
             for place in 0..read.places().count() {
                 assert_eq!(check(tex, place, key), Ok(()));
             }
@@ -422,6 +431,16 @@ proptest! {
     #[test]
     fn only_the_box_changes(tex in formulas(false, 2), place in any::<usize>(), key in keys()) {
         prop_assert_eq!(check(&tex, place, key), Ok(()));
+    }
+
+    #[test]
+    fn only_a_row_or_column_changes(
+        tex in (formulas(false, 0), grids(formulas(false, 1)), formulas(false, 0)),
+        place in any::<usize>(),
+        edit in prop::sample::select(EDITS.to_vec()),
+    ) {
+        let tex = [tex.0, " ".to_owned(), tex.1, tex.2].concat();
+        prop_assert_eq!(check(&tex, place, Key::Grid(edit)), Ok(()));
     }
 
     #[test]

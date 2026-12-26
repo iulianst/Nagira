@@ -6,6 +6,7 @@
 mod attempt;
 mod build;
 mod find;
+mod grid;
 mod take;
 #[cfg(test)]
 mod tests;
@@ -13,6 +14,7 @@ mod tests;
 use nagira_core::{ByteRange, Replacement};
 
 pub use self::build::{Script, fraction, insert, script};
+pub use self::grid::{GridEdit, change_grid};
 
 use self::attempt::{Attempt, in_braces, needs_blank, with_blanks};
 use self::take::{power_sign, prime_before, take_away, take_prime, take_prime_before, take_sign};
@@ -197,6 +199,10 @@ fn type_next_prime(tex: &str, read: &Tex, place: Place, end: u32) -> Option<TexE
 pub fn delete(tex: &str, read: &Tex, place: Place, forward: bool) -> Deletion {
     if read.position(place).is_none() {
         return Deletion::Nothing;
+    }
+    if let Some((grid, cell)) = read.blank_cell_at(tex, place) {
+        // Only the grid could go, and the other cells are of no use without it.
+        return take_away(tex, read, grid, cell).map_or(Deletion::Nothing, Deletion::Edited);
     }
     let has_box = |part: &Part| part.boxes.contains(&place.within);
     let Some(owner) = read.parts.iter().position(has_box) else {

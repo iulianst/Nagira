@@ -3,6 +3,7 @@
 //! It goes back only over the blanks after a part and over a box in `[` and `]`, so the time grows with the length. It
 //! stops at `MAX_DEPTH` boxes in each other, so no text can use up the stack.
 
+mod environment;
 mod fits;
 
 use nagira_core::ByteRange;
@@ -10,8 +11,7 @@ use nagira_core::ByteRange;
 use self::fits::has_marked_sign;
 pub(super) use self::fits::{holds_scripts, is_command, reaches_on};
 use super::commands::{
-    Argument, can_be_in_a_piece, find, is_bracket, is_environment, sign_is_for_text,
-    sign_stands_alone,
+    Argument, can_be_in_a_piece, find, is_bracket, sign_is_for_text, sign_stands_alone,
 };
 use super::scan::{Scanner, is_blank, is_mark, is_mark_of_letter, is_small};
 use super::{BoxId, BoxName, Part, PartId, PartKind, Place, Stop, Tex, TexBox};
@@ -181,10 +181,11 @@ impl<'a> Reader<'a> {
         }
         let part = self.open_part(within, PartKind::Sign);
         let sign = self.scan.next()?;
+        let is_environment = self.scan.command_ahead() == Some(r"\begin");
         let kind = self.read_base(part, is_text)?;
         if is_text {
             self.take_same_signs(sign);
-        } else if matches!(kind, PartKind::Sign | PartKind::Built) {
+        } else if matches!(kind, PartKind::Sign | PartKind::Built) && !is_environment {
             self.take_limits();
         }
         self.close_part(part, kind);
@@ -398,7 +399,7 @@ impl<'a> Reader<'a> {
         match name {
             r"\ " => return Some(PartKind::Space),
             r"\left" if !is_text => return self.read_left(part),
-            r"\begin" if !is_text => return self.skip_environment(),
+            r"\begin" if !is_text => return self.read_environment(part),
             _ => {}
         }
         let command = find(name)?;
@@ -487,32 +488,6 @@ impl<'a> Reader<'a> {
                 return Some(PartKind::Built);
             }
         }
-    }
-
-    /// Reads an environment from behind its `\begin`. Its cells are read as boxes, to refuse what the reader does not
-    /// understand, but only the piece as a whole is kept.
-    fn skip_environment(&mut self) -> Option<PartKind> {
-        let name = self.take_environment()?;
-        let kept = (self.parts.len(), self.boxes.len(), self.stops.len());
-        loop {
-            self.read_box(BoxName::Group, false, End::Cell)?;
-            if !self.scan.take('&') && self.scan.take_command()? == r"\end" {
-                break;
-            }
-        }
-        self.parts.truncate(kept.0);
-        self.boxes.truncate(kept.1);
-        self.stops.truncate(kept.2);
-        (self.take_environment()? == name).then_some(PartKind::Whole)
-    }
-
-    /// Reads the name of an environment with its braces.
-    fn take_environment(&mut self) -> Option<&'a str> {
-        self.scan.skip_blanks();
-        let rest = self.scan.tex[self.scan.at..].strip_prefix('{')?;
-        let name = &rest[..rest.find('}')?];
-        self.scan.at += name.len() + 2;
-        is_environment(name).then_some(name)
     }
 }
 

@@ -221,12 +221,27 @@ fn each_template_is_put_in() {
         assert_eq!(put("a¦bc¦d", template), format!("a{first}bc{rest}d"));
     }
     for template in GRIDS {
-        let grid = template.replace('¦', "");
-        assert_eq!(put("a¦b", template), format!("a{grid}¦b"));
-        assert_eq!(put(r"\alpha¦", template), format!(r"\alpha{grid}¦"));
+        // The caret in an empty cell is behind its blank.
+        let grid = template.replace('¦', "").replacen(" &", " ¦&", 1);
+        assert_eq!(put("a¦b", template), format!("a{grid}b"));
+        assert_eq!(put(r"\alpha¦", template), format!(r"\alpha{grid}"));
         let filled = template.replacen('¦', "bc", 1).replace('¦', "");
-        assert_eq!(put("a¦bc¦d", template), format!("a{filled}¦d"));
+        let filled = filled.replacen(r"\\", r"¦\\", 1);
+        assert_eq!(put("a¦bc¦d", template), format!("a{filled}d"));
     }
+}
+
+/// The reader does not know the cells of such a grid, so the caret is behind it.
+#[test]
+fn chemistry_is_put_into_a_grid() {
+    for own in [r"\ce{(NH4)2SO4}", r"\ce{[Fe(CN)6]^3-}", r"\pu{-5 kJ}"] {
+        for template in GRIDS {
+            let filled = template.replacen('¦', own, 1).replace('¦', "");
+            assert_eq!(put(&format!("a¦{own}¦d"), template), format!("a{filled}¦d"));
+        }
+    }
+    let reaction = put(r"¦\ce{A\\B}¦", r"\begin{cases}¦ & ¦\end{cases}");
+    assert_eq!(reaction, r"\begin{cases}{\ce{A\\B}} & \end{cases}¦");
 }
 
 #[test]

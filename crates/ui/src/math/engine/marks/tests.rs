@@ -1,5 +1,6 @@
 //! Whether the parts of a formula are found where they are drawn, and whether its picture stays the same for that.
 
+mod grid;
 mod random;
 
 use nagira_markdown::tex::{PartId, Tex, commands};
@@ -116,7 +117,9 @@ fn the_marked_drawing_is_the_same() {
                 open(tex, is_display).unwrap_or_else(|why| panic!("{tex}: {why}"));
             assert!(places.is_some(), "{tex} has no places");
             let plain = draw(tex, is_display, look()).unwrap_or_else(|why| panic!("{tex}: {why}"));
-            assert!(is_same_picture(&picture, &plain), "{tex}");
+            // An empty cell gets a square.
+            let has_square = Tex::read(tex).is_some_and(|read| has_empty_box(&read));
+            assert!(has_square || is_same_picture(&picture, &plain), "{tex}");
         }
     }
 }

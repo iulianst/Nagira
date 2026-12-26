@@ -525,6 +525,10 @@ const ENVIRONMENTS: &str = "
     array darray subarray cases dcases rcases drcases align align* aligned split alignat alignat* alignedat gather
     gather* gathered equation equation* CD";
 
+/// Those of them whose cells the caret can be in.
+const GRIDS: &str = "
+    matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix array cases aligned";
+
 /// The table by name. A formula of some KiB has thousands of commands, and is read with each key.
 static BY_NAME: LazyLock<HashMap<&str, &Command>> = LazyLock::new(|| {
     let of_row = |row: &'static Row| names(row).map(move |name| (name, &row.command));
@@ -554,7 +558,14 @@ pub(super) fn can_be_in_a_piece(name: &str) -> bool {
 
 /// Whether the reader knows the environment `name`.
 pub(super) fn is_environment(name: &str) -> bool {
-    ENVIRONMENTS
-        .split_ascii_whitespace()
-        .any(|known| known == name)
+    names_have(ENVIRONMENTS, name)
+}
+
+/// Whether each cell of the environment `name` is a box.
+pub(super) fn is_grid(name: &str) -> bool {
+    names_have(GRIDS, name)
+}
+
+fn names_have(names: &str, name: &str) -> bool {
+    names.split_ascii_whitespace().any(|known| known == name)
 }

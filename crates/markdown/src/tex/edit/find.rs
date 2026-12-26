@@ -78,6 +78,37 @@ impl Tex {
         is_empty.then_some(Place { at, within })
     }
 
+    /// Whether nothing is in this box, or only braces with nothing in them. A last row needs such ones to be there.
+    pub(super) fn is_blank_box(&self, tex: &str, id: BoxId) -> bool {
+        self.boxes[id.index()].parts.iter().all(|id| {
+            let part = &self.parts[id.index()];
+            let are_braces = || slice(tex, part.range).starts_with('{');
+            let is_blank = |&id: &BoxId| self.is_blank_box(tex, id);
+            self.is_hidden(part)
+                || !part.boxes.is_empty() && are_braces() && part.boxes.iter().all(is_blank)
+        })
+    }
+
+    /// The grid and the cell with `place`, if nothing is in that cell but the braces that `place` can be in.
+    pub(super) fn blank_cell_at(&self, tex: &str, place: Place) -> Option<(PartId, BoxId)> {
+        let mut id = place.within;
+        while self.is_blank_box(tex, id) {
+            let owner = self
+                .parts
+                .iter()
+                .position(|part| part.boxes.contains(&id))?;
+            if matches!(self.boxes[id.index()].name, BoxName::Cell { .. }) {
+                return Some((PartId(owner as u32), id));
+            }
+            let part = &self.parts[owner];
+            if !slice(tex, part.range).starts_with('{') {
+                return None;
+            }
+            id = part.within;
+        }
+        None
+    }
+
     /// Whether these scripts end with a `'`, or begin with one if `forward`.
     pub(super) fn has_prime(&self, tex: &str, scripts: PartId, forward: bool) -> bool {
         let scripts = slice(tex, self.parts[scripts.index()].range);
