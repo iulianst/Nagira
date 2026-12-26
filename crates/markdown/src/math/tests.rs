@@ -3,10 +3,11 @@ use std::time::{Duration, Instant};
 
 use proptest::prelude::*;
 
-use crate::{Block, Inline, flatten_text, parse, parse_with_math};
+use crate::web::tests::without_addresses;
+use crate::{Block, Inline, flatten_text, parse, parse_for_reading};
 
 /// The inlines of every paragraph, heading and cell.
-fn leaves<'b, 'a>(blocks: &'b [Block<'a>]) -> Vec<&'b [Inline<'a>]> {
+pub(crate) fn leaves<'b, 'a>(blocks: &'b [Block<'a>]) -> Vec<&'b [Inline<'a>]> {
     let of_one = |block: &'b Block<'a>| match block {
         Block::Heading { inlines, .. } | Block::Paragraph { inlines, .. } => vec![&inlines[..]],
         Block::Quote { blocks, .. } => leaves(blocks),
@@ -32,14 +33,14 @@ fn formulas_in(inlines: &[Inline<'_>]) -> Vec<(String, String, bool)> {
         | Inline::Strong { inlines }
         | Inline::Strikethrough { inlines }
         | Inline::Link { inlines, .. } => formulas_in(inlines),
-        Inline::Text(_) | Inline::Code(_) | Inline::Image { .. } => Vec::new(),
+        Inline::Text(_) | Inline::Html(_) | Inline::Code(_) | Inline::Image { .. } => Vec::new(),
     };
     inlines.iter().flat_map(of_one).collect()
 }
 
 /// The TeX of each formula, and whether it is one with `$$`.
 fn f(text: &str) -> Vec<(String, bool)> {
-    let blocks = parse_with_math(text);
+    let blocks = parse_for_reading(text);
     let all = leaves(&blocks).into_iter().flat_map(formulas_in);
     all.map(|(tex, _, is_display)| (tex, is_display)).collect()
 }
@@ -58,7 +59,7 @@ fn check_display(text: &str, tex: &str) {
 /// The inlines of the only leaf of `text`.
 #[track_caller]
 fn only(text: &str) -> Vec<Inline<'_>> {
-    let blocks = parse_with_math(text);
+    let blocks = parse_for_reading(text);
     let all = leaves(&blocks);
     assert_eq!(all.len(), 1, "{text:?}: {blocks:?}");
     all[0].to_vec()
@@ -171,6 +172,8 @@ fn formulas_in_inline_code() {
     ] {
         check(text, &[tex]);
     }
+    // The signs in the middle are one run.
+    check("$`a`$$`b`$", &["a", "b"]);
     let text = "$`a % note\nb`$";
     check(text, &["a % note\nb"]);
     assert_eq!(formulas_in(&only(text))[0].1, text);
@@ -232,8 +235,9 @@ fn a_quote_in_a_list_keeps_no_marks() {
         ("-\n  > ", "  > "),
     ] {
         let of = |inside: &str| first.to_owned() + &inside.replace('\n', &format!("\n{second}"));
-        let last =
-            |text: &str| flatten_text(leaves(&parse_with_math(text)).last().unwrap()).into_owned();
+        let last = |text: &str| {
+            flatten_text(leaves(&parse_for_reading(text)).last().unwrap()).into_owned()
+        };
         check(&of("$`a\nb`$"), &["a\nb"]);
         assert_eq!(last(&of("`a\nb` $x$")), "a b $x$", "{first:?}");
         assert_eq!(last(&of("<a\nb> $x$")), "<a\nb> $x$", "{first:?}");
@@ -254,7 +258,7 @@ fn a_line_that_starts_within_code_or_html_or_a_link_stays() {
     let inlines = only("> `a\n> b` $x$");
     assert_eq!(inlines[0], Inline::Code("a b".into()));
     let inlines = only("> a <b\n> c> $x$");
-    assert_eq!(inlines[1], Inline::Text("<b\nc>".into()));
+    assert_eq!(inlines[1], Inline::Html("<b\nc>".into()));
     check_link("> [a](b\n> 'c') $x$", "b", "a");
     check_link("> [a\n> ](b) c $x$", "b", "a ");
     check_link("> [a][q\n> r] $x$\n\n[q r]: /u", "/u", "a");
@@ -264,7 +268,7 @@ fn a_line_that_starts_within_code_or_html_or_a_link_stays() {
 fn formulas_in_cells() {
     let table = "|$x$|$\\|y\\|$|\n|-|-|";
     check(table, &["x", "|y|"]);
-    let blocks = parse_with_math(table);
+    let blocks = parse_for_reading(table);
     assert!(matches!(&blocks[0], Block::Table { head, .. } if head.len() == 2));
     let paragraph = "$a|b$ | c\n|-|-|";
     check(paragraph, &["a|b"]);
@@ -317,7 +321,7 @@ fn no_name_of_a_link_is_shown() {
         "[q $[$]][r]\n\n[r]: /u",
         "[$$[$$]][r]\n\n[r]: /u",
     ] {
-        let read = format!("{:?}", parse_with_math(source));
+        let read = format!("{:?}", parse_for_reading(source));
         assert!(!read.contains("\\u{1}"), "{source:?}: {read}");
         assert!(read.contains("/u"), "{source:?}: {read}");
     }
@@ -342,7 +346,7 @@ fn escapes_tasks_and_entities_stay() {
     );
     assert_eq!(flatten_text(&only("&ngE; $x$")), "\u{2267}\u{338} $x$");
 
-    let blocks = parse_with_math("- [ ] $x$");
+    let blocks = parse_for_reading("- [ ] $x$");
     let Block::List { items, .. } = &blocks[0] else {
         panic!("a list: {blocks:?}");
     };
@@ -354,7 +358,7 @@ fn escapes_tasks_and_entities_stay() {
 #[test]
 fn front_matter_stays_code() {
     let text = "---\na: $x$\n---\n\n$y$";
-    let blocks = parse_with_math(text);
+    let blocks = parse_for_reading(text);
     assert!(matches!(&blocks[0], Block::CodeBlock { text, .. } if text == "a: $x$\n"));
     check(text, &["y"]);
 }
@@ -372,12 +376,12 @@ fn the_other_modes_see_no_formulas() {
     assert_eq!(leaves(&blocks), [[Inline::Text("$x$ and $$y$$".into())]]);
 }
 
-/// The shortest of three times that `count` of `piece`, and `tail`, take.
-fn time(piece: &str, count: usize, tail: &str) -> Duration {
-    let text = piece.repeat(count) + tail;
+/// The shortest of three times that `count` of `piece`, between `start` and `tail`, take.
+pub(crate) fn time(start: &str, piece: &str, count: usize, tail: &str) -> Duration {
+    let text = start.to_owned() + &piece.repeat(count) + tail;
     let once = || {
         let start = Instant::now();
-        std::hint::black_box(parse_with_math(&text));
+        std::hint::black_box(parse_for_reading(&text));
         start.elapsed()
     };
     once().min(once()).min(once())
@@ -392,14 +396,17 @@ fn the_time_grows_with_the_length_and_not_its_square() {
         ("$x$\n", ""),
         ("[$x$][r] ", "\n\n[r]: /u"),
     ] {
-        let (few, many) = (time(piece, 10_000, tail), time(piece, 100_000, tail));
+        let (few, many) = (
+            time("", piece, 10_000, tail),
+            time("", piece, 100_000, tail),
+        );
         assert!(many < few * 30, "{piece:?}: {few:?}, {many:?}");
     }
 }
 
 /// What random documents are made of.
 const FORMULAS: [&str; 7] = ["$x$", "$y+1$", "$`a`$", "$$z$$", "$a\nb$", "$", "x"];
-const SIGNS: [&str; 32] = [
+pub(crate) const SIGNS: [&str; 32] = [
     " ", "\n", "\r\n", "\r", "*", "**", "_", "~~", "`", "\\", "[", "](/a)", "]", "][]", "[r]",
     "[1]", "![", "|", "\\|", "> ", ">", "- ", "1. ", "- [ ] ", "# ", "<b>", "<b\nc>", "&amp;",
     "  \n", "\t", "    ", "é",
@@ -411,12 +418,13 @@ const LINES: [&str; 8] = [
     "[q $x$]",
     "\n|-|-|\n",
     "\n===\n",
-    "<http://a.b/$>",
+    // The space ends the plain address that is left when a `\` is before the `<`.
+    "<http://a.b/$> ",
     "<!-- $ -->",
 ];
 
 /// The kinds, ranges and tasks of the blocks.
-fn shape(blocks: &[Block<'_>]) -> Vec<String> {
+pub(crate) fn shape(blocks: &[Block<'_>]) -> Vec<String> {
     let of_one = |block: &Block<'_>| match block {
         Block::Heading { level, range, .. } => vec![format!("heading {level} {range:?}")],
         Block::Paragraph { range, .. } => vec![format!("paragraph {range:?}")],
@@ -486,9 +494,10 @@ proptest! {
 
     #[test]
     fn all_but_the_formulas_is_as_without_them(text in document()) {
-        let (plain, math) = (parse(&text), parse_with_math(&text));
+        let (plain, math) = (parse(&text), parse_for_reading(&text));
         prop_assert_eq!(shape(&plain), shape(&math));
         for (before, after) in leaves(&plain).into_iter().zip(leaves(&math)) {
+            let (before, after) = (&without_addresses(before)[..], &without_addresses(after)[..]);
             let formulas = formulas_in(after);
             let alts = alts_with_signs(after);
             if formulas.is_empty() && alts.is_empty() {

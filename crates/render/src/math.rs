@@ -1,7 +1,7 @@
 //! The formulas in the display items, which only Read mode has.
 
 use nagira_core::ByteRange;
-use nagira_markdown::{Inline, parse_with_math};
+use nagira_markdown::{Inline, parse_for_reading};
 
 use crate::{Item, Role, Row, Style, inline_row, items};
 
@@ -19,7 +19,7 @@ pub struct Math {
 /// The display items of a document for Read mode, with its formulas.
 #[must_use]
 pub fn reading_items(text: &str) -> Vec<Item> {
-    items(&parse_with_math(text))
+    items(&parse_for_reading(text))
 }
 
 /// Adds the rows of a paragraph: one, or more when it has `$$` formulas, which have a row each. One within another
@@ -107,7 +107,7 @@ fn has_words(inline: &Inline<'_>) -> bool {
         | Inline::Strong { inlines }
         | Inline::Strikethrough { inlines }
         | Inline::Link { inlines, .. } => inlines.iter().any(has_words),
-        Inline::Code(_) | Inline::Image { .. } | Inline::Math { .. } => true,
+        Inline::Html(_) | Inline::Code(_) | Inline::Image { .. } | Inline::Math { .. } => true,
     }
 }
 

@@ -465,7 +465,7 @@ fn flatten(inlines: &[Inline<'_>]) -> Cell {
 fn flatten_into(inlines: &[Inline<'_>], cell: &mut Cell) {
     for inline in inlines {
         match inline {
-            Inline::Text(t) => cell.text.push_str(t),
+            Inline::Text(t) | Inline::Html(t) => cell.text.push_str(t),
             Inline::Code(code) => {
                 let start = cell.text.len();
                 cell.text.push_str(code);

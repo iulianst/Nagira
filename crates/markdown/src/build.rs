@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use nagira_core::ByteRange;
-use rune_markdown::{Alignment, CodeBlockKind, Tag, TagEnd};
+use rune_markdown::{Alignment, CodeBlockKind, LinkType, Tag, TagEnd};
 
 use crate::{Block, Inline, ListItem, Task, flatten_text, is_closed};
 
@@ -191,9 +191,13 @@ pub(crate) fn start<'a>(tag: Tag<'a>, range: ByteRange, stack: &mut Vec<Frame<'a
             payload: None,
             inlines: Vec::new(),
         }),
-        Tag::Link { dest_url, .. } => stack.push(Frame::InlineOpen {
+        Tag::Link {
+            link_type,
+            dest_url,
+            ..
+        } => stack.push(Frame::InlineOpen {
             kind: OpenInline::Link,
-            payload: Some(dest_url),
+            payload: Some(link_address(link_type, dest_url)),
             inlines: Vec::new(),
         }),
         Tag::Image { dest_url, .. } => stack.push(Frame::InlineOpen {
@@ -201,6 +205,14 @@ pub(crate) fn start<'a>(tag: Tag<'a>, range: ByteRange, stack: &mut Vec<Frame<'a
             payload: Some(dest_url),
             inlines: Vec::new(),
         }),
+    }
+}
+
+/// The address of a link. The parser gives that of `<a@b.c>` as it is written.
+fn link_address(link_type: LinkType, dest: Cow<'_, str>) -> Cow<'_, str> {
+    match link_type {
+        LinkType::Email => format!("mailto:{dest}").into(),
+        _ => dest,
     }
 }
 

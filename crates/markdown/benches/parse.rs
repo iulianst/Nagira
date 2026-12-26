@@ -14,16 +14,23 @@ fn parse(c: &mut Criterion) {
     });
 }
 
-fn parse_with_math(c: &mut Criterion) {
-    c.bench_function("parse stress-20k with math", |b| {
-        b.iter(|| nagira_markdown::parse_with_math(black_box(STRESS)));
+fn parse_for_reading(c: &mut Criterion) {
+    c.bench_function("parse stress-20k for reading", |b| {
+        b.iter(|| nagira_markdown::parse_for_reading(black_box(STRESS)));
     });
     let formulas = "The sum $a_1 + b$ is *less* than $x^2$ here.\n\n".repeat(10_000);
     c.bench_function("parse 10,000 paragraphs with formulas", |b| {
         b.iter(|| nagira_markdown::parse(black_box(&formulas)));
     });
-    c.bench_function("parse 10,000 paragraphs with formulas with math", |b| {
-        b.iter(|| nagira_markdown::parse_with_math(black_box(&formulas)));
+    c.bench_function("parse 10,000 paragraphs with formulas for reading", |b| {
+        b.iter(|| nagira_markdown::parse_for_reading(black_box(&formulas)));
+    });
+}
+
+fn parse_addresses(c: &mut Criterion) {
+    let addresses = "See https://a.b/c_d and www.e.f, or write to *g@h.i*.\n\n".repeat(20_000);
+    c.bench_function("parse 20,000 paragraphs with addresses", |b| {
+        b.iter(|| nagira_markdown::parse_for_reading(black_box(&addresses)));
     });
 }
 
@@ -84,7 +91,8 @@ fn format_everything(c: &mut Criterion) {
 criterion_group!(
     benches,
     parse,
-    parse_with_math,
+    parse_for_reading,
+    parse_addresses,
     split,
     type_a_letter,
     format_everything
