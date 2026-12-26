@@ -7,42 +7,59 @@ use nagira_core::ByteRange;
 use nagira_core::history::StepKind;
 use nagira_markdown::edit::{Spot, end_code};
 use proptest::prelude::*;
-use rune::{Ime, Key, Mods, Runtime};
+use rune::{Key, Runtime};
 
 use crate::State;
 use crate::commands::Command;
 use crate::document::undo::Way;
 use crate::page::Where;
-use crate::page::keys::tests::{press, press_with, shift};
 use crate::page::tests::{click_at, open_at, page, text};
+use crate::tests::acts::{self, commands, make, pasting, pressed, pressing};
 use crate::tests::helpers::{centre, primary, settle};
 
 /// Something a person does.
 #[derive(Clone, Debug)]
 enum Act {
-    /// Each character is a key.
-    Type(String),
-    Paste(&'static str),
-    Compose(&'static str),
-    Press(Key, bool),
-    /// Undo, redo or select all.
-    Shortcut(char),
-    Click(f32, f32),
+    Do(acts::Act),
     /// A click on one of the closed tags in view.
     Tag(usize),
-    /// The command that opens the tag of the code with the caret.
-    Language,
 }
 
 impl Act {
+    fn typed(letter: char) -> Self {
+        let key = Key::Text(letter.to_string());
+        Self::Do(acts::Act::Press(pressed(key, false)))
+    }
+
+    fn key(&self) -> Option<&Key> {
+        match self {
+            Self::Do(acts::Act::Press(key)) => Some(&key.key),
+            _ => None,
+        }
+    }
+
+    /// Text from the keyboard or an input method.
+    fn typed_text(&self) -> Option<&str> {
+        match self {
+            Self::Do(acts::Act::Compose { written, .. }) => *written,
+            _ => match self.key()? {
+                Key::Text(text) => Some(text),
+                _ => None,
+            },
+        }
+    }
+
+    fn pasted(&self) -> Option<&'static str> {
+        match self {
+            Self::Do(acts::Act::Paste(text)) => Some(text),
+            _ => None,
+        }
+    }
+
     /// How many of the marks at the start of the line with the caret were there before this wrote its own. `None` if it
     /// wrote none.
     fn marks_left(&self, after: &Look) -> Option<usize> {
-        let text = match self {
-            Self::Type(text) => text.as_str(),
-            Self::Paste(text) | Self::Compose(text) => text,
-            _ => return None,
-        };
+        let text = self.typed_text().or(self.pasted())?;
         if !text.contains(['`', '~']) {
             return None;
         }
@@ -61,15 +78,16 @@ impl Act {
     }
 }
 
-fn act() -> impl Strategy<Value = Act> {
+/// One act, or typed text with one for each character.
+fn act() -> impl Strategy<Value = Vec<Act>> {
     let of = |all: &[&'static str]| prop::sample::select(all.to_vec());
     let typed = [
         "`", "`", "```", "~", "~~~", "```js", "a", "é", " ", "`a`", "- ", "> ",
     ];
-    let pasted = [
+    let pasted = vec![
         "`", "```", "```js", "~~~~", "a", "a\n```", "```\n", "```\na",
     ];
-    let keys = [
+    let keys = vec![
         Key::Enter,
         Key::Enter,
         Key::Enter,
@@ -85,16 +103,24 @@ fn act() -> impl Strategy<Value = Act> {
         Key::Home,
         Key::End,
     ];
+    // The model does not know what is left of a draft that is given up.
+    let composed = of(&["`", "```", "日"]).prop_map(|text| acts::Act::Compose {
+        draft: text,
+        written: Some(text),
+    });
+    let shortcuts = prop::sample::select(vec!['z', 'z', 'y', 'a']);
+    let shared = prop_oneof![
+        2 => pasting(pasted),
+        1 => composed,
+        12 => pressing(keys, 0.2),
+        2 => shortcuts.prop_map(|letter| acts::Act::Press(primary(letter))),
+        2 => (290.0_f32..500.0, 90.0_f32..500.0).prop_map(|(x, y)| acts::Act::Click([x, y])),
+        1 => commands(vec![Command::Language]),
+    ];
     prop_oneof![
-        8 => of(&typed).prop_map(|text| Act::Type(text.to_owned())),
-        2 => of(&pasted).prop_map(Act::Paste),
-        1 => of(&["`", "```", "日"]).prop_map(Act::Compose),
-        12 => (prop::sample::select(keys.to_vec()), prop::bool::weighted(0.2))
-            .prop_map(|(key, shift)| Act::Press(key, shift)),
-        2 => prop::sample::select(vec!['z', 'z', 'y', 'a']).prop_map(Act::Shortcut),
-        2 => (290.0_f32..500.0, 90.0_f32..500.0).prop_map(|(x, y)| Act::Click(x, y)),
-        1 => (0..4_usize).prop_map(Act::Tag),
-        1 => Just(Act::Language),
+        8 => of(&typed).prop_map(|text| text.chars().map(Act::typed).collect()),
+        20 => shared.prop_map(|act| vec![Act::Do(act)]),
+        1 => (0..4_usize).prop_map(|of| vec![Act::Tag(of)]),
     ]
 }
 
@@ -250,18 +276,17 @@ impl Model {
         let is_same_line =
             before.line_number() == after.line_number() && before.is_on_row == after.is_on_row;
         // Over a selection that has the same text in it, the field only shows that the rest of it went.
-        let is_cut = matches!(act, Act::Type(_) | Act::Compose(_))
+        let is_cut = act.typed_text().is_some()
             && !before.selected.is_empty()
             && is_cut(&before.text, &after.text);
-        let is_typed = match act {
-            Act::Type(_) | Act::Compose(_) => !is_cut,
-            Act::Paste(text) => !text.contains('\n'),
-            _ => false,
+        let is_typed = match act.pasted() {
+            Some(text) => !text.contains('\n'),
+            None => act.typed_text().is_some() && !is_cut,
         };
         let breaks = |look: &Look| look.text.matches(['\r', '\n']).count();
         let has_new_line = breaks(before) < breaks(after);
-        let seen = match act {
-            Act::Shortcut('z' | 'y') if before.text != after.text => {
+        let seen = match act.key() {
+            Some(Key::Command('z' | 'y')) if before.text != after.text => {
                 let place = (after.text.clone(), after.caret);
                 let seen = self.places.get(&place).copied();
                 match seen.unwrap_or(Seen::Unknown) {
@@ -290,7 +315,7 @@ impl Model {
             }
             // These end a selection in the block that the caret was in before, and the page does not know the line then. It
             // takes a fence that the next edit completes for an old one, which is the safe side.
-            Act::Press(Key::Escape | Key::Home | Key::End, _)
+            Some(Key::Escape | Key::Home | Key::End)
                 if before.has_lines_selected() && !after.is_on_fence =>
             {
                 Seen::Unknown
@@ -307,12 +332,14 @@ impl Model {
             _ if is_typed && (before.is_on_row || !is_same_line || has_new_line) => Seen::NoFence,
             _ if is_typed => self.seen,
             // An empty line goes, and the caret is on the next.
-            Act::Press(Key::Delete, _) if before.line().trim().is_empty() => after.arrival(),
-            Act::Press(Key::Delete, _) if !is_same_line => after.arrival(),
-            Act::Press(Key::Delete | Key::Tab, _) => self.seen,
+            Some(Key::Delete) if before.line().trim().is_empty() => after.arrival(),
+            Some(Key::Delete) if !is_same_line => after.arrival(),
+            Some(Key::Delete | Key::Tab) => self.seen,
             // Enter in an empty item takes the line out of the item.
-            Act::Press(Key::Enter, _) if is_same_line && before.selected.is_empty() => self.seen,
-            Act::Press(Key::Enter, _) | Act::Paste(_) if before.text != after.text => {
+            Some(Key::Enter) if is_same_line && before.selected.is_empty() => self.seen,
+            key if before.text != after.text
+                && (key == Some(&Key::Enter) || act.pasted().is_some()) =>
+            {
                 after.arrival()
             }
             _ if is_same_line => self.seen,
@@ -346,25 +373,9 @@ fn marks(text: &str) -> usize {
     text.matches("```").count() + text.matches("~~~").count()
 }
 
-/// Does the act. Typed text is one act for each character.
 fn act_on(rt: &mut Runtime<State>, act: &Act) {
     match act {
-        Act::Type(text) => press(rt, Key::Text(text.clone())),
-        Act::Paste(text) => {
-            rt.paste(*text);
-        }
-        Act::Compose(text) => {
-            let end = text.len();
-            rt.ime(Ime::Preedit((*text).into(), Some((end, end)), Vec::new()));
-            settle(rt);
-            rt.ime(Ime::Commit((*text).into()));
-        }
-        Act::Press(key, false) => press_with(rt, key.clone(), Mods::default()),
-        Act::Press(key, true) => press_with(rt, key.clone(), shift()),
-        Act::Shortcut(letter) => {
-            rt.key(primary(*letter));
-        }
-        Act::Click(x, y) => click_at(rt, *x, *y),
+        Act::Do(act) => make(rt, act),
         Act::Tag(of) => {
             let elements = rt.elements();
             let is_tag = |key: &str| key.starts_with("tag-");
@@ -377,9 +388,7 @@ fn act_on(rt: &mut Runtime<State>, act: &Act) {
                 click_at(rt, x, y);
             }
         }
-        Act::Language => rt.update(|s, tx| Command::Language.run(s, tx)),
     }
-    settle(rt);
     // Escape and a click beside the text take the keyboard from the page.
     rt.update(|s, _| {
         s.on_page(|page, _| page.take_focus());
@@ -401,23 +410,16 @@ fn check(source: &str, start: usize, acts: &[Act]) -> Result<(), TestCaseError> 
     let mut rt = open_at(source, caret as u32);
     let mut look = Look::at(&rt);
     let mut model = Model::new(&look);
-    let letters = |act: &Act| match act {
-        Act::Type(text) => text
-            .chars()
-            .map(|letter| Act::Type(letter.into()))
-            .collect(),
-        act => vec![act.clone()],
-    };
-    for act in acts.iter().flat_map(letters) {
+    for act in acts {
         let doc = rt.state.doc.as_ref().expect("the document");
         let undone = doc.recent(Way::Undo, 1).first().copied();
-        let undone = undone.filter(|_| matches!(act, Act::Shortcut('z')));
-        let is_enter = matches!(act, Act::Press(Key::Enter, _));
+        let undone = undone.filter(|_| act.key() == Some(&Key::Command('z')));
+        let is_enter = act.key() == Some(&Key::Enter);
         let is_asked =
             is_enter && look.is_on_fence && look.selected.is_empty() && model.seen != Seen::Unknown;
         let is_new = is_asked && model.seen == Seen::Typed;
         let expected = is_new && has_end_to_add(&rt);
-        act_on(&mut rt, &act);
+        act_on(&mut rt, act);
         let after = Look::at(&rt);
         if is_asked {
             let has_end = marks(&after.text) > marks(&look.text);
@@ -431,7 +433,7 @@ fn check(source: &str, start: usize, acts: &[Act]) -> Result<(), TestCaseError> 
                 after.text
             );
         }
-        model.follow(&look, &act, &after, undone);
+        model.follow(&look, act, &after, undone);
         look = after;
     }
     Ok(())
@@ -446,6 +448,6 @@ proptest! {
         start in 0..60_usize,
         acts in prop::collection::vec(act(), 1..24),
     ) {
-        check(&source, start, &acts)?;
+        check(&source, start, &acts.concat())?;
     }
 }

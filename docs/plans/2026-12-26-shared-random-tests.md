@@ -157,8 +157,8 @@ private `TestFolder` deletes the folder when it is dropped, which is when the te
 - `between`, `delete_between`, `code_line_random` and `properties` get the shared checks. `code_line_random` and
   `flowchart_random` give their texts to `beside`. The first then looks for its code in the range of the block, not for
   the first code. `tex` stays as it is: it makes formulas and no documents.
-- `whole_tests`, `selection_tests`, `fence/random_tests` and `tag/random_tests` get the shared acts. The ways to
-  select in `selection_tests` stay there.
+- `whole_tests` and `selection_tests` get the shared acts. The ways to select in `selection_tests` stay there.
+  `fence/random_tests` and `tag/random_tests` have them already.
 - The seeds in `crates/ui/proptest-regressions/page/whole_tests.txt` repeat nothing: the test has other arguments since
   they were saved. The cases are in the comments beside them. Each one becomes a fixed test, then the file goes.
 - The folders of issue 99 that are left, with those of the new tests on `links`. Then the issue goes.

@@ -3,9 +3,9 @@
 use nagira_core::ByteRange;
 use nagira_markdown::language_name;
 use proptest::prelude::*;
-use rune::{Ime, Key, Runtime};
+use rune::{Key, Runtime};
 
-use super::tests::{click_tag, cut, hit, keys, paste, select_page, undo_all};
+use super::tests::{click_tag, cut, hit, keys, select_page};
 use crate::State;
 use crate::commands::Command;
 use crate::documents::nested;
@@ -13,7 +13,8 @@ use crate::page::Where;
 use crate::page::commands::tests::run;
 use crate::page::keys::tests::{press, press_with, shift};
 use crate::page::tests::{open_at, page, put_caret, text};
-use crate::tests::helpers::settle;
+use crate::tests::acts::{Act, First, composing, make, pasting, pressed, pressing, undo_all};
+use crate::tests::helpers::{primary, settle};
 
 /// From how many bytes on a document takes long for each key, without the optimizations of a release.
 const LONG: usize = 100_000;
@@ -81,21 +82,30 @@ fn only_the_name_changes() {
     assert!(count > 20);
 }
 
-/// What a person does in a tag.
+/// What a person does in a tag or beside it.
 #[derive(Clone, Debug)]
-enum Act {
-    Press(Key, bool),
-    Paste(&'static str),
-    Compose(&'static str),
-    All,
+enum TagAct {
+    Do(Act),
+    /// Cut in the menu.
     Cut,
-    /// A click on one of the tags.
+    /// Opens one of the tags.
     Open(usize),
 }
 
-fn act() -> impl Strategy<Value = Act> {
+impl TagAct {
+    fn press(key: Key) -> Self {
+        Self::Do(Act::Press(pressed(key, false)))
+    }
+
+    fn is_key(&self, key: &Key) -> bool {
+        matches!(self, Self::Do(Act::Press(own)) if own.key == *key)
+    }
+}
+
+fn act() -> impl Strategy<Value = TagAct> {
     let texts = ["a", "é", "`", "~", " ", "{", "\t", "~~~", "a`b"];
-    let pasted = [
+    let texts = texts.map(|text| Key::Text(text.to_owned())).to_vec();
+    let pasted = vec![
         "js\nx",
         "\r\nx",
         "~",
@@ -105,7 +115,7 @@ fn act() -> impl Strategy<Value = Act> {
         "\u{2028}a",
         "\0",
     ];
-    let keys = [
+    let keys = vec![
         Key::Backspace,
         Key::Delete,
         Key::Left,
@@ -113,22 +123,20 @@ fn act() -> impl Strategy<Value = Act> {
         Key::Home,
         Key::End,
     ];
-    let of = |all: &[&'static str]| prop::sample::select(all.to_vec());
-    prop_oneof![
-        6 => of(&texts).prop_map(|text| Act::Press(Key::Text(text.into()), false)),
-        6 => (prop::sample::select(keys.to_vec()), any::<bool>())
-            .prop_map(|(key, has_shift)| Act::Press(key, has_shift)),
-        2 => of(&pasted).prop_map(Act::Paste),
-        1 => of(&["`", "~", "日"]).prop_map(Act::Compose),
-        1 => Just(Act::All),
-        1 => Just(Act::Cut),
-    ]
+    let shared = prop_oneof![
+        6 => pressing(texts, 0.0),
+        6 => pressing(keys, 0.5),
+        2 => pasting(pasted),
+        2 => composing(vec!["`", "~", "日"]),
+        1 => Just(Act::Press(primary('a'))),
+    ];
+    prop_oneof![17 => shared.prop_map(TagAct::Do), 1 => Just(TagAct::Cut)]
 }
 
 /// What a person does to a fence and beside it: deletes its marks and types them again, leaves its line and comes back.
-fn marks_act() -> impl Strategy<Value = Act> {
-    let key = |key| Just(Act::Press(key, false));
-    let far = [Key::Up, Key::Down, Key::Left, Key::End, Key::Enter];
+fn marks_act() -> impl Strategy<Value = TagAct> {
+    let key = |key| Just(TagAct::press(key));
+    let far = vec![Key::Up, Key::Down, Key::Left, Key::End, Key::Enter];
     prop_oneof![
         3 => key(Key::Home),
         6 => key(Key::Backspace),
@@ -137,28 +145,17 @@ fn marks_act() -> impl Strategy<Value = Act> {
         4 => key(Key::Text("`".into())),
         2 => key(Key::Text("~".into())),
         3 => key(Key::Escape),
-        4 => (prop::sample::select(far.to_vec()), prop::bool::weighted(0.2))
-            .prop_map(|(key, has_shift)| Act::Press(key, has_shift)),
-        1 => (0..2_usize).prop_map(Act::Open),
+        4 => pressing(far, 0.2).prop_map(TagAct::Do),
+        1 => (0..2_usize).prop_map(TagAct::Open),
         3 => act(),
     ]
 }
 
-fn do_act(rt: &mut Runtime<State>, act: &Act) {
+fn do_act(rt: &mut Runtime<State>, act: &TagAct) {
     match act {
-        Act::Press(key, false) => press(rt, key.clone()),
-        Act::Press(key, true) => press_with(rt, key.clone(), shift()),
-        Act::Paste(pasted) => paste(rt, pasted),
-        Act::Compose(text) => {
-            let end = text.len();
-            rt.ime(Ime::Preedit((*text).into(), Some((end, end)), Vec::new()));
-            settle(rt);
-            rt.ime(Ime::Commit((*text).into()));
-            settle(rt);
-        }
-        Act::All => hit(rt, 'a'),
-        Act::Cut => cut(rt),
-        Act::Open(of) => {
+        TagAct::Do(act) => make(rt, act),
+        TagAct::Cut => cut(rt),
+        TagAct::Open(of) => {
             let tags = tags(rt);
             if let Some((piece, _)) = tags.get(of % tags.len().max(1)) {
                 open_tag_of(rt, *piece);
@@ -169,20 +166,27 @@ fn do_act(rt: &mut Runtime<State>, act: &Act) {
 
 /// All that is done in the tag of a fence of the file changes only what follows the fence, and leaves the blocks as they
 /// are. Then Escape or the undos give the first text.
-fn check_keys(source: &str, of: usize, acts: &[Act], is_undone: bool) -> Result<(), TestCaseError> {
+fn check_keys(
+    source: &str,
+    of: usize,
+    acts: &[TagAct],
+    is_undone: bool,
+) -> Result<(), TestCaseError> {
     let mut rt = open_at(source, source.len() as u32);
     let tags = tags(&rt);
     let Some(&(piece, info)) = tags.get(of % tags.len().max(1)) else {
         return Ok(());
     };
     open_tag_of(&mut rt, piece);
+    let mut first = First::of(&rt);
     let count = page(&rt).split.pieces.len();
     let above = &source[..info.start as usize];
     let below = &source[info.end as usize..];
     let is_last_line = page(&rt).code_start(source, piece) <= info.end;
     for act in acts {
+        first.note(&rt);
         // This one takes the fence apart where there is no code.
-        if !(is_last_line && matches!(act, Act::Press(Key::Backspace, _))) {
+        if !(is_last_line && act.is_key(&Key::Backspace)) {
             do_act(&mut rt, act);
         }
         let now = text(&rt);
@@ -202,16 +206,13 @@ fn check_keys(source: &str, of: usize, acts: &[Act], is_undone: bool) -> Result<
             now
         );
         if page(&rt).active.place != Where::Language(piece) || page(&rt).selected.is_some() {
-            undo_all(&mut rt);
-            prop_assert_eq!(text(&rt), source);
-            return Ok(());
+            return undo_all(&mut rt, first, false);
         }
     }
     if is_undone {
-        undo_all(&mut rt);
-    } else {
-        press(&mut rt, Key::Escape);
+        return undo_all(&mut rt, first, false);
     }
+    press(&mut rt, Key::Escape);
     prop_assert_eq!(text(&rt), source);
     Ok(())
 }
@@ -231,25 +232,32 @@ fn around(rt: &Runtime<State>) -> Option<[String; 2]> {
 
 /// Escape against a plain model: as long as a tag is open and nothing around it changes, Escape gives the document as it
 /// was when the tag was opened. One undo takes that back, and Escape does it again.
-fn check_escape(source: &str, at: usize, typed: &str, acts: &[Act]) -> Result<(), TestCaseError> {
+fn check_escape(
+    source: &str,
+    at: usize,
+    typed: &str,
+    acts: &[TagAct],
+) -> Result<(), TestCaseError> {
     let mut rt = open_at(source, at as u32);
     if let Some(&(piece, _)) = tags(&rt).first() {
         open_tag_of(&mut rt, piece);
     }
     let typed = typed
         .chars()
-        .map(|key| Act::Press(Key::Text(key.to_string()), false));
+        .map(|key| TagAct::press(Key::Text(key.to_string())));
+    let mut first_place = First::of(&rt);
     // Without a text where the model cannot say when the tag was opened.
     let mut opened: Option<([String; 2], Option<String>)> = None;
     for act in typed
         .chain(acts.iter().cloned())
-        .chain([Act::Press(Key::Escape, false)])
+        .chain([TagAct::press(Key::Escape)])
     {
+        first_place.note(&rt);
         let now = around(&rt);
         if opened.as_ref().map(|(around, _)| around) != now.as_ref() {
             opened = now.map(|around| (around, Some(text(&rt).to_owned())));
         }
-        if !matches!(act, Act::Press(Key::Escape, _)) {
+        if !act.is_key(&Key::Escape) {
             let before = page(&rt).selected.map(|_| text(&rt).to_owned());
             do_act(&mut rt, &act);
             if before.is_some_and(|before| before != text(&rt)) {
@@ -273,9 +281,7 @@ fn check_escape(source: &str, at: usize, typed: &str, acts: &[Act]) -> Result<()
             prop_assert_eq!(text(&rt), first, "again from {:?}", before);
         }
     }
-    undo_all(&mut rt);
-    prop_assert_eq!(text(&rt), source);
-    Ok(())
+    undo_all(&mut rt, first_place, false)
 }
 
 /// A command for what is around the code leaves the tag open, if it finds the same fence. Then Escape gives what the
@@ -286,11 +292,12 @@ fn check_around(source: &str, of: usize, command: Command) -> Result<(), TestCas
         let tags = tags(&rt);
         let (piece, _) = *tags.get(of % tags.len().max(1))?;
         open_tag_of(&mut rt, piece);
+        let first = First::of(&rt);
         keys(&mut rt, typed);
         run(&mut rt, command);
-        Some(rt)
+        Some((rt, first))
     };
-    let Some((alone, mut rt)) = open("").zip(open("zz")) else {
+    let Some(((alone, _), (mut rt, first))) = open("").zip(open("zz")) else {
         return Ok(());
     };
     if let Where::Language(piece) = page(&rt).active.place
@@ -301,9 +308,7 @@ fn check_around(source: &str, of: usize, command: Command) -> Result<(), TestCas
         let start = page(&rt).code_start(text(&rt), piece);
         prop_assert_eq!(page(&rt).caret(), start, "{:?}", command);
     }
-    undo_all(&mut rt);
-    prop_assert_eq!(text(&rt), source);
-    Ok(())
+    undo_all(&mut rt, first, false)
 }
 
 /// What is done around the code while its tag is open.
@@ -362,18 +367,22 @@ fn check_leaving(
         press_with(&mut rt, key.clone(), shift());
     }
     click_tag(&mut rt, 0);
+    let mut first = First::of(&rt);
     keys(&mut rt, typed);
+    first.note(&rt);
     match around {
         Around::Nothing => {}
         Around::Run(command) => run(&mut rt, *command),
         Around::TabOverAll(has_shift) => {
             select_page(&mut rt);
-            do_act(&mut rt, &Act::Press(Key::Tab, *has_shift));
+            first.note(&rt);
+            make(&mut rt, &Act::Press(pressed(Key::Tab, *has_shift)));
             // Takes the selection away.
             press(&mut rt, Key::Escape);
         }
     }
     if matches!(page(&rt).active.place, Where::Language(_)) && page(&rt).selected.is_none() {
+        first.note(&rt);
         press(&mut rt, last.clone());
         let now = text(&rt);
         prop_assert_eq!(
@@ -384,9 +393,7 @@ fn check_leaving(
         );
         prop_assert!(page(&rt).ends().range().is_empty());
     }
-    undo_all(&mut rt);
-    prop_assert_eq!(text(&rt), source);
-    Ok(())
+    undo_all(&mut rt, first, false)
 }
 
 /// A line that is a fence or becomes one, with marks in what follows it, and what is above and below.
