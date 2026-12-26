@@ -6,7 +6,12 @@ use crate::tex::commands::{Argument, Bracket, bracket, find, sign_is_operand};
 use crate::tex::edit::find::slice;
 use crate::tex::read::reaches_on;
 use crate::tex::scan::Scanner;
-use crate::tex::{Part, PartId, PartKind, Place, Tex};
+use crate::tex::{BoxId, BoxName, Part, PartId, PartKind, Place, Tex};
+
+const TEXTCOLOR: &str = r"\textcolor";
+
+/// The box that has all of the TeX.
+const ALL: BoxId = BoxId(0);
 
 /// The parts before `end`, back to an operator, a comparison or an open bracket. What is between two brackets counts as
 /// one with them, and scripts with what they stand at. Of all else that is not surely an operand it is taken that it ends
@@ -66,8 +71,7 @@ fn opening(tex: &str, read: &Tex, parts: &[PartId]) -> Vec<Option<usize>> {
             PartKind::Space => continue,
             // What is behind the limits of a sum is behind the sum.
             PartKind::Scripts => {
-                // The line of a `⟨a|_1` stays, since that has no other bracket.
-                if std::mem::take(&mut is_loose) && !open.is_in_angle() {
+                if std::mem::take(&mut is_loose) {
                     open.lines.pop();
                 }
                 continue;
@@ -80,8 +84,10 @@ fn opening(tex: &str, read: &Tex, parts: &[PartId]) -> Vec<Option<usize>> {
             Some(Bracket::Bar) => {
                 opening[index] = is_behind_operand.then(|| open.take_line()).flatten();
                 if opening[index].is_none() {
-                    is_loose = is_behind_operand;
-                    open.lines.push(index);
+                    // The line of a `⟨a|` stays, also with scripts, since that has no other bracket.
+                    let ends_angle = is_behind_operand && open.is_in_angle();
+                    is_loose = is_behind_operand && !ends_angle;
+                    open.lines.push((index, ends_angle));
                 }
             }
             Some(bracket) if bracket.opens() => open.brackets.push((index, bracket)),
@@ -101,7 +107,8 @@ fn opening(tex: &str, read: &Tex, parts: &[PartId]) -> Vec<Option<usize>> {
 #[derive(Default)]
 struct Open {
     brackets: Vec<(usize, Bracket)>,
-    lines: Vec<usize>,
+    /// With it is whether the line can be the other side of an angle, as in `⟨a|`. No other line closes such a one.
+    lines: Vec<(usize, bool)>,
 }
 
 impl Open {
@@ -111,10 +118,13 @@ impl Open {
         last.is_some_and(|&(_, bracket)| bracket == Bracket::OpensAngle)
     }
 
-    /// Takes the last line, if no bracket is open behind it.
+    /// Takes the last line, if it is no side of an angle and no bracket is open behind it.
     fn take_line(&mut self) -> Option<usize> {
         let bracket = self.brackets.last().map(|&(index, _)| index);
-        self.lines.pop_if(|line| Some(*line) > bracket)
+        let last = self
+            .lines
+            .pop_if(|(line, ends_angle)| !*ends_angle && Some(*line) > bracket);
+        last.map(|(line, _)| line)
     }
 
     /// Takes what goes with `closing`. All kinds go together, as in `[0,1)`, but an angle goes with a line, as in
@@ -128,8 +138,8 @@ impl Open {
         }
         while let Some((last, bracket)) = self.brackets.pop() {
             // A line that is open there was none that goes with another one.
-            let has_line = self.lines.last() > Some(&last);
-            while self.lines.pop_if(|line| *line > last).is_some() {}
+            let has_line = self.lines.last().is_some_and(|&(line, _)| line > last);
+            while self.lines.pop_if(|(line, _)| *line > last).is_some() {}
             if closing == Bracket::ClosesAngle || !(has_line && bracket == Bracket::OpensAngle) {
                 return Some(last);
             }
@@ -148,7 +158,12 @@ fn bracket_of(tex: &str, read: &Tex, part: &Part) -> Option<Bracket> {
         (PartKind::Built, Some(r"\mathopen")) => return Some(Bracket::Opens),
         (PartKind::Built, Some(r"\mathclose")) => return Some(Bracket::Closes),
         (PartKind::Sign, _) => {}
-        _ => return bracket_of(tex, read, only_sign(tex, read, part)?),
+        _ => {
+            if let Some((tex, read)) = colored(sign) {
+                return bracket_of(tex, &read, only_sign(&read, ALL)?);
+            }
+            return bracket_of(tex, read, only_sign(read, dressed(tex, read, part)?)?);
+        }
     }
     let is_sized = |name: &&str| {
         find(name).is_some_and(|command| matches!(command.arguments, [Argument::Bracket]))
@@ -168,27 +183,49 @@ fn bracket_of(tex: &str, read: &Tex, part: &Part) -> Option<Bracket> {
     }
 }
 
-/// The parts in the last box of a command such as `\bm`, which is what is in there then. `None` for other commands.
-fn dressed<'a>(
-    tex: &str,
-    read: &'a Tex,
-    part: &Part,
-) -> Option<impl Iterator<Item = &'a Part> + use<'a>> {
+/// The box of a command that only changes how a sign looks, such as `\bm`, `\hat` or `\overset`. The part is what is in
+/// there then. `None` for other commands, and for those that say what their box is.
+fn dressed(tex: &str, read: &Tex, part: &Part) -> Option<BoxId> {
     let name = Scanner::new(slice(tex, part.range)).command_ahead()?;
-    if !matches!(
-        name,
-        r"\overset" | r"\underset" | r"\bm" | r"\boldsymbol" | r"\pmb"
-    ) {
-        return None;
-    }
-    let parts = &read.boxes[part.boxes.last()?.index()].parts;
-    Some(parts.iter().map(|id| &read.parts[id.index()]))
+    let says_what_it_is = matches!(name, r"\mathord" | r"\mathinner" | r"\operatorname");
+    let within = *part.boxes.last()?;
+    let is_dress = matches!(
+        read.boxes[within.index()].name,
+        BoxName::Group | BoxName::Letters
+    );
+    (is_dress && !says_what_it_is && find(name)?.is_operand).then_some(within)
 }
 
-/// The one part that can be seen in there, if it is one.
-fn only_sign<'a>(tex: &str, read: &'a Tex, part: &Part) -> Option<&'a Part> {
-    let mut seen = dressed(tex, read, part)?.filter(|part| !read.is_hidden(part));
+/// What a `\textcolor` colors, read by itself. `None` for other parts, and where it cannot be read or another one is in
+/// there, so that nothing is read more than a few times. Such a color counts as a letter.
+fn colored(own: &str) -> Option<(&str, Tex)> {
+    let (_, content) = own.strip_prefix(TEXTCOLOR)?.split_once('}')?;
+    let mut scan = Scanner::new(content);
+    scan.skip_blanks();
+    let content = content[scan.at..].strip_prefix('{')?.strip_suffix('}')?;
+    if content.contains(TEXTCOLOR) {
+        return None;
+    }
+    Some((content, Tex::read(content)?))
+}
+
+/// The one part that can be seen in the box, if it is one.
+fn only_sign(read: &Tex, within: BoxId) -> Option<&Part> {
+    let parts = read.boxes[within.index()].parts.iter();
+    let mut seen = parts
+        .map(|id| &read.parts[id.index()])
+        .filter(|part| !read.is_hidden(part));
     seen.next().filter(|_| seen.next().is_none())
+}
+
+/// Whether not all signs in the box end a fraction, as they do in `:=` and `\not=`.
+fn has_operand(tex: &str, read: &Tex, within: BoxId) -> bool {
+    let parts = read.boxes[within.index()].parts.iter();
+    let mut signs = parts
+        .map(|id| &read.parts[id.index()])
+        .filter(|part| !matches!(part.kind, PartKind::Space | PartKind::Scripts))
+        .peekable();
+    signs.peek().is_none() || signs.any(|part| is_operand(tex, read, part))
 }
 
 /// Whether `part`, which is not scripts, can be in a fraction with what is beside it.
@@ -202,11 +239,8 @@ fn is_operand(tex: &str, read: &Tex, part: &Part) -> bool {
         // What is under and over it makes it like a sum.
         return false;
     }
-    if let Some(parts) = dressed(tex, read, part) {
-        // It ends the fraction if all signs in there do, as in `:=` and `\not=`.
-        let is_sign = |part: &&Part| !matches!(part.kind, PartKind::Space | PartKind::Scripts);
-        let mut signs = parts.filter(is_sign).peekable();
-        return signs.peek().is_none() || signs.any(|part| is_operand(tex, read, part));
+    if let Some(within) = dressed(tex, read, part) {
+        return has_operand(tex, read, within);
     }
     let mut scan = Scanner::new(own);
     let Some(name) = scan.take_command() else {
@@ -215,6 +249,7 @@ fn is_operand(tex: &str, read: &Tex, part: &Part) -> bool {
     };
     match name {
         r"\ " | r"\left" | r"\begin" => true,
+        TEXTCOLOR => colored(own).is_none_or(|(tex, read)| has_operand(tex, &read, ALL)),
         // The star makes it like a sum too.
         r"\operatorname" => {
             scan.skip_blanks();

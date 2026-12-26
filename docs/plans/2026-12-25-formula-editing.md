@@ -1002,6 +1002,9 @@ pub fn insert(tex: &str, read: &Tex, place: Place, selected: Option<ByteRange>, 
   `|a+b|` counts as closed brackets, and so does `|a⟩`. Signs such as `＋`, `，` and `（`, of East Asian keyboards, count
   as `+`, `,` and `(`. Which line goes with which is told only by what is before it, so in rare cases, such as
   `\ln|\ln|x||`, the numerator is empty or too long. A selection says it then.
+- **A sign that only looks otherwise is what it was:** `\hat{=}`, `\dot{\cup}`, `\mathrm{=}`, `\cancel{=}` and
+  `\textcolor{red}{=}` end the numerator too, and `\textcolor{red}{(}` is a bracket. Of the signs that the engine does not
+  know, letters, digits, money, units and pictures go in, and no others: a `・` or a `➕` ends it.
 - **All that belongs to it comes along:** the scripts behind the caret or the selection, and a `\not` before it. What is
   put in goes behind the scripts of what is before the caret.
 - **What cannot come along stops the edit:** a power behind `\mod{…}`, which is of the last sign in that box, and a color

@@ -30,13 +30,11 @@ const CLOSING_ANGLES: &str = r"⟩ \rang \rangle";
 /// The lines that can open and close, as in `|x|`.
 const BARS: &str = r"| ‖ \| \vert \Vert";
 
-/// The signs that stand between two sides or open something, besides the arrows and those of the blocks for mathematics.
-/// The engine takes any other sign, also one that it does not know, for one like a letter. It does so with the last ones
-/// here too, dashes and signs of East Asian keyboards, but they are written for `-`, `,` and the like.
-const BETWEEN: &str = "(*+,-:;<=>[~±·×÷⌈⌊⌢⌣⎰┌└△▶▹◀◃◯–—―、〜";
-
-/// The arrows and signs of mathematics that are like a letter. One that the engine does not know could be an operator.
-const LIKE_LETTERS: &str = "∀∁∂∃∄∅∇√∞∠∡∢⊤⋮⋯⋱⟩⟯⧫";
+/// The signs that are like a letter, besides letters, digits and those of `is_thing`. `narrow` finds the wide ones here.
+/// `\u{2206}` is the Δ that a key of a mac types.
+const LIKE_LETTERS: &str = "\
+    !\"#$%&'./?@`\u{a0}¢£¤¥§¨©¬®°´¶˘˙˚٪٫٬\u{2009}\u{200a}\u{202f}‘’“”†‡‥…‼⁄\
+    ∀∁∂∃∄∅\u{2206}∇√∞∠∡∢⊤⋮⋯⋱⌀╱╲■□▲▼▽◊○★✓✠⧫￠￡￢￥￦";
 
 /// What a bracket does.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -107,14 +105,31 @@ pub(in crate::tex) fn bracket(name: &str) -> Option<Bracket> {
     kinds.find_map(|(names, kind)| is_in(names).then_some(kind))
 }
 
-/// Whether `sign` can be in a fraction with what is beside it.
+/// Whether `sign` is of a block that has no operators: marks on letters and what joins them, money, units, pictures, and
+/// letters for mathematics, with a `𝜕` and a `𝛁`.
+fn is_thing(sign: char) -> bool {
+    matches!(
+        sign,
+        '\u{900}'..='\u{1fff}'
+            | '\u{200c}'..='\u{200d}'
+            | '\u{2030}'..='\u{2037}'
+            | '\u{20a0}'..='\u{214f}'
+            | '\u{2600}'..='\u{26ff}'
+            | '\u{3099}'..='\u{309a}'
+            | '\u{3200}'..='\u{33ff}'
+            | '\u{a800}'..='\u{abff}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{1d400}'..='\u{1d7ff}'
+            | '\u{1f300}'..='\u{1f6ff}'
+            | '\u{1f900}'..='\u{1faff}'
+    )
+}
+
+/// Whether `sign` is surely like a letter, so that it can be in a fraction with what is beside it. All else could be
+/// written for a `+`, a `,` or an arrow, also where the engine takes it for a letter, as it does with a sign that it does
+/// not know.
 pub(in crate::tex) fn sign_is_operand(sign: char) -> bool {
-    match sign {
-        '\u{2190}'..='\u{22ff}' | '\u{27c0}'..='\u{27ff}' | '\u{2900}'..='\u{2bff}' => {
-            LIKE_LETTERS.contains(sign)
-        }
-        _ => !BETWEEN.contains(narrow(sign)),
-    }
+    sign.is_alphanumeric() || is_thing(sign) || LIKE_LETTERS.contains(narrow(sign))
 }
 
 /// Whether the command `name` is a bracket that can grow.
