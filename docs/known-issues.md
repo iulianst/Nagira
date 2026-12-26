@@ -788,3 +788,14 @@ Entry format:
 - **Reproduce:** open a document with `[x](#ab)` and the heading `a`, `b`, `===`, each on its own line, and click the
   link.
 - **Suggested fix:** let the tree tell a line break from a space, and leave it out of the name.
+
+## 92. In Edit mode, indented code that is copied with a list above it can be pasted as text of the list
+
+- **Where:** `source_between` in `crates/markdown/src/edit/between.rs`
+- **Severity:** low: no letter is lost, and it needs indented code right below a nested list
+- **Found:** 2026-12-26, by the random test `a_cut_block_keeps_its_letters`
+- **Problem:** what is copied from within an outer item starts without its indent, so the inner list comes to the left. The
+  code below keeps its four or more spaces, which are now enough to be in the item of that list.
+- **Reproduce:** open the lines `100. abc`, an empty one, `     + de`, an empty one and `    *f*` in Edit mode, copy from
+  the `b` to the end, and paste into an empty document. `f` is slanted text in the item, and was code.
+- **Suggested fix:** write code as a fenced block when it comes below a list.
