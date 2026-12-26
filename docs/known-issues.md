@@ -857,8 +857,8 @@ Entry format:
   line back
 - **Found:** 2026-12-26, by the random test `a_letter_typed_in_code_and_taken_back_changes_nothing`
 - **Problem:** `<x!-- b` is a row of the table above it. Without the `x` it would start a comment, so Backspace writes
-  `| <!-- b |` to keep it a row. The line was a comment before, and is a row of the table now.
-  The same happens to `<pre>` and other HTML that can go on over blank lines.
+  `| <!-- b |` to keep it a row. The line was a comment before, and is a row of the table now. The same happens to
+  `<pre>` and other HTML that can go on over blank lines.
 - **Reproduce:** open the lines `| a |`, `|---|` and `<!-- b` in Edit mode, type `x` behind the `<` and press Backspace.
 - **Suggested fix:** let the row become what it is without the letter, as it does when the comment ends on the same line.
 
@@ -871,3 +871,17 @@ Entry format:
   item, so it goes on with the comment.
 - **Reproduce:** open the lines `- <!-- a` and `b` in Edit mode, press Enter at the start of `b` and type `c`.
 - **Suggested fix:** write the row outside of the item then.
+
+## 144. In Edit mode, the first click after text of an input method was written or given up can land late
+
+- **Where:** `drag` in `crates/ui/src/page/mouse.rs`
+- **Severity:** low: only the first click after such text, and the next thing that draws two frames brings the caret
+- **Found:** 2026-12-26, by the random test `random_acts_in_a_table_change_only_what_they_name`
+- **Problem:** after text was composed, the press asks a second time what is under the pointer, because the text that
+  the press wrote is not drawn yet. The answer comes with a later frame, and only a change of the page brings one. When
+  the text was written or given up before the press, nothing changes. A key that is pressed first still goes to the old
+  place, and the click moves the caret after it.
+- **Reproduce:** in a test of Edit mode, send an `Ime::Preedit` with text, and an `Ime::Commit` or a `Preedit` without
+  text. Draw until nothing moves, click in another block, and draw until `frame` returns `false`. The caret is where it
+  was. Not tried in the app itself.
+- **Suggested fix:** ask again only if the press wrote text, or ask for a frame with the second question.

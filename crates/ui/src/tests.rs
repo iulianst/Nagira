@@ -1,5 +1,6 @@
 //! Headless tests of the view.
 
+pub(crate) mod acts;
 mod files;
 pub(crate) mod helpers;
 #[cfg(feature = "math")]

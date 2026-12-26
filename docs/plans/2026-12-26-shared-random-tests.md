@@ -106,8 +106,9 @@ pub(crate) fn moving(area: [Range<f32>; 2]) -> impl Strategy<Value = Act>; // ar
 pub(crate) fn commands(of: Vec<Command>) -> impl Strategy<Value = Act>;
 pub(crate) fn go(rt: &mut Runtime<State>, way: Way, has_button: bool);
 pub(crate) struct First { text: String, caret: usize }
-impl First { pub(crate) fn of(rt: &Runtime<State>) -> Self; } // the caret of the page, or in Source Edit of the field
-pub(crate) fn undo_all(rt: &mut Runtime<State>, first: &First, has_button: bool) -> Result<(), TestCaseError>;
+impl First { pub(crate) fn of(rt: &Runtime<State>) -> Self; // the caret of the page, or in Source Edit of the field
+             pub(crate) fn note(&mut self, rt: &Runtime<State>); }
+pub(crate) fn undo_all(rt: &mut Runtime<State>, first: First, has_button: bool) -> Result<(), TestCaseError>;
 ```
 
 - Undo, redo, cut and select all are keys, which a test adds itself. It mixes the strategies by weight, and wraps `Act`
@@ -116,9 +117,10 @@ pub(crate) fn undo_all(rt: &mut Runtime<State>, first: &First, has_button: bool)
   those of the window, so `undo/random_tests` adds the corner of the editor to them.
 - `go` presses once, and asks `has_focus` whether the shortcut goes to the text or to the window. The old one presses
   again when the number of steps is the same, but in Edit mode an undo that only closes a row does not change that.
-- `First` is taken before each act as long as there is no step to undo. `undo_all` goes on until there is no step and no
-  open row. It fails when it neither takes back one step nor closes a row that is not written (`has_open_row`), or when
-  the text or the caret is not the first one.
+- `note`, called before each act and by `undo_all`, takes the caret as it is as long as there is no step to undo.
+  `undo_all` goes on until there is no step and no open row. An undo has to close a row that is not written
+  (`has_open_row`) and take back no step, or without such a row take back one step. It also fails when the text or the
+  caret is not the first one.
 - **Tests that move:** `undo/random_tests` and `cells/random_tests`, with all keys and texts that they have. Both get
   pasted and composed text and drags, and so many acts more that each old one comes as often as before, also a letter
   typed in a cell without a selection. `cells/random_tests` ends with `undo_all`, and `undo/random_tests` uses it with
