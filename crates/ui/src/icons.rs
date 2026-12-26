@@ -107,6 +107,15 @@ pub(crate) static LINK: Icon = lucide!(
     r#"<path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="m9 15 6-6"/>"#
 );
 
+/// Copies code.
+pub(crate) static COPY: Icon = lucide!(
+    "copy",
+    r#"<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>"#
+);
+
+/// The code was copied.
+pub(crate) static CHECK: Icon = lucide!("check", r#"<path d="M20 6 9 17l-5-5"/>"#);
+
 /// Bulleted list.
 pub(crate) static BULLETS: Icon = lucide!(
     "list",

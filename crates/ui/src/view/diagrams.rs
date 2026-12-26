@@ -37,8 +37,7 @@ pub(crate) fn diagram_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> E
     let indent = row.depth as f32 * INDENT;
     let pictures = pictures.within(pictures.width - indent);
     let drawn = col().w_full().pl(indent).gap(REASON_GAP);
-    let colors = &pictures.s.colors;
-    let code = || code_el(&row.text, row.language, t, pictures.scale, colors);
+    let code = || code_el(row, t, pictures);
     match pictures.s.diagrams.get(&row.text, look) {
         Shown::Picture(picture) => {
             drawn.child(figure_el(&row.text, picture.size, Some(&picture), pictures))

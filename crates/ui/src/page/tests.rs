@@ -148,6 +148,15 @@ fn read_mode(text: &str) -> Runtime<State> {
     rt
 }
 
+/// [`SAMPLE`] without its code, which has a line with its language in Read mode only.
+fn without_code() -> String {
+    let (before, code) = SAMPLE.split_once("- ```").expect("code in an item");
+    let (_, after) = code.split_once("---\n").expect("the rule");
+    let (rule, html) = after.split_once("<div>").expect("HTML");
+    let (_, table) = html.split_once("</div>\n").expect("its end");
+    format!("{before}---\n{rule}{table}")
+}
+
 #[test]
 fn the_page_shows_no_syntax() {
     let whole = |rt: &Runtime<State>| -> String {
@@ -155,14 +164,15 @@ fn the_page_shows_no_syntax() {
         let all: String = texts.collect();
         all.split_whitespace().collect()
     };
-    let edit = whole(&open_at(SAMPLE, 0));
+    let sample = without_code();
+    let edit = whole(&open_at(&sample, 0));
     // Read mode does not show link definitions.
-    assert_eq!(edit.replace("[b]:u", ""), whole(&read_mode(SAMPLE)));
+    assert_eq!(edit.replace("[b]:u", ""), whole(&read_mode(&sample)));
 }
 
 #[test]
 fn a_block_is_where_read_mode_has_it() {
-    let text = SAMPLE.replace("[b]: u\n\n", "");
+    let text = without_code().replace("[b]: u\n\n", "");
     let read = drawn(&read_mode(&text));
     for (text, rect) in drawn(&open_at(&text, 0)) {
         let mut same = read.iter().filter(|(shown, _)| shown.contains(&text));

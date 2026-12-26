@@ -1,6 +1,7 @@
 //! How the formulas look.
 
 use super::*;
+use crate::view::code_head::tests::tags;
 use crate::view::items::INDENT;
 
 /// The width of the only formula, which other tests of the engine know the size of.
@@ -19,6 +20,15 @@ fn a_formula_takes_the_place_of_its_source() {
     let [x, y, w, h] = page.picture();
     assert!(x > text[0] && x + w < text[0] + text[2], "{x} {w} {text:?}");
     assert!(y + h * 0.5 > text[1] && y + h * 0.5 < text[1] + text[3]);
+}
+
+#[test]
+fn a_drawn_formula_has_no_line() {
+    let mut page = shown("```math\n\\frac{a}{b}\n```\n");
+    assert_eq!(tags(&page.rt), [Some("math".to_owned())]);
+    page.wait();
+    assert_eq!(page.pictures().len(), 1);
+    assert_eq!(tags(&page.rt), []);
 }
 
 #[test]

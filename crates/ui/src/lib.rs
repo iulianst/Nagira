@@ -14,6 +14,7 @@ mod changes;
 mod colors;
 mod commands;
 mod composing;
+mod copied;
 mod diagrams;
 mod dialog;
 mod document;
@@ -46,6 +47,7 @@ use std::sync::{Arc, Mutex};
 
 use changes::Change;
 use colors::Colors;
+use copied::Copied;
 use diagrams::Diagrams;
 use dialog::Dialog;
 use document::Document;
@@ -116,6 +118,8 @@ pub struct State {
     diagrams: Diagrams,
     /// The colors of the code on the page.
     colors: Colors,
+    /// The code that was copied last.
+    copied: Copied,
     /// Counts the pages of Edit mode, whose rows carry it in their keys for the same reason.
     page_count: u64,
     /// The shown document's text as the editor holds it, with its unsaved edits. `None` when nothing
@@ -199,6 +203,7 @@ impl Default for State {
             formulas: Formulas::default(),
             diagrams: Diagrams::default(),
             colors: Colors::default(),
+            copied: Copied::default(),
             page_count: 0,
             doc: None,
             mode: Mode::default(),

@@ -101,7 +101,7 @@ fn a_reason_is_indented_like_the_code() {
 fn a_reason_above_the_view_does_not_move_the_text() {
     let code = "kanban\n  Todo\n".repeat(8);
     let mut page = asked(&format!("```mermaid\n{code}```\n\n{}", long_document(80)));
-    page.rt.wheel(500.0, 400.0, -400.0);
+    page.rt.wheel(500.0, 400.0, -430.0);
     settle(&mut page.rt);
     let seen = "Paragraph 8 with some words.";
     let before = text_rect(&page.rt, seen);

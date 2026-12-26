@@ -97,24 +97,28 @@ pub fn tag_of(info: &str) -> String;
 **Commit:** `feat(ui): show the language of code and copy it in Read mode`.
 **Files:** new `crates/ui/src/view/code_head.rs`, `copied.rs`, `copied/tests.rs`, `view/code_head/tests.rs`;
 `view/items.rs`, `view/diagrams.rs`, `view/formulas.rs`, `view.rs`, `changes.rs`, `lib.rs`, `icons.rs`, `page/draw.rs`,
-`page/tests.rs`, `colors/tests.rs`, `view/diagrams/tests/reasons.rs`; `crates/i18n/src/lib.rs`, the four catalogs.
+`page/tests.rs`, `colors/tests.rs`, `colors/tests/edit.rs`, `view/diagrams/tests.rs`,
+`view/diagrams/tests/reasons.rs`; `crates/i18n/src/lib.rs`, the four catalogs.
 
 ```rust
 // copied.rs
 /// A block of code: the start of its row in the text. Task 3 adds `Block(BlockId)`, the one in Edit mode.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CodeAt { Item(u32) }
-/// The block that shows the check mark.
+/// The block that shows the check mark, and which page it is on: the two counters of the pages in `State`.
 #[derive(Debug, Default)]
-pub(crate) struct Copied { at: Option<CodeAt>, until: f64 }
-impl Copied { pub(crate) fn is(&self, at: CodeAt) -> bool; pub(crate) fn is_over(&mut self, now: f64) -> bool; }
+pub(crate) struct Copied { at: Option<(PageNumber, CodeAt)>, until: f64 }
+impl Copied { pub(crate) fn is_over(&mut self, now: f64) -> bool; }
+impl State { pub(crate) fn is_copied(&self, at: CodeAt) -> bool; }
 pub(crate) fn copy_code(s: &mut State, tx: &mut Tx, at: CodeAt);
 // view/code_head.rs
 pub(crate) fn head_height(scale: f32) -> f32;                 // 28 × the scale, at least 28
 /// `card` with the line at its top. `tag` is `None` for code without a fence.
 pub(crate) fn with_head(card: El, tag: Option<El>, icon: El, scale: f32) -> El;
-pub(crate) fn tag_el(name: &str, t: &tok::Theme, scale: f32) -> El;
+pub(crate) fn tag_el(s: &State, name: &str, t: &tok::Theme, scale: f32) -> El;
 pub(crate) fn copy_el(s: &State, at: CodeAt, t: &tok::Theme) -> El;
+/// `card` with the line of Read mode.
+pub(crate) fn with_head_of(card: El, row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> El;
 ```
 
 - `with_head` sets the padding at the top to `head_height` and adds a row as the **last** child, pinned at the top, left
@@ -122,15 +126,16 @@ pub(crate) fn copy_el(s: &State, at: CodeAt, t: &tok::Theme) -> El;
   the left is in the tag.
 - `tag_el`: `code_font`, `t.text_secondary`, `truncate()`, `unselectable()`. Its label is `Message::CodeLanguage` and
   its description the name. Without a name it shows `<>` and has only the label, so it can still be found and pressed.
-- `copy_el`: `icons::COPY`, or `icons::CHECK` if `s.copied.is(at)`, both from Lucide 1.96.0, in `t.text_secondary`, with
+- `copy_el`: `icons::COPY`, or `icons::CHECK` if `s.is_copied(at)`, both from Lucide 1.96.0, in `t.text_secondary`, with
   the role `button`, `Message::CopyCode`, the hand, `t.hover` and `t.press`. In Read mode also `focusable(true)`,
   `press_on_return()` and `preserve_focus_on_press(true)`.
 - `code_el` takes the row and the `Pictures`, and moves out of `row_el` into `item_el`. It, `diagram_el` (for the code
-  it shows) and `source_el` of a row with `Role::CodeBlock` call `with_head`.
-- `copy_code` finds the row in `s.items`, puts `\n` for `\r\n`, and does nothing with an empty text. After `copy_then`
-  answers `Ok`: `at`, `until = tx.clock() + 2.0`, `tx.wake_at(until)`, `tx.announce` with `Message::Copied`, politely.
-  `is_over` is asked in `poll`, clears `at`, and says once that something changed. `open_page` clears `at`: the ids of a
-  new page start again. `virtual_rows_version` stays: a new one costs the keys of all rows.
+  it shows) and `source_el` of a row with `Role::CodeBlock` call `with_head_of`.
+- `copy_code` finds the row in `s.items`, puts `\n` for `\r\n` and `\r`, and does nothing with an empty text. After
+  `copy_then` answers `Ok`: `at`, `until = tx.clock() + 2.0`, `tx.wake_at(until)`, `tx.announce` with `Message::Copied`,
+  politely. `is_over` is asked in `poll`, clears `at`, and says once that something changed. A block of another page is
+  never the one that was copied, though the ids of a new page start again. `virtual_rows_version` stays: a new one costs
+  the keys of all rows.
 - **Texts:** `copy-code`: "Copy code", "Copiar el código", "Copier le code". `copied`: "Copied", "Copiado", "Copié".
 
 **Tests:** `the_line_has_the_tag_and_the_icon` (the kinds of code in the spec, both themes, widths 900 and 360, 300
@@ -140,9 +145,13 @@ Enter and the space bar), `an_empty_block_copies_nothing` (the clipboard keeps `
 `a_failed_copy_shows_nothing`, `the_check_mark_goes_after_two_seconds` (after it `rt.next_wake()` is `None` and
 `rt.frame` draws nothing; a second block takes the mark and keeps it for its own 2 seconds),
 `a_copy_is_announced`, `a_selection_leaves_the_line_out` (Select all, and drags from the tag, the icon and the text
-above), `a_drawn_diagram_has_no_line`. **Guards:** `a_selection_stays_when_a_diagram_fails` and those like it.
+above), `a_drawn_diagram_has_no_line`, `a_drawn_formula_has_no_line`,
+`a_new_page_has_no_check_mark` (also when the clipboard answers after the page changed),
+`a_screen_reader_hears_the_language_and_the_button`. **Guards:** `a_selection_stays_when_a_diagram_fails` and those like
+it.
 
-**Tests of today that change:** `nothing_moves` compares `rust` with `rusx`: leave the tags out.
+**Tests of today that change:** `nothing_moves` compares `rust` with `rusx`: the tags are taken as the same.
+`a_cut_block_has_the_colors_of_read_mode` leaves the tags out.
 `a_reason_above_the_view_does_not_move_the_text` scrolls further, by the height of the line. Edit mode has no line yet,
 so `the_page_shows_no_syntax` and `a_block_is_where_read_mode_has_it` leave blocks of code out until task 3.
 
@@ -182,7 +191,7 @@ impl Page { pub(crate) fn code_text(&self, text: &str, id: BlockId) -> Option<St
 `a_right_click_on_the_line_opens_the_menu`, `select_all_leaves_the_line_out`.
 
 **Tests of today that change:** `the_language_shows_only_with_the_caret_there` becomes the test of the field.
-`nothing_moves_in_edit_mode` leaves the tags out. `the_page_shows_no_syntax` and `a_block_is_where_read_mode_has_it`
+`the_page_shows_no_syntax` and `a_block_is_where_read_mode_has_it`
 have the code again. **Guard:** `moving_the_caret_moves_nothing`.
 
 ## Task 4: keys in the tag

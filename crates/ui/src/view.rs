@@ -1,5 +1,6 @@
 //! The window: the toolbar, the file panel, the document area and any dialog over them.
 
+pub(crate) mod code_head;
 pub(crate) mod diagrams;
 pub(crate) mod formulas;
 pub(crate) mod items;

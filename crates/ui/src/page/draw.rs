@@ -239,7 +239,7 @@ impl Drawn<'_> {
             }
             PieceKind::Source => el().w_full().pl(indent).child(self.field(self.font())),
             PieceKind::Code(_) | PieceKind::Html => el().w_full().pl(indent).child(self.code()),
-            PieceKind::Rule => row_el(&rule(depth), &t, link, scale, &self.pictures.s.colors),
+            PieceKind::Rule => row_el(&rule(depth), &t, link, scale),
             PieceKind::Table => {
                 let table = table_of(self.text, self.piece, &self.page.split.definitions);
                 table.map_or_else(el, |table| self.table(&table))
@@ -443,8 +443,7 @@ impl Drawn<'_> {
         let Look { t, link, scale, .. } = *self.look;
         let indent = self.piece.levels.len() as f32 * INDENT;
         let pictures = self.pictures.within(self.pictures.width - indent);
-        let colors = &pictures.s.colors;
-        let drawn = || pictures.in_row(&row, row_el(&row, &t, link, scale, colors));
+        let drawn = || pictures.in_row(&row, row_el(&row, &t, link, scale));
         pictures
             .has_any(&row.images)
             .then(|| self.without_field(drawn()))

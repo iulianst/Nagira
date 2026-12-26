@@ -180,6 +180,19 @@ fn file(name: &str, content: &str) -> PathBuf {
 }
 
 #[test]
+fn a_drawn_diagram_has_no_line() {
+    let lines = |page: &Page| crate::view::code_head::tests::tags(&page.rt);
+    let mut page = shown(BETWEEN);
+    assert_eq!(lines(&page), [Some("mermaid".to_owned())]);
+    page.wait();
+    assert_eq!(page.figures().len(), 1);
+    assert_eq!(lines(&page), []);
+    let buttons =
+        |e: &rune::ElementInfo| e.key.as_deref().is_some_and(|key| key.starts_with("copy-"));
+    assert!(!page.rt.elements().iter().any(buttons));
+}
+
+#[test]
 fn a_drawing_fits_the_page_or_keeps_most_of_its_size() {
     for (width, scale, room, expected) in [
         (100.0, 1.0, 752.0, 1.0),
