@@ -9,6 +9,8 @@ use ratex_parser::ParseNode;
 use ratex_parser::parse_node::{ArrayTag, Mode, ProofBranch};
 use ratex_types::Color;
 
+use super::borrowed::WIDE_SPACE;
+
 /// How many pieces of any kind a formula can have.
 pub(super) const MAX_PIECES: usize = 20_000;
 
@@ -201,7 +203,7 @@ fn text_letter(text: String) -> ParseNode {
 /// then, and letters would be drawn over each other.
 fn is_lacked(letter: char, fonts: &[FontId]) -> bool {
     let is_there = |font: &FontId| get_char_metrics(*font, letter.into()).is_some();
-    !letter.is_whitespace() && !fonts.iter().any(is_there)
+    (!letter.is_whitespace() || letter == WIDE_SPACE) && !fonts.iter().any(is_there)
 }
 
 /// A part of the style of a `\htmlStyle`, such as `color:red`, with `almost_black` for a black background.
