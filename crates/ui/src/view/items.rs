@@ -1,6 +1,7 @@
 //! One display item of the rendered page: a row, a code card, a diagram, a formula or a table.
 
 use crate::colors::Colors;
+use crate::links::with_links;
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill, table_head_font};
 use crate::view::diagrams::diagram_el;
 use crate::view::formulas::{self, Inks};
@@ -25,7 +26,12 @@ pub(crate) fn item_el(
                 return formulas::alone_el(row, math, t, pictures);
             }
             let drawn = row_el(row, t, link, pictures.scale, &pictures.s.colors);
-            pictures.in_row(row, formulas::in_row(row, drawn, t, link, pictures))
+            let drawn = pictures.in_row(row, formulas::in_row(row, drawn, t, link, pictures));
+            if pictures.are_links_followed {
+                with_links(pictures.s, pictures.at, &row.links, &row.boxes, drawn)
+            } else {
+                drawn
+            }
         }
         Item::Table(table) => table_el(table, t, link, pictures),
     }
@@ -221,7 +227,12 @@ pub(crate) fn cell_el(
     let inks = Inks::new(cell_font(slot, 1.0).size, t, link);
     let room = pictures.within(pictures.width.max(LEAST_ROOM * pictures.scale));
     let drawn = formulas::in_text(&cell.text, &cell.math, &cell.spans, drawn, inks, room);
-    pictures.in_text(&cell.images, drawn)
+    let drawn = pictures.in_text(&cell.images, drawn);
+    if pictures.are_links_followed {
+        with_links(pictures.s, pictures.at, &cell.links, &[], drawn)
+    } else {
+        drawn
+    }
 }
 
 /// The typography of a cell at a font scale.

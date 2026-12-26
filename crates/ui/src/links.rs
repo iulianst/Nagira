@@ -1,0 +1,102 @@
+//! The links of Read mode.
+
+mod open;
+
+use std::sync::Arc;
+
+use nagira_render::{Link, TaskBox};
+use rune::{El, Tx};
+
+use crate::{State, tasks};
+use open::follow;
+
+/// What the id of a link starts with, before its number. That of a task box is a number alone.
+const LINK_ID: &str = "link-";
+
+/// Where a link is on the page.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Place {
+    pub(crate) item: usize,
+    /// The cell, if the item is a table.
+    pub(crate) cell: Option<usize>,
+    /// Which of the links there it is.
+    pub(crate) number: usize,
+}
+
+impl Place {
+    /// The address that the document has for the link.
+    pub(crate) fn dest(self, s: &State) -> Option<Arc<str>> {
+        let links = s.items.get(self.item)?.links(self.cell);
+        links.get(self.number).map(|link| Arc::clone(&link.dest))
+    }
+}
+
+/// `drawn`, the text of item and cell `at`, with these links and task boxes to click.
+pub(crate) fn with_links(
+    s: &State,
+    at: (usize, Option<usize>),
+    links: &[Link],
+    boxes: &[TaskBox],
+    drawn: El,
+) -> El {
+    let links = links.iter().enumerate().map(|(number, link)| {
+        let range = link.range.start as usize..link.range.end as usize;
+        rune::Link::new(range, format!("{LINK_ID}{number}"))
+    });
+    let mut all = tasks::box_links(s, boxes).chain(links).peekable();
+    if all.peek().is_none() {
+        return drawn;
+    }
+    let revision = s.items_revision;
+    all.fold(drawn, El::link)
+        .on_link(move |s: &mut State, id, tx| {
+            // What came under the mouse since the first click of a double click is not what was clicked. Another document
+            // can have come between the click and this.
+            if s.items_revision == revision && !is_rest_of_click(s, tx) {
+                press(s, at, id, tx);
+            }
+        })
+}
+
+/// `area`, which hears when a button of the mouse or a finger goes down anywhere in the window. Behind a dialog it hears
+/// nothing.
+pub(crate) fn hear_presses(area: El) -> El {
+    area.on_any_press(|s: &mut State, _, _, tx| {
+        s.last_press = tx.clock();
+        tx.live_only();
+    })
+}
+
+/// Remembers that a click is handled now, since something else can be under the mouse after it. A key is no click.
+pub(crate) fn remember_click(s: &mut State, tx: &Tx) {
+    s.link_click = (!tx.by_keys()).then(|| tx.clock());
+}
+
+/// Whether what is handled now is the rest of a double click that began on a link, or closed a message. As for the system,
+/// the time until the button goes down again counts, not until it is up. The place does not count, since the mouse moves.
+/// While another button is held, or its release got lost, Rune tells of no press, and a click counts.
+pub(crate) fn is_rest_of_click(s: &State, tx: &Tx) -> bool {
+    let is_soon = |from: f64, to: f64| (0.0..=tx.double_click_interval()).contains(&(to - from));
+    // A press beside a message comes without its point, and right when the button goes down. So does one of a screen
+    // reader, but without a button.
+    let is_press = tx.press_point().is_some() || !tx.by_keys() && is_soon(s.last_press, tx.clock());
+    is_press
+        && s.link_click
+            .is_some_and(|click| is_soon(click, s.last_press))
+}
+
+/// Does what a click on the link or task box `id` in the text of item and cell `at` asks.
+fn press(s: &mut State, (item, cell): (usize, Option<usize>), id: &str, tx: &mut Tx) {
+    if let Some(number) = id.strip_prefix(LINK_ID) {
+        let place = number.parse().map(|number| Place { item, cell, number });
+        if let Some(dest) = place.ok().and_then(|place| place.dest(s)) {
+            remember_click(s, tx);
+            follow(s, &dest, tx);
+        }
+    } else if let Ok(start) = id.parse() {
+        tasks::toggle(s, start, tx);
+    }
+}
+
+#[cfg(test)]
+mod tests;

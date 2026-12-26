@@ -799,3 +799,13 @@ Entry format:
 - **Reproduce:** open the lines `100. abc`, an empty one, `     + de`, an empty one and `    *f*` in Edit mode, copy from
   the `b` to the end, and paste into an empty document. `f` is slanted text in the item, and was code.
 - **Suggested fix:** write code as a fenced block when it comes below a list.
+
+## 93. The space around code in a link cannot be clicked
+
+- **Where:** Rune, which gives a link the places of its letters, without the padding of code
+- **Severity:** low: 4 points on each side of the code
+- **Found:** 2026-12-26
+- **Problem:** between a word and code in the same link, the mouse shows the cursor for text, and a click there does not
+  follow the link.
+- **Reproduce:** open ``[see `code` here](https://example.com)`` in Read mode and point at the edge of the code.
+- **Suggested fix:** in Rune: count the padding within a link as a part of it.

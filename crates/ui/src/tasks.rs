@@ -2,32 +2,27 @@
 
 use nagira_core::history::StepKind;
 use nagira_core::{ByteRange, Replacement};
-use nagira_render::{Item, reading_items};
-use rune::{El, Link, Tx};
+use nagira_render::{TaskBox, reading_items};
+use rune::{Link, Tx};
 
 use crate::{State, edits};
 
-/// Makes the boxes in the row `drawn` of `item` ones to click, if the document is a file that can be saved.
-pub(crate) fn with_boxes(s: &State, item: &Item, drawn: El) -> El {
-    let Item::Row(row) = item else {
-        return drawn;
-    };
-    if row.boxes.is_empty() || s.doc.is_none() || s.shown_path().is_none() {
-        return drawn;
-    }
-    let links = row.boxes.iter().map(|task| {
+/// The boxes of a row as what Rune takes for places to click, each with its byte in the document as its id. None if the
+/// document is no file that can be saved.
+pub(crate) fn box_links<'a>(
+    s: &State,
+    boxes: &'a [TaskBox],
+) -> impl Iterator<Item = Link> + use<'a> {
+    let is_file = s.doc.is_some() && s.shown_path().is_some();
+    let boxes = if is_file { boxes } else { &[] };
+    boxes.iter().map(|task| {
         let at = task.at.start as usize..task.at.end as usize;
         Link::new(at, task.source.start.to_string()).role("checkbox")
-    });
-    links.fold(drawn, El::link).on_link(|s, id, tx| {
-        if let Ok(start) = id.parse() {
-            toggle(s, start, tx);
-        }
     })
 }
 
 /// Checks the box at byte `start` of the document, or clears it, and saves the file.
-fn toggle(s: &mut State, start: u32, tx: &mut Tx) {
+pub(crate) fn toggle(s: &mut State, start: u32, tx: &mut Tx) {
     let Some(doc) = &mut s.doc else {
         return;
     };

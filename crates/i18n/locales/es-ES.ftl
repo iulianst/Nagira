@@ -111,6 +111,17 @@ open-failed = No se ha podido abrir el archivo.
 own-files-failed = No se han podido leer o guardar los archivos propios de Nagira.
 ok = Aceptar
 
+address-failed = No se ha podido abrir la dirección.
+only-markdown = Nagira solo abre archivos Markdown.
+other-computer = Nagira no sigue enlaces a otros ordenadores o dispositivos.
+address-kind = Nagira no abre este tipo de dirección.
+site-name = Nagira no abre sitios con caracteres inusuales en su nombre.
+file-not-found = No se ha encontrado el archivo.
+heading-not-found = No se ha encontrado el encabezado.
+no-folder = Este documento no tiene una carpeta de partida.
+open-link = Abrir enlace
+copy-link-address = Copiar dirección del enlace
+
 diagram = Diagrama
 diagram-type = Nagira no puede dibujar este tipo de diagrama: { $type }.
 diagram-too-large = Este diagrama es demasiado grande para dibujarlo.

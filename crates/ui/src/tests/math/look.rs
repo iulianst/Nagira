@@ -249,3 +249,18 @@ fn a_screen_reader_hears_the_source_without_its_signs() {
         assert!(!heard_all.iter().any(|h| h.contains('$')), "{heard_all:?}");
     }
 }
+
+#[test]
+fn a_link_with_a_formula_can_be_clicked() {
+    let mut page = drawn("x [a $\\frac{1}{2}$ b](https://a.b)");
+    let picture = page.picture();
+    let elements = page.rt.elements();
+    let links: Vec<_> = elements.iter().filter(|e| e.role == "link").collect();
+    assert_eq!(links.len(), 1);
+    let (x, y) = centre(picture);
+    page.rt.pointer_move(x, y);
+    page.rt.pointer_down(x, y);
+    page.rt.pointer_up(x, y);
+    settle(&mut page.rt);
+    assert_eq!(page.rt.take_url_requests(), ["https://a.b"]);
+}

@@ -12,6 +12,7 @@ use std::borrow::Cow;
 use crate::dialog::Dialog;
 use crate::document::Document;
 use crate::files::drop_open;
+use crate::links::hear_presses;
 use crate::mode::Mode;
 use crate::preferences::{accent_color, is_dark};
 use crate::style::{ICON_BUTTON, PANEL_PAD_X, PANEL_PAD_Y, icon_button, theme, toolbar_font};
@@ -21,7 +22,7 @@ use crate::view::panel::{PANEL_WIDTH, panel_col, panel_fill, toggle_col};
 use crate::view::pictures::Pictures;
 use crate::zoom::{SCROLL_BAR_WIDTH, magnify_zoom, scroll_track, track_scroll, wheel_zoom};
 use crate::{State, open_settings};
-use crate::{commands, dialog, form, icons, mode, page, picker, popup, source, tasks, undo};
+use crate::{commands, dialog, form, icons, mode, page, picker, popup, source, undo};
 use nagira_i18n::Message;
 use rune::tok;
 use rune::{
@@ -73,7 +74,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         Some(Dialog::Form(form)) => root = root.child(form::scrim_of(s, form, &t, link)),
         Some(Dialog::Error(failure)) => {
-            root = root.child(dialog::error_scrim(s, failure, &t, link));
+            let height = cx.window_height() - top - bottom;
+            root = root.child(dialog::error_scrim(s, failure, &t, link, height));
         }
         None => {}
     }
@@ -220,9 +222,13 @@ pub(crate) fn doc_viewport(
         .child(content)
 }
 
+/// The key of the row of Read mode for this item. Another document or a zoom measures the rows again.
+pub(crate) fn item_key(s: &State, item: usize) -> String {
+    format!("{}-{}-{item}", s.items_revision, s.font_scale().to_bits())
+}
+
 /// The rendered page's items, built only near the viewport: the rest is spacing that Rune sizes
-/// from the estimate, then the measured heights. A row's key carries the items revision and the
-/// zoom, so a new document or a zoom measures the rows again.
+/// from the estimate, then the measured heights.
 pub(crate) fn rendered_items(
     s: &State,
     t: &tok::Theme,
@@ -232,10 +238,9 @@ pub(crate) fn rendered_items(
     pixels: f32,
 ) -> El {
     let t = *t;
-    let prefix = format!("{}-{}-", s.items_revision, scale.to_bits());
     s.formulas.page_is_built();
     let texts = s.formulas.texts.clone();
-    col()
+    hear_presses(col())
         .w_full()
         .growth(GrowthSpec::default())
         .gap(ITEM_GAP)
@@ -257,7 +262,7 @@ pub(crate) fn rendered_items(
         .virtual_rows(
             s.items.len(),
             ESTIMATED_ITEM_HEIGHT * scale,
-            move |_: &State, i| Cow::Owned(format!("{prefix}{i}")),
+            move |s: &State, i| Cow::Owned(item_key(s, i)),
             move |s: &State, i| {
                 s.diagrams.row_built();
                 let pictures = Pictures {
@@ -266,8 +271,9 @@ pub(crate) fn rendered_items(
                     width,
                     pixels,
                     at: (i, None),
+                    are_links_followed: true,
                 };
-                tasks::with_boxes(s, &s.items[i], item_el(&s.items[i], &t, link, pictures))
+                item_el(&s.items[i], &t, link, pictures)
             },
         )
 }

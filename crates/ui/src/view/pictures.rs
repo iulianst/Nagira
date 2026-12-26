@@ -9,7 +9,8 @@ use crate::math::TextAt;
 use crate::view::items::INDENT;
 
 /// What it takes to draw images, formulas and diagrams: the state that has them, the zoom, the width of the page's text in
-/// points, how many pixels a formula gets for a point, and which text of the page they are in.
+/// points, how many pixels a formula gets for a point, and which text of the page they are in. Also whether a click on a
+/// link there follows it, as in Read mode.
 #[derive(Clone, Copy)]
 pub(crate) struct Pictures<'a> {
     pub(crate) s: &'a State,
@@ -17,6 +18,7 @@ pub(crate) struct Pictures<'a> {
     pub(crate) width: f32,
     pub(crate) pixels: f32,
     pub(crate) at: TextAt,
+    pub(crate) are_links_followed: bool,
 }
 
 impl Pictures<'_> {

@@ -8,6 +8,7 @@ use rune::tok::{self, type_};
 use rune::{El, Tx, col, row, text};
 
 use crate::form::Form;
+use crate::links::{hear_presses, is_rest_of_click, remember_click};
 use crate::{State, choice, edits, scrim};
 
 /// The dialog over the window, when one is open. A dialog covers the window and takes its keys.
@@ -115,9 +116,23 @@ const PROMPT_GAP: f32 = 16.0;
 const PROMPT_RADIUS: f32 = 10.0;
 /// Border width of a prompt card, in points.
 const PROMPT_BORDER: f32 = 1.0;
+/// The most lines of a failure's detail. With them the button is still in a window 600 points high.
+const DETAIL_LINES: f32 = 24.0;
+/// The height that a failure takes without its detail, in points, with some space around it.
+const FAILURE_HEIGHT: f32 = 200.0;
+/// The height of a line of the detail, in points, with letters of tall scripts.
+const DETAIL_LINE_HEIGHT: f32 = 16.0;
 
-/// The failure over the window: what went wrong, why, and a button that closes it.
-pub fn error_scrim(s: &State, failure: &Failure, t: &tok::Theme, link: rune::Color) -> El {
+/// The failure over the window, which is `height` points high: what went wrong, why, and a button that closes it.
+pub fn error_scrim(
+    s: &State,
+    failure: &Failure,
+    t: &tok::Theme,
+    link: rune::Color,
+    height: f32,
+) -> El {
+    // A phone on its side has little height.
+    let lines = (height - FAILURE_HEIGHT) / DETAIL_LINE_HEIGHT;
     let what = s.localizer.text(failure.what);
     let ok = choice(
         "error-ok".to_owned(),
@@ -127,17 +142,29 @@ pub fn error_scrim(s: &State, failure: &Failure, t: &tok::Theme, link: rune::Col
         t,
     )
     .grow(1.0)
-    .on_press(crate::close_dialog);
-    let card = card("error-dialog", what.clone())
+    .on_press(close_failure);
+    let card = hear_presses(card("error-dialog", what.clone()))
+        .modal_tx(true, close_failure)
         .child(text(what).font(type_::BODY).color(t.text).wrap())
         .child(
             text(failure.detail.clone())
                 .font(type_::LABEL)
                 .color(t.text_secondary)
-                .wrap(),
+                // An address or a path can be one long word.
+                .wrap_anywhere()
+                .max_lines(lines.clamp(1.0, DETAIL_LINES) as usize),
         )
         .child(row().w_full().child(ok));
     scrim("error-scrim", styled(card, t))
+}
+
+/// Closes the failure, unless this is the rest of a double click on the link that it is about. The rest of a double
+/// click that closes it presses nothing below it.
+fn close_failure(s: &mut State, tx: &mut Tx) {
+    if !is_rest_of_click(s, tx) {
+        crate::close_dialog(s);
+        remember_click(s, tx);
+    }
 }
 
 /// An empty modal card keyed `key` and named `label`.

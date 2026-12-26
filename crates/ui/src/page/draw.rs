@@ -144,6 +144,7 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
                     // Edit mode shows the source of a formula.
                     pixels: FEWEST_PIXELS,
                     at: (index, None),
+                    are_links_followed: false,
                 },
                 page,
                 text,

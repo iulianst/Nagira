@@ -5,8 +5,9 @@
 //! aligned cells, and a Mermaid diagram is drawn. The scrolling viewport lays them out, Ctrl + mouse wheel zooms the
 //! text in small steps, and dropping a file onto the window opens it, replacing the current document. The shown file
 //! reloads when it changes on disk. The text can be selected and copied with the mouse, Ctrl+A and Ctrl+C, or the
-//! right-click menu. The document's mode, chosen in its toolbar, is Read or Source Edit; Source Edit edits the Markdown
-//! text and Ctrl+S saves it, with unsaved edits asked about before the file is left.
+//! right-click menu. A click on a link opens the browser or the mail program, or goes to a heading. The document's mode,
+//! chosen in its toolbar, is Read or Source Edit; Source Edit edits the Markdown text and Ctrl+S saves it, with unsaved
+//! edits asked about before the file is left.
 
 #![forbid(unsafe_code)]
 
@@ -24,6 +25,7 @@ mod icons;
 mod images;
 mod io;
 mod language;
+mod links;
 mod math;
 #[cfg(feature = "measure")]
 pub mod measure;
@@ -157,6 +159,10 @@ pub struct State {
     thumb_len: Arc<Live<f32>>,
     /// The scroll offset when a drag of the thumb began.
     grab_scroll: f32,
+    /// When the last click on a link was, or the one that closed a message, on the clock of Rune in seconds.
+    link_click: Option<f64>,
+    /// When a button of the mouse or a finger last went down in Read mode or a message, on the same clock.
+    last_press: f64,
     /// The dialog shown over the window, if any.
     dialog: Option<Dialog>,
     /// The theme and accent the user chose.
@@ -214,6 +220,8 @@ impl Default for State {
             thumb_top: Arc::new(Live::new(0.0)),
             thumb_len: Arc::new(Live::new(0.0)),
             grab_scroll: 0.0,
+            link_click: None,
+            last_press: 0.0,
             dialog: None,
             settings: Settings::default(),
             config_dir: None,

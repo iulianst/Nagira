@@ -135,7 +135,9 @@ fn drawn(rt: &Runtime<State>) -> Vec<(String, [f32; 4])> {
     let elements = rt.elements();
     let texts = elements.iter().filter_map(|e| {
         let text = e.text.clone().filter(|text| !text.is_empty())?;
-        e.path.contains("/doc/").then_some((text, e.rect))
+        // The text of a link is there twice: also in the text that it is a part of.
+        let is_text = e.role != "link" && e.path.contains("/doc/");
+        is_text.then_some((text, e.rect))
     });
     texts.collect()
 }
