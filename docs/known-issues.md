@@ -786,3 +786,12 @@ Entry format:
   folder, looking at a file there connects to the computer in its path.
 - **Reproduce:** on a system with `/net -hosts`, open a document with `![a](/net/some.computer/a.png)`.
 - **Suggested fix:** refuse such paths, also those that get there by `..`, as is planned for links.
+
+## 75. A test of the letters in formulas fails when chemistry is not built
+
+- **Where:** `letters_of_other_fonts_are_drawn` in `crates/ui/src/math/engine/borrowed/tests.rs`
+- **Severity:** low: only a test, and only with the feature `math` without `mhchem`
+- **Found:** 2026-12-26
+- **Problem:** one of its formulas is `\ce{ș}`, which only the feature `mhchem` can read.
+- **Reproduce:** `cargo nextest run -p nagira-ui --features math letters_of_other_fonts_are_drawn`
+- **Suggested fix:** draw that formula only with `mhchem`.
