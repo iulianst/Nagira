@@ -774,18 +774,10 @@ Entry format:
 - **Severity:** low: such sites are rare, and most write their name without it
 - **Found:** 2026-12-25, by reading the code
 - **Problem:** the name of the site is encoded like the rest of the address, so `münchen.de` becomes `m%C3%BCnchen.de`.
+  Leaving it as it is would not help: the downloader takes only ASCII there.
 - **Reproduce:** switch on images from the web and open a document with an image from such a site.
-- **Suggested fix:** leave the name of the site as it is.
-
-## 74. On some Linux and Mac systems, an image can make the app connect to another computer
-
-- **Where:** `leaves_computer` in `crates/core/src/images.rs`
-- **Severity:** medium: only where the system connects by itself to computers named below `/net/`
-- **Found:** 2026-12-25, by reading the code
-- **Problem:** images on other computers are refused, but not those below `/net/`. Where the automounter serves that
-  folder, looking at a file there connects to the computer in its path.
-- **Reproduce:** on a system with `/net -hosts`, open a document with `![a](/net/some.computer/a.png)`.
-- **Suggested fix:** refuse such paths, also those that get there by `..`, as is planned for links.
+- **Suggested fix:** write the name in its `xn--` form, which takes a new dependency. Links have no such problem: the
+  browser does it.
 
 ## 75. A test of the letters in formulas fails when chemistry is not built
 

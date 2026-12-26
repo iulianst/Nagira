@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
+rune-unicode = { workspace = true }
 similar = { workspace = true }
 thiserror = { workspace = true }
 

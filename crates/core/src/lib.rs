@@ -17,11 +17,14 @@ use thiserror::Error;
 pub mod file_modes;
 pub mod history;
 pub mod images;
+pub mod links;
 pub mod newline;
 pub mod open_files;
+mod paths;
 pub mod replacement;
 pub mod save;
 pub mod settings;
+pub mod signs;
 
 pub use replacement::Replacement;
 
