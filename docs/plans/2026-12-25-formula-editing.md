@@ -1304,6 +1304,7 @@ with grids. Then the end of the stage.
 |---|---|
 | A key in the quadratic formula, and in a 10 × 10 matrix, up to the picture on screen | 16 ms at p95 |
 | The UI thread at a key in 16 KiB of TeX, and with over 1,000 lines | 1 ms, 2 ms |
+| The same for `/`, `^`, `_` and a template | 4 ms |
 | A key in a paragraph with 200 formulas | 16 ms at p95 |
 | Memory after 1,000 keys that cannot be drawn | That after 100 |
 | Memory with one formula of 5,000 items open, and after it is closed | Under 1 MB more, then as before |
