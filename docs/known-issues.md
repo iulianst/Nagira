@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 99
+Next number: 100
 
 Entry format:
 
@@ -794,3 +794,14 @@ Entry format:
   away in front of the text, which it does not have to. `*a*` with another `*` stays as it is typed.
 - **Reproduce:** in Edit mode, type `~a~~` in an empty document.
 - **Suggested fix:** where the typed mark cannot be written inside the marks, write it behind them.
+
+## 99. The tests leave their folders in the folder for temporary files
+
+- **Where:** the tests that call `std::env::temp_dir()`, such as `crates/ui/src/edit_tests.rs`,
+  `crates/ui/src/io_tests.rs` and `crates/core/src/save.rs`
+- **Severity:** low: only on the computers of developers, but there were 87,000 folders after five days
+- **Found:** 2026-12-26
+- **Problem:** each test makes a folder with the number of its process in the name and does not delete it. So no later
+  run finds and reuses it.
+- **Reproduce:** run the tests and look for `nagira-*` in the folder for temporary files.
+- **Suggested fix:** one `TestFolder` for all crates, which deletes its folder when it is dropped.
