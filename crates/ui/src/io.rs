@@ -346,7 +346,7 @@ fn changed_on_disk(path: &Path, text: &str, has_bom: bool) -> bool {
 pub(crate) fn apply(s: &mut State, tx: &mut Tx, done: Done) {
     match done {
         Done::Resolved { path, number } => {
-            if number == s.load_number {
+            if number == s.load_number && !s.closed.contains(&path) {
                 edits::leave_or_run(s, tx, Next::Open(path));
             }
         }
@@ -407,6 +407,18 @@ pub(crate) fn run_held(s: &mut State, tx: &mut Tx) {
     for done in jobs.into_iter().filter_map(run) {
         apply(s, tx, done);
     }
+}
+
+/// Test support: ends the job that waits longest. What it found is left to the test to apply.
+#[cfg(test)]
+pub(crate) fn end_one_held(s: &mut State) -> Option<Done> {
+    let Io::Held(held) = &s.io else {
+        return None;
+    };
+    let mut jobs = held.lock().expect("held jobs");
+    let job = (!jobs.is_empty()).then(|| jobs.remove(0));
+    drop(jobs);
+    job.and_then(run)
 }
 
 #[cfg(test)]

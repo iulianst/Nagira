@@ -211,7 +211,7 @@ pub fn prompt_scrim(s: &State, prompt: &Prompt, t: &tok::Theme, link: rune::Colo
     });
     let card = hear_presses(card("prompt-dialog", question.clone()))
         .modal_tx(true, |s: &mut State, tx| {
-            once(s, tx, |s, _| crate::close_dialog(s));
+            once(s, tx, |s, tx| edits::answer(s, tx, Answer::Cancel));
         })
         .child(text(question).font(type_::BODY).color(t.text).wrap())
         .child(row().w_full().gap(crate::CHOICE_GAP).children(buttons));

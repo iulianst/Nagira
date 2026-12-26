@@ -182,8 +182,12 @@ pub struct State {
     done: Inbox,
     /// The document being read, if one is.
     loading: Option<Pending>,
+    /// The text with unsaved edits that the answer being carried out lets go. The file that it asks for takes it along.
+    let_go: Option<String>,
     /// How many documents have been asked for, to tell the latest request apart.
     load_number: u64,
+    /// The files that were closed since then, which the request does not bring back.
+    closed: Vec<PathBuf>,
     /// What happens when the save under way ends.
     after_save: AfterSave,
     /// Set on a phone: files are opened with the system's picker, and there is no file panel.
@@ -231,7 +235,9 @@ impl Default for State {
             io: Io::default(),
             done: Inbox::default(),
             loading: None,
+            let_go: None,
             load_number: 0,
+            closed: Vec::new(),
             after_save: AfterSave::default(),
             phone: None,
             popup: None,
