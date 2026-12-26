@@ -882,3 +882,31 @@ Entry format:
 - **Problem:** `23.`, `-` or `#` in the middle of a paragraph is text. At the start of the new paragraph it is a marker.
 - **Reproduce:** open `m23. a` or `m# a` in Edit mode and press Enter behind the `m`.
 - **Suggested fix:** write a backslash before the sign, or before the point of the number.
+
+## 91. In Edit mode, a comment in a formula takes the rest of it along when its lines become one
+
+- **Where:** `lines_of` in `crates/markdown/src/edit/join.rs`
+- **Severity:** medium: no byte of the TeX is lost but the line break, and an undo brings that back
+- **Found:** 2026-12-26
+- **Problem:** a heading has one line, so a text that is joined to one gets spaces for its line breaks. In TeX, a comment
+  ends at the line break. What comes after it is in the comment then, and the formula shows less.
+- **Reproduce:** open `# h`, an empty line and `$a % c`, `b$` below each other. Press Backspace before the formula.
+- **Suggested fix:** do not join them, as the command for headings does nothing there.
+
+## 92. In Edit mode, a link joined to text that ends with an exclamation mark becomes an image
+
+- **Where:** `joined` in `crates/markdown/src/edit/join.rs`
+- **Severity:** low: only the line break goes, and an undo brings it back
+- **Found:** 2026-12-26
+- **Problem:** `!` right before a link makes an image of it.
+- **Reproduce:** open `Wow!`, an empty line and `[a](u)`. Press Backspace before the link: `Wow![a](u)`.
+- **Suggested fix:** write a backslash before the `!`, if the reading shows an image that was none.
+
+## 93. In Edit mode, joining a text that ends with a lone backtick to one that starts with one deletes both
+
+- **Where:** `joined` in `crates/markdown/src/edit/join.rs`
+- **Severity:** medium: two signs of the text are lost, and an undo brings them back
+- **Found:** 2026-12-26
+- **Problem:** together, the two are taken for the marks of inline code with nothing in it, and go as empty marks do.
+- **Reproduce:** open `` a ` ``, an empty line and `` ` b ``. Press Backspace before the second text: `a  b`.
+- **Suggested fix:** take away only marks that were marks before.
