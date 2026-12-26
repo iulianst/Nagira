@@ -299,6 +299,14 @@ fn wrong(text: &str, from: usize, to: usize) -> Option<String> {
     wrong_around(text, &before, range, "", &after)
 }
 
+#[test]
+fn a_line_break_of_one_byte_stays_out_of_the_edit_below_it() {
+    let text = "a\r\r- [ ]\rbc\r";
+    let edited = delete_between(text, dominant(text), &split(text), ByteRange::new(0, 10));
+    let made = edited.expect("an edit").made.apply(text);
+    assert_eq!(made.as_deref(), Some("- [ ]\rc\r"));
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1500))]
 
