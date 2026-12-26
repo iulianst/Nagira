@@ -1,5 +1,6 @@
 //! Documents with a diagram, and edits of it that leave all else as it was.
 
+use std::collections::HashSet;
 use std::fmt::Write;
 
 use nagira_core::newline::{LineEnding, dominant, normalize};
@@ -50,7 +51,10 @@ impl Document {
             }
             lines.push(format!("{start}{}{}mermaid", self.indent, self.fence));
             // A blank after a bare `>` would be a part of it.
-            let line = |line: &str| format!("{others}{}{line}", self.indent);
+            let line = |line: &str| match line {
+                "" => others.trim_end().to_owned(),
+                line => format!("{others}{}{line}", self.indent),
+            };
             lines.extend(code.split('\n').map(line));
             lines.push(format!("{others}{}{}", self.indent, self.fence));
             lines.push(String::new());
@@ -176,6 +180,14 @@ fn edited<T>(text: &str, action: &T, act: Act<T>) -> Result<Option<Replacement>,
     codes[0] = plain(&applied(code, &changes));
     if blocks_of(&whole) != (codes, around) {
         return Err(format!("another document: {whole:?}"));
+    }
+    let blank = |text: &'_ str| -> HashSet<String> {
+        let is_blank = |line: &&str| line.trim_matches(['>', ' ', '\t']).is_empty();
+        let lines = text.split(['\n', '\r']).filter(is_blank);
+        lines.map(str::to_owned).collect()
+    };
+    if !blank(&whole).is_subset(&blank(text)) {
+        return Err(format!("a blank line is another one: {whole:?}"));
     }
     Ok(Some(made))
 }

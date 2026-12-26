@@ -268,7 +268,7 @@ fn subgraphs_have_their_boxes_and_arrows() {
 /// Statements that are no chain, by what they name.
 #[test]
 fn settings_are_read() {
-    let code = "graph TD\nclass A,B hot\nclick B \"u;v\";style A fill:#333;\nlinkStyle 0,12,default x\n\
+    let code = "graph TD\nclass A,B hot\nclick B,C \"u;v\";style A fill:#333;\nlinkStyle 0,12,default x\n\
                 A e1@--> B\ne1@{ animate: true }\nclassDef hot fill:#f96;\naccTitle: a --> [b\ndirection BT";
     let chart = chart(code);
     let of_one = |statement: &Statement| match &statement.kind {
@@ -291,7 +291,7 @@ fn settings_are_read() {
     };
     let found: Vec<_> = chart.statements.iter().map(of_one).collect();
     let wanted = [
-        "A+B", "B", "A", "0+12", "chain", "@e1", "other", "other", "BT",
+        "A+B", "B+C", "A", "0+12", "chain", "@e1", "other", "other", "BT",
     ];
     assert_eq!(found, wanted);
     assert_eq!(chart.unknown_lines(), []);

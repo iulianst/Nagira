@@ -1,11 +1,11 @@
-//! Random boxes and arrows that come: the chart has them and what it had, and all else is as it was.
+//! Random boxes and arrows that come and go: the chart has what is wanted, and all else is as it was.
 
 use std::collections::HashMap;
 
 use nagira_markdown::edit::CodeChange;
 use nagira_markdown::flowchart::{
-    Action, ArrowKind, Chart, ChartBox, ChartPart, End, Head, Limits, Line, Refused, Shape, change,
-    read,
+    Action, Arrow, ArrowKind, Chart, ChartBox, ChartPart, End, Head, Limits, Line, Refused, Shape,
+    change, read,
 };
 use proptest::prelude::*;
 
@@ -44,29 +44,15 @@ type ShownArrow = ([String; 2], String, String, Vec<String>);
 
 impl Shown {
     fn of(code: &str, chart: &Chart) -> Self {
-        let mut styles = HashMap::<u32, Vec<String>>::new();
-        for (numbers, rest) in statements(code).filter_map(link_style) {
-            for number in numbers {
-                styles.entry(number).or_default().push(rest.clone());
-            }
-        }
         let boxes = chart
             .boxes()
             .iter()
             .filter(|own| !is_for_subgraph(chart, own));
         let boxes = boxes.map(|own| (own.name.clone(), described(own)));
-        let arrows = (0..).zip(chart.arrows()).map(|(number, own)| {
-            (
-                [own.from, own.to].map(|end| end_name(chart, end)),
-                own.text.clone().unwrap_or_default(),
-                format!("{:?}", own.kind),
-                styles.remove(&number).unwrap_or_default(),
-            )
-        });
         let subgraphs = chart.subgraphs().iter().map(|own| (&own.name, own.parent));
         let own = Self {
             boxes: boxes.collect(),
-            arrows: arrows.collect(),
+            arrows: Self::arrows(code, chart),
             others: format!(
                 "{:?} {:?} {}",
                 chart.direction(),
@@ -75,6 +61,25 @@ impl Shown {
             ),
         };
         own.sorted()
+    }
+
+    /// The arrows in the order of the chart.
+    fn arrows(code: &str, chart: &Chart) -> Vec<ShownArrow> {
+        let mut styles = HashMap::<u32, Vec<String>>::new();
+        for (numbers, rest) in statements(code).filter_map(link_style) {
+            for number in numbers {
+                styles.entry(number).or_default().push(rest.clone());
+            }
+        }
+        let arrows = (0..).zip(chart.arrows()).map(|(number, own)| {
+            (
+                [own.from, own.to].map(|end| end_name(chart, end)),
+                own.text.clone().unwrap_or_default(),
+                format!("{:?}", own.kind),
+                styles.remove(&number).unwrap_or_default(),
+            )
+        });
+        arrows.collect()
     }
 
     fn sorted(mut self) -> Self {
@@ -143,7 +148,7 @@ fn lines(code: &str) -> Vec<String> {
 }
 
 /// What has to be shown after `action`. `new` is the name of a new box.
-fn wanted(before: &Shown, chart: &Chart, action: &Action, new: Option<&str>) -> Shown {
+fn wanted(before: &Shown, code: &str, chart: &Chart, action: &Action, new: Option<&str>) -> Shown {
     let mut shown = before.clone();
     let mut add_box = |subgraph: Option<u32>| {
         let name = new.expect("a new box").to_owned();
@@ -160,6 +165,19 @@ fn wanted(before: &Shown, chart: &Chart, action: &Action, new: Option<&str>) -> 
         }
         Action::NewAlone => {
             add_box(None);
+            None
+        }
+        Action::Delete(ChartPart::Box(number)) => {
+            let own = &chart.boxes()[*number as usize];
+            let name = end(*number);
+            shown.boxes.retain(|(other, _)| *other != own.name);
+            shown.arrows.retain(|arrow| !arrow.0.contains(&name));
+            None
+        }
+        Action::Delete(ChartPart::Arrow(number)) => {
+            let own = &Shown::arrows(code, chart)[*number as usize];
+            let place = shown.arrows.iter().position(|other| other == own);
+            shown.arrows.remove(place.expect("the arrow"));
             None
         }
         Action::Text(..) => None,
@@ -197,22 +215,83 @@ fn act(code: &str, step: &Step) -> Result<Option<Vec<CodeChange>>, String> {
     {
         return Err(format!("{new:?} is not new"));
     }
-    let wanted = wanted(&Shown::of(code, &chart), &chart, &action, new);
+    let wanted = wanted(&Shown::of(code, &chart), code, &chart, &action, new);
     let shown = Shown::of(&after, &changed.chart);
     if shown != wanted {
         return Err(format!(
             "{shown:?} and not {wanted:?} for {action:?} in {after:?}"
         ));
     }
-    // Nothing that was there has gone or changed its place.
+    // Nothing else has gone or changed its place.
+    let words = words_of(&chart, &action);
+    let is_other = |line: &String| !words.iter().any(|word| line.contains(word));
     let mut left = lines(&after).into_iter();
     if !lines(code)
         .into_iter()
+        .filter(is_other)
         .all(|line| left.any(|own| own == line))
     {
         return Err(format!("a line has changed: {after:?}"));
     }
     Ok(Some(changed.changes))
+}
+
+/// What is in each line that `action` may change.
+fn words_of(chart: &Chart, action: &Action) -> Vec<String> {
+    let Action::Delete(part) = action else {
+        return Vec::new();
+    };
+    let name = |end| match end {
+        End::Box(number) => chart.boxes()[number as usize].name.clone(),
+        End::Subgraph(number) => {
+            let name = &chart.subgraphs()[number as usize].name;
+            name.clone().expect("the name of an end")
+        }
+    };
+    let own = match part {
+        ChartPart::Box(number) => name(End::Box(*number)),
+        ChartPart::Arrow(number) => name(chart.arrows()[*number as usize].from),
+    };
+    // The name of an arrow, and a line that would begin to count.
+    [&own, "e1", "e2", "direction", "linkStyle"]
+        .map(str::to_owned)
+        .to_vec()
+}
+
+/// Whether two arrows have the same name, or an arrow and a box. What is said of it can then be before the arrow that is
+/// left, and is a box there, or be of the arrow once the box is gone.
+fn has_name_twice(code: &str, chart: &Chart) -> bool {
+    let is_twice = |name: &str| {
+        let named = code.matches(name).count();
+        let count = code.matches(&format!("{name}{{")).count();
+        let is_box = |own: &ChartBox| name.strip_suffix('@') == Some(&*own.name);
+        named > count + 1 || named > count && chart.boxes().iter().any(is_box)
+    };
+    ["e1@", "e2@"].into_iter().any(is_twice)
+}
+
+/// Whether the last box before the name of an arrow is in its list twice. The name is that of the first of them then.
+fn has_box_twice(code: &str) -> bool {
+    let is_twice = |before: &str| {
+        let line = before.rsplit(['\n', '\r']).next().unwrap_or_default();
+        let is_end = |sign: char| !(sign.is_alphanumeric() || "-_".contains(sign));
+        // An `&` can be in a text too.
+        line.match_indices('&').any(|(at, _)| {
+            let last = line[at + 1..].trim_start().split(is_end).next();
+            last.is_some_and(|name| !name.is_empty() && line[..at].contains(name))
+        })
+    };
+    let mut places = code.match_indices("e1@").chain(code.match_indices("e2@"));
+    places.any(|(at, _)| is_twice(&code[..at]))
+}
+
+/// Whether the box `name` can be in a list between two places of another one, the first of them with `@{ }`.
+fn is_between_marks(code: &str, name: &str) -> bool {
+    let is_list = |line: &str| {
+        let (_, behind) = line.split_once("@{").unwrap_or_default();
+        behind.matches('&').count() > 1 && behind.contains(name)
+    };
+    code.split(['\n', '\r']).any(is_list)
 }
 
 /// Whether nothing is wrong if `action` is refused.
@@ -231,6 +310,21 @@ fn can_be_refused(why: Refused, code: &str, chart: &Chart, action: &Action) -> b
                 let name = &chart.boxes()[*from as usize].name;
                 let mut subgraphs = chart.subgraphs().iter();
                 subgraphs.any(|own| own.name.as_ref() == Some(name))
+            }
+            Action::Delete(_) if has_name_twice(code, chart) || has_box_twice(code) => true,
+            // Mermaid would read the `@{ }` before the box that goes behind the marks after it.
+            Action::Delete(ChartPart::Box(number))
+                if is_between_marks(code, &chart.boxes()[*number as usize].name) =>
+            {
+                true
+            }
+            // An empty subgraph without arrows has a box that is nowhere in the code. With the last box of one that has an
+            // arrow to itself, it is empty.
+            Action::Delete(ChartPart::Box(number)) => {
+                let is_loop =
+                    |own: &Arrow| own.from == own.to && matches!(own.from, End::Subgraph(_));
+                is_for_subgraph(chart, &chart.boxes()[*number as usize])
+                    || chart.arrows().iter().any(is_loop)
             }
             _ => false,
         },
@@ -258,7 +352,11 @@ proptest! {
             let again = read(&after, &LIMITS);
             prop_assert_eq!(again.as_ref(), Ok(&changed.chart));
             let boxes = chart.boxes().iter().filter(|own| !is_for_subgraph(&chart, own));
-            for own in boxes {
+            let gone = match &action {
+                Action::Delete(ChartPart::Box(number)) => &chart.boxes()[*number as usize].name,
+                _ => "",
+            };
+            for own in boxes.filter(|own| own.name != gone) {
                 let stays = changed.chart.boxes().iter().any(|new| {
                     new.name == own.name && described(new) == described(own)
                 });

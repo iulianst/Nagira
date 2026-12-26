@@ -30,7 +30,7 @@ pub(super) fn plan<'a>(
     };
     let new = chart.boxes.len() as u32;
     Ok(match *action {
-        Action::Text(..) => return Err(Refused::Unwritable),
+        Action::Text(..) | Action::Delete(_) => return Err(Refused::Unwritable),
         Action::Connect { from, to } => {
             let statement = format!("{} --> {}", own(from)?.name, own(to)?.name);
             count()?;

@@ -10,6 +10,7 @@ pub enum Step {
     Connect(Index, Index),
     NewFrom(Index),
     NewAlone,
+    Delete(Index),
 }
 
 impl Step {
@@ -24,6 +25,10 @@ impl Step {
             },
             Self::NewFrom(from) => Action::NewFrom(pick(from)?),
             Self::NewAlone => Action::NewAlone,
+            Self::Delete(own) => {
+                let parts: Vec<_> = chart.parts().collect();
+                Action::Delete(*parts.get(own.index(parts.len().max(1)))?)
+            }
         })
     }
 }
@@ -34,6 +39,7 @@ pub fn steps() -> impl Strategy<Value = Vec<Step>> {
         3 => (index(), index()).prop_map(|(from, to)| Step::Connect(from, to)),
         3 => index().prop_map(Step::NewFrom),
         1 => Just(Step::NewAlone),
+        4 => index().prop_map(Step::Delete),
     ];
     prop::collection::vec(step, 1..6)
 }

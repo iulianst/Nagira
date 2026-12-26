@@ -1,5 +1,6 @@
 //! What each action writes, byte for byte.
 
+mod delete;
 mod insert;
 mod texts;
 

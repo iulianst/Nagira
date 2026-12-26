@@ -122,7 +122,7 @@ const LINKS_WITH_TEXT: [(&str, &str); 8] = [
     ("--", "--x"),
 ];
 
-const SETTINGS: [&str; 16] = [
+const SETTINGS: [&str; 18] = [
     "%% a comment --> [x",
     "",
     "style A fill:#f9f,stroke:#333",
@@ -138,6 +138,8 @@ const SETTINGS: [&str; 16] = [
     "linkStyle default stroke:#888",
     "e1@{ animate: true }",
     "accTitle: a --> [b",
+    "direction LR",
+    "class e1 hot",
     "accDescr: 5\" wide",
 ];
 

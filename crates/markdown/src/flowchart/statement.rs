@@ -36,7 +36,7 @@ pub(super) enum Kind {
     End,
     /// `direction LR`: the word and what it stands for.
     Direction(ByteRange, Direction),
-    /// `class A,B hot`, `style A …` or `click A …`: the names.
+    /// `class A,B hot`, `style A …` or `click A,B …`: the names.
     Names(Vec<ByteRange>),
     /// `linkStyle 0,1 …`: the numbers.
     LinkStyle(Vec<(ByteRange, u32)>),
@@ -118,11 +118,10 @@ pub(super) fn read(own: Span<'_>, link_names: &HashSet<&str>) -> Result<Kind, Un
         "direction" => Direction::named(rest.text).map_or(Kind::Unknown, |direction| {
             Kind::Direction(rest.range(), direction)
         }),
-        "class" | "style" => Kind::Names(list(rest).map(Span::range).collect()),
-        "click" => Kind::Names(vec![first_word(rest).range()]),
+        "class" | "style" | "click" => Kind::Names(list(rest).map(Span::range).collect()),
         "linkStyle" => {
             let number = |own: Span<'_>| Some((own.range(), own.text.parse().ok()?));
-            Kind::LinkStyle(list(rest).filter_map(number).collect())
+            Kind::LinkStyle(styled_links(own).filter_map(number).collect())
         }
         "title" | "classDef" | "accTitle" | "accDescr" => Kind::Other,
         _ => return chain_or_settings(own, link_names),
@@ -182,6 +181,11 @@ fn list(span: Span<'_>) -> impl Iterator<Item = Span<'_>> {
         start += item.len() + 1;
         (!item.is_empty()).then_some(own)
     })
+}
+
+/// The links that the `linkStyle` statement `own` names: the numbers, and what is none, such as `default`.
+pub(super) fn styled_links(own: Span<'_>) -> impl Iterator<Item = Span<'_>> {
+    list(own.from(keyword(own.text).len()).trimmed())
 }
 
 /// A place in a statement.

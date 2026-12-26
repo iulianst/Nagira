@@ -35,6 +35,12 @@ pub(super) fn count_again(chart: &Chart, order: &[Option<u32>]) -> Vec<CodeChang
     changes.collect()
 }
 
+/// The number at `range` in the `numbers` of a `linkStyle`, which are in order. `None` for a word such as `default`.
+pub(super) fn number_at(numbers: &[(ByteRange, u32)], range: ByteRange) -> Option<u32> {
+    let place = numbers.binary_search_by_key(&range.start, |own| own.0.start);
+    place.ok().map(|place| numbers[place].1)
+}
+
 /// Each number in a `linkStyle`, and where it is.
 fn numbers(chart: &Chart) -> impl Iterator<Item = &(ByteRange, u32)> {
     let lists = chart.statements.iter().map(|own| match &own.kind {

@@ -3,7 +3,10 @@
 //! They are made on a copy, which is read again and has to say what is wanted and nothing else. So a way to write a text
 //! that is not as safe as it looks is not taken.
 
+mod cut;
+mod delete;
 mod faults;
+mod find;
 mod insert;
 mod numbers;
 mod text;
@@ -13,10 +16,12 @@ use nagira_core::ByteRange;
 use nagira_core::newline::{LineEnding, normalize};
 
 use super::label::Site;
+use super::lines::Span;
 use super::open::{COLOR_WORDS, loses_its_end};
-use super::statement::{Kind, Link, Mention};
-use super::{Chart, ChartPart, Head, Limits, LinkAt, MentionAt, Shape, Unread, read};
+use super::statement::{Kind, Link, Mention, styled_links};
+use super::{Chart, ChartPart, Head, Limits, Shape, Unread, read};
 use crate::edit::CodeChange;
+use faults::Faults;
 use text::{Old, is_blank, written};
 use wanted::Meaning;
 
@@ -37,6 +42,8 @@ pub enum Action {
     NewFrom(u32),
     /// A new box alone, with the text "New".
     NewAlone,
+    /// The part goes, and what is said only of it: a box with its arrows. Other boxes and arrows stay as they are.
+    Delete(ChartPart),
 }
 
 /// Why an action is not done.
@@ -75,6 +82,17 @@ enum Made<'a> {
     Part(ChartPart),
     /// The box with this name.
     Box(&'a str),
+    Nothing,
+}
+
+impl Made<'_> {
+    /// The name of a new box.
+    fn name(&self) -> Option<&str> {
+        match self {
+            Self::Box(name) => Some(name),
+            Self::Part(_) | Self::Nothing => None,
+        }
+    }
 }
 
 /// The most ways in which an action is tried. Each is read once, and the code before.
@@ -118,6 +136,7 @@ pub fn change(
                 made: Made::Part(*part),
             }
         }
+        Action::Delete(part) => delete::plan(code, chart, *part, before)?,
         new => insert::plan(code, chart, new, before, &name)?,
     };
     carry_out(code, chart, plan, limits)
@@ -136,7 +155,8 @@ fn check_text(text: &str, limits: &Limits) -> Result<(), Refused> {
     Ok(())
 }
 
-/// The first way of `plan` that gives what is wanted, and nothing more that only Mermaid refuses.
+/// The first way of `plan` that gives what is wanted, and nothing more that only Mermaid refuses. One that keeps the boxes
+/// and arrows in their order goes first.
 fn carry_out(
     code: &str,
     chart: &Chart,
@@ -145,35 +165,46 @@ fn carry_out(
 ) -> Result<Changed, Refused> {
     debug_assert!(plan.ways.len() <= MAX_WAYS);
     let mut refused = Refused::Unwritable;
-    let faults = faults::count(code, chart);
+    let mut other = None;
+    let faults = Faults::of(code, chart);
     for changes in plan.ways {
-        let Some(after) = apply(code, &changes).filter(|after| !is_cut(after, &changes)) else {
+        let Some(after) = apply(code, &changes).filter(|after| !is_cut(code, after, &changes))
+        else {
             continue;
         };
         match read(&after, limits) {
-            Ok(chart)
-                if Meaning::of(&after, &chart).is_alike(&plan.wanted)
-                    && faults::count(&after, &chart) <= faults
-                    && faults::keep_quotes(code, &after, &changes) =>
-            {
+            Ok(chart) => {
+                let meaning = Meaning::of(&after, &chart);
+                let is_wanted = meaning.is_alike(&plan.wanted)
+                    && Faults::of(&after, &chart).are_all_in(&faults)
+                    && faults::keep_quotes(code, &after, &changes);
+                if !is_wanted {
+                    continue;
+                }
+                let is_in_order = meaning.is_in_order_of(&plan.wanted, plan.made.name());
                 let part = match plan.made {
                     Made::Part(part) => Some(part),
                     Made::Box(name) => {
                         let number = chart.boxes.iter().position(|own| own.name == name);
                         number.map(|number| ChartPart::Box(number as u32))
                     }
+                    Made::Nothing => None,
                 };
-                return Ok(Changed {
+                let changed = Changed {
                     changes,
                     chart,
                     part,
-                });
+                };
+                if is_in_order {
+                    return Ok(changed);
+                }
+                other.get_or_insert(changed);
             }
             Err(Unread::TooLarge) => refused = Refused::TooLarge,
-            _ => {}
+            Err(_) => {}
         }
     }
-    Err(refused)
+    other.ok_or(refused)
 }
 
 /// `text` as a chart shows it: without the spaces around each line, what is blank at its end, and the line breaks at its
@@ -201,23 +232,32 @@ fn apply(code: &str, changes: &[CodeChange]) -> Option<String> {
 }
 
 /// Whether Mermaid takes the last `;` away from a line of `after` that `changes` wrote, where it ends a sign or a statement
-/// with more behind it. One at the end of the line ends a statement, which the line does too.
-fn is_cut(after: &str, changes: &[CodeChange]) -> bool {
+/// with more behind it. One at the end of the line ends a statement, which the line does too. A line that `code` has too is
+/// only beside a change.
+fn is_cut(code: &str, after: &str, changes: &[CodeChange]) -> bool {
     const BREAKS: [char; 2] = ['\n', '\r'];
+    let is_new = |line: &str| code.split(BREAKS).all(|old| old != line);
     // The bytes that the changes before have brought, and those that they took away.
     let (mut new, mut old) = (0, 0);
+    // The end of the last line that is checked. Many changes can be on one, such as the numbers of a `linkStyle`.
+    let mut checked = 0;
     changes.iter().any(|CodeChange { range, text }| {
         let start = range.start as usize + new - old;
         let end = start + text.len();
         new += text.len();
         old += (range.end - range.start) as usize;
+        if start < checked && end <= checked {
+            return false;
+        }
         let from = if text.starts_with(BREAKS) {
             start + 1
         } else {
             after[..start].rfind(BREAKS).map_or(0, |at| at + 1)
         };
         let to = after[end..].find(BREAKS).map_or(after.len(), |at| end + at);
-        after[from..to].split(BREAKS).any(is_line_cut)
+        checked = to;
+        let mut lines = after[from..to].split(BREAKS);
+        lines.any(|line| is_line_cut(line) && is_new(line))
     })
 }
 
@@ -451,21 +491,13 @@ fn slice(code: &str, range: ByteRange) -> &str {
     &code[range.start as usize..range.end as usize]
 }
 
-impl Chart {
-    /// The box named at `at`.
-    fn mention(&self, at: MentionAt) -> Option<&Mention> {
-        let Kind::Chain { groups, .. } = &self.statements.get(at.statement as usize)?.kind else {
-            return None;
-        };
-        groups.get(at.group as usize)?.get(at.member as usize)
-    }
-
-    fn link(&self, at: LinkAt) -> Option<&Link> {
-        let Kind::Chain { links, .. } = &self.statements.get(at.statement as usize)?.kind else {
-            return None;
-        };
-        links.get(at.link as usize)
-    }
+/// All that the `linkStyle` statement at `range` names, also what is no number.
+fn link_items(code: &str, range: ByteRange) -> Vec<ByteRange> {
+    let own = Span {
+        text: slice(code, range),
+        start: range.start as usize,
+    };
+    styled_links(own).map(Span::range).collect()
 }
 
 #[cfg(test)]

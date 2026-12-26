@@ -736,9 +736,13 @@ Entry format:
 - **Found:** 2026-12-25
 - **Problem:** `A&B` without spaces is one box in Mermaid and two here. A box that is named in two subgraphs is in the
   first of them here, and in the one that ends first in Mermaid. `style X` for a box that does not exist makes one in
-  Mermaid's drawing and none here. After `direction LR` or `accTitle:` Mermaid does not read the rest of the line.
+  Mermaid's drawing and none here, and so does `style A,B`, which is a style for both here. After `direction LR` or
+  `accTitle:` Mermaid does not read the rest of the line.
   `A---oB` ends at the box `B` with a round head in Mermaid, and at the box `oB` here. The text of
-  `A -- no--> B` is `n` there.
+  `A -- no--> B` is `n` there. Behind an arrow named `e1`, all of `e1@{ label: "L" } & A` is a setting of that arrow
+  here, and Mermaid also reads the box `A`. An empty subgraph `t` that a chain in the subgraph `s` names is in `s` for
+  Mermaid, and here only if its lines are there. With a blank behind it, as in `subgraph s `, Mermaid takes the name only
+  for a title.
 - **Reproduce:** open a flowchart with the line `A&B --> C`, and compare it with the same one on mermaid.live.
 - **Suggested fix:** report it to Rune.
 
@@ -908,3 +912,35 @@ Entry format:
   subgraph, or at that box, is not refused. Mermaid 12.2.0 draws all of them that have no subgraph with such a name.
 - **Reproduce:** add an arrow from A to `valueOf` in a chart with the lines `valueOf`, `subgraph s`, `A --> B` and `end`.
 - **Suggested fix:** count such arrows too, if such charts turn out to be written.
+
+## 131. A comment behind a `;` can make Mermaid refuse a flowchart once a `style` before it is deleted
+
+- **Where:** `cuts_of_line` in `crates/markdown/src/flowchart/edit/delete.rs`
+- **Severity:** low: it needs more than one statement and a comment on the same line
+- **Found:** 2026-12-27
+- **Problem:** Mermaid knows a comment only at the start of a line, and refuses most others. Behind `style C fill:#eee;` it
+  reads one as a part of the color. If that `style` goes with its box, the comment is behind something else.
+- **Reproduce:** delete C in a chart with the line `B[One]; C; style C fill:#eee; %% note`. What is left is
+  `B[One]; %% note`.
+- **Suggested fix:** put the comment on a line of its own then, or refuse the edit.
+
+## 132. In a code block with mixed line endings, a line can get the ending of a deleted one
+
+- **Where:** `Fenced::joined` in `crates/markdown/src/edit/fenced.rs`
+- **Severity:** low: it needs more than one kind of line ending in a block, and undo gives the first bytes
+- **Found:** 2026-12-27
+- **Problem:** two changes that touch are made one. If the end of a line goes and all of the last line below it, the line
+  break between them goes and the one behind the last line stays, though it should be the other way round.
+- **Reproduce:** delete B in a chart with the lines `C --> B` with LF and `B` with CR. What is left is `C` with CR.
+- **Suggested fix:** do not join a change with one behind it that takes only whole lines.
+
+## 133. Nothing can be deleted in a flowchart where a box and an arrow have the same name
+
+- **Where:** `has_unclear_name` in `crates/markdown/src/flowchart/edit/delete.rs`
+- **Severity:** low: names of arrows are rare, and few give one that a box has
+- **Found:** 2026-12-27
+- **Problem:** Mermaid takes some places of such a box for the arrow: its marks do not count there, or its class is that of the
+  arrow too. So the delete is refused in the whole chart, and also if the last box before a named arrow is in its list
+  twice.
+- **Reproduce:** delete B in a chart with the lines `e1[One]` and `A e1@--> B`.
+- **Suggested fix:** refuse only what has to do with the name, if such charts turn out to be written.

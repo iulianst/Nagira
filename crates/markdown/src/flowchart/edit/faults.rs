@@ -1,16 +1,46 @@
 //! What Mermaid refuses or reads in another way, and this reader does not. An edit must not bring any of it.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use super::slice;
+use super::wanted::without;
 use crate::edit::CodeChange;
+use crate::flowchart::lines::keyword;
 use crate::flowchart::open::needs_marks;
 use crate::flowchart::statement::{Kind, Mention, Statement};
-use crate::flowchart::{Chart, End, Subgraph};
+use crate::flowchart::{Chart, End, Shape, Subgraph};
 
-/// How many faults the chart of `code` has.
-pub(super) fn count(code: &str, chart: &Chart) -> usize {
-    words(code, chart) + loops(code, chart) + usize::from(has_taken_name(code, chart))
+/// The faults of a chart.
+pub(super) struct Faults {
+    /// How many there are of each kind.
+    counts: [usize; 4],
+    /// What [`ignored`] finds, sorted.
+    ignored: Vec<String>,
+}
+
+impl Faults {
+    /// Those of the chart of `code`.
+    pub(super) fn of(code: &str, chart: &Chart) -> Self {
+        let counts = [
+            words(code, chart),
+            loops(code, chart),
+            swapped(code, chart),
+            usize::from(has_taken_name(code, chart)),
+        ];
+        let mut ignored = ignored(code, chart);
+        ignored.sort_unstable();
+        Self { counts, ignored }
+    }
+
+    /// Whether `before` has all of them. One that goes does not make up for a new one of another kind.
+    pub(super) fn are_all_in(&self, before: &Self) -> bool {
+        let mut counts = self.counts.iter().zip(&before.counts);
+        // Both are sorted, so what is before a match is not needed any more.
+        let mut left = before.ignored.iter();
+        let mut ignored = self.ignored.iter();
+        counts.all(|(now, was)| now <= was) && ignored.all(|own| left.any(|other| other == own))
+    }
 }
 
 /// Whether Mermaid makes the same quote marks into `'` after `changes`. It does so with both of each `="a"` in a tag, which
@@ -117,11 +147,84 @@ fn has_taken_name(code: &str, chart: &Chart) -> bool {
 
 /// The boxes that a statement names.
 fn mentions(own: &Statement) -> impl Iterator<Item = &Mention> {
-    let groups = match &own.kind {
-        Kind::Chain { groups, .. } => &groups[..],
+    groups(own).iter().flatten()
+}
+
+/// The lists of boxes that a statement has.
+fn groups(own: &Statement) -> &[Vec<Mention>] {
+    match &own.kind {
+        Kind::Chain { groups, .. } => groups,
         _ => &[],
+    }
+}
+
+/// The places such as `A@{ } & A[ ]`. There Mermaid reads the `@{ }` last, so the shape or the text is another one.
+fn swapped(code: &str, chart: &Chart) -> usize {
+    let has_settings = |own: &Mention| {
+        let marks = own.marks.as_ref();
+        marks.map(|marks| matches!(marks.shape, Shape::Named(_)))
     };
-    groups.iter().flatten()
+    let is_swapped = |pair: &&[Mention]| {
+        slice(code, pair[0].name) == slice(code, pair[1].name)
+            && has_settings(&pair[0]) == Some(true)
+            && has_settings(&pair[1]) == Some(false)
+    };
+    let pairs = chart
+        .statements
+        .iter()
+        .flat_map(groups)
+        .flat_map(|group| group.windows(2));
+    pairs.filter(is_swapped).count()
+}
+
+/// The classes of subgraphs that do nothing, each with the name. Mermaid makes a box for a subgraph too if a chain or a
+/// `style` names it, and shows only the classes of that box then. A box or a subgraph gets those that are behind it.
+fn ignored(code: &str, chart: &Chart) -> Vec<String> {
+    let subgraphs = chart.named_subgraphs(code);
+    if subgraphs.is_empty() {
+        return Vec::new();
+    }
+    let mut boxes = HashSet::new();
+    let mut classes = Vec::new();
+    for (number, own) in (0..).zip(&chart.statements) {
+        boxes.extend(
+            groups(own)
+                .iter()
+                .flatten()
+                .map(|own| slice(code, own.name)),
+        );
+        let Kind::Names(names) = &own.kind else {
+            continue;
+        };
+        match (keyword(slice(code, own.range)), &names[..]) {
+            // More names are one box for Mermaid, with another name.
+            ("style", [name]) => {
+                boxes.insert(slice(code, *name));
+            }
+            ("class", _) => {
+                let rest = without(code, own.range, names);
+                for name in names.iter().map(|name| slice(code, *name)) {
+                    if let Some(own) = subgraphs.get(name) {
+                        let is_ended = own.end.is_some_and(|end| end < number);
+                        let own = format!("{rest} {name}");
+                        classes.push((name, own, boxes.contains(name), is_ended));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let ignored = classes
+        .into_iter()
+        .filter_map(|(name, own, is_of_box, is_ended)| {
+            let counts = if boxes.contains(name) {
+                is_of_box
+            } else {
+                is_ended
+            };
+            (!counts).then_some(own)
+        });
+    ignored.collect()
 }
 
 /// The arrows from a subgraph to itself. Mermaid 11 draws no chart with one if the subgraph is empty for it, and that is not

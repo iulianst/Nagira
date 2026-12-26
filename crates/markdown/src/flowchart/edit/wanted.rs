@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 use nagira_core::ByteRange;
 
-use super::slice;
+use super::numbers::number_at;
+use super::{link_items, slice};
 use crate::flowchart::label::is_markdown;
 use crate::flowchart::statement::Kind;
 use crate::flowchart::{
@@ -92,8 +93,15 @@ impl<'a> Meaning<'a> {
             .zip(0..)
             .filter(|(own, _)| own.kind != BoxKind::Subgraph);
         let numbers: HashMap<&str, usize> = boxes.map(|(own, number)| (own.name, number)).collect();
+        // If more have the same name, it is that of the first for Mermaid.
+        let arrows = self.arrows.iter().enumerate().rev();
+        let of_arrows: HashMap<&str, usize> = arrows
+            .filter_map(|(number, own)| Some((own.name?, number)))
+            .collect();
+        let both = [&numbers, &of_arrows];
+        let named_subgraphs = chart.named_subgraphs(code);
         let mut subgraphs = chart.subgraphs.iter();
-        for statement in &chart.statements {
+        for (at, statement) in (0..).zip(&chart.statements) {
             let own = slice(code, statement.range);
             match &statement.kind {
                 Kind::Subgraph { title, .. } => {
@@ -104,32 +112,72 @@ impl<'a> Meaning<'a> {
                     (self.subgraphs).push((name, slice(code, *title), subgraph.parent));
                 }
                 Kind::Names(names) => {
-                    let rest = without(code, statement.range, names.iter().copied());
+                    let rest = without(code, statement.range, names);
                     for &name in names {
                         let name = slice(code, name);
-                        match numbers.get(name) {
-                            Some(&number) => self.boxes[number].styles.push(rest.clone()),
-                            None => self.others.push(format!("{rest} {name}")),
+                        let number = numbers.get(name);
+                        let first = number.and_then(|own| chart.boxes[*own].mentions.first());
+                        // Mermaid leaves a class or a link out if the box comes later.
+                        if first.is_some_and(|first| first.statement > at) {
+                            self.add_style(both, name, &format!("{rest} too early"));
+                        } else {
+                            self.add_style(both, name, &rest);
+                        }
+                        let is_part = number.is_some() || of_arrows.contains_key(name);
+                        if is_part && named_subgraphs.contains_key(name) {
+                            self.others.push(format!("{rest} {name}"));
                         }
                     }
                 }
                 Kind::LinkStyle(arrows) => {
-                    let rest = without(code, statement.range, arrows.iter().map(|own| own.0));
-                    for &(_, number) in arrows {
+                    let items = link_items(code, statement.range);
+                    let rest = without(code, statement.range, &items);
+                    for item in &items {
+                        let Some(number) = number_at(arrows, *item) else {
+                            // Such as `default`.
+                            self.others.push(format!("{rest} {}", slice(code, *item)));
+                            continue;
+                        };
                         match self.arrows.get_mut(number as usize) {
                             Some(arrow) => arrow.styles.push(rest.clone()),
                             None => self.others.push(rest.clone()),
                         }
                     }
-                    if arrows.is_empty() {
+                    if items.is_empty() {
                         self.others.push(own.to_owned());
                     }
                 }
-                Kind::Chain { .. } | Kind::End | Kind::Direction(..) => {}
-                Kind::LinkSettings(_) | Kind::Other | Kind::Unknown => {
+                Kind::Chain { groups, .. } => {
+                    // A box has its classes already.
+                    for mention in groups.iter().flatten() {
+                        let name = slice(code, mention.name);
+                        if let Some(class) = mention.class
+                            && !numbers.contains_key(name)
+                        {
+                            self.others.push(class_of_none(code, class, name));
+                        }
+                    }
+                }
+                Kind::End | Kind::Direction(..) => {}
+                Kind::LinkSettings(name) => {
+                    let rest = without(code, statement.range, &[*name]);
+                    self.add_style(both, slice(code, *name), &rest);
+                }
+                Kind::Other | Kind::Unknown => {
                     self.others.push(own.to_owned());
                 }
             }
+        }
+    }
+
+    /// Adds what a statement says of `name`: of the box that `boxes` has with it, or of the arrow that `arrows` has.
+    fn add_style(&mut self, [boxes, arrows]: [&HashMap<&str, usize>; 2], name: &str, rest: &str) {
+        if let Some(&number) = boxes.get(name) {
+            self.boxes[number].styles.push(rest.to_owned());
+        } else if let Some(&number) = arrows.get(name) {
+            self.arrows[number].styles.push(rest.to_owned());
+        } else {
+            self.others.push(format!("{rest} {name}"));
         }
     }
 
@@ -204,6 +252,53 @@ impl<'a> Meaning<'a> {
         self
     }
 
+    /// Whether an arrow starts or ends at the box with this number.
+    pub(super) fn has_arrow(&self, chart: &'a Chart, number: u32) -> bool {
+        let own = end_meaning(chart, End::Box(number));
+        self.arrows.iter().any(|arrow| arrow.ends.contains(&own))
+    }
+
+    /// What is wanted once `part` is gone, a box with its arrows. Nothing else changes.
+    pub(super) fn without(mut self, code: &str, chart: &'a Chart, part: ChartPart) -> Self {
+        match part {
+            ChartPart::Box(number) => {
+                let own = end_meaning(chart, End::Box(number));
+                self.arrows.retain(|arrow| !arrow.ends.contains(&own));
+                self.boxes.remove(number as usize);
+                let own = &chart.boxes[number as usize];
+                let mentions = own.mentions.iter().filter(|_| own.is_subgraph);
+                for class in mentions.filter_map(|at| chart.mention(*at)?.class) {
+                    let class = class_of_none(code, class, &own.name);
+                    if let Some(at) = self.others.iter().position(|own| *own == class) {
+                        self.others.swap_remove(at);
+                    }
+                }
+            }
+            ChartPart::Arrow(number) => {
+                self.arrows.remove(number as usize);
+            }
+        }
+        self
+    }
+
+    /// Whether the boxes and the arrows of both are in the same order. The box `new` and its arrows do not count.
+    pub(super) fn is_in_order_of(&self, other: &Self, new: Option<&str>) -> bool {
+        self.order(new) == other.order(new)
+    }
+
+    fn order(&self, new: Option<&str>) -> (Vec<&str>, Vec<[EndMeaning<'a>; 2]>) {
+        let boxes = self
+            .boxes
+            .iter()
+            .filter(|own| own.kind != BoxKind::Subgraph);
+        let boxes = boxes.map(|own| own.name).filter(|name| Some(*name) != new);
+        let is_new =
+            |end: &EndMeaning<'_>| matches!(end, EndMeaning::Box(name) if Some(*name) == new);
+        let arrows = self.arrows.iter().map(|own| own.ends);
+        let arrows = arrows.filter(|ends| !ends.iter().any(is_new));
+        (boxes.collect(), arrows.collect())
+    }
+
     /// Whether both say the same, in whatever order. A box that stands for a subgraph is no part of what is said.
     pub(super) fn is_alike(&self, other: &Self) -> bool {
         self.sorted() == other.sorted()
@@ -254,9 +349,7 @@ fn arrows<'a>(code: &'a str, chart: &'a Chart) -> Vec<ArrowMeaning<'a>> {
             is_markdown: own.text.is_some() && is_markdown(slice(code, own.place)),
             kind: own.kind,
             length: link.map_or(1, |link| link.length),
-            name: link
-                .and_then(|link| link.name)
-                .map(|name| slice(code, name)),
+            name: chart.arrow_name(own).map(|name| slice(code, name)),
             styles: Vec::new(),
         }
     };
@@ -278,13 +371,17 @@ fn end_meaning(chart: &Chart, end: End) -> EndMeaning<'_> {
     }
 }
 
-/// The statement at `range` without `names`, which are parts of it in order.
-fn without(code: &str, range: ByteRange, names: impl Iterator<Item = ByteRange>) -> String {
-    let mut rest = String::new();
-    let mut from = range.start;
-    for name in names {
-        rest.push_str(slice(code, ByteRange::new(from, name.start)));
-        from = name.end;
-    }
-    rest + slice(code, ByteRange::new(from, range.end))
+/// What `name:::class` says of a name that is no box.
+fn class_of_none(code: &str, class: ByteRange, name: &str) -> String {
+    format!("{} {name}", slice(code, class))
+}
+
+/// The statement at `range` without `names`, which are parts of it in order, and what is between them.
+pub(super) fn without(code: &str, range: ByteRange, names: &[ByteRange]) -> String {
+    let (Some(first), Some(last)) = (names.first(), names.last()) else {
+        return slice(code, range).to_owned();
+    };
+    let before = slice(code, ByteRange::new(range.start, first.start));
+    let behind = slice(code, ByteRange::new(last.end, range.end));
+    format!("{before}{behind}")
 }

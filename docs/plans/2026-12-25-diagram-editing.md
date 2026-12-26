@@ -1322,20 +1322,53 @@ The random tests get the three actions, in `tests/flowchart_parts_random.rs` and
 
 ## Task 20: delete in the code
 
-**Files:** new `crates/markdown/src/flowchart/edit/cut.rs`; `flowchart/edit/numbers.rs`, `flowchart/edit.rs`,
-`flowchart/edit/wanted.rs`, tests.
+**Files:** new `crates/markdown/src/flowchart/edit/cut.rs` (what stays of a chain), `edit/cut/needed.rs` (which boxes need a
+line of their own) and `edit/delete.rs` (all else that goes); `flowchart/edit.rs`, `flowchart/edit/wanted.rs`, tests.
 
 ```rust
 pub enum Action { /* … */ Delete(ChartPart) }
 /// A part of a statement: its groups of boxes with what stays of each, and the links between them.
 pub(super) struct Part { /* … */ }
-/// The statement as several, without this box, or without this arrow.
-pub(super) fn without_box(chart: &Chart, statement: u32, name: &str) -> Vec<Part>;
-pub(super) fn without_arrow(chart: &Chart, arrow: u32) -> Vec<Part>;
+/// What stays of some statements, by their numbers.
+pub(super) type Stays<'a> = Vec<(u32, Vec<Part<'a>>)>;
+/// The ways to take a box or an arrow out, the best first.
+pub(super) fn without_box<'a>(code: &str, chart: &'a Chart, own: &ChartBox) -> Vec<Stays<'a>>;
+pub(super) fn without_arrow<'a>(code: &str, chart: &'a Chart, own: &Arrow) -> Vec<Stays<'a>>;
+/// The changes that leave these parts of a statement. All that stays keeps its bytes.
+pub(super) fn left_of(…) -> Vec<CodeChange>;
 ```
 
 - A box that would be lost gets a line of its own. Lost is one whose only mention is in what goes, or whose text, shape
-  or subgraph is in no other: that is told from the mentions in the chart, without reading again. A subgraph needs none.
+  or subgraph is in no other: that is told from the mentions in the chart, without reading again. A subgraph needs none,
+  but for a class, as in `s:::hot`, and where it is named within another subgraph: Mermaid puts it into that one. It
+  needs one too if a `class` or `click` line above its `end` would be the first to name it: Mermaid leaves that out. So
+  it does with one behind the `end` if a chain names the subgraph for the first time later.
+- **Order:** the drawing goes by the order of the boxes and arrows. A way that keeps it goes before one that does not, so
+  a box can get a line of its own for that too. It gets no second one that says no more: B out of `A --> B --> C` and
+  `A -->|x| B` leaves `A⏎C`. Each line that is left is needed by the others, but rarely another choice would be a line
+  shorter.
+- **A `class` or `click` line** counts for Mermaid only if its box is named before it. So a box that would be named only
+  behind it gets a line of its own too.
+- **`@{ }`** changes only what is in it for Mermaid, so the marks that a box has before it stay too. In
+  `A@{ } & B & A[One]`, B cannot be deleted: with the two side by side, Mermaid reads the `@{ }` last.
+- **What is said of a subgraph** stays, also if the arrow or the box that goes has the same name. Mermaid makes a box for a
+  subgraph too if a chain or a `style` names it, and shows only the classes that come behind it then. `ignored` in
+  `faults.rs` counts the classes that do nothing. No edit may add one: a line with the name of the subgraph stays, or the
+  edit is refused.
+- **A name that is not clear:** if a box and an arrow have the same name, or the last box before a named arrow is in its list
+  twice (`B & A & B e1@--> C`), nothing can be deleted in this chart. Mermaid takes some places of such a box for the arrow,
+  and each rule for it had a case that it got wrong.
+- **The name of an arrow in a list** is that of the last box before it and the first one behind it for Mermaid. It goes
+  with that arrow, and with it what `e1@{ }`, `class` and `style` say of it. If two arrows have the same name, that is all
+  said of the first one, and goes with it.
+- **A `direction` line outside all subgraphs** counts only before the first arrow. If it would begin to count because the
+  arrows before it are gone, it goes too.
+- **Blanks** behind what goes at the end of a statement go too: Mermaid refuses `A@{ shape: docs } ;`.
+- **Cuts that touch:** if whole lines above and below a blank line go, the upper ones go with the break before them, so that
+  the blank line keeps its own quote marks and indent in the document.
+- **An `&` between boxes that were not side by side** gets a blank on both sides: Mermaid needs it.
+- `Unwritable` for the box that stands for an empty subgraph without arrows, which is nowhere in the code, and where
+  the check of task 19 finds something that only Mermaid refuses.
 - Whole statements go with their lines if nothing else is on them. Comments stay. `style`, `class` and `click` lose the
   name, or go when it was the only one. The `e1@{ }` of an arrow goes with it. `count_again` does the numbers.
 - **The last box of a subgraph:** an arrow to the subgraph ends at a box with its name then (task 8). So what is wanted
@@ -1349,6 +1382,7 @@ pub(super) fn without_arrow(chart: &Chart, arrow: u32) -> Vec<Part>;
 | `A --> B --> C⏎style B fill:#eee` | B | `A⏎C` |
 | `A[One]` | A | nothing but the header |
 | `A & B & C --> D⏎linkStyle 2 x` | B | `A & C --> D⏎linkStyle 1 x` |
+| `A & B & C --> D⏎linkStyle 2 x` | B–D | `A & B & C⏎A --> D⏎C --> D⏎linkStyle 1 x` |
 | `A --> B⏎class A,B hot⏎click B "u"` | B | `A⏎class A hot` |
 | `A --> B⏎%% note⏎B --> C` | B | `A⏎%% note⏎C` |
 | `graph TD; A --> B; B --> C` | B | `graph TD; A; C` |
