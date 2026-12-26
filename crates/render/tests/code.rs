@@ -97,7 +97,7 @@ fn check(text: &str) -> Result<(), String> {
     let rows: Vec<_> = items
         .iter()
         .filter_map(|item| match item {
-            Item::Row(row) if row.role == Role::CodeBlock => Some(row),
+            Item::Row(row) if matches!(row.role, Role::CodeBlock | Role::Diagram) => Some(row),
             _ => None,
         })
         .collect();

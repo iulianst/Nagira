@@ -44,27 +44,31 @@ const PREFIXES: [(&str, &str); 7] = [
     ("> 1. [x] ", ">    "),
 ];
 
-/// Paragraphs and headings of formatted words.
-pub fn words() -> impl Strategy<Value = String> {
+/// The text of a paragraph.
+pub fn paragraph() -> impl Strategy<Value = String> {
     let word = prop::sample::select(WORDS.to_vec());
     let gap = prop::sample::select(GAPS.to_vec());
-    let block = (
-        prop::sample::select(PREFIXES.to_vec()),
-        prop::collection::vec((word, gap), 1..5),
-    );
+    prop::collection::vec((word, gap), 1..5).prop_map(|words| {
+        let words: String = words.iter().flat_map(|(word, gap)| [*word, *gap]).collect();
+        words.trim().to_owned()
+    })
+}
+
+/// Paragraphs and headings of formatted words.
+pub fn words() -> impl Strategy<Value = String> {
+    let block = (prop::sample::select(PREFIXES.to_vec()), paragraph());
     let ending = prop::sample::select(vec!["\n", "\r\n", "\r"]);
     let blocks = prop::collection::vec(block, 1..4);
     (blocks, ending).prop_map(|(blocks, ending)| {
         let blocks: Vec<String> = blocks
             .into_iter()
             .map(|((first, rest), words)| {
-                let words: String = words.iter().flat_map(|(word, gap)| [*word, *gap]).collect();
                 let between = if first == "# " {
                     " ".to_owned()
                 } else {
                     format!("\n{rest}")
                 };
-                format!("{first}{}", words.trim().replace('\n', &between))
+                format!("{first}{}", words.replace('\n', &between))
             })
             .collect();
         (blocks.join("\n\n") + "\n\n[x]: u\n").replace('\n', ending)
@@ -88,6 +92,18 @@ pub fn looks(reading: &Reading<'_>) -> Vec<Look> {
             (shown.text.to_string(), marks.map(|marks| marks.is_some()))
         })
         .collect()
+}
+
+/// Checks that each character is written as it was: what it looks like is the same for `&amp;` and `&`, and for a line
+/// break and a space. One that became code or is code no more can be written in another way.
+pub fn same_source(was: (&str, &Reading<'_>), is: (&str, &Reading<'_>)) -> Result<(), String> {
+    for (old, new) in was.1.shown.iter().zip(&is.1.shown) {
+        let (old_source, new_source) = (&was.0[old.range.clone()], &is.0[new.range.clone()]);
+        if old.code.is_some() == new.code.is_some() && old_source != new_source {
+            return Err(format!("{old_source:?} is written as {new_source:?}"));
+        }
+    }
+    Ok(())
 }
 
 /// The place in `text` that `at` stands for: on a character and not inside a CRLF.

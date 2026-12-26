@@ -1,10 +1,17 @@
 //! The commands that format text, on random ranges of random documents.
 
+#[path = "common/checks.rs"]
+mod checks;
 mod common;
+#[path = "common/events.rs"]
+mod events;
 #[path = "common/words.rs"]
 mod words;
 
+use checks::no_new_breaks;
+use common::blocks::{Kind, beside};
 use common::{files, nested};
+use events::reads_as;
 use nagira_core::ByteRange;
 use nagira_core::newline::dominant;
 use nagira_markdown::edit::{
@@ -12,7 +19,7 @@ use nagira_markdown::edit::{
 };
 use nagira_markdown::{Piece, Split, split};
 use proptest::prelude::*;
-use words::{Look, is_words, looks, place, words};
+use words::{Look, is_words, looks, paragraph, place, same_source, words};
 
 const FORMATS: [Format; 4] = [
     Format::Strong,
@@ -20,6 +27,9 @@ const FORMATS: [Format; 4] = [
     Format::Strikethrough,
     Format::Code,
 ];
+
+/// What the marks of [`FORMATS`] are called in the events of the parser.
+const MARKS: [&str; 4] = ["Strong", "Emphasis", "Strikethrough", "Code"];
 
 /// Where inline code is in [`FORMATS`] and in what [`looks`] gives.
 const CODE: usize = 3;
@@ -35,6 +45,19 @@ struct Case<'a> {
     split: &'a Split,
     range: ByteRange,
     format: usize,
+}
+
+/// Checks that the source is the same but for the marks. Inline code can have other characters for the same text, and a
+/// line break less right inside its backticks, so only the kinds of line breaks count there.
+fn other_marks_only(text: &str, after: &str, format: usize) -> Result<(), String> {
+    if format == CODE {
+        return no_new_breaks(text, after);
+    }
+    let without_marks = |text: &str| text.replace(['*', '_', '~'], "");
+    if without_marks(text) == without_marks(after) {
+        return Ok(());
+    }
+    Err(format!("more than the marks changed:\n{text:?}\n{after:?}"))
 }
 
 impl Case<'_> {
@@ -66,6 +89,7 @@ impl Case<'_> {
         if backslashes[1] > backslashes[0] || (format != CODE && backslashes[0] != backslashes[1]) {
             return fail("another backslash");
         }
+        other_marks_only(text, &after, format)?;
         let split = split(&after);
         if split.pieces.len() != before.pieces.len() || split.definitions != before.definitions {
             return fail("other blocks");
@@ -91,7 +115,15 @@ impl Case<'_> {
             if html > html_before || (format != CODE && html < html_before) {
                 return fail("other HTML");
             }
+            // HTML in new code is text, but what the selection does not touch stays HTML.
+            let is_apart = |html: &&std::ops::Range<usize>| {
+                html.end < range.start as usize || (range.end as usize) < html.start
+            };
+            if html < old.html.iter().filter(is_apart).count() {
+                return fail("HTML that is not selected is text");
+            }
             self.check_looks(&old, &looks(&new), state.is_on)
+                .and_then(|()| same_source((text, &old), (&after, &new)))
                 .or_else(|what| fail(&what))?;
             for ((reading, range), out) in [(&old, range), (&new, shifted.range)]
                 .into_iter()
@@ -107,7 +139,12 @@ impl Case<'_> {
         if !range.is_empty() && selected[0] != selected[1] {
             return fail("another selection");
         }
-        Ok(())
+        // HTML in new code is text.
+        let left_out = match format {
+            CODE if !state.is_on => &[MARKS[CODE], "Html"][..],
+            _ => &MARKS[format..=format],
+        };
+        reads_as(&after, text, left_out)
     }
 
     /// Checks what a block shows, after the format was taken off if `is_on` is set.
@@ -279,7 +316,7 @@ proptest! {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(2000))]
+    #![proptest_config(ProptestConfig::with_cases(3_000))]
 
     #[test]
     fn only_the_format_of_selected_text_changes(
@@ -297,6 +334,20 @@ proptest! {
         format in 0usize..4,
     ) {
         check(&text, range, format).map_err(TestCaseError::fail)?;
+    }
+
+    #[test]
+    fn only_the_format_of_selected_text_changes_beside_every_block(
+        doc in beside(paragraph()),
+        range in (0usize..100, 0usize..100),
+        format in 0usize..4,
+    ) {
+        // Known issue 140: without its marks, text in quotes right below a definition is the title of that.
+        let is_below = doc.above.kind == Kind::Definition && !doc.above.is_apart;
+        prop_assume!(!is_below || !doc.text.contains('"'));
+        let (start, length) = (doc.block.start as usize, doc.block.len() as usize + 1);
+        let range = (start + range.0 % length, start + range.1 % length);
+        check(&doc.text, range, format).map_err(TestCaseError::fail)?;
     }
 
     #[test]

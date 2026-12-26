@@ -826,3 +826,48 @@ Entry format:
     a change there or in Rune. To find out first: whether Narrator reads the property from other apps than Office.
   - While a formula is edited its field has to keep the TeX, since the caret moves in it. There the place of the caret
     could be said, such as "numerator".
+
+## 140. In Edit mode, text in quotes below a link definition can vanish when its format is taken off
+
+- **Where:** `set_format` in `crates/markdown/src/edit/format.rs`
+- **Severity:** low: it needs a paragraph of only text in quotes right below a definition, and Undo brings it back
+- **Found:** 2026-12-26
+- **Problem:** `*"x"*` right below `[a]: u` is a paragraph. Without the stars, `"x"` is the title of the definition, so
+  the line leaves the page. Its bytes stay in the file.
+- **Reproduce:** open the lines `[a]: u` and `*"x"*` in Edit mode, select `"x"` and press Ctrl+I.
+- **Suggested fix:** compare the definitions before and after, as the commands for links and blocks do, and refuse the
+  change or put a blank line below the definition.
+
+## 141. In Edit mode, a command on a block can add more blank lines below it than it needs
+
+- **Where:** `make` in `crates/markdown/src/edit/block/draft.rs`
+- **Severity:** low: only blank lines are added, but the file changes in more places than it has to
+- **Found:** 2026-12-26
+- **Problem:** when a block takes in several blocks below it, each of these gets a blank line above it. Often the first
+  one is enough, because the others are apart from each other then.
+- **Reproduce:** open `> # T`, `    code` and `text` in Edit mode and make the heading a paragraph. A blank line comes
+  above the code, which it needs, and one above `text`, which it does not.
+- **Suggested fix:** when all is right, take the added blank lines out again from the last one up, as long as the result
+  stays right, or add only the first of a row of joined blocks in each round.
+
+## 142. In Edit mode, a letter typed in and deleted from an open HTML comment right below a table makes a row of it
+
+- **Where:** `delete` in `crates/markdown/src/edit/cell.rs`
+- **Severity:** low: it needs an HTML comment whose end is not on its first line, right below a table. Undo brings the
+  line back
+- **Found:** 2026-12-26, by the random test `a_letter_typed_in_code_and_taken_back_changes_nothing`
+- **Problem:** `<x!-- b` is a row of the table above it. Without the `x` it would start a comment, so Backspace writes
+  `| <!-- b |` to keep it a row. The line was a comment before, and is a row of the table now.
+  The same happens to `<pre>` and other HTML that can go on over blank lines.
+- **Reproduce:** open the lines `| a |`, `|---|` and `<!-- b` in Edit mode, type `x` behind the `<` and press Backspace.
+- **Suggested fix:** let the row become what it is without the letter, as it does when the comment ends on the same line.
+
+## 143. In Edit mode, text typed in a new row between open HTML in an item and the block below goes into the HTML
+
+- **Where:** the row of `Where::New`, in `crates/ui/src/page/row.rs`
+- **Severity:** low: no text is lost, but it is shown as part of the HTML
+- **Found:** 2026-12-26, by the random test `random_keys_and_clicks_keep_the_page_and_the_document_together`
+- **Problem:** the end of the item ends an HTML comment without an end. The new row is written with the indent of the
+  item, so it goes on with the comment.
+- **Reproduce:** open the lines `- <!-- a` and `b` in Edit mode, press Enter at the start of `b` and type `c`.
+- **Suggested fix:** write the row outside of the item then.

@@ -1,5 +1,7 @@
 //! The commands that change blocks.
 
+#[path = "../common/checks.rs"]
+mod checks;
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../common/shown.rs"]

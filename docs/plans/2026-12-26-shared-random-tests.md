@@ -62,14 +62,16 @@ pub fn beside(block: impl Strategy<Value = String>) -> impl Strategy<Value = Bes
 ```rust
 pub fn only_changed(before: &str, after: &str, allowed: &[ByteRange]) -> Result<(), String>;
 pub fn same_blocks_but(before: &str, after: &str, changed: Range<usize>) -> Result<(), String>;
+pub fn no_new_breaks(before: &str, after: &str) -> Result<(), String>;
 pub fn events(text: &str, left_out: &[&str]) -> Vec<String>;
 pub fn reads_as(text: &str, wanted: &str, left_out: &[&str]) -> Result<(), String>;
 ```
 
 - `only_changed`: each byte outside the ranges is there, in the same order.
-- `same_blocks_but`: each block outside a range of pieces has its text, kind, quotes and items. The number of an item
-  can differ. It does not see another sign of a marker, a blank line, a definition, or how many blocks the changed ones
-  became. A test that needs these asks `only_changed` too, or keeps its own check.
+- `same_blocks_but`: each block outside a range of pieces has its text, language, kind, quotes and items. The number of
+  an item can differ. It does not see another sign of a marker, a blank line, a definition, or how many blocks the
+  changed ones became. A test that needs these asks `only_changed` too, or keeps its own check.
+- `no_new_breaks`: each line break after the edit was there before, so none became one of another kind.
 - `events` gives the blocks that the parser reads, and each character with the marks around it, but for those in
   `left_out`, such as `Strong`. `reads_as` compares two documents by them. `nagira-ui` has no parser and cannot use it.
 
@@ -80,8 +82,8 @@ pub fn reads_as(text: &str, wanted: &str, left_out: &[&str]) -> Result<(), Strin
   and below, with and without a blank line, in nothing, a quote, an item and both, in LF, CRLF and lone CR. The block
   and both others are read back from the text without the code that wrote them.
 - For each `Around`, the parser finds three paragraphs with blank lines between them in its quotes and items.
-- `nested` has each kind outside of quotes and items, in either, and in both. What the parser reads alike is told apart
-  by the language of a fence, `$$`, the text of a heading or a missing end, and a definition is found by `split`.
+- `nested` has each form of each kind outside of quotes and items, in either, and in both. A piece counts only if
+  `split` finds its kind and its lines are those of the form, since a cut or joined block can be of another kind.
 - Each check accepts what is fine, and finds a changed line ending, a moved line, joined blocks and another reading.
 
 **Tests that move** (no open branch changes them): `format_random`, `link_random`, `block/random` and `keys`. They get
