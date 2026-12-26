@@ -463,7 +463,8 @@ Stage 2 also corrects what the specs for diagrams and Edit mode say of diagrams.
 - **Deleting rearranges.** The held box helps the eye, but a large chart can look new. Only Rune can keep a layout.
 - **Typing can turn a chart.** The engine lays out a wide chart from top to bottom. Some words more did that, or the
   opposite, for 9 of 159 boxes. If it disturbs, the last picture stays until the text is done.
-- **Pictures from the thread** come a frame or more later than in the trial. Field and picture could part for that time.
-  Stage 3 starts with this.
+- **Pictures from the thread** come in the second frame for 50 boxes and up to the fourth for 150. Field and picture stay
+  together, since both are drawn from what the last picture brought. Until it comes, text that is typed fast can pass
+  the edge of its box.
 - **The engine is not Mermaid.** All checks are against the engine. What GitHub makes of an edit was not run, above all
   for shapes. A set of results is looked at by hand there.

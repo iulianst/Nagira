@@ -426,7 +426,9 @@ picture comes with `poll`. Looked at in each frame, for 60 keys, without a windo
 | Does the picture for 50 boxes come by the second frame, in release? | Yes | Find out which part takes it. The wake of the app is the first to look at |
 | Does the clear field take Japanese input, at the right place? | The window of the input method is at the box, and nothing is written before it is done | Ask the owner before going on |
 
-What came out goes into "Risks" of the spec, and what was needed instead into tasks 13 and 16.
+**What came out** on 2026-12-26: each answer is "Good", with pictures up to 20 frames late, and a trial in a real window
+on Windows was fine too. Field and picture were never more than 0.02 points apart. The code is on the branch
+`late-picture`. Tasks 13 and 16 and "Risks" of the spec have what follows from it.
 
 **Commit:** `docs(specs): say how a late picture and its field stay together`
 
@@ -934,7 +936,12 @@ pub(crate) enum Arrived { Nothing, New, Later(f64) }
 - If the newest code cannot be drawn, the last good picture stays at half strength, and the strip has the reason. If
   there was never one, the row is that of task 3.
 - A change of theme or width asks again and keeps the old picture until then.
-- `poll` swaps picture and places in one go, as task 7 found it.
+- **`poll`** takes the newest picture that has come, even if newer code waits, and does all in one go: it swaps code,
+  picture and places, calls `tx.scroll_by_f64("doc", None, Some(down))` and `tx.scroll_to_x("diagram-scroll-{id}", x)`
+  or sets the shift (task 16), calls `tx.instant()`, and raises the version of the rows. Rune lays out before it scrolls,
+  so all of it is in the same frame. Field and picture are both drawn from what was swapped, never from the new code.
+- **A scaled drawing,** by zoom or to fit the width, has soft texts for up to 3 frames after each picture. So while a
+  diagram is open its texts are laid out at their size on the screen. The trial did so for 0.3 ms a frame.
 
 **Tests:** with a slow engine of the test: `a_slow_diagram_leaves_one_thread`, and the others are still drawn.
 `only_the_last_code_waits`: 100 codes at once are at most 2 drawings. `nothing_of_the_way_is_kept`: after 1,000 keys the
@@ -1077,7 +1084,9 @@ pub(super) enum Free { Scrolls { left: f32, right: f32 }, Room { left: f32, righ
   left.
 - In height the page scrolls. In width a diagram that scrolls does so, and another is shifted within its free room. The
   rest stays as movement.
-- The shift is kept for the open diagram, and goes back to nothing when the caret leaves it.
+- The shift is a margin. It is kept for the open diagram, and goes back to nothing when the caret leaves it. No offset
+  for single frames is needed.
+- Undo gives the field the keyboard again (`TextEdit::focused`), which it lost in the trial.
 - A change on disk holds nothing.
 
 **Tests:** `what_moves`: a table for `moves` with room on both sides, on none, and a scroll at its end. `the_box_stays`
