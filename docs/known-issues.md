@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 100
+Next number: 101
 
 Entry format:
 
@@ -805,3 +805,24 @@ Entry format:
   run finds and reuses it.
 - **Reproduce:** run the tests and look for `nagira-*` in the folder for temporary files.
 - **Suggested fix:** one `TestFolder` for all crates, which deletes its folder when it is dropped.
+
+## 100. Screen readers read the TeX of a formula, not the formula
+
+- **Where:** `picture` in `crates/ui/src/view/formulas.rs`, which gives the TeX as the label. The field for editing a
+  formula on its drawing, which is not merged yet, has its TeX as text too
+- **Severity:** medium: nothing is lost, but a formula is hard to understand when it is heard
+- **Found:** 2026-12-26, by hand with Narrator in the trial of the field
+- **Problem:** Narrator says "backslash frac" where it reads a fraction in Word. The [design](specs/2026-12-24-math.md)
+  left speech in words for later.
+- **Reproduce:** turn Narrator on, open a document with `$\frac{a}{b}$` in Read mode and go to the formula. This was
+  heard in the trial. In Read mode it follows from the label and was not tried.
+- **Suggested fix:** two ways, which can go together. Neither was tried.
+  - Give the formula in words as its label, for every screen reader and system. The library
+    [MathCAT](https://github.com/daisy/MathCAT) (Rust, MIT) makes them from MathML. To find out: its size and speed, and
+    how to get MathML from the TeX.
+  - Give Windows the MathML, as Word does with a
+    [property of its own](https://learn.microsoft.com/en-us/office/uia/word/wordcustomproperties). Then the keys of
+    Narrator for moving within a formula could work too. `accesskit_windows` 0.35.3 does not pass MathML on, so it needs
+    a change there or in Rune. To find out first: whether Narrator reads the property from other apps than Office.
+  - While a formula is edited its field has to keep the TeX, since the caret moves in it. There the place of the caret
+    could be said, such as "numerator".
