@@ -14,7 +14,7 @@ use super::open::{COLOR_WORDS, loses_its_end};
 use super::statement::{Kind, Link, Mention};
 use super::{Chart, ChartPart, Head, Limits, LinkAt, MentionAt, Shape, Unread, read};
 use crate::edit::CodeChange;
-use text::{Old, written};
+use text::{Old, is_blank, written};
 use wanted::Meaning;
 
 /// What is done to a chart.
@@ -174,11 +174,11 @@ fn in_box(code: &str, chart: &Chart, number: u32, text: &str) -> Option<Vec<Vec<
                 marks.range,
                 Old {
                     source: old,
-                    is_quoted: false,
+                    ..Old::default()
                 },
             )
         } else {
-            (range, Old::new(old))
+            (range, old_at(code, range))
         };
         let site = marks.shape.site();
         let texts = written(text, quotes, site, line_break(old, code));
@@ -271,15 +271,14 @@ fn at_arrow(code: &str, chart: &Chart, number: u32, text: &str) -> Option<Vec<Ve
     } else {
         link.bars.map(|bars| bars.text)
     };
-    let old = range.map(|range| slice(code, range));
     let is_inner = has_text && link.inner.is_some_and(|inner| inner.text == own.place);
     let site = if is_inner { Site::Link } else { Site::Marks };
-    let texts = written(
-        text,
-        old.map(Old::new).unwrap_or_default(),
-        site,
-        line_break(old.unwrap_or_default(), code),
-    );
+    let mut old = range.map(|range| old_at(code, range)).unwrap_or_default();
+    // Mermaid reads the dashes with the blank before them. A letter that would be a head gets one from `apart`.
+    old.is_apart |= is_inner
+        && (code[..link.marks.start as usize].ends_with(is_blank)
+            || text.starts_with(HEADS) && !old.source.starts_with('`'));
+    let texts = written(text, old, site, line_break(old.source, code));
     let way = |text: String| match range {
         Some(range) if is_inner => CodeChange {
             range,
@@ -291,10 +290,12 @@ fn at_arrow(code: &str, chart: &Chart, number: u32, text: &str) -> Option<Vec<Ve
     Some(texts.into_iter().map(|text| vec![way(text)]).collect())
 }
 
+/// The letters that are a head of an arrow beside its dashes.
+const HEADS: [char; 2] = ['o', 'x'];
+
 /// `text`, which comes in place of `range` within an arrow, with a blank where it begins or ends with a letter that would
 /// be a head of the arrow for Mermaid.
 fn apart(code: &str, range: ByteRange, text: &str) -> String {
-    const HEADS: [char; 2] = ['o', 'x'];
     let is_blank = char::is_whitespace;
     let is_before = text.starts_with(HEADS) && !code[..range.start as usize].ends_with(is_blank);
     let is_behind = text.ends_with(HEADS) && !code[range.end as usize..].starts_with(is_blank);
@@ -344,6 +345,15 @@ fn line_break<'a>(old: &'a str, code: &'a str) -> &'a str {
         })
     };
     first(old).or_else(|| first(code)).unwrap_or("<br>")
+}
+
+/// The text at `range`, with its quotes.
+fn old_at(code: &str, range: ByteRange) -> Old<'_> {
+    Old::new([
+        &code[..range.start as usize],
+        slice(code, range),
+        &code[range.end as usize..],
+    ])
 }
 
 fn put(at: u32, text: String) -> CodeChange {

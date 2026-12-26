@@ -248,8 +248,11 @@ deleted text and the last two rows were run on the code alone. The indent is lef
 | Delete one of a list | `A & B & C --> D⏎linkStyle 2 …` | `A & C --> D⏎linkStyle 1 …` |
 
 - **Text:** the last mention with a text counts, and only that one changes. Quotes come only when they are needed, and
-  stay. `"` is `#quot;`, a `\` is `#92;`, but as it is between `$$` for a formula, and a line break is the kind of `<br>`
-  that the code has. A label with Markdown (`` "`**a**`" ``) shows and keeps its marks.
+  stay. A new `"` is `#quot;`, a new `\` is `#92;`, but as it is between `$$` for a formula, and a line break is the kind
+  of `<br>` that the code has. A `\` that was there and stays keeps its byte: `A[C:\dir]` becomes `A[C:\dirs]`. It is
+  written as `#92;` where not each version of Mermaid shows it: before an `n`, which makes a line break, and before a sign
+  such as `.` or another `\`. A blank that does not break counts as a sign, and so does the end of a text with a tag such
+  as `<b>`. A label with Markdown (`` "`**a**`" ``) shows and keeps its marks.
 - **New lines** have the indent of their neighbour. A new box goes after the last statement of the subgraph of the box
   that it was made from. A box made alone, and an arrow between two boxes, go after the last statement outside all
   subgraphs, which can be an `end` or the header, but not a `subgraph`: named within one, a box from outside would move

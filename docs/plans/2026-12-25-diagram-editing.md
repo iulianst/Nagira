@@ -615,18 +615,35 @@ pub fn change(code: &str, chart: &Chart, action: &Action, limits: &Limits) -> Re
   `<br>` and blanks that do not show stay as they are typed. Quotes only come for a new sign that needs them, or if two
   signs now touch, or are at an end, that were not seen to be safe there (`SETTLED` has those that were). A
   part whose neighbour is new is looked at again: `a#b` with `a#35;b` is `a#35;35;b`, and a `<` that begins a tag or a
-  comment without an end stays while all up to the next `<` or `>`, or the `-->`, is the same. Only a `\` is written anew, as below.
+  comment without an end stays while all up to the next `<` or `>`, or the `-->`, is the same.
   In `@{ }` Mermaid reads a pair of `*` as Markdown without backticks too. They show here, as in a text with Markdown.
 - **What only Mermaid minds.** A text within an arrow (`-. no .->`) needs quotes for a new `.` or `=`, and a blank if
   it begins or ends with an `o` or `x` that would touch the dashes. A `&` that touches new marks, as in `A&B`, needs a
-  blank on both sides. A blank between a bracket or bar and a quote mark, as in `A[ "f(x)" ]`, is an error, so new quotes
-  take the place of the one before them. An `&` before a word is `&amp;`, since a browser reads `&copy` without a `;`. And
-  a line such as `A[style:#quot;a#quot;]` loses its last `;`, so no such line is written, unless it ends in a `;` that ends
-  a statement.
-- **A text with a `\`** always gets quotes, and each `\` is `#92;`: `A["C:#92;new"]`. If the text has a line break or
-  keeps a tag, it is `#92;#8203;`: after a `<br>` or a `<b>` Mermaid makes a `\` of `#92;` too soon, and a line break of
-  the `\n`. Without quotes a `\` is never written: before `n` Mermaid breaks the line, 13.0.0 before `N` too, and 11.12.2 drops it before
-  punctuation. The field shows a `\` alone, and what is copied has it alone.
+  blank on both sides. A blank between a bracket or bar and a quote mark, as in `A[ "f(x)" ]`, is an error, so new
+  quotes take the place of the one before them. An `&` before a word is `&amp;`, since a browser reads `&copy` without
+  a `;`. For Mermaid all before an `@` is the name of an arrow, as in `e1@-->`, if it has no blank and no quote mark:
+  `A[one a@b]` with `onea@b` is `A["onea@b"]`, but `A[ one a@b]` is `A[ onea@b]`. For a text within an arrow a blank
+  before the arrow is enough: `A --mya@b--> B`. The `@` can also be behind the box, as in `A[a b]e1@-->D`. And a line
+  such as `A[style:#quot;a#quot;]` loses its last `;`, so no such line is written, unless it ends in a `;` that ends a
+  statement.
+- **A `\` that stays** keeps its byte, without quotes too, where each version shows it: before a letter, a digit, a blank,
+  a sign that is not ASCII, or at the end. An `n` is none of these, nor is an `N`, a line break in Mermaid 13. Nor is an
+  ASCII sign or another `\`: 11.12.2 drops the `\` there, others do in a text with Markdown or a formula, and backticks, an
+  address or the mark of a list at the start change that again. Nor is a blank that does not break (U+00A0): with a tag
+  or a line break in the text Mermaid makes it `&nbsp;` first. The end is none either if the text keeps a tag such as
+  `<b>`, whose `</b>` comes there: `A[<b>a\x]` with `<b>a\` is `A["<b>a#92;#8203;"]`.
+  A `#92;` shows in all of these, so it is written there, also with the same sign behind it as before: `A["\\srv\a"]` with
+  `\\srv\b` is `A["#92;\srv\b"]`. Then the text is read with all that is behind the `\`, up to the quote mark at the end,
+  and the `\` has to show. So one in front of that mark is `#92;` too, and in `@{ }` each one, since YAML reads it. The last
+  way has each one as a code: that ends a comment that the engine would find open, as in `A["a;%% #92;b@c"]`.
+  A text in backticks without quotes, or with a backtick at its start, cannot have the quotes that `#92;` needs. There a `\`
+  stays while the same is behind it, unless a formula comes or goes. In code it shows.
+  Run with Mermaid 11.12.2, 11.17.2, 12.2.0 and 13.0.0.
+- **A new `\`** always gets the text quotes, and is `#92;`: `A["C:#92;new"]`. If the text has a line break or keeps a
+  tag, it is `#92;#8203;`: after a `<br>` or a `<b>` Mermaid makes a `\` of `#92;` too soon, and a line break of the
+  `\n`. The field shows a `\` alone, and what is copied has it alone. A `#92;` that stays keeps its bytes, but before an
+  `n` in a text with a line break or a tag it is `#92;#8203;` too: `A["C:#92;new"]` with a line break before the `w` is
+  `A["C:#92;#8203;ne<br>w"]`.
 - **A text with a formula** has `$$` twice. Between them Mermaid 12.2.0 gives everything to TeX, where `#92;` and
   `&lt;` are errors that take the whole chart away. So there a `\` is written as it is, in quotes, and it breaks no line
   (task 8). `Unwritable` is a `"`, a `<`, a code such as `#a;`, with a line break, a tag or a bare `<` in the text an `&` or
@@ -651,9 +668,11 @@ pub fn change(code: &str, chart: &Chart, action: &Action, limits: &Limits) -> Re
 | `A[One]` | `#quot;` | `A["#35;quot;"]` |
 | `A[One]` | `end`; `a & b`; `a;b`; `a --> b` | Each in quotes |
 | `A[One]` | `日本 ok`; `a\`; `C:\new` | `A[日本 ok]`; `A["a#92;"]`; `A["C:#92;new"]` |
-| `A["One"]`; `A[C:\dir]` | `Two`; `C:\dirs` | `A["Two"]`; `A["C:#92;dirs"]` |
+| `A["One"]`; `A[C:\dir]` | `Two`; `C:\dirs` | `A["Two"]`; `A[C:\dirs]` |
 | `A[One]` | `C:\new⏎(x)\` | `A["C:#92;#8203;new<br>(x)#92;#8203;"]` |
-| `A["C:\temp"] --> B` | `C:\temps`, of A; `x`, of B | `A["C:#92;temps"] --> B`; `A["C:\temp"] --> B[x]` |
+| `A["C:\temp"] --> B` | `C:\temps`, of A; `x`, of B | `A["C:\temps"] --> B`; `A["C:\temp"] --> B[x]` |
+| `A[C:\dir]` | `C:\new`; `C:\`; `C:\dir (x)` | `A["C:#92;new"]`; `A[C:\]`; `A["C:\dir (x)"]` |
+| `A["C:\dir"]` | `C:\` | `A["C:#92;"]` |
 | `A[One]:::hot`; `A[/One/]` | `C:\dir [x]`; `\\server\a` | `A["C:#92;dir [x]"]:::hot`; `A[/"#92;#92;server#92;a"/]` |
 | `A@{ shape: docs, label: "One" }` | `C:\temp` | `A@{ shape: docs, label: "C:#92;temp" }` |
 | `A[One]` | `#92;`; `%%{x` | `A["#35;92;"]`; `Unwritable` |
@@ -686,6 +705,9 @@ is the wanted one, no byte outside the changes differs, lines that are not under
 their prefixes, and turning the replacements around gives the first bytes. No text is refused, but for the
 limits, an arrow of a list, broken code, and the texts above that are `Unwritable`. No chart gets a `Loose` shape or a
 line that is not understood.
+`a_letter_beside_a_backslash` puts a letter anywhere into a text with many `\`: no other byte changes,
+but for a `\` before a sign, which can be `#92;` then.
+`edited_charts_agree`, in `engine/agree_tests.rs`, has the engine draw what each edit gives.
 Tasks 19 to 21 add their actions. 256 cases in the usual run, 100,000 by hand before each stage is merged.
 
 **Commit:** `feat(markdown): change the text of a box or an arrow`
@@ -1125,7 +1147,7 @@ fn written(text: &str) -> &str;
 | `A --> B[Hi]`, open at its end | space, `x` | as before, `A --> B[Hi x]` |
 | the same | Shift+Enter, `x` | as before, `A --> B[Hi<br>x]` |
 | `A --> B[C:]`, open at its end | `\`, `n` | `A --> B["C:#92;"]`, `A --> B["C:#92;n"]` |
-| `A --> B["a#92;"]`, open at its end | Shift+Enter, `x` | as before, `A --> B["a#92;#8203;<br>x"]` |
+| `A --> B["a#92;"]`, open at its end | Shift+Enter, `x` | as before, `A --> B["a#92;<br>x"]` |
 | `A -->\|"(x)"\| B`, the arrow open at its end | `\`, `t` | `A -->\|"(x)#92;"\| B`, `A -->\|"(x)#92;t"\| B` |
 | `A --> B[Hi]`, open | Backspace twice | `A --> B[H]`, `A --> B[" "]` |
 | `A[x]`, open | `` ` `` before, `` ` `` behind | ``A[`x]``, as before with the note |
@@ -1363,7 +1385,7 @@ pub(super) fn with_own_link(chart: &Chart, arrow: u32, link: &str) -> Vec<Part>;
 | `A[(db)]` | Pill | `A([db])` |
 | `A[/One/]` | Rectangle | `A[One]` |
 | `A[a/b/]` | Slanted | `A[/"a/b/"/]` |
-| `A[/"C:\P (x)"/]`; `A[a\]` | Rectangle; slanted | `A["C:\P (x)"]`; `A[/"a#92;"/]` |
+| `A[/"C:\P (x)"/]`; `A[a\]` | Rectangle; slanted | `A["C:\P (x)"]`; `A[/a\/]` |
 | `A@{ shape: docs, label: "x" }` | Diamond | `A@{ shape: diam, label: "x" }` |
 | `A@{ icon: "fa:x" }` | Any | `takes_shape` is no |
 | `A --> B` | Dotted; thick | `A -.-> B`; `A ==> B` |

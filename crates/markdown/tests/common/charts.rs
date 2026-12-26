@@ -25,7 +25,7 @@ const NAMES: [&str; 19] = [
     "s1",
 ];
 
-const TEXTS: [&str; 39] = [
+const TEXTS: [&str; 42] = [
     "Start",
     "Two words",
     "a - b",
@@ -50,6 +50,8 @@ const TEXTS: [&str; 39] = [
     "a--b",
     "C:#92;new",
     "a#92;#8203;",
+    "C:\\dir",
+    "a\\.b\\",
     "$$x \\neq y$$ a\\nb",
     "\"$$x \\neq y$$ a\\nb\"",
     "$$ a\\nb",
@@ -62,6 +64,7 @@ const TEXTS: [&str; 39] = [
     "\"-->\"",
     "\"%% no\"",
     "\"C:\\\\dir\"",
+    "\"C:\\x (y)\\z\"",
     "\"say \\\"hi\\\"\"",
     "\" \"",
     "\"end\"",

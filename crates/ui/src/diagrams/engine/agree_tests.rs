@@ -5,9 +5,10 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::iter;
 
-use nagira_markdown::flowchart::{Chart, ChartPart, End, Line, Unread, read};
+use nagira_markdown::flowchart::{Action, Chart, ChartPart, End, Line, Unread, change, read};
 use nagira_markdown::{Block, parse};
 use proptest::prelude::*;
+use proptest::sample::Index;
 use proptest::test_runner::TestRunner;
 use rune::El;
 use rune_mermaid::{Hover, prepare_drawing};
@@ -16,8 +17,11 @@ use super::{LIMITS, Look, MAX_ITEMS, backslash, style};
 
 #[path = "../../../../markdown/tests/common/charts.rs"]
 mod charts;
+#[path = "../../../../markdown/tests/common/texts.rs"]
+mod texts;
 
 use charts::{changed_charts, charts};
+use texts::text;
 
 /// What a chart shows. The texts have single spaces, since the engine breaks long lines.
 #[derive(Debug, Default, Eq, PartialEq)]
@@ -298,7 +302,38 @@ fn generated_charts_agree() {
     );
 }
 
+/// `code` after `action`. `None` if it is refused.
+fn edited(code: &str, chart: &Chart, action: &Action) -> Option<String> {
+    let changed = change(code, chart, action, &LIMITS).ok()?;
+    let mut after = code.to_owned();
+    for own in changed.changes.iter().rev() {
+        after.replace_range(own.range.start as usize..own.range.end as usize, &own.text);
+    }
+    Some(after)
+}
+
 proptest! {
+    /// An edit is checked with the reader alone, so what it gives has to be drawn as the reader reads it.
+    #[test]
+    fn edited_charts_agree(
+        mut code in prop_oneof![3 => charts(false), 1 => charts(true)],
+        actions in prop::collection::vec((any::<Index>(), text()), 1..4),
+    ) {
+        for (pick, text) in actions {
+            let Ok(chart) = read(&code, &LIMITS) else { return Ok(()) };
+            let parts: Vec<_> = chart.parts().collect();
+            if parts.is_empty() {
+                return Ok(());
+            }
+            let Some(after) = edited(&code, &chart, &Action::Text(*pick.get(&parts), text)) else {
+                continue;
+            };
+            let compared = compare(&after);
+            prop_assert!(compared.is_ok(), "{} in {after:?} from {code:?}", compared.unwrap_err());
+            code = after;
+        }
+    }
+
     #[test]
     fn faulty_charts_agree(code in prop_oneof![charts(true), changed_charts()]) {
         let compared = compare(&code);

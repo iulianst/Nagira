@@ -83,7 +83,7 @@ fn texts_of_boxes() {
         ("A[One]", "A", r"a\", Some(r#"A["a#92;"]"#)),
         ("A[One]", "A", r"C:\new", Some(r#"A["C:#92;new"]"#)),
         (r#"A["One"]"#, "A", "Two", Some(r#"A["Two"]"#)),
-        (r"A[C:\dir]", "A", r"C:\dirs", Some(r#"A["C:#92;dirs"]"#)),
+        (r"A[C:\dir]", "A", r"C:\dirs", Some(r"A[C:\dirs]")),
         (
             "A[One]",
             "A",
@@ -94,7 +94,7 @@ fn texts_of_boxes() {
             r#"A["C:\temp"] --> B"#,
             "A",
             r"C:\temps",
-            Some(r#"A["C:#92;temps"] --> B"#),
+            Some(r#"A["C:\temps"] --> B"#),
         ),
         (
             r#"A["C:\temp"] --> B"#,

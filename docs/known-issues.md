@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 91
+Next number: 94
 
 Entry format:
 
@@ -842,3 +842,36 @@ Entry format:
 - **Reproduce:** open the line `1. >`, a tab and `[a]: x` in Edit mode, put the caret before the tab, type `x` and press
   Backspace. The tab goes and the `x` stays.
 - **Suggested fix:** for the caret, take the end of the markers from what is before the edit on the line.
+
+## 91. Mermaid can leave out a `\` that is `#92;` in a box with a line break or a tag
+
+- **Where:** `stays` in `crates/markdown/src/flowchart/edit/text.rs`
+- **Severity:** low: mostly in version 11.12.2, and the bytes of the `#92;` are those of the user
+- **Found:** 2026-12-26
+- **Problem:** in a box with a `<br>` or a tag, Mermaid 11.12.2 reads `#92;` first, and then drops a `\` before a sign
+  such as `.`. In a text with Markdown newer versions do so too. A `#92;` that stays keeps its bytes there, also when
+  an edit brings the first line break or puts a sign behind it. Nagira shows the `\`.
+- **Reproduce:** in `A["C:#92;.x y"]`, put a line break in place of the blank. The code is `A["C:#92;.x<br>y"]`, and
+  Mermaid 11.12.2 shows `C:.x`.
+- **Suggested fix:** none. With `#92;#8203;` in its place each version shows it, but an edit changes only the bytes
+  that it has to, and a `#92;` that was there is not written anew only to be shown.
+
+## 92. A `\\` in the quotes of `@{ }` shows as two signs in a flowchart
+
+- **Where:** the flowchart reader of the pinned Mermaid engine, and `signs_of` in `crates/markdown/src/flowchart/label.rs`
+- **Severity:** low: the text shows a `\` too many, and no byte changes unless that text is edited
+- **Found:** 2026-12-26
+- **Problem:** what is in `@{ }` is YAML, where `\\` in quotes is one `\`. Mermaid shows one, Nagira shows two. When the
+  text is edited, each of them is written as `#92;`, and then Mermaid shows two as well.
+- **Reproduce:** open a flowchart with `A@{ label: "C:\\dir" }`. The box shows `C:\\dir`, Mermaid shows `C:\dir`.
+- **Suggested fix:** give the engine such a text with one `#92;` for each pair, and read a pair as one sign in `signs_of`.
+
+## 93. A text with an `@` right before the dashes of an arrow can be written so that Mermaid refuses the chart
+
+- **Where:** `written` in `crates/markdown/src/flowchart/edit/text.rs`
+- **Severity:** low: it needs an arrow without blanks whose text ends in an `@`
+- **Found:** 2026-12-26
+- **Problem:** to Mermaid all before an `@` can be the name of an arrow. A text that was one before gets no quotes, since
+  Mermaid did not read such a chart. It does read this one, as an arrow without a text.
+- **Reproduce:** change the text of `A e1@--my@--> B` to `my@b`. The code is `A e1@--my@b--> B`, an error for Mermaid.
+- **Suggested fix:** give the text quotes there, as for `A e1@--my a@b--> B`, where they come.

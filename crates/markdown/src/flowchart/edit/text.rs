@@ -4,6 +4,7 @@
 //! Mermaid `&nbsp;` is a blank and `<b>` a tag, and nobody sees that they are gone. All else is written so that it means
 //! nothing but itself.
 
+mod backslash;
 mod old;
 
 use std::borrow::Cow;
@@ -19,12 +20,22 @@ pub(super) struct Old<'a> {
     pub(super) source: &'a str,
     /// Its first and last sign are quote marks around it.
     pub(super) is_quoted: bool,
+    /// There is a blank before it, or before the marks of its arrow, which stays if the new text has no quotes.
+    pub(super) is_apart: bool,
+    /// The rest of the code behind it, up to a blank or a quote mark.
+    pub(super) behind: &'a str,
 }
 
 impl<'a> Old<'a> {
-    pub(super) fn new(source: &'a str) -> Self {
-        let is_quoted = source.len() > 1 && source.starts_with('"') && source.ends_with('"');
-        Self { source, is_quoted }
+    /// The text `source`, with what is before and behind it in the code.
+    pub(super) fn new([before, source, behind]: [&'a str; 3]) -> Self {
+        let end = behind.find(|sign| is_blank(sign) || sign == '"');
+        Self {
+            source,
+            is_quoted: source.len() > 1 && source.starts_with('"') && source.ends_with('"'),
+            is_apart: before.ends_with(is_blank),
+            behind: &behind[..end.unwrap_or(behind.len())],
+        }
     }
 
     /// The text without its quotes, and without a pair of backticks, which does not show. Those are before and behind it.
@@ -46,7 +57,8 @@ impl<'a> Old<'a> {
 /// How an empty text is written.
 const EMPTY: &str = "\" \"";
 
-/// The ways to write `text`, the best first: as it is if that is safe, else in quotes. It has `\n` for a line break, which
+/// The ways to write `text`, the best first: as it is if that is safe, else in quotes, else with each `\` as a code, since
+/// one can be a part of what Mermaid takes for an open comment. It has `\n` for a line break, which
 /// becomes `line_break`. Quotes and the marks for Markdown stay. There can be no way.
 pub(super) fn written(text: &str, old: Old<'_>, site: Site, line_break: &str) -> Vec<String> {
     if text.is_empty() {
@@ -74,12 +86,15 @@ pub(super) fn written(text: &str, old: Old<'_>, site: Site, line_break: &str) ->
         site,
         line_break,
     };
-    let Some(pieces) = new.pieces() else {
-        return Vec::new();
+    let joined = |pieces: Vec<Piece<'_>>| -> String {
+        let sources = pieces.iter().map(|own| &*own.source);
+        sources.collect()
     };
-    let joined: String = pieces.iter().map(|own| &*own.source).collect();
-    let is_bare = !old.is_quoted && new.is_plain(&pieces);
-    let bare = is_bare.then(|| format!("{before}{joined}{behind}"));
+    let bare = (!old.is_quoted).then(|| new.pieces(behind, true)).flatten();
+    let bare = bare.filter(|pieces| new.is_plain(pieces));
+    let bare = bare.map(|pieces| format!("{before}{}{behind}", joined(pieces)));
+    let names_an_arrow = |text: &str| names_an_arrow(&format!("{text}{}", old.behind));
+    let bare = bare.filter(|bare| old.is_apart || !names_an_arrow(bare) || names_an_arrow(inner));
     // For Mermaid a backtick behind the quote mark begins a text with Markdown, and the next one ends it. A pair without
     // quotes would turn into that, so it goes.
     let [before, behind] = if old.is_quoted {
@@ -88,9 +103,28 @@ pub(super) fn written(text: &str, old: Old<'_>, site: Site, line_break: &str) ->
         [""; 2]
     };
     let is_open = text.starts_with('`') || !before.is_empty() && text.contains('`');
-    let is_quoted = !is_open && !joined.contains('"');
-    let quoted = is_quoted.then(|| format!("\"{before}{joined}{behind}\""));
-    bare.into_iter().chain(quoted).collect()
+    let end = format!("{behind}\"");
+    let quoted = |keeps_backslashes| {
+        let joined = joined(new.pieces(&end, keeps_backslashes)?);
+        let is_safe = !is_open && !joined.contains('"');
+        is_safe.then(|| format!("\"{before}{joined}{end}"))
+    };
+    let mut ways: Vec<String> = bare.into_iter().chain(quoted(true)).collect();
+    ways.extend(quoted(false).filter(|_| new.has_backslash()));
+    ways
+}
+
+/// Whether Mermaid takes what is before an `@` in `text`, with the marks around the text, for the name of an arrow, as in
+/// `e1@-->`. With a blank before it, which can also be before the text, or in quotes, it does not. `@{` is another mark.
+fn names_an_arrow(text: &str) -> bool {
+    let mut names = text.match_indices('@');
+    let name = names.find(|(at, _)| !text[at + 1..].starts_with(['{', '"']));
+    name.is_some_and(|(at, _)| !text[..at].contains(is_blank))
+}
+
+/// Whether `sign` is a blank for Mermaid. The next line (U+0085) is none in JavaScript.
+pub(super) fn is_blank(sign: char) -> bool {
+    sign.is_whitespace() && sign != '\u{85}'
 }
 
 /// How long the formula is that `text` begins with, with its marks.
@@ -142,8 +176,9 @@ struct Piece<'a> {
 }
 
 impl<'a> New<'a> {
-    /// The text as it is in quotes. `None` if a formula in it has something that cannot be there.
-    fn pieces(&self) -> Option<Vec<Piece<'a>>> {
+    /// The text before `end`, which has the quote mark if there is one. `None` if a formula in it has something that cannot
+    /// be there. A `\` that is as it was stays so where it can if `keeps_backslashes` says so.
+    fn pieces(&self, end_mark: &str, keeps_backslashes: bool) -> Option<Vec<Piece<'a>>> {
         let seen = seen(&self.signs);
         // With a tag in the text, Mermaid turns some codes into their signs before it looks for line breaks and formulas.
         let has_tag = self.parts.iter().any(|&part| match part {
@@ -162,6 +197,11 @@ impl<'a> New<'a> {
                 Part::New(sign) => sign.len_utf8(),
             };
             let mut start = end - len(part);
+            let next = pieces.last();
+            let stays = keeps_backslashes
+                && self
+                    .bare_backslash(part)
+                    .is_some_and(|number| self.backslash_stays(number, next, &behind, end_mark));
             let piece = match formulas.split_last() {
                 Some((own, others)) if start < own.end && start < end => {
                     let is_whole = start == own.start;
@@ -174,7 +214,14 @@ impl<'a> New<'a> {
                     formulas = others;
                     self.formula(own.clone(), part, is_whole, has_tag)?
                 }
-                _ => self.piece(part, &behind, has_tag)?,
+                _ => match part {
+                    Part::Kept(number) if stays => Piece {
+                        part: Some(part),
+                        source: self.signs[number].source.into(),
+                        is_same: true,
+                    },
+                    _ => self.piece(part, &behind, has_tag)?,
+                },
             };
             behind.insert_str(0, &piece.source);
             pieces.push(piece);
@@ -296,8 +343,7 @@ impl<'a> New<'a> {
                     Some(Part::Kept(number)) => {
                         let sign = &self.signs[number];
                         let has_marks = own.contains(['(', ')', '[', ']', '{', '}', '|', '"']);
-                        let is_read = sign.shown == "\n" || own.starts_with("$$");
-                        (!has_marks || sign.is_tag()) && (!own.contains('\\') || is_read)
+                        !has_marks || sign.is_tag()
                     }
                     // Between the marks of an arrow Mermaid takes some dots for their end.
                     Some(Part::New('.')) => self.site != Site::Link,
@@ -357,7 +403,7 @@ const SINGLE: [char; 5] = ['-', '/', ':', '.', '%'];
 
 /// Signs, and the first ones of tags, codes and formulas, that are safe without quotes where they were without them. With
 /// Mermaid 12.2.0 each was seen at both ends of a text and beside each other, in all shapes and arrows.
-const SETTLED: [char; 10] = ['=', '*', '$', '&', '~', '^', '#', ';', '<', '>'];
+const SETTLED: [char; 11] = ['=', '*', '$', '&', '~', '^', '#', ';', '<', '>', '\\'];
 
 /// Whether `sign` is safe without quotes, whatever is beside it.
 fn is_harmless(sign: char) -> bool {

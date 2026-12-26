@@ -12,8 +12,11 @@ use proptest::sample::{Index, select};
 
 #[path = "common/charts.rs"]
 mod charts;
+#[path = "common/texts.rs"]
+mod texts;
 
 use charts::{changed_charts, charts};
+use texts::text;
 
 /// Those of the app.
 const LIMITS: Limits = Limits {
@@ -22,82 +25,6 @@ const LIMITS: Limits = Limits {
     items: 400,
     depth: 8,
 };
-
-/// What a text is made of.
-const PIECES: [&str; 46] = [
-    "a",
-    "One",
-    "two words",
-    "end",
-    "o",
-    "x",
-    "1",
-    "é",
-    "日本",
-    " ",
-    " ",
-    "\n",
-    "\\",
-    "\\n",
-    "\"",
-    "#",
-    ";",
-    "#quot;",
-    "#92;",
-    "&",
-    "&amp;",
-    "&lt",
-    "<",
-    "<br>",
-    ">",
-    "[",
-    "]",
-    "(",
-    ")",
-    "{",
-    "}",
-    "|",
-    "/",
-    "-",
-    "--",
-    "-->",
-    ".",
-    "=",
-    "~",
-    "%",
-    "%%",
-    ":",
-    "'",
-    "@{",
-    "+",
-    ",",
-];
-
-/// The same with what cannot be written everywhere.
-const ODD_PIECES: [&str; 12] = [
-    "`",
-    "$$",
-    "$",
-    "%%{",
-    "}%%",
-    "direction ",
-    "LR",
-    "style",
-    "classDef",
-    "\t",
-    "\u{2028}",
-    "\u{0}",
-];
-
-fn text() -> impl Strategy<Value = String> {
-    let usual = select(&PIECES[..]);
-    let odd = prop_oneof![5 => select(&PIECES[..]), 2 => select(&ODD_PIECES[..])];
-    let joined = |pieces: Vec<&str>| pieces.concat();
-    prop_oneof![
-        4 => prop::collection::vec(usual, 0..6).prop_map(joined),
-        1 => prop::collection::vec(odd, 0..6).prop_map(joined),
-    ]
-}
 
 /// What is before each line of the block, and before its first one.
 const AROUND: [(&str, &str); 9] = [
@@ -362,10 +289,7 @@ fn act(text: &str, pick: Index, new: &str) -> Result<Option<Replacement>, String
     if drawn(&changed.chart, None) != wanted {
         return Err(format!("{:?} for {wanted:?}", drawn(&changed.chart, None)));
     }
-    let mut after = code.to_owned();
-    for CodeChange { range, text } in changed.changes.iter().rev() {
-        after.replace_range(range.start as usize..range.end as usize, text);
-    }
+    let after = applied(code, &changed.changes);
     check_line(code, &after, changed.chart.place(part))?;
     let made = fenced
         .write(&changed.changes, 0)
@@ -378,6 +302,15 @@ fn act(text: &str, pick: Index, new: &str) -> Result<Option<Replacement>, String
         return Err(format!("another document: {whole:?}"));
     }
     Ok(Some(made))
+}
+
+/// `code` after `changes`.
+fn applied(code: &str, changes: &[CodeChange]) -> String {
+    let mut after = code.to_owned();
+    for CodeChange { range, text } in changes.iter().rev() {
+        after.replace_range(range.start as usize..range.end as usize, text);
+    }
+    after
 }
 
 fn text_of(chart: &Chart, part: ChartPart) -> &str {
@@ -403,6 +336,88 @@ fn check_line(code: &str, after: &str, place: ByteRange) -> Result<(), String> {
     match own {
         Some(own) if !own.contains(BREAKS) => Ok(()),
         _ => Err(format!("another line is changed: {after:?}")),
+    }
+}
+
+/// Texts around a `\`, and where they can stand.
+const BESIDE_BACKSLASH: [&str; 19] = [
+    "\\", "\\", "\\", "\\", "a", "n", "N", "1", ".", "*", "-", " ", "日", "#92;", "<br>", "&lt;",
+    "<b>", "\u{a0}", "\t",
+];
+const PLACES: [&str; 10] = [
+    "A[_]",
+    "A[\"_\"]",
+    "A(_)",
+    "A[/_/]",
+    "A[/\"_\"\\]",
+    "A>_]",
+    "A[\"`_`\"]",
+    "B -->|_| C",
+    "B -->|\"_\"| C",
+    "B -- _ --> C",
+];
+
+/// How many `\` in the text `code` are before a letter, a digit or a space, where each Mermaid shows them.
+fn safe_backslashes(code: &str) -> usize {
+    let is_safe = |sign: char| {
+        !sign.is_ascii() && sign != '\u{a0}'
+            || matches!(sign, ' ' | '\t')
+            || sign.is_ascii_alphanumeric()
+    };
+    let places = code.match_indices('\\');
+    let behind = places.filter_map(|(at, _)| code[at + 1..].chars().next());
+    let behind = behind.filter(|&sign| is_safe(sign) && !matches!(sign, 'n' | 'N'));
+    behind.count()
+}
+
+/// Puts a `z` into the text of `code` at `pick`. Nothing else changes but a `\` before a sign, which can be `#92;` then.
+fn put_letter(code: &str, pick: Index) -> Result<(), String> {
+    // With a line break in the text, `#92;n` is one for Mermaid too, and is always written anew.
+    let is_misread = code.contains("#92;n");
+    let Some(chart) = read(code, &LIMITS).ok().filter(|_| !is_misread) else {
+        return Ok(());
+    };
+    let part = match chart.boxes() {
+        [own] if own.shape != Shape::Loose => ChartPart::Box(0),
+        [_, _] if chart.arrows().len() == 1 => ChartPart::Arrow(0),
+        _ => return Ok(()),
+    };
+    let old = text_of(&chart, part);
+    // A line break at the end does not show.
+    let old = old.trim_end();
+    let ends = old.char_indices().map(|(at, _)| at).chain([old.len()]);
+    // A `<b>` with a letter in it is no tag any more.
+    let is_in_tag = |at: usize| {
+        let tags = old
+            .match_indices("<b>")
+            .map(|(start, tag)| start + 1..start + tag.len());
+        tags.into_iter().any(|tag| tag.contains(&at))
+    };
+    let ends = ends.filter(|&at| !is_in_tag(at));
+    let (before, behind) = old.split_at(*pick.get(&ends.collect::<Vec<_>>()));
+    let text = format!("{before}z{behind}");
+    let changed = change(code, &chart, &Action::Text(part, text.clone()), &LIMITS)
+        .map_err(|why| format!("{why:?} for {text:?} in {code:?}"))?;
+    let after = applied(code, &changed.changes);
+    let plain = |code: &str| {
+        let code = code.replace("#92;#8203;", "\\").replace("#92;", "\\");
+        // New quotes take the place of the blanks before them.
+        code.replace(['"', ' ', '\t', '\u{a0}'], "")
+    };
+    let (own, new) = (plain(code), plain(&after));
+    let is_only = |(at, _)| own == format!("{}{}", &new[..at], &new[at + 1..]);
+    let count = |code: &str, chart: &Chart| {
+        let ByteRange { start, end } = chart.place(part);
+        // Before the end it depends on the tags of the text.
+        safe_backslashes(
+            code[start as usize..end as usize].trim_end_matches(['"', '`', ' ', '\t', '\u{a0}']),
+        )
+    };
+    let is_kept = count(&after, &changed.chart) >= count(code, &chart);
+    if old.is_empty() || is_kept && new.match_indices('z').any(is_only) {
+        Ok(())
+    } else {
+        Err(format!("{after:?} for {text:?} in {code:?}"))
     }
 }
 
@@ -446,6 +461,16 @@ proptest! {
         let text = document.text(&code);
         prop_assert!(!blocks_of(&text).0.is_empty());
         let made = check(&text, &actions);
+        prop_assert!(made.is_ok(), "{}", made.unwrap_err());
+    }
+
+    #[test]
+    fn a_letter_beside_a_backslash(
+        place in select(&PLACES[..]),
+        text in prop::collection::vec(select(&BESIDE_BACKSLASH[..]), 1..8),
+        pick in any::<Index>(),
+    ) {
+        let made = put_letter(&format!("graph TD\n{}", place.replace('_', &text.concat())), pick);
         prop_assert!(made.is_ok(), "{}", made.unwrap_err());
     }
 

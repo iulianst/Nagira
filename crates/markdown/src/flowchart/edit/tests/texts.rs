@@ -275,6 +275,269 @@ fn a_text_without_quotes_stays_so() {
     ]);
 }
 
+/// A `\` that stays is only written anew where it would be read in another way than it shows.
+#[test]
+fn a_backslash_that_stays_keeps_its_byte() {
+    let rows = [
+        // Mermaid does not show it before each sign, and that depends on all of the text. So there it is `#92;`, also
+        // with the same sign behind it as before.
+        (r"A[a\.b\]", r"c\.b\", Some(r#"A["c#92;.b#92;"]"#)),
+        (
+            r"A[to \\srv\a]",
+            r"to \\srv\b",
+            Some(r#"A["to #92;\srv\b"]"#),
+        ),
+        (r#"A["C:\(x) y"]"#, r"C:\(x) z", Some(r#"A["C:#92;(x) z"]"#)),
+        (r"A[C:\New]", r"D:\New", Some(r#"A["D:#92;New"]"#)),
+        (r"A[C:\<br>x]", "C:\\\ny", Some(r#"A["C:#92;#8203;<br>y"]"#)),
+        (
+            r#"A["\\srv\a"]"#,
+            r"\\srv\a $$x$$",
+            Some(r##"A["#92;\srv\a $$x$$"]"##),
+        ),
+        (
+            r"A[https://x.yy/a\.b]",
+            r"x.yy/a\.b",
+            Some(r#"A["x.yy/a#92;.b"]"#),
+        ),
+        (r#"A["`a\_b`"]"#, r"a\_c", Some(r#"A["`a#92;_c`"]"#)),
+        // A letter, a digit, a blank or the end comes behind it.
+        (r"A[C:\dir]", r"C:\Temp", Some(r"A[C:\Temp]")),
+        (r"A[C:\dir]", r"C:\1", Some(r"A[C:\1]")),
+        (r"A[C:\dir]", r"C:\", Some(r"A[C:\]")),
+        (r"A[C:\dir]", r"C:\日本", Some(r"A[C:\日本]")),
+        (r"A[C:\dir x]", r"C:\ x", Some(r"A[C:\ x]")),
+        ("A[C:\\\tx]", "D:\\\tx", Some("A[D:\\\tx]")),
+        // `\n` is a line break, and `\N` one in Mermaid 13. Before a sign, older ones leave a `\` out.
+        (r"A[C:\dir]", r"C:\new", Some(r#"A["C:#92;new"]"#)),
+        (r"A[C:\dir]", r"C:\New", Some(r#"A["C:#92;New"]"#)),
+        (r"A[C:\dir]", r"C:\.dir", Some(r#"A["C:#92;.dir"]"#)),
+        (r"A[C:\dir]", "C:\\\nx", Some(r#"A["C:#92;#8203;<br>x"]"#)),
+        // The others stay then.
+        (r"A[C:\dir\x]", r"C:\new\x", Some(r#"A["C:#92;new\x"]"#)),
+        // Quotes come for something else, and one at their end would take the quote mark along.
+        (r"A[C:\dir]", r"C:\dir (x)", Some(r#"A["C:\dir (x)"]"#)),
+        (r"A[C:\dir\]", r"C:\d(i)r\", Some(r#"A["C:\d(i)r#92;"]"#)),
+        (r#"A["C:\dir"]"#, r"C:\", Some(r#"A["C:#92;"]"#)),
+        (r#"A["C:\\"]"#, r"D:\\", Some(r#"A["D:#92;#92;"]"#)),
+        (r#"A["C:\\"]"#, r"C:\", Some(r#"A["C:#92;"]"#)),
+        (r#"A["C:\\nx"]"#, "D:\\\nx", Some(r#"A["D:#92;#8203;\nx"]"#)),
+        (r"A[a\b\c]", r"a\\c", Some(r#"A["a#92;\c"]"#)),
+        // At the start it would be a part of the marks.
+        (r"A[C\dir]", r"\dir", Some(r#"A["\dir"]"#)),
+        (r"A(C\dir)", r"\dir", Some(r"A(\dir)")),
+        (r"A[C\dir/]", r"\dir/", Some(r#"A["\dir/"]"#)),
+        (r"A[/C\dir/]", r"C:\dir", Some(r"A[/C:\dir/]")),
+        // In a text with Markdown too.
+        (r#"A["`**a**\b`"]"#, r"**a**\c", Some(r#"A["`**a**\c`"]"#)),
+        (r#"A["`**a**\b`"]"#, r"**a**\", Some(r#"A["`**a**\`"]"#)),
+        // Without its formula, the `\n` of a text is a line break.
+        (r#"A["C:\new $$x$$"]"#, r"C:\new", Some(r#"A["C:#92;new"]"#)),
+        (r#"A["a\\ $$x$$"]"#, r"a\\", Some(r#"A["a#92;#92;"]"#)),
+        // With a formula it is none, but the last part of the text decides that.
+        (
+            r#"A["C:\new $$x$$"]"#,
+            r"D:\new $$x$$",
+            Some(r#"A["D:#92;new $$x$$"]"#),
+        ),
+        // In code it shows before a sign too, and the quotes for a `#92;` would take the backticks away.
+        (r"A[`a\.b`]", r"a\.c", Some(r"A[`a\.c`]")),
+        (r"A[`a\.b`]", r"a\.b (x)", Some(r#"A["a#92;.b (x)"]"#)),
+        (r"A[`a\.b`]", r"a\.b $$x$$", Some(r#"A["a#92;.b $$x$$"]"#)),
+        (r"A[`a\.b` c]", r"`a\.b` d", Some(r"A[`a\.b` d]")),
+        (r"A[`a\.b` c]", r"a\.b c", Some(r#"A["a#92;.b c"]"#)),
+        (r"A[`a\.b` c]", r"`a\-b` c", None),
+        (r"A[run `a\.b`]", r"go `a\.b`", Some(r#"A["go `a#92;.b`"]"#)),
+        // YAML reads each one in quotes.
+        (
+            r#"A@{ label: "C:\dir" }"#,
+            r"C:\dirs",
+            Some(r#"A@{ label: "C:#92;dirs" }"#),
+        ),
+        (
+            r"A@{ label: C:\dir }",
+            r"C:\dirs",
+            Some(r#"A@{ label: "C:#92;dirs" }"#),
+        ),
+    ];
+    for (before, text, after) in &rows {
+        check(&[(before, "A", text, *after)]);
+    }
+    check(&[
+        (
+            r"A -- C:\dir --> B",
+            "-",
+            r"C:\dirs",
+            Some(r"A -- C:\dirs --> B"),
+        ),
+        (
+            r#"A -->|"C:\dir"| B"#,
+            "-",
+            r"C:\",
+            Some(r#"A -->|"C:#92;"| B"#),
+        ),
+        (r"A -->|C:\dir| B", "-", r"C:\", Some(r"A -->|C:\| B")),
+    ]);
+}
+
+/// With a tag or a line break in the text, Mermaid reads a blank that does not break as `&nbsp;`, and closes a tag that
+/// is open at the end. Both begin with a sign.
+#[test]
+fn a_backslash_beside_what_mermaid_adds_is_written_anew() {
+    let rows = [
+        (
+            "A[C:\\\u{a0}x<br>y]",
+            "C:\\\u{a0}z\ny",
+            Some("A[\"C:#92;#8203;\u{a0}z<br>y\"]"),
+        ),
+        (r"A[<b>C:\d]", r"<b>C:\", Some(r#"A["<b>C:#92;#8203;"]"#)),
+        (
+            r#"A["`<b>C:\`"]"#,
+            r"<b>D:\",
+            Some(r#"A["`<b>D:#92;#8203;`"]"#),
+        ),
+        (
+            r#"A["<b>C:\ "]"#,
+            r"<b>D:\",
+            Some(r#"A["<b>D:#92;#8203; "]"#),
+        ),
+        (r"A[x<br>C:\d]", "x\nC:\\", Some(r"A[x<br>C:\]")),
+        (r"A[<b>C:\d]", r"<b>D:\d", Some(r"A[<b>D:\d]")),
+    ];
+    for (before, text, after) in &rows {
+        check(&[(before, "A", text, *after)]);
+    }
+}
+
+/// A `#92;` that stays keeps its bytes, but before an `n` in a text with a tag, where it would make a line break of it.
+#[test]
+fn a_code_of_a_backslash_that_stays_keeps_its_bytes() {
+    check(&[
+        (
+            r#"A["C:#92;.x y"]"#,
+            "A",
+            r"C:\.x z",
+            Some(r#"A["C:#92;.x z"]"#),
+        ),
+        (
+            r#"A["C:#92;.x y"]"#,
+            "A",
+            "C:\\.x\ny",
+            Some(r#"A["C:#92;.x<br>y"]"#),
+        ),
+        (
+            "A[`a` C:#92;.x y]",
+            "A",
+            "`a` C:\\.x\ny",
+            Some("A[`a` C:#92;.x<br>y]"),
+        ),
+        (
+            "A[C:#92;New<br>y]",
+            "A",
+            "C:\\New\nyz",
+            Some("A[C:#92;New<br>yz]"),
+        ),
+        (
+            "A[<b>a</b> C:#92;x]",
+            "A",
+            r"<b>a</b> C:\",
+            Some("A[<b>a</b> C:#92;]"),
+        ),
+        (
+            "B -->|C:#92;.x| C",
+            "-",
+            "C:\\.x\ny",
+            Some("B -->|C:#92;.x<br>y| C"),
+        ),
+        (
+            r#"A["`C:#92;.x y`"]"#,
+            "A",
+            "C:\\.x\ny",
+            Some(r#"A["`C:#92;.x<br>y`"]"#),
+        ),
+        (
+            r#"A["x#92;\dir y"]"#,
+            "A",
+            "x\\\\dir\ny",
+            Some(r#"A["x#92;\dir<br>y"]"#),
+        ),
+        (
+            "A[C:#92;xnew<br>y]",
+            "A",
+            "C:\\new\ny",
+            Some(r#"A["C:#92;#8203;new<br>y"]"#),
+        ),
+    ]);
+}
+
+/// For Mermaid all before an `@` without a blank is the name of an arrow, also `A[x@`.
+#[test]
+fn an_at_sign_without_a_blank_before_it_gets_quotes() {
+    check(&[
+        ("A[one a@b]", "A", "onea@b", Some(r#"A["onea@b"]"#)),
+        ("A[one a@b]", "A", "one a@bc", Some("A[one a@bc]")),
+        ("A[ a@b]", "A", "a@bc", Some("A[ a@bc]")),
+        // The blank before the text is enough.
+        ("A[ one a@b]", "A", "onea@b", Some("A[ onea@b]")),
+        ("A[\u{85}one a@b]", "A", "onea@b", Some("A[\"onea@b\"]")),
+        ("A -->| one a@b| B", "-", "onea@b", Some("A -->| onea@b| B")),
+        // It had none, so there is one before the text, or Mermaid does not read the chart as it is.
+        ("A[a@b]", "A", "a@bc", Some("A[a@bc]")),
+        (r"A[C:\d a@b]", "A", r"C:\da@b", Some(r#"A["C:\da@b"]"#)),
+        (
+            "A -->|one a@b| B",
+            "-",
+            "onea@b",
+            Some(r#"A -->|"onea@b"| B"#),
+        ),
+        (
+            "A -- one a@b --> B",
+            "-",
+            "onea@b",
+            Some("A -- onea@b --> B"),
+        ),
+        // So is the one before the arrow, and one that keeps an `o` away from the dashes.
+        ("A --my a@b--> B", "-", "mya@b", Some("A --mya@b--> B")),
+        ("A--my a@b-->B", "-", "onea@b", Some("A-- onea@b-->B")),
+        ("A--my a@b-->B", "-", "mya@b", Some(r#"A--"mya@b"-->B"#)),
+        ("A--`my a@b`-->B", "-", "onea@b", Some(r#"A--"onea@b"-->B"#)),
+        (
+            "A e1@--my a@b--> B",
+            "-",
+            "mya@b",
+            Some(r#"A e1@--"mya@b"--> B"#),
+        ),
+        ("A -- a@b --> B", "-", "a@bc", Some("A -- a@bc --> B")),
+        // It can also be behind the text.
+        ("A[a b]e1@-->D", "A", "ab", Some(r#"A["ab"]e1@-->D"#)),
+        (
+            "A[a b]-->B@{ shape: docs }",
+            "A",
+            "ab",
+            Some("A[ab]-->B@{ shape: docs }"),
+        ),
+    ]);
+}
+
+/// A `;` before a `%%` makes a comment of what is behind it, up to the next `;`. An `@` in that is an open one.
+#[test]
+fn a_backslash_can_be_a_code_to_end_a_comment() {
+    check(&[
+        (
+            r"A[a%% \b@c]",
+            "A",
+            r"a;%% \b@c",
+            Some(r#"A["a;%% #92;b@c"]"#),
+        ),
+        (
+            r#"A["\%% \a@x"]"#,
+            "A",
+            r"\%% \a@xy",
+            Some(r##"A["#92;%% #92;a@xy"]"##),
+        ),
+    ]);
+}
+
 /// What is typed beside a part that stays must not become a part of it, nor two parts one.
 #[test]
 fn new_signs_beside_old_ones_mean_nothing() {
