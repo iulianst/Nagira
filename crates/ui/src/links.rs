@@ -1,6 +1,7 @@
 //! The links of Read mode.
 
 pub(crate) mod open;
+pub(crate) mod shown;
 
 use std::sync::Arc;
 
@@ -9,6 +10,7 @@ use rune::{El, Tx};
 
 use crate::{State, tasks};
 use open::follow;
+use shown::{By, Source, point};
 
 /// What the id of a link starts with, before its number. That of a task box is a number alone.
 const LINK_ID: &str = "link-";
@@ -48,14 +50,41 @@ pub(crate) fn with_links(
         return drawn;
     }
     let revision = s.items_revision;
-    all.fold(drawn, El::link)
-        .on_link(move |s: &mut State, id, tx| {
-            // What came under the mouse since the first click of a double click is not what was clicked. Another document
-            // can have come between the click and this.
-            if s.items_revision == revision && !is_rest_of_click(s, tx) {
-                press(s, at, id, tx);
-            }
-        })
+    let drawn = all.fold(drawn, El::link);
+    let drawn = if s.phone.is_some() {
+        drawn
+    } else {
+        tell_pointed(drawn, at, revision)
+    };
+    drawn.on_link(move |s: &mut State, id, tx| {
+        // What came under the mouse since the first click of a double click is not what was clicked. Another document
+        // can have come between the click and this.
+        if s.items_revision == revision && !is_rest_of_click(s, tx) {
+            press(s, at, id, tx);
+        }
+    })
+}
+
+/// `drawn`, which tells of the link in it that the mouse or the keyboard is on.
+fn tell_pointed(drawn: El, at: (usize, Option<usize>), revision: u64) -> El {
+    let source = Source {
+        at,
+        is_picture: false,
+        revision,
+    };
+    let tell = move |s: &mut State, id: Option<&str>, by: By| {
+        let dest = id.and_then(|id| place_of(at, id)?.dest(s));
+        point(s, source, by, dest.as_deref());
+    };
+    drawn
+        .on_link_hover(move |s: &mut State, id, _, _| tell(s, id, By::Mouse))
+        .on_link_focus(move |s: &mut State, id, _, _| tell(s, id, By::Keys))
+}
+
+/// The link with this `id` in the text of item and cell `at`. None for a task box.
+fn place_of((item, cell): (usize, Option<usize>), id: &str) -> Option<Place> {
+    let number = id.strip_prefix(LINK_ID)?.parse().ok()?;
+    Some(Place { item, cell, number })
 }
 
 /// `area`, which hears when a button of the mouse or a finger goes down anywhere in the window. Behind a dialog it hears
@@ -97,10 +126,9 @@ fn is_soon(from: f64, to: f64, tx: &Tx) -> bool {
 }
 
 /// Does what a click on the link or task box `id` in the text of item and cell `at` asks.
-fn press(s: &mut State, (item, cell): (usize, Option<usize>), id: &str, tx: &mut Tx) {
-    if let Some(number) = id.strip_prefix(LINK_ID) {
-        let place = number.parse().map(|number| Place { item, cell, number });
-        if let Some(dest) = place.ok().and_then(|place| place.dest(s)) {
+fn press(s: &mut State, at: (usize, Option<usize>), id: &str, tx: &mut Tx) {
+    if let Some(place) = place_of(at, id) {
+        if let Some(dest) = place.dest(s) {
             remember_click(s, tx);
             follow(s, &dest, tx);
         }

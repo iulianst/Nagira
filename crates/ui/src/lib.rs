@@ -164,6 +164,8 @@ pub struct State {
     link_click: Option<f64>,
     /// When a button of the mouse or a finger last went down in Read mode or a dialog, on the same clock.
     last_press: f64,
+    /// The links that the mouse and the keyboard are on.
+    pointed: links::shown::Pointed,
     /// The dialog shown over the window, if any.
     dialog: Option<Dialog>,
     /// The theme and accent the user chose.
@@ -227,6 +229,7 @@ impl Default for State {
             grab_scroll: 0.0,
             link_click: None,
             last_press: 0.0,
+            pointed: links::shown::Pointed::default(),
             dialog: None,
             settings: Settings::default(),
             config_dir: None,

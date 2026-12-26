@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use crate::dialog::Dialog;
 use crate::document::Document;
 use crate::files::drop_open;
-use crate::links::hear_presses;
+use crate::links::{hear_presses, shown};
 use crate::mode::Mode;
 use crate::preferences::{accent_color, is_dark};
 use crate::style::{ICON_BUTTON, PANEL_PAD_X, PANEL_PAD_Y, icon_button, theme, toolbar_font};
@@ -139,7 +139,7 @@ pub(crate) fn doc_area(
                 .grow(1.0)
                 .h_full()
                 .child(
-                    col()
+                    pointed_area(s)
                         .key("doc-area")
                         // Not wider than that either, whatever a table with many columns would need.
                         .min_w(0.0)
@@ -147,10 +147,25 @@ pub(crate) fn doc_area(
                         .h_full()
                         .items_center()
                         .child(doc_viewport(s, t, link, scale, text_width(width), pixels))
-                        .child(s.page.as_ref().map_or_else(el, page::mouse::layer)),
+                        .child(s.page.as_ref().map_or_else(el, page::mouse::layer))
+                        .children(shown::box_el(s, t)),
                 )
                 .child(scroll_track(s, t)),
         )
+}
+
+/// Whether the page shows where its links lead.
+fn has_link_box(s: &State) -> bool {
+    s.mode == Mode::Read && s.phone.is_none()
+}
+
+/// An empty column, which follows the mouse where links are clicked.
+fn pointed_area(s: &State) -> El {
+    if has_link_box(s) {
+        col().on_pointer_move_local(shown::track_mouse)
+    } else {
+        col()
+    }
 }
 
 /// The toolbar of the document area, which is `width` points wide: the mode buttons, Undo and Redo, the commands of
@@ -205,6 +220,12 @@ pub(crate) fn doc_viewport(
         },
         _ => rendered_items(s, t, link, scale, width, pixels),
     };
+    // A link that Tab brings into view stops above the box.
+    let margin = if has_link_box(s) {
+        shown::CORNER_HEIGHT
+    } else {
+        0.0
+    };
     col()
         .key("doc")
         .w_full()
@@ -214,6 +235,7 @@ pub(crate) fn doc_viewport(
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_margin(margin)
         .on_scroll_offset_state(track_scroll)
         .selection_group(true)
         .selection_menu(doc_menu, doc_menu_pick)
