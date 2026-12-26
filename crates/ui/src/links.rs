@@ -1,6 +1,6 @@
 //! The links of Read mode.
 
-mod open;
+pub(crate) mod open;
 
 use std::sync::Arc;
 
@@ -59,10 +59,16 @@ pub(crate) fn with_links(
 }
 
 /// `area`, which hears when a button of the mouse or a finger goes down anywhere in the window. Behind a dialog it hears
-/// nothing.
+/// nothing. A press soon after the click that is remembered takes its place, so all of a row of quick clicks counts as
+/// the rest of the first.
 pub(crate) fn hear_presses(area: El) -> El {
     area.on_any_press(|s: &mut State, _, _, tx| {
         s.last_press = tx.clock();
+        if s.link_click
+            .is_some_and(|click| is_soon(click, s.last_press, tx))
+        {
+            s.link_click = Some(s.last_press);
+        }
         tx.live_only();
     })
 }
@@ -76,13 +82,18 @@ pub(crate) fn remember_click(s: &mut State, tx: &Tx) {
 /// the time until the button goes down again counts, not until it is up. The place does not count, since the mouse moves.
 /// While another button is held, or its release got lost, Rune tells of no press, and a click counts.
 pub(crate) fn is_rest_of_click(s: &State, tx: &Tx) -> bool {
-    let is_soon = |from: f64, to: f64| (0.0..=tx.double_click_interval()).contains(&(to - from));
     // A press beside a message comes without its point, and right when the button goes down. So does one of a screen
     // reader, but without a button.
-    let is_press = tx.press_point().is_some() || !tx.by_keys() && is_soon(s.last_press, tx.clock());
+    let is_press =
+        tx.press_point().is_some() || !tx.by_keys() && is_soon(s.last_press, tx.clock(), tx);
     is_press
         && s.link_click
-            .is_some_and(|click| is_soon(click, s.last_press))
+            .is_some_and(|click| is_soon(click, s.last_press, tx))
+}
+
+/// Whether `to` comes after `from` within the time of a double click.
+fn is_soon(from: f64, to: f64, tx: &Tx) -> bool {
+    (0.0..=tx.double_click_interval()).contains(&(to - from))
 }
 
 /// Does what a click on the link or task box `id` in the text of item and cell `at` asks.
@@ -97,6 +108,9 @@ fn press(s: &mut State, (item, cell): (usize, Option<usize>), id: &str, tx: &mut
         tasks::toggle(s, start, tx);
     }
 }
+
+#[cfg(test)]
+mod file_tests;
 
 #[cfg(test)]
 mod tests;

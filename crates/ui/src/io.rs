@@ -3,6 +3,8 @@
 //! Until [`crate::setup`] starts the worker, a job runs where it is asked for.
 
 use std::collections::VecDeque;
+use std::fs;
+use std::io::ErrorKind;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -22,6 +24,7 @@ use crate::dialog::Next;
 use crate::document::Write;
 use crate::edits::SaveEnd;
 use crate::files::{self, LoadRequest, Loaded, load_file};
+use crate::links::open::{self, Followed};
 use crate::{FILES, PATHS, State, edits, picker};
 
 /// How long quitting waits for the writes still to be done, so a folder that does not answer
@@ -35,8 +38,12 @@ pub(crate) type Inbox = Arc<Mutex<VecDeque<Done>>>;
 #[derive(Debug)]
 pub(crate) enum Job {
     /// Find the one name a file the user picked is listed under. `number` tells whether something
-    /// else was asked for since.
-    Resolve { path: PathBuf, number: u64 },
+    /// else was asked for since. For a link it also finds what is there.
+    Resolve {
+        path: PathBuf,
+        number: u64,
+        followed: Option<Followed>,
+    },
     /// Read a document.
     Load(LoadRequest),
     /// Read a document the system's picker handed over.
@@ -71,9 +78,15 @@ impl Job {
             source: cause(),
         };
         Some(match self {
-            Self::Resolve { path, number } => Done::Resolved {
+            Self::Resolve {
+                path,
+                number,
+                followed,
+            } => Done::Resolved {
                 path: path.clone(),
                 number: *number,
+                // Reading the file then tells what is wrong.
+                followed: followed.clone().map(|followed| (followed, FileKind::Plain)),
             },
             Self::Pick { handle, number } => Done::Picked {
                 number: *number,
@@ -129,6 +142,7 @@ pub(crate) enum Done {
     Resolved {
         path: PathBuf,
         number: u64,
+        followed: Option<(Followed, FileKind)>,
     },
     Loaded {
         request: LoadRequest,
@@ -148,6 +162,16 @@ pub(crate) enum Done {
     },
     /// The settings or the list of open files were written, or not.
     Stored(Result<(), CoreError>),
+}
+
+/// What is at a path.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum FileKind {
+    Plain,
+    /// Nothing.
+    Gone,
+    /// A folder, a pipe or a device.
+    Other,
 }
 
 /// Why a document could not be read.
@@ -274,10 +298,19 @@ fn guarded(job: Job, run: impl FnOnce(Job) -> Option<Done>) -> Option<Done> {
 /// Does `job`. A flush has no result.
 fn run(job: Job) -> Option<Done> {
     Some(match job {
-        Job::Resolve { path, number } => Done::Resolved {
-            path: open_files::resolve(&path),
+        Job::Resolve {
+            path,
             number,
-        },
+            followed,
+        } => {
+            let path = open_files::resolve(&path);
+            let followed = followed.map(|followed| (followed, kind_at(&path)));
+            Done::Resolved {
+                path,
+                number,
+                followed,
+            }
+        }
         Job::Pick { handle, number } => Done::Picked {
             number,
             name: handle.name().to_owned(),
@@ -286,7 +319,7 @@ fn run(job: Job) -> Option<Done> {
         Job::Load(request) => {
             let result = load_file(&request.path).map_err(|error| LoadFailure {
                 error,
-                gone: !request.path.exists(),
+                gone: kind_at(&request.path) == FileKind::Gone,
             });
             Done::Loaded { request, result }
         }
@@ -312,6 +345,18 @@ fn run(job: Job) -> Option<Done> {
             return None;
         }
     })
+}
+
+/// What is at `path`. What cannot be looked at counts as a file, and reading it tells why. At a path through a file, or
+/// with a name that no file can have, there is nothing.
+fn kind_at(path: &Path) -> FileKind {
+    match fs::metadata(path).map_err(|err| err.kind()) {
+        Ok(found) if !found.is_file() => FileKind::Other,
+        Err(ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::InvalidFilename) => {
+            FileKind::Gone
+        }
+        _ => FileKind::Plain,
+    }
 }
 
 /// The result of writing one of the app's own files. A failure is logged here too, for the writes
@@ -345,11 +390,12 @@ fn changed_on_disk(path: &Path, text: &str, has_bom: bool) -> bool {
 /// Applies what a job found.
 pub(crate) fn apply(s: &mut State, tx: &mut Tx, done: Done) {
     match done {
-        Done::Resolved { path, number } => {
-            if number == s.load_number && !s.closed.contains(&path) {
-                edits::leave_or_run(s, tx, Next::Open(path));
-            }
-        }
+        Done::Resolved { path, number, .. }
+            if number != s.load_number || s.closed.contains(&path) => {}
+        Done::Resolved { path, followed, .. } => match followed {
+            Some((followed, kind)) => open::resolved(s, tx, path, kind, followed),
+            None => edits::leave_or_run(s, tx, Next::Open(path)),
+        },
         Done::Loaded { request, result } => files::loaded(s, tx, request, result),
         Done::Picked {
             number,

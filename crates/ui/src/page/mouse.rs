@@ -10,9 +10,13 @@ use super::draw::{PAGE_KEY, Part, Target};
 use super::selected::Selected;
 use super::{Page, Where, edit_of, menu};
 use crate::State;
+use crate::links::{hear_presses, is_rest_of_click};
 
 /// How far the pointer goes with the button down before it selects, in points.
 const SLOP: f32 = 3.0;
+
+/// The data of a drag that does nothing until the button is up. Otherwise it is 1 once the drag selects, and 0 before.
+const IGNORED: f32 = -1.0;
 
 /// How far the page scrolls in a frame while the pointer is outside it, as a part of how far it is outside.
 const SCROLL_PART: f32 = 0.2;
@@ -99,7 +103,8 @@ impl Mouse {
 /// The layer over the page.
 pub(crate) fn layer(page: &Page) -> El {
     let edge = Some(0.0);
-    el().key("page-mouse")
+    hear_presses(el())
+        .key("page-mouse")
         .pin(edge, edge, edge, edge)
         .cursor(page.mouse.cursor)
         .wheel_passes_below()
@@ -170,33 +175,24 @@ fn find_pressed(
 }
 
 fn drag(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
-    let point = drag.window_point();
-    if drag.phase == Phase::Down {
-        let grain = match drag.clicks {
-            0 | 1 => Grain::Letter,
-            2 => Grain::Word,
-            _ => Grain::Block,
+    let is_down = drag.phase == Phase::Down;
+    if is_down {
+        // The rest of a double click on a link that opened this document. It is asked now, since a press that is held
+        // longer would not look like one any more.
+        drag.data = if is_rest_of_click(s, tx) {
+            IGNORED
+        } else {
+            0.0
         };
-        let has_shift = drag.press_mods().shift;
-        drag.data = 0.0;
-        if let Some(page) = &mut s.page {
-            page.mouse.press = None;
-            page.mouse.is_down = true;
-        }
-        find_pressed(tx, point, move |s, hit, tx| {
-            let mouse = s.page.as_mut().map(|page| &mut page.mouse);
-            if mouse.is_some_and(|mouse| std::mem::take(&mut mouse.has_composed)) {
-                // The press wrote the composed text, which is not drawn yet. The answer to a question asked
-                // now comes after the next frame.
-                find_pressed(tx, point, move |s, hit, tx| {
-                    press(s, hit.as_ref(), grain, has_shift, tx);
-                });
-            } else {
-                press(s, hit.as_ref(), grain, has_shift, tx);
-            }
-        });
+    }
+    if drag.data < 0.0 {
         return;
     }
+    if is_down {
+        start_drag(s, drag, tx);
+        return;
+    }
+    let point = drag.window_point();
     let is_over = drag.phase == Phase::Up;
     if drag.dx.abs().max(drag.dy.abs()) > SLOP {
         drag.data = 1.0;
@@ -209,6 +205,32 @@ fn drag(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
         // Also a question, so that it is answered after the ones before it.
         find(tx, point, |s, _, tx| release(s, tx));
     }
+}
+
+fn start_drag(s: &mut State, drag: &Drag, tx: &mut Tx) {
+    let point = drag.window_point();
+    let grain = match drag.clicks {
+        0 | 1 => Grain::Letter,
+        2 => Grain::Word,
+        _ => Grain::Block,
+    };
+    let has_shift = drag.press_mods().shift;
+    if let Some(page) = &mut s.page {
+        page.mouse.press = None;
+        page.mouse.is_down = true;
+    }
+    find_pressed(tx, point, move |s, hit, tx| {
+        let mouse = s.page.as_mut().map(|page| &mut page.mouse);
+        if mouse.is_some_and(|mouse| std::mem::take(&mut mouse.has_composed)) {
+            // The press wrote the composed text, which is not drawn yet. The answer to a question asked
+            // now comes after the next frame.
+            find_pressed(tx, point, move |s, hit, tx| {
+                press(s, hit.as_ref(), grain, has_shift, tx);
+            });
+        } else {
+            press(s, hit.as_ref(), grain, has_shift, tx);
+        }
+    });
 }
 
 /// The nearest point on the page. The page scrolls while the pointer is above or below it.

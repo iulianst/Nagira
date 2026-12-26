@@ -6,9 +6,11 @@ use nagira_i18n::Message;
 use rune::Tx;
 
 use super::{Loaded, show_opened};
+use crate::changes::set_missing;
 use crate::dialog::{Next, Prompt};
 use crate::document::Document;
 use crate::io::{Job, LoadFailure};
+use crate::links::open::{Followed, show_heading};
 use crate::{State, edits};
 
 /// The document being read.
@@ -66,6 +68,8 @@ pub(crate) fn quits_after_reload(s: &State) -> bool {
 pub(crate) enum Purpose {
     /// To list it, if it is not listed, and show it.
     Show,
+    /// The same for a link, and to go to its heading.
+    Follow(Followed),
     /// To read the shown file again, then do the leave that waits for that, if any.
     Reload(Option<Next>),
 }
@@ -143,22 +147,48 @@ fn loaded_written(
             let is_latest = number == s.load_number;
             let next = next.filter(|next| match next {
                 Next::Quit => true,
-                Next::Open(path) => is_latest && !s.closed.contains(path),
+                Next::Open(path) | Next::Follow(path, _) => is_latest && !s.closed.contains(path),
                 Next::Show(_) | Next::Close(_) => is_latest,
             });
             reloaded(s, tx, path, next, edited, pending.is_old, result);
         }
-        Purpose::Show => match result {
-            // Asks about the edits, or waits for the save that is writing them.
-            Ok(_) if edited && s.shown_path() != Some(path.as_path()) => {
-                edits::leave_or_run(s, tx, Next::Open(path));
+        Purpose::Show => opened(s, tx, path, None, edited, result),
+        Purpose::Follow(followed) => opened(s, tx, path, Some(followed), edited, result),
+    }
+}
+
+/// Shows the file that was read, at its start or where the link leads that was `followed`.
+fn opened(
+    s: &mut State,
+    tx: &mut Tx,
+    path: PathBuf,
+    followed: Option<Followed>,
+    edited: bool,
+    result: Result<Loaded, LoadFailure>,
+) {
+    match result {
+        // Asks about the edits, or waits for the save that is writing them.
+        Ok(_) if edited && s.shown_path() != Some(path.as_path()) => {
+            let next = match followed {
+                Some(followed) => Next::Follow(path, followed),
+                None => Next::Open(path),
+            };
+            edits::leave_or_run(s, tx, next);
+        }
+        Ok(loaded) => {
+            show_opened(s, tx, path, loaded);
+            match followed {
+                Some(followed) => show_heading(s, tx, &followed),
+                None => tx.scroll_to_y("doc", 0.0),
             }
-            Ok(loaded) => show_opened(s, tx, path, loaded),
-            Err(failure) => match s.index_of(&path) {
-                Some(index) if failure.gone => s.files[index].missing = true,
-                _ => s.report(Message::OpenFailed, &failure.error),
-            },
-        },
+        }
+        Err(failure) if failure.gone && (followed.is_some() || s.index_of(&path).is_some()) => {
+            set_missing(s, &path, true);
+            if let Some(followed) = followed {
+                s.report(Message::FileNotFound, &followed.shown);
+            }
+        }
+        Err(failure) => s.report(Message::OpenFailed, &failure.error),
     }
 }
 

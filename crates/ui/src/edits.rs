@@ -168,7 +168,9 @@ pub fn leaves_edits(s: &State, next: &Next) -> bool {
     }
     let shown = s.shown_path();
     match next {
-        Next::Show(path) | Next::Open(path) => shown != Some(path.as_path()),
+        Next::Show(path) | Next::Open(path) | Next::Follow(path, _) => {
+            shown != Some(path.as_path())
+        }
         Next::Close(path) => shown == Some(path.as_path()),
         Next::Quit => true,
     }
@@ -371,6 +373,7 @@ fn quit_response(s: &State) -> QuitResponse {
 mod tests {
     use super::*;
     use crate::Listed;
+    use crate::links::open::Followed;
     use nagira_core::open_files::OpenFile;
     use std::path::PathBuf;
 
@@ -409,6 +412,15 @@ mod tests {
         let s = showing_a(true);
         assert!(leaves_edits(&s, &Next::Show(at("b.md"))));
         assert!(leaves_edits(&s, &Next::Open(at("c.md"))));
+        let followed = Followed {
+            heading: None,
+            shown: String::new(),
+        };
+        assert!(leaves_edits(
+            &s,
+            &Next::Follow(at("c.md"), followed.clone())
+        ));
+        assert!(!leaves_edits(&s, &Next::Follow(at("a.md"), followed)));
         assert!(leaves_edits(&s, &Next::Close(at("a.md"))));
         assert!(leaves_edits(&s, &Next::Quit));
         assert!(

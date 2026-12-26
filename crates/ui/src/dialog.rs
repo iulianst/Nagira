@@ -8,6 +8,7 @@ use rune::tok::{self, type_};
 use rune::{El, Tx, col, row, text};
 
 use crate::form::Form;
+use crate::links::open::Followed;
 use crate::links::{hear_presses, is_rest_of_click, remember_click};
 use crate::{State, choice, edits, scrim};
 
@@ -56,6 +57,8 @@ pub enum Next {
     Close(PathBuf),
     /// Open the file at `path`, listing it and showing it.
     Open(PathBuf),
+    /// Open the file at `path` for a link, and go to its heading.
+    Follow(PathBuf, Followed),
     /// Quit the app.
     Quit,
 }

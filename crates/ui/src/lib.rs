@@ -5,9 +5,9 @@
 //! aligned cells, and a Mermaid diagram is drawn. The scrolling viewport lays them out, Ctrl + mouse wheel zooms the
 //! text in small steps, and dropping a file onto the window opens it, replacing the current document. The shown file
 //! reloads when it changes on disk. The text can be selected and copied with the mouse, Ctrl+A and Ctrl+C, or the
-//! right-click menu. A click on a link opens the browser or the mail program, or goes to a heading. The document's mode,
-//! chosen in its toolbar, is Read or Source Edit; Source Edit edits the Markdown text and Ctrl+S saves it, with unsaved
-//! edits asked about before the file is left.
+//! right-click menu. A click on a link opens the browser, the mail program or another Markdown file, or goes to a
+//! heading. The document's mode, chosen in its toolbar, is Read or Source Edit; Source Edit edits the Markdown text and
+//! Ctrl+S saves it, with unsaved edits asked about before the file is left.
 
 #![forbid(unsafe_code)]
 
@@ -159,7 +159,8 @@ pub struct State {
     thumb_len: Arc<Live<f32>>,
     /// The scroll offset when a drag of the thumb began.
     grab_scroll: f32,
-    /// When the last click on a link was, or the one that ended a dialog, on the clock of Rune in seconds.
+    /// When the last click on a link was, or the one that ended a dialog, or the last quick click right after it, on the
+    /// clock of Rune in seconds.
     link_click: Option<f64>,
     /// When a button of the mouse or a finger last went down in Read mode or a dialog, on the same clock.
     last_press: f64,

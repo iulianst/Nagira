@@ -9,6 +9,7 @@ use crate::dialog::{Dialog, Failure, Next};
 use crate::document::Document;
 use crate::edits::{self, AfterSave};
 use crate::io::Job;
+use crate::links::open::open_followed;
 use crate::mode::Mode;
 use crate::{FILE_MODES_FILE, OPEN_FILES_FILE, State, math, window_title};
 use nagira_core::open_files::{self, OpenFile};
@@ -230,7 +231,15 @@ pub(crate) fn load_file(path: &Path) -> Result<Loaded, CoreError> {
 /// Opens the file the user picked at `path`, under the one name it is listed by.
 fn resolve_then_open(s: &mut State, tx: &mut Tx, path: PathBuf) {
     let number = supersede(s);
-    s.submit(tx, Job::Resolve { path, number });
+    let followed = None;
+    s.submit(
+        tx,
+        Job::Resolve {
+            path,
+            number,
+            followed,
+        },
+    );
 }
 
 /// Opens the first file dropped on the window: it joins the list and is shown. A failed load
@@ -268,6 +277,7 @@ pub(crate) fn run_next(s: &mut State, tx: &mut Tx, next: Next) {
             }
         }
         Next::Open(path) => open_path(s, tx, path),
+        Next::Follow(path, followed) => open_followed(s, tx, path, followed),
         Next::Quit => {
             // Quitting from here does not pass through the quit request, which flushes too.
             s.io.flush();
@@ -276,8 +286,8 @@ pub(crate) fn run_next(s: &mut State, tx: &mut Tx, next: Next) {
     }
 }
 
-/// Lists `path`, if it is not listed, and shows it as the document, scrolled to its top, in the mode it was last
-/// shown in.
+/// Lists `path`, if it is not listed, and shows it as the document, in the mode it was last shown in. Rune keeps the
+/// scroll offset when the items change, so the caller has to scroll.
 pub(crate) fn show_opened(s: &mut State, tx: &mut Tx, path: PathBuf, loaded: Loaded) {
     s.mode = s.file_modes.of(&path);
     let index = s.join(path);
@@ -291,9 +301,6 @@ pub(crate) fn show_opened(s: &mut State, tx: &mut Tx, path: PathBuf, loaded: Loa
     s.active = Some(index);
     s.mark_opened(index);
     watch_shown(s);
-    // Rune keeps the scroll offset when the items change; a newly shown document starts at its
-    // top, as one opened from the command line does.
-    tx.scroll_to_y("doc", 0.0);
     tx.set_title(window_title(s));
     if waiting == Some(Next::Quit) {
         edits::leave_or_run(s, tx, Next::Quit);

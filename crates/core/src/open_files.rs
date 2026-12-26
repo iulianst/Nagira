@@ -18,14 +18,24 @@ pub struct OpenFile {
 }
 
 /// The one name a file is listed and watched under: absolute, so it means the same from any
-/// working folder, and, for a file that exists, with links followed and the letter case the file
-/// system reports. A path that cannot be made absolute is kept as given.
+/// working folder, with links followed and the letter case the file system reports. Of a file that
+/// is gone, that goes for its folder. A path that cannot be made absolute is kept as given.
 #[must_use]
 pub fn resolve(path: &Path) -> PathBuf {
     fs::canonicalize(path)
+        .or_else(|err| canonical_gone(path).ok_or(err))
         .map(without_verbatim)
         .or_else(|_| std::path::absolute(path))
         .unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The canonical path of a file that is not in its folder.
+fn canonical_gone(path: &Path) -> Option<PathBuf> {
+    let folder = path
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty());
+    let folder = fs::canonicalize(folder.unwrap_or(Path::new("."))).ok()?;
+    Some(folder.join(path.file_name()?))
 }
 
 /// Windows canonical paths start with `\\?\`, which is noise to read. It goes when the rest is a
@@ -208,6 +218,13 @@ mod tests {
         let direct = resolve(&dir.join("a.md"));
         assert_eq!(resolve(&dir.join("sub").join("..").join("a.md")), direct);
         assert!(!direct.to_string_lossy().starts_with(r"\\?\"));
+        // A file that is gone has the name that it had.
+        fs::remove_file(dir.join("a.md")).expect("it goes");
+        assert_eq!(resolve(&dir.join("sub").join("..").join("a.md")), direct);
+        if cfg!(windows) {
+            let sub = resolve(&dir.join("sub"));
+            assert_eq!(resolve(&dir.join("SUB").join("b.md")), sub.join("b.md"));
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 

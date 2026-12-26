@@ -32,7 +32,11 @@ fn the_worker_answers_on_another_thread_and_wakes_the_app() {
         }),
     )
     .expect("a worker");
-    let job = Job::Resolve { path, number: 0 };
+    let job = Job::Resolve {
+        path,
+        number: 0,
+        followed: None,
+    };
     assert!(io.take(job).is_none(), "passed on");
     let worker = wake.recv_timeout(Duration::from_secs(10)).expect("woken");
     assert_ne!(worker, caller);

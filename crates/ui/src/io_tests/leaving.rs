@@ -1,8 +1,11 @@
 //! Leaving a document with unsaved edits while files are read and written.
 
+mod random;
+
 use rune::{Key, KeyEvent, Mods};
 
 use super::*;
+use crate::links::open::follow;
 
 /// The app with `a.md` edited, where the user chose to drop the edits for `b.md` or for what is on the disk, and nothing
 /// has been read yet. A file `c.md` is there too.
@@ -283,6 +286,32 @@ fn a_quit_does_not_wait_for_a_file_that_keeps_changing() {
     arrive(&mut rt, read);
     assert!(rt.state.loading.is_none(), "it is not read once more");
     assert_eq!(rt.state.dialog, None);
+}
+
+#[test]
+fn a_link_that_is_looked_up_still_opens_when_the_shown_file_is_closed() {
+    for is_reload in [false, true] {
+        let (mut rt, a, c) = if is_reload {
+            dropping("looked-up", true)
+        } else {
+            let (a, b) = two_files("looked-up");
+            (held(&a), a, b.with_file_name("c.md"))
+        };
+        fs::write(&c, "c").expect("write");
+        let b = a.with_file_name("b.md");
+        rt.state.join(open_files::resolve(&c));
+        if is_reload {
+            // The text is read, and the file is being read once more.
+            let read = io::end_one_held(&mut rt.state);
+            changed_outside(&mut rt, &a, "theirs too");
+            arrive(&mut rt, read);
+        }
+        rt.update(|s, tx| follow(s, "b.md", tx));
+        leave(&mut rt, Next::Close(a.clone()));
+        run_all_jobs(&mut rt);
+        assert_eq!(rt.state.shown_path(), Some(b.as_path()), "{is_reload}");
+        assert_eq!(rt.state.index_of(&a), None, "{is_reload}");
+    }
 }
 
 #[test]

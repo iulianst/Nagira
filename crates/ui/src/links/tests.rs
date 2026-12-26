@@ -16,7 +16,7 @@ use crate::tests::helpers::{centre, drag, env, opened, settle, state_of, text_re
 use crate::{set_mode, view};
 use nagira_i18n::Message;
 
-fn window(s: State) -> Runtime<State> {
+pub(super) fn window(s: State) -> Runtime<State> {
     let mut rt = Runtime::new(s, view, (900.0, 700.0), env());
     settle(&mut rt);
     rt
@@ -28,13 +28,13 @@ fn reading(markdown: &str) -> Runtime<State> {
 }
 
 /// The links on the page.
-fn links_of(rt: &Runtime<State>) -> Vec<ElementInfo> {
+pub(super) fn links_of(rt: &Runtime<State>) -> Vec<ElementInfo> {
     let elements = rt.elements().into_iter();
     elements.filter(|e| e.role == "link").collect()
 }
 
 /// The middle of the link that shows `text`.
-fn place_of(rt: &Runtime<State>, text: &str) -> (f32, f32) {
+pub(super) fn place_of(rt: &Runtime<State>, text: &str) -> (f32, f32) {
     let links = links_of(rt);
     let link = links.iter().find(|e| e.text.as_deref() == Some(text));
     centre(link.unwrap_or_else(|| panic!("no link {text:?}")).rect)
@@ -46,7 +46,7 @@ fn hit(rt: &mut Runtime<State>, key: Key) {
     settle(rt);
 }
 
-fn click(rt: &mut Runtime<State>, text: &str) {
+pub(super) fn click(rt: &mut Runtime<State>, text: &str) {
     // Right after another click this would be the rest of a double click.
     rt.frame(1.0);
     let (x, y) = place_of(rt, text);
@@ -98,7 +98,7 @@ fn press_with(rt: &mut Runtime<State>, text: &str, key: Key) {
     panic!("Tab does not reach {text:?}");
 }
 
-fn press_enter(rt: &mut Runtime<State>, text: &str) {
+pub(super) fn press_enter(rt: &mut Runtime<State>, text: &str) {
     press_with(rt, text, Key::Enter);
 }
 
@@ -121,7 +121,7 @@ const WAYS: &[Way] = &[
 ];
 
 /// The message over the window, and its detail.
-fn failure(rt: &Runtime<State>) -> Option<(Message, &str)> {
+pub(super) fn failure(rt: &Runtime<State>) -> Option<(Message, &str)> {
     match &rt.state.dialog {
         Some(Dialog::Error(failure)) => Some((failure.what, failure.detail.as_str())),
         _ => None,
@@ -199,7 +199,7 @@ fn the_system_cannot_open_it() {
 }
 
 /// Paragraphs around `middle`, so that both ends are far from it.
-fn long(start: &str, middle: &str) -> String {
+pub(super) fn long(start: &str, middle: &str) -> String {
     let mut text = format!("{start}\n\n");
     for number in 0..400 {
         if number == 200 {
@@ -211,7 +211,7 @@ fn long(start: &str, middle: &str) -> String {
 }
 
 /// How far the text `shown` is below the top of the page's view.
-fn below_the_top(rt: &Runtime<State>, shown: &str) -> f32 {
+pub(super) fn below_the_top(rt: &Runtime<State>, shown: &str) -> f32 {
     let elements = rt.elements();
     let view = elements.iter().find(|e| e.key.as_deref() == Some("doc"));
     text_rect(rt, shown)[1] - view.expect("the view").rect[1]
