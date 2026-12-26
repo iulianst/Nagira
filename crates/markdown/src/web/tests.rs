@@ -176,6 +176,11 @@ fn a_site_without_a_dot_needs_http() {
         "x`www.y`www.a.b https://münchen.de",
         "x`www.y`www.a.b [https://münchen.de](https://münchen.de)",
     );
+    // Only a letter of ASCII is a part of the word before it.
+    check(
+        "见https://a.b éhttp://c.d",
+        "见[https://a.b](https://a.b) é[http://c.d](http://c.d)",
+    );
     // The search goes on behind a site that is none.
     check(
         "http://a_b.c/https://d.e",
@@ -403,6 +408,16 @@ fn mail_is_found_after_the_marks() {
         "[a@b.c](mailto:a@b.c)\n[a@b.c](mailto:a@b.c)",
     );
     check_plain("a@b @b.c a@b..c a@.b a@");
+}
+
+#[test]
+fn a_mail_address_ends_with_a_letter() {
+    check_plain("react@18.2.0 a@b.c1 a@b.c1. a@b.c٣ a@b.co- a@b.co_ a@b.co_.");
+    check("a@b.co.", "[a@b.co](mailto:a@b.co).");
+    check("a@1b.co", "[a@1b.co](mailto:a@1b.co)");
+    // A mark at the end belongs to what it stands on.
+    check("a@b.भी", "[a@b.भी](mailto:a@b.भी)");
+    check_plain("a@18.2.0\u{301} a@b.1\u{fe0f}\u{20e3} a@b.co-\u{301} a@b.\u{301}");
 }
 
 #[test]

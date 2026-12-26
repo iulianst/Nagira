@@ -2,6 +2,12 @@
 
 use rune_unicode::{GeneralCategory, general_category, is_variation_selector};
 
+/// Whether `c` is a combining mark, which belongs to the sign before it.
+#[must_use]
+pub fn is_mark(c: char) -> bool {
+    general_category(c).is_mark()
+}
+
 /// Whether `c` is a letter, a combining mark or a decimal digit of any script.
 #[must_use]
 pub fn is_word_sign(c: char) -> bool {

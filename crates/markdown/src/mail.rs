@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::{mem, slice};
 
-use nagira_core::signs::is_word_sign;
+use nagira_core::signs::{is_mark, is_word_sign};
 
 use crate::{Block, Inline, flatten_text};
 
@@ -151,5 +151,7 @@ fn site_len(text: &str) -> Option<usize> {
     // A full stop at the end is not of the address.
     let site = text[..end.unwrap_or(text.len())].trim_end_matches('.');
     let is_whole = site.contains('.') && site.split('.').all(|part| !part.is_empty());
-    (is_whole && !site.ends_with(['-', '_'])).then_some(site.len())
+    // `react@18.2.0` is a version.
+    let is_letter = |c: char| is_word_sign(c) && !c.is_numeric();
+    (is_whole && site.trim_end_matches(is_mark).ends_with(is_letter)).then_some(site.len())
 }
