@@ -148,15 +148,6 @@ fn read_mode(text: &str) -> Runtime<State> {
     rt
 }
 
-/// [`SAMPLE`] without its code, which has a line with its language in Read mode only.
-fn without_code() -> String {
-    let (before, code) = SAMPLE.split_once("- ```").expect("code in an item");
-    let (_, after) = code.split_once("---\n").expect("the rule");
-    let (rule, html) = after.split_once("<div>").expect("HTML");
-    let (_, table) = html.split_once("</div>\n").expect("its end");
-    format!("{before}---\n{rule}{table}")
-}
-
 #[test]
 fn the_page_shows_no_syntax() {
     let whole = |rt: &Runtime<State>| -> String {
@@ -164,15 +155,14 @@ fn the_page_shows_no_syntax() {
         let all: String = texts.collect();
         all.split_whitespace().collect()
     };
-    let sample = without_code();
-    let edit = whole(&open_at(&sample, 0));
+    let edit = whole(&open_at(SAMPLE, 0));
     // Read mode does not show link definitions.
-    assert_eq!(edit.replace("[b]:u", ""), whole(&read_mode(&sample)));
+    assert_eq!(edit.replace("[b]:u", ""), whole(&read_mode(SAMPLE)));
 }
 
 #[test]
 fn a_block_is_where_read_mode_has_it() {
-    let text = without_code().replace("[b]: u\n\n", "");
+    let text = SAMPLE.replace("[b]: u\n\n", "");
     let read = drawn(&read_mode(&text));
     for (text, rect) in drawn(&open_at(&text, 0)) {
         let mut same = read.iter().filter(|(shown, _)| shown.contains(&text));
@@ -403,18 +393,18 @@ fn a_click_on_what_has_no_field_goes_below_it() {
 }
 
 #[test]
-fn the_language_shows_only_with_the_caret_there() {
+fn the_language_is_a_field_only_with_the_caret_there() {
     let has =
         |rt: &Runtime<State>, what: &str| drawn(rt).iter().any(|(shown, _)| shown.contains(what));
-    let rt = open("```rust|\ncode\n```\n");
+    let rt = open("```rust {1}|\ncode\n```\n");
     assert_eq!(page(&rt).active.place, Where::Language(0));
-    assert!(has(&rt, "rust") && has(&rt, "code") && !has(&rt, "`"));
+    assert!(has(&rt, "rust {1}") && has(&rt, "code") && !has(&rt, "`"));
     assert_focused(&rt, "on the fence");
-    let rt = open("```rust\nco|de\n```\n");
-    assert!(!has(&rt, "rust") && has(&rt, "code"));
+    let rt = open("```rust {1}\nco|de\n```\n");
+    assert!(has(&rt, "rust") && !has(&rt, "{1}") && has(&rt, "code"));
     let rt = open("```|");
     assert_eq!(page(&rt).active.place, Where::Language(0));
-    assert!(!has(&rt, "`"));
+    assert!(!has(&rt, "`") && !has(&rt, "<>"));
     assert_focused(&rt, "on an empty fence");
 }
 

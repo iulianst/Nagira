@@ -61,7 +61,9 @@ Block::CodeBlock { /* … */ /** What follows the fence, as written. `None` with
 // nagira-render, lib.rs
 pub struct Row { /* … */ /** The tag of code with a fence. Empty if it names no language. */ pub tag: Option<String> }
 /// The name in `info` for a tag: its first 64 characters, and `…` if there are more.
-pub fn tag_of(info: &str) -> String;
+pub(crate) fn tag_of(info: &str) -> String;
+/// The tag of the block of code that starts with `piece`, for Edit mode. `None` without a fence.
+pub fn tag_of_piece(text: &str, piece: &Piece) -> Option<String>;
 ```
 
 - **`language_name`:** blanks at the start go, then all `{` and `.`. The name goes up to the first character that is not
@@ -72,8 +74,8 @@ pub fn tag_of(info: &str) -> String;
   that no closing fence follows, one line break at the end goes. A null character becomes `\u{fffd}`.
 - `Language::of_info` takes its name from `language_name`. `code_row` gives it `written` where there is one, else
   `info`. So `html`, `yaml` and `toml` stay. The roles of diagrams and formulas still go by `info`.
-- `of_first_piece` goes on looking at a bounded part of the line, and so does whoever calls `tag_of` in Edit mode: the
-  name of a cut line is cut too, far behind 64 characters.
+- `of_first_piece` goes on looking at a bounded part of the line, and so does `tag_of_piece`: the name of a
+  cut line is cut too, far behind 64 characters.
 
 **Tests:**
 
@@ -122,8 +124,8 @@ pub(crate) fn with_head_of(card: El, row: &Row, t: &tok::Theme, pictures: Pictur
 ```
 
 - `with_head` sets the padding at the top to `head_height` and adds a row as the **last** child, pinned at the top, left
-  and right: the tag, which shrinks, a space that grows, and the icon, 44 wide, all as high as the line. The padding at
-  the left is in the tag.
+  and right: the tag, which shrinks, and the icon, 44 wide and pinned at the right, both as high as the line. The tag
+  ends before the icon. The padding at the left is in the tag.
 - `tag_el`: `code_font`, `t.text_secondary`, `truncate()`, `unselectable()`. Its label is `Message::CodeLanguage` and
   its description the name. Without a name it shows `<>` and has only the label, so it can still be found and pressed.
 - `copy_el`: `icons::COPY`, or `icons::CHECK` if `s.is_copied(at)`, both from Lucide 1.96.0, in `t.text_secondary`, with
@@ -159,14 +161,18 @@ so `the_page_shows_no_syntax` and `a_block_is_where_read_mode_has_it` leave bloc
 
 **Commit:** `feat(ui): show the language of code and copy it in Edit mode`.
 **Files:** new `crates/ui/src/page/code.rs` (`card` and `code` of `draw.rs`, moved) and `page/code/tests.rs`;
-`page/draw.rs`, `page/mouse.rs`, `copied.rs`, `page/tests.rs`, `colors/tests/edit.rs`.
+`page.rs`, `page/draw.rs`, `page/mouse.rs`, `copied.rs`, `view/code_head.rs`, `page/tests.rs`, `colors/tests/edit.rs`.
 
 ```rust
 // page/mouse.rs
 enum Under { /* … */ Tag(BlockId), Copy(BlockId), /** The rest of the line. */ Head(BlockId) }
 struct Mouse { /* … */ /** The icon under the mouse. */ pub(super) icon: Option<BlockId> }
 // page/code.rs
-impl Page { pub(crate) fn code_text(&self, text: &str, id: BlockId) -> Option<String>; }
+impl Page {
+    pub(crate) fn code_text(&self, text: &str, id: BlockId) -> Option<String>;
+    /// Where the code of a piece starts, behind the marks and the indent of its first line.
+    pub(super) fn code_start(&self, text: &str, piece: usize) -> u32;
+}
 ```
 
 - Only a piece with `Place::Only` or `Place::First` has the line. Its tag is `tag_el`, or `active_el` with
@@ -176,23 +182,28 @@ impl Page { pub(crate) fn code_text(&self, text: &str, id: BlockId) -> Option<St
 - The label has `Under::Tag`, the icon `Under::Copy`, the space between them `Under::Head`. The open field has none, so
   a press in it is one in text.
 - `hover`: the hand over `Tag` and `Copy`. `icon` gives the tint; when the pointer leaves the layer
-  (`on_hover_change`), it is `None`.
+  (`on_hover_change`), it is `None`. After a scroll, `track_scroll` asks again what is under the mouse.
 - `press`: `Copy` calls `copy_code`; `Tag` puts the caret behind the name, in `Where::Language`; both after
-  `when_written`, with `mouse.press = None`, so a drag does nothing. `found`: all three are the start of the code,
-  for drags and the right button too.
-- `copy_code` with `CodeAt::Block` waits for `when_written`, then takes `code_text`.
+  `when_written`, with `mouse.press = None`, so a drag does nothing. `found`: all three are `code_start`, for drags
+  and the right button too.
+- `copy_code` with `CodeAt::Block` waits for `when_written`, then takes `code_text`. An edit can give the id of a block
+  to another one, so the page counts its edits, and the check mark ends with the next one, as in Read mode.
 - For screen readers the icon and the closed tag have `on_press`, which does the same.
 
-**Tests:** `both_modes_have_the_same_line` (texts and places, with a block of 3 pieces: one line),
+**Tests:** `both_modes_have_the_same_line` (texts and places), `a_block_of_several_pieces_has_one_line`,
 `a_click_on_the_icon_copies_all_pieces` (300 lines; caret, selection and focus stay),
 `a_copy_takes_composed_text_along`, `the_hand_is_over_the_tag_and_the_icon`, `a_click_beside_the_tag_goes_to_the_code`
 (`"On|e\n\n```rust\nlet a;\n```"` gives `|let a;`), `a_drag_from_the_line_selects_nothing` (from icon and tag),
 `the_field_of_the_tag_is_in_the_line` (with 300 letters it is as high as before, the icon and the code do not move),
-`a_right_click_on_the_line_opens_the_menu`, `select_all_leaves_the_line_out`.
+`a_right_click_on_the_line_opens_the_menu`, `select_all_leaves_the_line_out`,
+`the_icon_copies_the_code_without_what_is_around_it` (in quotes and items, with CRLF, without a fence, empty),
+`a_click_on_the_tag_puts_the_caret_behind_the_name` (also by a screen reader), `a_screen_reader_presses_the_icon`,
+`a_drag_to_the_line_ends_at_the_start_of_the_code`, `what_is_typed_after_a_click_goes_into_the_tag`,
+`a_piece_has_the_tag_of_its_fence`, `a_scroll_takes_the_hand_and_the_tint_from_the_icon`,
+`an_edit_ends_the_check_mark_and_the_tint`.
 
 **Tests of today that change:** `the_language_shows_only_with_the_caret_there` becomes the test of the field.
-`the_page_shows_no_syntax` and `a_block_is_where_read_mode_has_it`
-have the code again. **Guard:** `moving_the_caret_moves_nothing`.
+`the_page_shows_no_syntax` and `a_block_is_where_read_mode_has_it` have the code again. **Guard:** `moving_the_caret_moves_nothing`.
 
 ## Task 4: keys in the tag
 

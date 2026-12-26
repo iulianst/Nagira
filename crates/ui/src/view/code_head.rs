@@ -2,7 +2,7 @@
 
 use nagira_i18n::Message;
 use nagira_render::Row;
-use rune::{Cursor, El, Tx, el, icon, row, spacer, text, tok};
+use rune::{Cursor, El, Tx, el, icon, row, text, tok};
 
 use crate::copied::{CodeAt, copy_code};
 use crate::style::{BORDER_WIDTH, ICON_SIZE, code_font};
@@ -27,7 +27,7 @@ pub(crate) fn head_height(scale: f32) -> f32 {
     HEAD_HEIGHT * scale.max(1.0)
 }
 
-/// `card`, which has code in it, with the line at its top. `tag` is `None` for code without a fence. The line comes
+/// `card`, which has code in it, with the line at its top. `tag` is what is beside the button, if anything. The line comes
 /// last, so that the code has the same place in the card as it has in what else shows it: a selection stays then.
 pub(crate) fn with_head(card: El, tag: Option<El>, copy: El, scale: f32) -> El {
     let edge = Some(0.0);
@@ -35,9 +35,9 @@ pub(crate) fn with_head(card: El, tag: Option<El>, copy: El, scale: f32) -> El {
     let line = row()
         .pin(edge, edge, edge, None)
         .h(height)
+        .pr(COPY_WIDTH)
         .children(tag)
-        .child(spacer())
-        .child(copy);
+        .child(copy.pin(None, edge, edge, None));
     card.pt(height).child(line)
 }
 

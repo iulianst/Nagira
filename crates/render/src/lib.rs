@@ -18,7 +18,7 @@ use std::borrow::Cow;
 use nagira_core::ByteRange;
 use nagira_markdown::{Alignment, Block, Definitions, Grid, Inline, Piece, Task, parse};
 
-pub use code::{COLORED_BYTES, Code, CodeKind, CodeSpan, Language, tag_of};
+pub use code::{COLORED_BYTES, Code, CodeKind, CodeSpan, Language, tag_of_piece};
 pub use field::{Field, Unit, UnitKind, cell_field, field};
 pub use math::{Math, reading_items};
 
@@ -269,7 +269,7 @@ fn code_row(
         source,
         boxes: Vec::new(),
         language: written.or(info).and_then(Language::of_info),
-        tag: written.map(tag_of),
+        tag: written.map(code::tag_of),
     }
 }
 

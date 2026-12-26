@@ -113,8 +113,8 @@ goes to the start of the code, and what is selected stays. **It closes** when th
   A layer over the page has the mouse in this mode, so it gives icon and tag their hand, tint and press, as it does for
   task boxes. The press of a screen reader comes to the icon itself.
 - An empty block copies nothing: the clipboard stays, and there is no check mark.
-- The check mark shows for 2 seconds, on the block pressed last. It is a timed wake and one more frame. After that
-  nothing runs. If the clipboard cannot be written, the icon stays as it is.
+- The check mark shows for 2 seconds, or until the next edit, on the block pressed last. It is a timed wake and one
+  more frame. After that nothing runs. If the clipboard cannot be written, the icon stays as it is.
 - A selection over blocks, Select all, a copy and a search never have the tag or the icon. A copy of a selection in Edit
   mode is Markdown, with the fence, as before.
 

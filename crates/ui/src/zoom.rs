@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use crate::State;
+use crate::page::mouse;
 use nagira_render::Item;
 use rune::tok::{self};
 use rune::{Drag, El, MagnifyEvent, Phase, ScrollPos, Tx, WheelEvent, col, el};
@@ -156,6 +157,7 @@ pub(crate) fn track_scroll(s: &mut State, pos: ScrollPos, tx: &mut Tx) {
     if let Some(at) = s.formulas.scrolled(tx.clock()) {
         tx.wake_at(at);
     }
+    mouse::follow_scroll(s, tx);
     // A scroll can make room for a formula that has none.
     if !s.formulas.is_crowded {
         tx.live_only();

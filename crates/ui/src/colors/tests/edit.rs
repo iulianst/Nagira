@@ -150,7 +150,8 @@ fn colors_stay_around_a_composed_text() {
     assert_eq!(ink(&mut rt, &commented), color(CodeKind::Comment));
 }
 
-/// All letters that are drawn, each with its style, and where each of them is.
+/// All letters that are drawn, each with its style, and where each of them is. The tags have the letters of
+/// [`COLORED`].
 fn letters(rt: &mut Runtime<State>) -> (Vec<(String, TextStyle)>, Vec<[f32; 2]>) {
     let snapshot = rt.frame_snapshot(0.0).snapshot;
     let runs = snapshot
@@ -163,7 +164,8 @@ fn letters(rt: &mut Runtime<State>) -> (Vec<(String, TextStyle)>, Vec<[f32; 2]>)
     let of_run = |run: &PaintTextRun| {
         let [left, y] = run.baseline_origin;
         let letter = |cluster: &PaintCluster| {
-            let text = run.display[cluster.bytes.clone()].to_owned();
+            let shown = run.display.replace(NO_COLORS, COLORED);
+            let text = shown[cluster.bytes.clone()].to_owned();
             ((text, run.style), [left + cluster.x, y])
         };
         run.clusters.iter().map(letter).collect::<Vec<_>>()

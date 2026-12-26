@@ -71,6 +71,32 @@ fn a_tag_has_at_most_64_characters() {
 }
 
 #[test]
+fn a_piece_has_the_tag_of_its_fence() {
+    let blank = " ".repeat(SEEN_OF_LINE);
+    let lines = "\n".repeat(SEEN_OF_LINE);
+    let long = "é".repeat(SEEN_OF_LINE);
+    for (text, tag) in [
+        ("```rust\nx\n```".to_owned(), Some("rust")),
+        ("> ~~~\n> x".to_owned(), Some("")),
+        ("```rust".to_owned(), Some("rust")),
+        // However much is above the fence.
+        (format!("{lines}```rust\nx\n```"), Some("rust")),
+        // It is not looked for at the end of a line that is too long.
+        (format!("```{blank}rust\nx\n```"), Some("")),
+        ("    x".to_owned(), None),
+        ("<div>`</div>".to_owned(), None),
+        ("---\na: `b`\n---\n".to_owned(), None),
+    ] {
+        let split = split(&text);
+        let found = tag_of_piece(&text, &split.pieces[0]);
+        assert_eq!(found.as_deref(), tag, "{text:.20?}");
+    }
+    let text = format!("```{long}\nx\n```");
+    let found = tag_of_piece(&text, &split(&text).pieces[0]);
+    assert_eq!(found, Some(tag_of(&long)));
+}
+
+#[test]
 fn names_that_the_engine_lacks_are_added() {
     let added = [
         ("node", "javascript"),

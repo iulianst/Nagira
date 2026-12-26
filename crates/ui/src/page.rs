@@ -2,6 +2,7 @@
 //! Only the piece with the caret is writable. The text itself is the document's.
 
 mod cells;
+mod code;
 mod commands;
 mod composed;
 pub(crate) mod draw;
@@ -70,6 +71,8 @@ pub(crate) struct Page {
     known: Known,
     /// Counts the changes of what the rows are, so that Rune asks for their keys again.
     revision: u64,
+    /// Counts the edits. After one, the id of a block can be the one of another block.
+    pub(crate) edits: u64,
     /// Whether the caret was put somewhere since the last edit, even if it came back.
     has_moved: bool,
     /// The line with the caret, for Enter on the line of a fence. `None` until it is looked at.
@@ -156,6 +159,7 @@ impl Page {
             slide: Slide::default(),
             known: Known::default(),
             revision: 0,
+            edits: 0,
             has_moved: false,
             line: None,
         };
@@ -213,6 +217,7 @@ impl Page {
             }
         }
         self.revision += 1;
+        self.edits += 1;
         self.activate(text, id, place, caret);
         self.see_line(text, line);
     }

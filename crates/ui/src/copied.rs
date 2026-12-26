@@ -1,5 +1,6 @@
 //! Copies the code of one block, and knows for how long that shows.
 
+use nagira_core::BlockId;
 use nagira_core::newline::{LineEnding, normalize};
 use nagira_i18n::Message;
 use nagira_render::{Item, Role};
@@ -15,6 +16,8 @@ const SHOWN_FOR: f64 = 2.0;
 pub(crate) enum CodeAt {
     /// The row of Read mode that starts here in the text.
     Item(u32),
+    /// The block of Edit mode that starts with this piece.
+    Block(BlockId),
 }
 
 /// The block that was copied last, for as long as it shows that.
@@ -26,9 +29,9 @@ pub(crate) struct Copied {
     until: f64,
 }
 
-/// Which page is shown, of all that there were in Read mode and in Edit mode. A block of another one can have the same
-/// place.
-type PageNumber = [u64; 2];
+/// Which page is shown, of all that there were in Read mode and in Edit mode, and how many edits it had. A block of
+/// another one, or after an edit, can have the same place.
+type PageNumber = [u64; 3];
 
 impl Copied {
     /// Lets go of the block when its time is over. Returns whether it did.
@@ -44,38 +47,53 @@ impl State {
     }
 
     fn page_number(&self) -> PageNumber {
-        [self.items_revision, self.page_count]
+        let edits = self.page.as_ref().map_or(0, |page| page.edits);
+        [self.items_revision, self.page_count, edits]
     }
-}
 
-/// Copies the code of a block, unless it is empty. The block shows it once the clipboard has the code.
-pub(crate) fn copy_code(s: &mut State, tx: &mut Tx, at: CodeAt) {
-    let Some(code) = code_at(s, at).filter(|code| !code.is_empty()) else {
-        return;
-    };
-    let page = s.page_number();
-    tx.copy_then(code, move |s: &mut State, result, tx| {
-        if result.is_err() {
-            return;
-        }
+    /// Shows for a while that the block at `at`, on this page, was copied.
+    fn show_copied(&mut self, page: PageNumber, at: CodeAt, tx: &mut Tx) {
         let until = tx.clock() + SHOWN_FOR;
-        s.copied = Copied {
+        self.copied = Copied {
             at: Some((page, at)),
             until,
         };
         tx.wake_at(until);
-        tx.announce(s.localizer.text(Message::Copied), LiveRegion::Polite);
+        tx.announce(self.localizer.text(Message::Copied), LiveRegion::Polite);
+    }
+}
+
+/// Copies the code of a block, unless it is empty. The block shows it once the clipboard has the code. Text that is being
+/// composed is written first, and is copied too.
+pub(crate) fn copy_code(s: &mut State, tx: &mut Tx, at: CodeAt) {
+    s.when_written(tx, move |s, tx| {
+        let Some(code) = code_at(s, at).filter(|code| !code.is_empty()) else {
+            return;
+        };
+        let page = s.page_number();
+        tx.copy_then(code, move |s: &mut State, result, tx| {
+            if result.is_ok() {
+                s.show_copied(page, at, tx);
+            }
+        });
     });
 }
 
 /// The code of a block, with `\n` between its lines.
 fn code_at(s: &State, at: CodeAt) -> Option<String> {
-    let CodeAt::Item(start) = at;
-    let code = s.items.iter().find_map(|item| match item {
-        Item::Row(row) if row.source.start == start && is_code(row.role) => Some(&row.text),
-        _ => None,
-    });
-    code.map(|code| normalize(code, LineEnding::Lf))
+    match at {
+        CodeAt::Item(start) => {
+            let code = s.items.iter().find_map(|item| match item {
+                Item::Row(row) if row.source.start == start && is_code(row.role) => Some(&row.text),
+                _ => None,
+            });
+            code.map(|code| normalize(code, LineEnding::Lf))
+        }
+        CodeAt::Block(id) => {
+            let (page, doc) = s.page.as_ref().zip(s.doc.as_ref())?;
+            page.code_text(doc.text(), id)
+        }
+    }
 }
 
 fn is_code(role: Role) -> bool {

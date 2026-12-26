@@ -88,12 +88,23 @@ impl Language {
 
 /// The name in `info` for a tag: its first characters, and `…` if there are more. Empty if it names no language.
 #[must_use]
-pub fn tag_of(info: &str) -> String {
+pub(crate) fn tag_of(info: &str) -> String {
     let name = language_name(info).map_or("", |name| &info[name]);
     match name.char_indices().nth(TAG_CHARS) {
         Some((end, _)) => format!("{}…", &name[..end]),
         None => name.to_owned(),
     }
+}
+
+/// The tag of the block of code that starts with `piece` of `text`. `None` without a fence. The line of the fence can be
+/// long, so it is only looked at as far as for the colors.
+#[must_use]
+pub fn tag_of_piece(text: &str, piece: &Piece) -> Option<String> {
+    let start = piece.range.start as usize;
+    let fence = start + text[start..piece.content.start as usize].find(['`', '~'])?;
+    let seen = &text[..text.floor_char_boundary(fence + SEEN_OF_LINE)];
+    let info = piece.language(seen)?;
+    Some(tag_of(&seen[info.start as usize..info.end as usize]))
 }
 
 /// What a part of code is. The view layer maps this to a color.
