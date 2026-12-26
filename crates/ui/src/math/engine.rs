@@ -111,7 +111,7 @@ fn painted(list: &DisplayList, borrowed: &Borrowed, look: Look) -> Result<(Bitma
 
 /// Parses `tex` after the `DEFINITIONS`, with the environments that `environment` makes of those in it.
 fn parse(tex: &str) -> Result<Vec<ParseNode>, String> {
-    let tex = format!("{DEFINITIONS}{tex}");
+    let tex = format!("{DEFINITIONS}{}", fill_last_cells(tex));
     let mut parser = Parser::new(&tex);
     // As macros, they also get what other macros make, and nothing within a `\verb` or a comment.
     let handlers: [(&str, FnMacroHandler); 7] = [
@@ -143,6 +143,57 @@ fn parse(tex: &str) -> Result<Vec<ParseNode>, String> {
         parser.gullet.set_macro(command.to_owned(), handler);
     }
     parser.parse().map_err(|err| err.to_string())
+}
+
+/// Puts a `{}` in each empty cell before an `\end`. `RaTeX` leaves out a last row that ends with an empty cell, with all
+/// that is in the row. Not as a macro for the `&`, as `RaTeX` runs no more than 1000 macros.
+fn fill_last_cells(tex: &str) -> String {
+    let mut filled = String::with_capacity(tex.len());
+    let mut rest = tex;
+    let mut is_cell_empty = false;
+    while let Some(sign) = rest.chars().next() {
+        if is_cell_empty && after_command(rest, r"\end").is_some() {
+            filled.push_str("{}");
+        }
+        let (length, is_blank) = match sign {
+            '\\' => command_length(rest),
+            '%' => (rest.find('\n').unwrap_or(rest.len()), true),
+            _ => (sign.len_utf8(), sign.is_ascii_whitespace()),
+        };
+        is_cell_empty = sign == '&' || is_cell_empty && is_blank;
+        let (piece, after) = rest.split_at(length);
+        filled.push_str(piece);
+        rest = after;
+    }
+    filled
+}
+
+/// How long the command at the start of `tex` is, and whether it leaves a cell empty. What is in a `\verb`, a label or the
+/// address of a link is no TeX, so it goes with the command.
+fn command_length(tex: &str) -> (usize, bool) {
+    if let Some(after) = after_command(tex, r"\verb") {
+        let mut signs = after.strip_prefix('*').unwrap_or(after).chars();
+        let end = signs.next().and_then(|quote| {
+            let text = signs.as_str();
+            Some(&text[text.find(quote)? + quote.len_utf8()..])
+        });
+        return (tex.len() - end.map_or(0, str::len), false);
+    }
+    for (command, is_blank) in [(r"\label", true), (r"\href", false), (r"\url", false)] {
+        if let Some(after) = after_command(tex, command) {
+            let end = after.find('}').map_or(after.len(), |end| end + 1);
+            return (command.len() + end, is_blank);
+        }
+    }
+    let sign = tex[1..].chars().next();
+    (1 + sign.map_or(0, char::len_utf8), false)
+}
+
+/// What is after `command`, if `tex` starts with it.
+fn after_command<'a>(tex: &'a str, command: &str) -> Option<&'a str> {
+    let is_letter = |sign: char| sign.is_ascii_alphabetic() || sign == '@';
+    let after = tex.strip_prefix(command)?;
+    (!after.starts_with(is_letter)).then_some(after)
 }
 
 /// Reads what is after a `\begin` or `\end` and puts it back with the command. The environments that `RaTeX` would
