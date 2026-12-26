@@ -147,7 +147,7 @@ fn place(text: &str, range: &Range<usize>) -> usize {
 }
 
 /// Whether the character at `at` has an odd number of `\` before it.
-fn is_escaped(text: &str, at: usize) -> bool {
+pub(crate) fn is_escaped(text: &str, at: usize) -> bool {
     let before = text.as_bytes()[..at].iter().rev();
     before.take_while(|&&byte| byte == b'\\').count() % 2 == 1
 }

@@ -25,6 +25,11 @@ mod paragraph;
 mod rows;
 mod shift;
 mod shown;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "an edit of a formula will use it")
+)]
+mod signs;
 mod state;
 mod table;
 

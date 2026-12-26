@@ -240,38 +240,50 @@ tables delete one, a block leaves the same text. In quotes, in items and at the 
 
 ## Task 4: the signs around a formula
 
-**Files:** new `crates/markdown/src/edit/signs.rs` and `edit/signs/tests.rs`.
+**Files:** new `crates/markdown/src/edit/signs.rs`, `edit/signs/around.rs`, `edit/signs/tex.rs`, and `edit/signs/tests.rs`
+with `document.rs` and `random.rs`.
 
 ```rust
-/// The paragraph, heading or cell around a formula, after the edit, with a comma in place of the formula.
-pub(super) struct Around<'a> {
-    at: Spot<'a>,
-    /** Where the comma is. */
-    place: usize,
-}
+/// The place of a formula in the document: the formula with its signs, or what is in its place.
+pub(super) struct Around<'a> { at: Spot<'a>, place: Range<usize> }
 
-pub(super) enum Choice { Written { signs: Signs, tex: String }, /** Only blanks are left. */ Empty, None }
+/// The TeX as the lines it has in the document, with the caret.
+pub(super) struct Tex { lines: Vec<Line>, caret: (usize, usize) }
+/// `start` is the line break before the line and the quote marks and indents behind that, as they are written.
+struct Line { start: String, text: String, is_edited: bool }
 
-/// The first form of `tex` that works. `line` is the line of `tex` that was edited.
-pub(super) fn choose(around: &Around<'_>, first: Signs, tex: &str, line: usize) -> Choice;
-/// Whether the paragraph with this form has this formula, and all else in it as with the comma.
-fn works(around: &Around<'_>, signs: Signs, tex: &str) -> bool;
-/// `tex` without what waits at its ends for these signs.
-fn without_waiting(signs: Signs, tex: &str) -> &str;
+/// The TeX with its signs, and where the caret is in that.
+pub(super) struct Form { signs: Signs, tex: Tex, source: String, caret: usize }
+pub(super) enum Choice { Written(Form), /** Only blanks are left. */ Empty, None }
+
+/// The first form of `tex` that works. `padded` is how many backticks are around it now, if they have a space beside
+/// them.
+pub(super) fn choose(around: &Around<'_>, first: Signs, tex: Tex, padded: Option<u32>) -> Choice;
+/// Whether the block has this formula, and all else in it as before.
+fn have(lines: &Lines<'_>, form: &Form) -> bool;
 ```
 
-- The order is that of the spec. At most 12 readings, and one with the comma. A step that gives a text that was tried
-  is left out.
-- **Joining** puts a space in place of the break before `line`, and of the blanks after it. If that is not enough, also
-  of the break behind it. After a line with a `%` that has no `\` before it, nothing is joined.
-- `works` compares two readings: with the form, and with the comma. The kinds, texts and addresses of
-  `inlines_with_math` are the same but for the comma, and so are the kind of the block, its containers, and that it is
-  one block. The TeX is `tex`, but for blanks around its lines. The text before the edit is no measure: a typed letter
-  is new, and a join can change the kind of the block. A comma is a sign, as `$` is, so `**` beside it reads the same.
-- It splits only the lines of this block, with a marker for each quote and item around it, as wide as the real one: a
-  task keeps its box, and a wide item gets a number, since five spaces after a `-` begin code. The underline of a
-  heading is one of the lines. `is_same_block` of today is not enough: it takes the prefixes off, and `2. y` ends an
-  item only on a line that has no indent.
+- The order is that of the spec. At most 12 readings, and one or a few to compare them with. A step that gives a
+  text that was tried is left out.
+- **The lines keep what they start with,** so an edit changes no line ending and no quote mark of a line that it does not
+  join. More than one line can be edited, since a paste brings several.
+- **Joining** puts a space in place of the break before each edited line, and of the blanks after it. If that is not
+  enough, also of the break behind the last. After a line with a `%` that has no `\` before it, nothing is joined.
+- `have` compares two readings: with the form, and with the formula that is there now. The kinds, texts and addresses of
+  `inlines_with_math` are the same but for the place, and so are all blocks, their quotes and items, and the
+  definitions. The TeX is that of the form, but for blanks at the start of its lines.
+- Where no formula is yet, `, ,` stands for one. A comma is a sign, as `$` is, so `**` beside it reads the same. One
+  comma alone could be an address, as in `[a]: ,`, in which no formula is. Two with a space cannot. But they do not keep
+  other signs apart: in `from $5 (, ,) to 6$` the amounts are a formula. Then `` $`x`$ `` or `$x$` stands for it. The text
+  before the edit is no measure there: a typed letter is new, and a join can change the kind of the block.
+- It splits only the lines of this block, below a line with a marker for each quote and item that goes on in it, as wide
+  as the real one: a wide item gets a number, since five spaces after a `-` begin code. The underline of a heading is one
+  of the lines, and so are the start of the line below the block and definitions right above it, whose title can be on
+  the next line. A line below that is like the second row of a table is read whole, since all its columns count. If the
+  block does not read as in the document then, the whole document is read. `is_same_block` of today is not enough: it
+  takes the prefixes off, and `2. y` ends an item only on a line that has no indent.
+- A form can also make front matter of all above it, with a line that has only `---` and an odd space. The whole
+  document tells.
 
 **Tests:** `the_first_form_that_works`, with `¦` for the formula:
 
@@ -305,7 +317,8 @@ fn without_waiting(signs: Signs, tex: &str) -> &str;
 | `\¦` | `$`, `x` | `None` |
 | `¦` | `$`, a space; `$$`, `\n\n` | `Empty` |
 
-`twelve_readings_are_enough` counts them for the random texts of task 5.
+`a_form_works_as_in_the_whole_document`: for random documents and TeX, what the lines of the block say of each form is
+what the parser reads in the whole document. There are 12 forms in the order, so more readings cannot be.
 
 **Commit:** `feat(markdown): choose the signs around a formula by reading it`
 
