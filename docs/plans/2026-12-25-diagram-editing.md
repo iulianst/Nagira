@@ -718,6 +718,8 @@ pub(crate) fn allows(code: &str, items: usize) -> bool;
 | There: each other `\` | The pair |
 | In a flowchart, in a text or a title of a subgraph with a formula and without quotes: `\n` | The pair and `n` |
 
+- Where a text of a flowchart begins and ends, the reader says, since it can have more quotes in it. A chart that it does
+  not take and a block diagram are read line by line, from one quote mark to the next.
 - In quotes of the other types the engine keeps a `\`. It stays there, since a name can be in quotes in one place and
   without them in another. So it does in quotes without an end.
 - The lines keep their numbers. The limits are for the code itself: the copy can be six times as long, and 32 KB of `\`
@@ -738,6 +740,7 @@ since it is not edited. What neither draws too. At least 80 % of the charts with
 
 **Commits:** `fix(ui): show each backslash in the texts of diagrams`, then
 `fix(ui): keep the words of a formula in a diagram whole`, which is made before task 9, then
+`fix(ui): keep a backslash beside quotes within a text`, which the comparison found, then
 `test(ui): compare the flowchart reader with the engine`
 
 ## Task 11: where the boxes and arrows are

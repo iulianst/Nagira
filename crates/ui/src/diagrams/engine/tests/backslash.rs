@@ -128,11 +128,21 @@ fn a_formula_has_no_line_break() {
     );
 }
 
-/// Here two quotes are only a part of the text.
+/// Here two quotes are only a part of the text. The engine takes a `\` before each of them for one that makes it a sign.
 #[test]
-fn a_formula_beside_quotes_has_no_line_break() {
-    let texts = drawn_texts("graph TD\nA[\"$$a$$\" \\nu b]");
-    assert_eq!(texts, ["\"$$a$$\" \\nu b"]);
+fn quotes_within_a_text_change_nothing() {
+    for (text, shown) in [
+        ("\"$$a$$\" \\nu b", "\"$$a$$\" \\nu b"),
+        ("\"\"$$x \\neq y$$ a\\nb\"\"", "\"$$x \\neq y$$ a\\nb\""),
+        ("\"a \"b\\\\\" c\"", "a \"b\\\\\" c"),
+    ] {
+        let texts = drawn_texts(&format!("graph TD\nA[{text}]"));
+        assert_eq!(texts, [shown], "{text}");
+        for title in [format!("[{text}]"), format!("[ {text} ]")] {
+            let texts = drawn_texts(&format!("graph TD\nsubgraph s {title}\nA\nend"));
+            assert!(has(&texts, shown), "{title}: {texts:?}");
+        }
+    }
 }
 
 #[test]
