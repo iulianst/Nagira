@@ -860,3 +860,13 @@ Entry format:
 - **Reproduce:** found by a random test that writes a file right after it was read.
 - **Suggested fix:** compare the file once when its watch starts, mark the document as stale when a save finds another
   text, and let the end of a save keep a mark that was set during it.
+
+## 122. Tab goes to links out of view in a paragraph that is taller than the window
+
+- **Where:** the texts with links of Read mode, `crates/ui/src/view/items.rs`; Rune scrolls to the text, not to its link
+- **Severity:** low: only in paragraphs of more than a window's height
+- **Found:** 2026-12-26
+- **Problem:** Tab moves the focus to the next link of the paragraph, but the page does not follow, so the focused link
+  can be above or below what is seen. Enter opens it.
+- **Reproduce:** open a paragraph of 200 lines with links in Read mode and press Tab several times.
+- **Suggested fix:** scroll to the rectangle that `on_link_focus` gives.
