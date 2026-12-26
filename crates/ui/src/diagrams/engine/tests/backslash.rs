@@ -338,7 +338,7 @@ proptest! {
         // This keeps an `n` after a written `\` from making a line break.
         let text = text.replace("#92;#8203;", "#92;").replace("#92;", "\\\u{200b}");
         let arrow = format!("graph TD\nA[\" \"] -->|\"{text}\"| A");
-        let svg = try_render_svg_bare(&arrow, &style(LIGHT)).expect("a drawing");
+        let svg = rune_mermaid::try_render_svg_bare(&arrow, &style(LIGHT)).expect("a drawing");
         prop_assert_eq!(joined(drawn), joined(read(&svg).expect("a picture")));
     }
 

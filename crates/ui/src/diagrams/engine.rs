@@ -2,10 +2,11 @@
 
 use std::panic::catch_unwind;
 
-use nagira_markdown::flowchart::Limits;
-use rune_mermaid::{DiagramStyle, MermaidError, try_render_svg_bare};
+use nagira_markdown::flowchart::{self, Limits};
+use rune_mermaid::{DiagramStyle, DrawingModel, Hover, MermaidError, try_prepare_drawing};
 
 use super::picture::{Picture, read};
+use super::places::places;
 use crate::style::{UI_FONT_FAMILY, theme};
 
 mod backslash;
@@ -45,7 +46,7 @@ const MAX_ITEMS: usize = 400;
 const MAX_DEPTH: usize = 8;
 
 /// What the reader of flowcharts gets: what the engine itself allows.
-const LIMITS: Limits = Limits {
+pub(super) const LIMITS: Limits = Limits {
     bytes: MAX_BYTES,
     line: MAX_LINE,
     items: MAX_ITEMS,
@@ -117,27 +118,39 @@ fn draw_checked(source: &str, look: Look) -> Result<Picture, Failure> {
         None => text,
     };
     let given = copy.as_deref().unwrap_or(source);
-    let svg = svg(source, given, &style(look)).map_err(|err| failure(err, shown))?;
+    let drawing = drawing(source, given, &style(look)).map_err(|err| failure(err, shown))?;
+    let svg = drawing.to_svg_bare();
     if svg.len() > MAX_SVG {
         return Err(Failure::TooLarge);
     }
-    read(&shown(svg)).inspect_err(|err| {
+    let mut picture = read(&shown(svg)).inspect_err(|err| {
         if *err == Failure::Other {
             tracing::warn!("the drawing of a diagram has something unknown");
         }
-    })
+    })?;
+    if let Ok(chart) = flowchart::read(source, &LIMITS) {
+        let tree = drawing.draw(|_| Vec::new()).el;
+        picture.places = places(&tree, &chart, &picture);
+        if let Some(places) = &picture.places {
+            picture.bytes += places.bytes();
+        } else {
+            tracing::warn!("a flowchart has other boxes or arrows than its drawing");
+        }
+    }
+    Ok(picture)
 }
 
 /// Runs the engine on `given`, which is `source` or a copy with other signs for its backslashes. The type of a diagram
 /// is only known from it, so all get the lower limit first.
-fn svg(source: &str, given: &str, style: &DiagramStyle) -> Result<String, MermaidError> {
-    match try_render_svg_bare(given, &style.max_items(MAX_DASHED_ITEMS)) {
+fn drawing(source: &str, given: &str, style: &DiagramStyle) -> Result<DrawingModel, MermaidError> {
+    let run = |items| try_prepare_drawing(given, &style.max_items(items), Hover::Off, style.text);
+    match run(MAX_DASHED_ITEMS) {
         Err(MermaidError::ItemLimitExceeded { diagram, .. })
             if !DASHED_TYPES.contains(&diagram.as_str())
                 && (!LINKED_TYPES.contains(&diagram.as_str())
                     || dashed_links(source) <= MAX_DASHED_ITEMS) =>
         {
-            try_render_svg_bare(given, &style.max_items(MAX_ITEMS))
+            run(MAX_ITEMS)
         }
         result => result,
     }
@@ -193,8 +206,15 @@ fn is_range(before: &str, after: &str) -> bool {
         && right.starts_with('"')
 }
 
+/// The elements that `source` is drawn as.
+#[cfg(test)]
+pub(super) fn prepared(source: &str, look: Look) -> rune::El {
+    let drawing = drawing(source, source, &style(look)).expect("a drawing");
+    drawing.draw(|_| Vec::new()).el
+}
+
 /// The colors and the font of the page.
-fn style(look: Look) -> DiagramStyle {
+pub(super) fn style(look: Look) -> DiagramStyle {
     let room = if look.narrow { NARROW_ROOM } else { WIDE_ROOM };
     // The page makes a wide drawing smaller, not the engine.
     let mut style = DiagramStyle::neutral(look.dark).min_scale(1.0);

@@ -11,6 +11,7 @@ use rune::tok::Family;
 use rune::{Align, Color, El, LineCap, Shape, Span, TextStyle, canvas, el, text};
 
 use super::engine::{Failure, MAX_LABELS};
+use super::places::Places;
 use crate::style::UI_FONT_FAMILY;
 
 /// How much wider than measured a label is, in points, so that rounding never wraps it.
@@ -24,10 +25,16 @@ const REGULAR: f32 = 400.0;
 pub(crate) struct Picture {
     /// Width and height in points.
     pub(crate) size: [f32; 2],
-    /// The bytes it stands for in the cache: the length of its SVG.
+    /// The bytes it stands for in the cache: the length of its SVG, and what `places` take.
     pub(super) bytes: usize,
-    shape: Shape,
+    pub(super) shape: Shape,
     pub(super) labels: Vec<Label>,
+    /// The lines of each text but the title, by their places in `labels`.
+    pub(super) texts: Vec<Range<usize>>,
+    /// Where the SVG moves all of its shapes and texts to.
+    pub(super) origin: [f32; 2],
+    /// For a flowchart that can be edited.
+    pub(crate) places: Option<Places>,
 }
 
 /// One line of text.
@@ -39,6 +46,7 @@ pub(super) struct Label {
     /// The top left corner.
     pub(super) at: [f32; 2],
     pub(super) width: f32,
+    pub(super) height: f32,
     pub(super) font: TextStyle,
     pub(super) color: Color,
 }
@@ -50,6 +58,7 @@ pub(super) fn read(svg: &str) -> Result<Picture, Failure> {
         offset: [0.0; 2],
         shape: Shape::new(),
         labels: Vec::new(),
+        texts: Vec::new(),
     };
     let size = reader.start().ok_or(Failure::Other)?;
     while reader.element().ok_or(Failure::Other)? {
@@ -62,6 +71,9 @@ pub(super) fn read(svg: &str) -> Result<Picture, Failure> {
         bytes: svg.len(),
         shape: reader.shape,
         labels: reader.labels,
+        texts: reader.texts,
+        origin: reader.offset,
+        places: None,
     })
 }
 
@@ -69,6 +81,13 @@ impl Picture {
     /// Draws it at `scale`. It is scaled as a whole, since Rune would lay out all labels again for another font size,
     /// which takes too long for each step of the zoom.
     pub(crate) fn el(&self, scale: f32) -> El {
+        self.el_without(scale, &(0..0))
+    }
+
+    /// The same without these lines of text, by their places in `labels`.
+    pub(crate) fn el_without(&self, scale: f32, hidden: &Range<usize>) -> El {
+        let labels = self.labels.iter().zip(0..);
+        let shown = labels.filter(|(_, number)| !hidden.contains(number));
         let [width, height] = self.size;
         let shapes = canvas(self.shape.clone())
             .absolute(0.0, 0.0)
@@ -79,7 +98,7 @@ impl Picture {
             .origin(0.0, 0.0)
             .scale(scale)
             .child(shapes)
-            .children(self.labels.iter().map(Label::el));
+            .children(shown.map(|(label, _)| label.el()));
         // Nothing glides when the zoom changes.
         el().size(width * scale, height * scale)
             .instant_changes()
@@ -114,6 +133,7 @@ struct Reader<'a> {
     offset: [f32; 2],
     shape: Shape,
     labels: Vec<Label>,
+    texts: Vec<Range<usize>>,
 }
 
 /// A text or one line of it, with its parts in the monospaced font.
@@ -146,10 +166,18 @@ impl<'a> Reader<'a> {
                 self.offset = match tag.get("transform") {
                     Some(transform) => translation(transform)?,
                     None => [0.0; 2],
-                }
+                };
+                // Only the title is before it.
+                self.texts.clear();
             }
             "path" => self.path(&tag)?,
-            "text" => self.text(&tag)?,
+            "text" => {
+                let start = self.labels.len();
+                self.text(&tag)?;
+                if self.labels.len() > start {
+                    self.texts.push(start..self.labels.len());
+                }
+            }
             "/g" => {}
             "/svg" if self.rest.trim_end().is_empty() => return Some(false),
             _ => return None,
@@ -237,7 +265,7 @@ impl<'a> Reader<'a> {
             return Some(());
         }
         let font = format.font;
-        let (width, _) = measure(&text, &spans(&code), font, None);
+        let (width, height) = measure(&text, &spans(&code), font, None);
         let (_, above) = *measure_lines(&text, font, None).first()?;
         self.labels.push(Label {
             at: [
@@ -247,6 +275,7 @@ impl<'a> Reader<'a> {
             text,
             code,
             width,
+            height,
             font,
             color: format.color,
         });

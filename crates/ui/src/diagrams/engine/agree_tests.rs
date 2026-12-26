@@ -3,17 +3,17 @@
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::iter;
 
-use nagira_markdown::flowchart::{Action, Chart, ChartPart, End, Line, Unread, change, read};
+use nagira_markdown::flowchart::{Action, Chart, ChartPart, Line, Unread, change, read};
 use nagira_markdown::{Block, parse};
 use proptest::prelude::*;
 use proptest::sample::Index;
 use proptest::test_runner::TestRunner;
 use rune::El;
-use rune_mermaid::{Hover, prepare_drawing};
+use rune_mermaid::{Hover, prepare_drawing, try_prepare_drawing, try_render_svg_bare};
 
-use super::{LIMITS, Look, MAX_ITEMS, backslash, style};
+use super::super::places::drawn_end;
+use super::{LIMITS, Look, MAX_ITEMS, backslash, draw, style};
 
 #[path = "../../../../markdown/tests/common/charts.rs"]
 mod charts;
@@ -34,15 +34,16 @@ struct Shown {
     unseen: Vec<(String, String)>,
 }
 
+const LOOK: Look = Look {
+    dark: false,
+    narrow: false,
+};
+
 /// What the engine draws for `code`. `None` if that is nothing.
 fn drawn(code: &str) -> Option<Shown> {
-    let look = Look {
-        dark: false,
-        narrow: false,
-    };
     let code = code.replace("\r\n", "\n").replace('\r', "\n");
     let given = backslash::hide(&code).unwrap_or(code);
-    let style = style(look).max_items(MAX_ITEMS);
+    let style = style(LOOK).max_items(MAX_ITEMS);
     let model = prepare_drawing(&given, &style, Hover::Off, style.text)?;
     let mut texts: HashMap<String, String> = HashMap::new();
     for (key, text) in model.labels() {
@@ -108,7 +109,10 @@ fn found(chart: &Chart) -> Shown {
     };
     for arrow in chart.arrows() {
         let text = spaced(arrow.text.as_deref().unwrap_or_default());
-        let [from, to] = [end(chart, arrow.from, false), end(chart, arrow.to, true)];
+        let [from, to] = [(arrow.from, false), (arrow.to, true)].map(|(end, is_first)| {
+            let own = drawn_end(chart, end, is_first).expect("a box for each end");
+            own.name.clone()
+        });
         if arrow.kind.line != Line::Unseen || !text.is_empty() && from != to {
             shown.arrows.push((from, to, text));
         } else if !text.is_empty() {
@@ -117,25 +121,6 @@ fn found(chart: &Chart) -> Shown {
     }
     shown.unseen.sort();
     shown
-}
-
-/// The name of the box that an arrow is drawn to: for a subgraph the first one in it, or the last one if it starts there.
-fn end(chart: &Chart, end: End, is_first: bool) -> String {
-    let own = match end {
-        End::Box(number) => chart.boxes().get(number as usize),
-        End::Subgraph(number) => {
-            let mut inner = chart.boxes().iter().filter(|own| {
-                let parent = |&own: &u32| chart.subgraphs()[own as usize].parent;
-                iter::successors(own.subgraph, parent).any(|own| own == number)
-            });
-            if is_first {
-                inner.next()
-            } else {
-                inner.next_back()
-            }
-        }
-    };
-    own.expect("a box for each end").name.clone()
 }
 
 /// `text` with one space for all blanks and line breaks in a row, and none at its ends. It has no backticks: what is
@@ -174,17 +159,27 @@ fn compare(code: &str) -> Result<bool, String> {
             found.1.clear();
         }
     }
-    if found == drawn {
-        Ok(true)
-    } else {
-        Err(format!(
+    if found != drawn {
+        return Err(format!(
             "the reader has {found:?}, and the engine {drawn:?}"
-        ))
+        ));
     }
+    // The app draws some of them not at all, such as those with too many lines.
+    if draw(code, LOOK).is_ok_and(|picture| picture.places.is_none()) {
+        return Err("the parts have no places".to_owned());
+    }
+    Ok(true)
 }
 
 /// The code of each flowchart in the document `text`.
 fn flowcharts(text: &str) -> Vec<String> {
+    let mut codes = diagrams(text);
+    codes.retain(|code| read(code, &LIMITS) != Err(Unread::Other));
+    codes
+}
+
+/// The code of each diagram in the document `text`.
+fn diagrams(text: &str) -> Vec<String> {
     let blocks = parse(text);
     let codes = blocks.iter().filter_map(|block| match block {
         Block::CodeBlock {
@@ -194,8 +189,7 @@ fn flowcharts(text: &str) -> Vec<String> {
         } if info == "mermaid" => Some(text),
         _ => None,
     });
-    let is_flowchart = |code: &&Cow<'_, str>| read(code, &LIMITS) != Err(Unread::Other);
-    codes.filter(is_flowchart).map(Cow::to_string).collect()
+    codes.map(Cow::to_string).collect()
 }
 
 #[test]
@@ -271,6 +265,23 @@ fn texts_agree() {
     let mut expected = expected.to_vec();
     expected.sort_unstable();
     assert_eq!(left_out, expected);
+}
+
+/// The elements come with the SVG, which has to be the one that is made without them.
+#[test]
+fn the_svg_is_the_same_with_elements() {
+    let fixtures = [
+        include_str!("../../../../../tests/fixtures/markdown/flowcharts.md"),
+        include_str!("../../../../../tests/fixtures/markdown/diagrams.md"),
+    ];
+    let style = style(LOOK);
+    for fixture in fixtures {
+        for code in diagrams(fixture) {
+            let svg = try_render_svg_bare(&code, &style).ok();
+            let model = try_prepare_drawing(&code, &style, Hover::Off, style.text).ok();
+            assert_eq!(model.map(|model| model.to_svg_bare()), svg, "{code}");
+        }
+    }
 }
 
 #[test]

@@ -122,11 +122,13 @@ const LINKS_WITH_TEXT: [(&str, &str); 8] = [
     ("--", "--x"),
 ];
 
-const SETTINGS: [&str; 14] = [
+const SETTINGS: [&str; 16] = [
     "%% a comment --> [x",
     "",
     "style A fill:#f9f,stroke:#333",
     "style web-server,B stroke-dasharray: 5 5",
+    "style B fill:none,stroke-width:0",
+    "style A color:#00000000,stroke-width:0px",
     "class A,B hot",
     "classDef hot fill:#f96;",
     "click A \"https://example.com\" \"a tip\"",
@@ -186,7 +188,9 @@ fn a_box() -> impl Strategy<Value = String> {
         format!("{open}{text}{close}")
     });
     let named = (
-        select(vec!["cyl", "docs", "hex", "start", "Rounded"]),
+        select(vec![
+            "cyl", "docs", "hex", "start", "Rounded", "comment", "braces",
+        ]),
         select(&TEXTS[..]),
     )
         .prop_map(|(shape, text)| {
@@ -285,6 +289,7 @@ pub fn charts(with_faults: bool) -> impl Strategy<Value = String> {
     let before = prop_oneof![
         8 => Just(""),
         1 => Just("---\ntitle: T\n---\n"),
+        1 => Just("---\ntitle: ` ` ` `\n---\n"),
         1 => Just("%%{init: {'theme': 'dark'}}%%\n"),
     ];
     let header = select(vec![

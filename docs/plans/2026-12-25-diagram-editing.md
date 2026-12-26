@@ -96,8 +96,8 @@ write a `\` was run in the engine and in Mermaid 10.9.8, 11.12.2, 11.17.2, 12.4.
 and sign.
 
 **Taken over from the trial:** the lexer for boxes, marks and links; the ways to write a text; how a list is cut into
-statements; the count of `linkStyle`; the walk through the engine's tree and how arrows are found by their order; the
-generator for charts and the 43 usual ones.
+statements; the count of `linkStyle`; the walk through the engine's tree; the generator for charts and the 43 usual
+ones.
 
 **What has to be better than in the trial** is in tasks 8, 9 and 19 to 21, each with a test: limits, open lines, four
 readings at most, texts with `\`, `.` or `=`, `A[One]&B`, both the header and the `direction` line, arrows to subgraphs,
@@ -798,15 +798,15 @@ pub(crate) struct Picture { /* … */ /** For a flowchart that can be edited. */
 pub(crate) fn el_without(&self, scale: f32, hidden: &Range<usize>) -> El;
 ```
 
-- **First check:** `svg()` calls `try_render_drawing(source, style, Hover::Off, style.text)` and takes `to_svg_bare()`
-  and `el` from it. A test holds that the svg is the same bytes as that of `try_render_svg_bare`, for all of
-  `diagrams.md` and `flowcharts.md`. If it is not, both functions are called one after the other on the thread, as in
-  the trial.
+- **First check:** `drawing()` takes the place of `svg()`. It calls `try_prepare_drawing(source, style, Hover::Off,
+  style.text)` for all types, and the svg comes from it with `to_svg_bare()`. The elements are only built for a chart
+  that `read` takes, after the limit for the svg. A test holds that the svg is the same bytes as that of
+  `try_render_svg_bare`, for all of `diagrams.md` and `flowcharts.md`.
 - The walk reads `vis.cold`, `rare.shape`, `offset`, `key` and `children`. Nothing else in the app does. Keys: `n:NAME`
-  a box, `n:NAME.t0` its text, `e:FROM>TO` an arrow, with `~2` and so on for a repeat, `g:` a subgraph. The place of the
+  a box, `n:NAME.t0` its text, `e:FROM>TO` an arrow, with `~1` and so on for a repeat, `g:` a subgraph. The place of the
   tree in the svg is the offset of its group.
-- Arrows are taken in order: each arrow of the chart that draws something takes the next piece whose ends fit. A piece
-  that is left, or a box that only one side has, gives `None` for all.
+- Each arrow of the chart has the key of its ends, counted for a repeat. A piece that is left, or a part that only one
+  side has, gives `None` for all. An unseen arrow without a text has no place.
 - Comment and brace shapes have only lines, and `text` only a label: then the rectangle of what is there counts.
 - It runs on the thread, in `draw`, for a chart that `read` takes. `Picture::bytes` counts it.
 

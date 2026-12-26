@@ -3,6 +3,7 @@
 
 mod engine;
 mod picture;
+mod places;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
