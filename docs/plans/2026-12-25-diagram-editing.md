@@ -697,10 +697,8 @@ Tasks 19 to 21 add their actions. 256 cases in the usual run, 100,000 by hand be
 
 ```rust
 // engine.rs
-/// What the reader gets.
-pub(crate) const LIMITS: Limits;
-/// Whether the engine may get code with this many items, dotted arrows counted.
-pub(crate) fn allows(code: &str, items: usize) -> bool;
+/// What the reader gets. It is private until the page reads a chart.
+const LIMITS: Limits;
 ```
 
 - **First, in a commit of its own, what the engine gets** (`engine/backslash.rs`). It shows `#92;` as it is typed. And
@@ -725,11 +723,10 @@ pub(crate) fn allows(code: &str, items: usize) -> bool;
 - The lines keep their numbers. The limits are for the code itself: the copy can be six times as long, and 32 KB of `\`
   took the engine under 0.1 seconds in a debug build, up to three times as long as 32 KB of letters. A code that has the
   pair itself is given as it is.
-- `allows` is `check`, then the rule for more than 100 items with more than 100 `dashed_links`. The page asks it for
-  each code that an edit gives, before the edit counts.
 - The test compares by public means only: `prepare_drawing(..).labels()` with the keys `n:NAME.t0` and `e:FROM>TO`, the
   texts, and the arrows in order. `~~~` without a text is not drawn. An arrow to a subgraph is compared by the box that
-  it is drawn to.
+  it is drawn to. Of an unseen arrow only the text is drawn; one from a box to itself has a label but no piece with its
+  key. The engine draws what is between two backticks as code, without them, so the texts are compared without backticks.
 
 **Tests:** `a_backslash_is_drawn`: the loop of task 9 in each of its forms, `A["C:\\new"]`, `A["say \"hi\""]`, a long
 path that wraps, and `#92;` in a sequence, pie, class and state diagram. All of `diagrams.md` is drawn as before.
@@ -1088,10 +1085,12 @@ key, a click and Shift with an arrow key in a text that is longer than the rest 
 
 ## Task 15: type in a part
 
-**Files:** new `crates/ui/src/page/diagram/typing.rs`, tests; `page/input.rs`, `page/composed.rs`, `composing.rs`,
-`page/held.rs`; the catalogs.
+**Files:** new `crates/ui/src/page/diagram/typing.rs`, tests; `diagrams/engine.rs`; `page/input.rs`, `page/composed.rs`,
+`composing.rs`, `page/held.rs`; the catalogs.
 
 ```rust
+/// Whether the engine may get code with this many items, dotted arrows counted. In `diagrams/engine.rs`.
+pub(crate) fn allows(code: &str, items: usize) -> bool;
 /// Makes `action` in the diagram with the caret. `Err` changes nothing and leaves a note.
 pub(super) fn act(&mut self, doc: &mut Document, action: &Action) -> Result<Option<ChartPart>, Refused>;
 /// What of the field is written: without the spaces and breaks at its ends.
@@ -1101,6 +1100,8 @@ fn written(text: &str) -> &str;
 - `take_edit` for `Where::Part` calls `act` with `Action::Text(part, written(..))`. `act` is the only way from the page
   into a chart: `flowchart::change`, `allows`, `Fenced::write`, `Document::replace`, `Page::update`, then the new chart
   and code go into `OpenChart`. `OpenDrawing` sees them when the page is built (task 13).
+- `allows` is `check`, then the rule for more than 100 items with more than 100 `dashed_links`. The page asks it for
+  each code that an edit gives, before the edit counts.
 - `Page::update` finds the place of the caret from the text alone (`place_of`), which gives `Where::On` here. So `act`
   hands it the part, the text of the field with what waits, and the caret in it, before the ids are given out: the field
   keeps its key, and so the keyboard. If the code changes in any other way, `OpenChart` is read again.

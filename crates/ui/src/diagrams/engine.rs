@@ -11,6 +11,8 @@ use crate::style::{UI_FONT_FAMILY, theme};
 mod backslash;
 
 #[cfg(test)]
+mod agree_tests;
+#[cfg(test)]
 mod tests;
 
 /// The most bytes of code.
