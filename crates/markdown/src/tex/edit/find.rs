@@ -2,8 +2,9 @@
 
 use nagira_core::ByteRange;
 
+use crate::tex::read::is_command;
 use crate::tex::scan::Scanner;
-use crate::tex::{BoxId, Part, PartId, PartKind, Place, Tex};
+use crate::tex::{BoxId, BoxName, Part, PartId, PartKind, Place, Tex};
 
 /// The bytes of `range`.
 pub(super) fn slice(tex: &str, range: ByteRange) -> &str {
@@ -86,27 +87,42 @@ impl Tex {
         }
     }
 
+    fn is_stroke(&self, tex: &str, part: PartId) -> bool {
+        slice(tex, self.parts[part.index()].range) == r"\not"
+    }
+
+    fn can_be_struck(&self, part: PartId) -> bool {
+        let kind = self.parts[part.index()].kind;
+        matches!(kind, PartKind::Sign | PartKind::Built | PartKind::Whole)
+    }
+
+    /// The first of the parts `\not` right before `part`, which strike it. It is `part` if there is none.
+    pub(super) fn with_strokes_before(&self, tex: &str, part: PartId) -> PartId {
+        let mut first = part;
+        if !self.can_be_struck(part) {
+            return first;
+        }
+        let within = self.parts[part.index()].within;
+        loop {
+            let at = self.parts[first.index()].range.start;
+            match self.beside(Place { at, within }, false) {
+                Some(before) if self.is_stroke(tex, before) => first = before,
+                _ => return first,
+            }
+        }
+    }
+
     /// The first and the last of the parts that are one sign with `part`: a `\not` strikes the sign behind it. Without
     /// that sign it would strike the next one, so it goes too. Deleted `forward`, it takes its sign along.
     pub(super) fn with_strokes(&self, tex: &str, part: PartId, forward: bool) -> (PartId, PartId) {
-        let is_stroke = |id: PartId| {
-            let range = self.parts[id.index()].range;
-            slice(tex, range) == r"\not"
+        let within = self.parts[part.index()].within;
+        let mut last = part;
+        let first = if self.is_stroke(tex, part) {
+            part
+        } else {
+            self.with_strokes_before(tex, part)
         };
-        let Part { kind, within, .. } = self.parts[part.index()];
-        let (mut first, mut last) = (part, part);
-        let is_struck = matches!(kind, PartKind::Sign | PartKind::Built | PartKind::Whole);
-        if is_struck && !is_stroke(part) {
-            let before = |id: PartId| {
-                let at = self.parts[id.index()].range.start;
-                let before = self.beside(Place { at, within }, false);
-                before.filter(|&id| is_stroke(id))
-            };
-            while let Some(stroke) = before(first) {
-                first = stroke;
-            }
-        }
-        while forward && is_stroke(last) {
+        while forward && self.is_stroke(tex, last) {
             let at = self.parts[last.index()].range.end;
             let next = self.beside(Place { at, within }, true);
             let is_sign = |id: &PartId| self.parts[id.index()].kind == PartKind::Sign;
@@ -116,6 +132,66 @@ impl Tex {
             last = next;
         }
         (first, last)
+    }
+
+    /// The place behind all that belongs to what is before `place`: the scripts of it, and what a `\not` there strikes.
+    /// It is `place` if nothing is before it.
+    pub(super) fn behind_what_is_at(&self, tex: &str, place: Place) -> Place {
+        let end_of = |id: PartId| Place {
+            at: self.parts[id.index()].range.end,
+            within: place.within,
+        };
+        let is_scripts = |id: &PartId| self.parts[id.index()].kind == PartKind::Scripts;
+        let Some(mut last) = self.beside(place, false) else {
+            let next = self.beside(place, true).filter(is_scripts);
+            let next = next.filter(|_| self.has_sign_before(tex, place.within));
+            return next.map_or(place, end_of);
+        };
+        while self.is_stroke(tex, last) {
+            let next = self.beside(end_of(last), true);
+            let Some(struck) = next.filter(|&id| self.can_be_struck(id)) else {
+                break;
+            };
+            last = struck;
+        }
+        let scripts = self.beside(end_of(last), true).filter(is_scripts);
+        end_of(scripts.unwrap_or(last))
+    }
+
+    /// Whether nothing is behind `place` that a switch before it would be for. One in a `\left…\right` goes on behind a
+    /// `\middle`.
+    pub(super) fn is_last(&self, place: Place) -> bool {
+        let has_more = |owner: &Part| owner.boxes.last() != Some(&place.within);
+        let is_bracket = self.boxes[place.within.index()].name == BoxName::Brackets;
+        self.beside(place, true).is_none()
+            && !(is_bracket && self.owner(place.within).is_some_and(has_more))
+    }
+
+    /// The part that has this box.
+    fn owner(&self, id: BoxId) -> Option<&Part> {
+        self.parts.iter().find(|part| part.boxes.contains(&id))
+    }
+
+    /// Whether the engine has a sign right before what is in this box, which takes the scripts at its start: the bracket
+    /// of a `\middle`, or what a `\pmod` draws.
+    fn has_sign_before(&self, tex: &str, id: BoxId) -> bool {
+        self.owner(id).is_some_and(|owner| {
+            let is_mod = [r"\mod", r"\pmod", r"\pod"].map(|name| is_command(tex, owner, name));
+            let is_bracket = self.boxes[id.index()].name == BoxName::Brackets;
+            is_mod.contains(&true) || is_bracket && owner.boxes.first() != Some(&id)
+        })
+    }
+
+    /// The first and the last part of this box that can be seen in `range`.
+    pub(super) fn seen_in(&self, within: BoxId, range: ByteRange) -> Option<(PartId, PartId)> {
+        let parts = self.boxes[within.index()].parts.iter().copied();
+        let mut seen = parts.filter(|&id| {
+            let part = &self.parts[id.index()];
+            let ByteRange { start, end } = part.range;
+            start < range.end && range.start < end && !self.is_hidden(part)
+        });
+        let first = seen.next()?;
+        Some((first, seen.next_back().unwrap_or(first)))
     }
 }
 

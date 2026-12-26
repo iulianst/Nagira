@@ -15,7 +15,7 @@ use Key::{Backspace, Delete, Type};
 
 /// The TeX without its `¦`, and the last place there in a box with this name.
 #[track_caller]
-fn at_caret(marked: &str, within: BoxName) -> (String, Tex, Place) {
+pub(super) fn at_caret(marked: &str, within: BoxName) -> (String, Tex, Place) {
     let at = marked.find('¦').expect("a caret") as u32;
     let tex = marked.replace('¦', "");
     let read = Tex::read(&tex).unwrap_or_else(|| panic!("{tex} is not read"));
@@ -37,7 +37,7 @@ fn press(marked: &str, within: BoxName, key: Key) -> Option<Deletion> {
 
 /// The TeX after the edit, with `¦` at its place, and the name of the box there.
 #[track_caller]
-fn shown(tex: &str, edited: &TexEdited) -> (String, BoxName) {
+pub(super) fn shown(tex: &str, edited: &TexEdited) -> (String, BoxName) {
     let mut after = edited.made.apply(tex).expect("the edit fits");
     let read = Tex::read(&after).expect("it is read again");
     let place = edited.place;

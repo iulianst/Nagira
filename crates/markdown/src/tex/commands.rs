@@ -4,12 +4,19 @@
 //! Not in it are the ones that change what follows in a way the reader does not see, such as `\def` and `\over`, and
 //! those that draw nothing where they stand, such as `\phantom`. TeX with them is not read.
 
+mod signs;
+
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+pub(super) use self::signs::{
+    Bracket, bracket, is_bracket, sign_is_for_text, sign_is_operand, sign_makes_dots_high,
+    sign_stands_alone,
+};
 use super::{BoxName, PartKind};
 
 /// What a command is and what it takes.
+#[expect(clippy::struct_excessive_bools, reason = "each is a fact of its own")]
 #[derive(Clone, Copy)]
 pub(super) struct Command {
     pub kind: PartKind,
@@ -22,6 +29,8 @@ pub(super) struct Command {
     /// Whether the engine reads its box without braces as it reads a power. Only what `stands_alone` can be one then. A
     /// blank before it is the box, but not where something in `[` and `]` could come first.
     pub reads_as_power: bool,
+    /// Whether it can be in a fraction with what is beside it: a letter, a function or a root, and not `+`, `=` or a sum.
+    pub is_operand: bool,
     /// Whether a `*` can follow its name.
     pub has_star: bool,
     /// What it takes in `[` and `]` first, if they are there: a box or a piece.
@@ -67,6 +76,7 @@ const SIGN: Command = Command {
     mode: Mode::Formula,
     stands_alone: true,
     reads_as_power: false,
+    is_operand: false,
     has_star: false,
     optional: None,
     arguments: &[],
@@ -78,16 +88,19 @@ const OPERATOR: Command = Command {
 const SPACE: Command = Command {
     kind: PartKind::Space,
     mode: Mode::Both,
+    is_operand: true,
     ..SIGN
 };
 const LENGTH: Command = Command {
     stands_alone: false,
+    is_operand: false,
     arguments: PIECE,
     ..SPACE
 };
 const WHOLE: Command = Command {
     kind: PartKind::Whole,
     mode: Mode::Both,
+    is_operand: true,
     ..OPERATOR
 };
 const PIECE: &[Argument] = &[Argument::Piece];
@@ -97,6 +110,7 @@ const GROUP: &[Argument] = &[Argument::Box(BoxName::Group)];
 const fn built(arguments: &'static [Argument]) -> Command {
     Command {
         kind: PartKind::Built,
+        is_operand: true,
         arguments,
         ..OPERATOR
     }
@@ -105,63 +119,78 @@ const fn built(arguments: &'static [Argument]) -> Command {
 static ROWS: &[Row] = &[
     Row {
         names: r"
-        \alef \alefsym \aleph \Alpha \alpha \amalg \And \angle \approx \approxeq \ast \asymp \backepsilon \backprime
-        \backsim \backsimeq \backslash \barwedge \Bbbk \because \Beta \beta \beth \between \bigcirc \bigstar
-        \bigtriangledown \bigtriangleup \blacklozenge \blacksquare \blacktriangle \blacktriangledown \blacktriangleleft
-        \blacktriangleright \bot \bowtie \Box \boxdot \boxminus \boxplus \boxtimes \bull \bullet \Bumpeq \bumpeq \Cap
-        \cap \cdot \cdotp \centerdot \Chi \chi \circ \circeq \circlearrowleft \circlearrowright \circledast \circledcirc
-        \circleddash \circledS \clubs \clubsuit \cnums \complement \Complex \cong \Cup \cup \curlyeqprec \curlyeqsucc
-        \curlyvee \curlywedge \curvearrowleft \curvearrowright \Dagger \dagger \daleth \Darr \dArr \darr \dashleftarrow
-        \dashrightarrow \dashv \ddagger \ddots \Delta \delta \diagdown \diagup \Diamond \diamond \diamonds \diamondsuit
-        \digamma \div \divideontimes \Doteq \doteq \doteqdot \dotplus \doublebarwedge \doublecap \doublecup \Downarrow
-        \downarrow \downdownarrows \downharpoonleft \downharpoonright \ell \empty \emptyset \Epsilon \epsilon \eqcirc
-        \eqsim \eqslantgtr \eqslantless \equiv \Eta \eta \eth \exist \exists \fallingdotseq \Finv \flat \forall \frown
-        \Game \Gamma \gamma \ge \geq \geqq \geqslant \gets \gg \ggg \gggtr \gimel \gnapprox \gneq \gneqq \gnsim \gt
-        \gtrapprox \gtrdot \gtreqless \gtreqqless \gtrless \gtrsim \gvertneqq \Harr \hArr \harr \hbar \hearts \heartsuit
-        \hookleftarrow \hookrightarrow \hslash \iiint \iint \Im \image \imageof \in \infin \infty \int \intercal \Iota
-        \iota \isin \Join \Kappa \kappa \Lambda \lambda \land \lang \langle \Larr \lArr \larr \lbrace \lceil \ldotp \le
-        \leadsto \Leftarrow \leftarrow \leftarrowtail \leftharpoondown \leftharpoonup \leftleftarrows \Leftrightarrow
-        \leftrightarrow \leftrightarrows \leftrightharpoons \leftrightsquigarrow \leftthreetimes \leq \leqq \leqslant
-        \lessapprox \lessdot \lesseqgtr \lesseqqgtr \lessgtr \lesssim \lfloor \lgroup \lhd \ll \llcorner \Lleftarrow
-        \lll \llless \lmoustache \lnapprox \lneq \lneqq \lnot \lnsim \Longleftarrow \longleftarrow \Longleftrightarrow
-        \longleftrightarrow \longmapsto \Longrightarrow \longrightarrow \looparrowleft \looparrowright \lor \lozenge
-        \lparen \Lrarr \lrArr \lrarr \lrcorner \Lsh \lt \ltimes \lVert \lvert \lvertneqq \mapsto \mathellipsis
-        \mathsterling \measuredangle \mho \mid \models \mp \Mu \mu \multimap \N \nabla \natnums \natural \ncong \nearrow
-        \neg \nexists \ngeq \ngeqq \ngeqslant \ngtr \ni \nLeftarrow \nleftarrow \nLeftrightarrow \nleftrightarrow \nleq
-        \nleqq \nleqslant \nless \nmid \nparallel \nprec \npreceq \nRightarrow \nrightarrow \nshortmid \nshortparallel
-        \nsim \nsubseteq \nsubseteqq \nsucc \nsucceq \nsupseteq \nsupseteqq \ntriangleleft \ntrianglelefteq
-        \ntriangleright \ntrianglerighteq \Nu \nu \nVDash \nVdash \nvDash \nvdash \nwarrow \odot \oiiint \oiint \oint
-        \Omega \omega \Omicron \omicron \ominus \oplus \origof \oslash \otimes \owns \parallel \partial \perp \Phi \phi
-        \Pi \pi \pitchfork \plusmn \pm \prec \precapprox \preccurlyeq \preceq \precnapprox \precneqq \precnsim \precsim
-        \prime \propto \Psi \psi \R \rang \rangle \Rarr \rArr \rarr \rbrace \rceil \Re \real \Reals \reals \restriction
-        \rfloor \rgroup \rhd \Rho \rho \Rightarrow \rightarrow \rightarrowtail \rightharpoondown \rightharpoonup
-        \rightleftarrows \rightleftharpoons \rightrightarrows \rightsquigarrow \rightthreetimes \risingdotseq
-        \rmoustache \rparen \Rrightarrow \Rsh \rtimes \rVert \rvert \sdot \searrow \setminus \sharp \shortmid
-        \shortparallel \Sigma \sigma \sim \simeq \smallfrown \smallsetminus \smallsmile \smile \spades \spadesuit
-        \sphericalangle \sqcap \sqcup \sqsubset \sqsubseteq \sqsupset \sqsupseteq \square \star \sub \sube \Subset
-        \subset \subseteq \subseteqq \subsetneq \subsetneqq \succ \succapprox \succcurlyeq \succeq \succnapprox
-        \succneqq \succnsim \succsim \supe \Supset \supset \supseteq \supseteqq \supsetneq \supsetneqq \surd \swarrow
-        \Tau \tau \therefore \Theta \theta \thetasym \thickapprox \thicksim \times \to \top \triangle \triangledown
-        \triangleleft \trianglelefteq \triangleq \triangleright \trianglerighteq \twoheadleftarrow \twoheadrightarrow
-        \Uarr \uArr \uarr \ulcorner \unlhd \unrhd \Uparrow \uparrow \Updownarrow \updownarrow \upharpoonleft
-        \upharpoonright \uplus \Upsilon \upsilon \upuparrows \urcorner \varDelta \varepsilon \varGamma \varkappa
-        \varLambda \varnothing \varOmega \varPhi \varphi \varPi \varpi \varpropto \varPsi \varrho \varSigma \varsigma
-        \varsubsetneq \varsubsetneqq \varsupsetneq \varsupsetneqq \varTheta \vartheta \vartriangle \vartriangleleft
-        \vartriangleright \varUpsilon \varXi \Vdash \vDash \vdash \vee \veebar \Vert \vert \Vvdash \wedge \weierp \wp
-        \wr \Xi \xi \Z \Zeta \zeta \|",
+        \alef \alefsym \aleph \Alpha \alpha \angle \backprime \backslash \Bbbk \Beta \beta \beth \bigstar \blacklozenge
+        \blacksquare \blacktriangle \blacktriangledown \bot \Box \Chi \chi \circledS \clubs \clubsuit \cnums \complement
+        \Complex \daleth \ddots \Delta \delta \diagdown \diagup \Diamond \diamonds \diamondsuit \digamma \ell \empty
+        \emptyset \Epsilon \epsilon \Eta \eta \eth \exist \exists \Finv \flat \forall \Game \Gamma \gamma \gimel \hbar
+        \hearts \heartsuit \hslash \Im \image \infin \infty \Iota \iota \Kappa \kappa \Lambda \lambda \lnot \lozenge
+        \mathellipsis \mathsterling \measuredangle \mho \Mu \mu \N \nabla \natnums \natural \neg \nexists \Nu \nu \Omega
+        \omega \Omicron \omicron \partial \Phi \phi \Pi \pi \prime \Psi \psi \R \Re \real \Reals \reals \Rho \rho \sharp
+        \Sigma \sigma \spades \spadesuit \sphericalangle \square \surd \Tau \tau \Theta \theta \thetasym \top \triangle
+        \triangledown \Upsilon \upsilon \varDelta \varepsilon \varGamma \varkappa \varLambda \varnothing \varOmega
+        \varPhi \varphi \varPi \varpi \varPsi \varrho \varSigma \varsigma \varTheta \vartheta \varUpsilon \varXi \Vert
+        \vert \weierp \wp \Xi \xi \Z \Zeta \zeta \|",
+        command: Command {
+            is_operand: true,
+            ..SIGN
+        },
+    },
+    Row {
+        names: r"
+        \amalg \And \approx \approxeq \ast \asymp \backepsilon \backsim \backsimeq \barwedge \because \between \bigcirc
+        \bigtriangledown \bigtriangleup \blacktriangleleft \blacktriangleright \bowtie \boxdot \boxminus \boxplus
+        \boxtimes \bull \bullet \Bumpeq \bumpeq \Cap \cap \cdot \cdotp \centerdot \circ \circeq \circlearrowleft
+        \circlearrowright \circledast \circledcirc \circleddash \cong \Cup \cup \curlyeqprec \curlyeqsucc \curlyvee
+        \curlywedge \curvearrowleft \curvearrowright \Dagger \dagger \Darr \dArr \darr \dashleftarrow \dashrightarrow
+        \dashv \ddagger \diamond \div \divideontimes \Doteq \doteq \doteqdot \dotplus \doublebarwedge \doublecap
+        \doublecup \Downarrow \downarrow \downdownarrows \downharpoonleft \downharpoonright \eqcirc \eqsim \eqslantgtr
+        \eqslantless \equiv \fallingdotseq \frown \ge \geq \geqq \geqslant \gets \gg \ggg \gggtr \gnapprox \gneq \gneqq
+        \gnsim \gt \gtrapprox \gtrdot \gtreqless \gtreqqless \gtrless \gtrsim \gvertneqq \Harr \hArr \harr
+        \hookleftarrow \hookrightarrow \iiint \iint \imageof \in \int \intercal \isin \Join \land \lang \langle \Larr
+        \lArr \larr \lbrace \lceil \ldotp \le \leadsto \Leftarrow \leftarrow \leftarrowtail \leftharpoondown
+        \leftharpoonup \leftleftarrows \Leftrightarrow \leftrightarrow \leftrightarrows \leftrightharpoons
+        \leftrightsquigarrow \leftthreetimes \leq \leqq \leqslant \lessapprox \lessdot \lesseqgtr \lesseqqgtr \lessgtr
+        \lesssim \lfloor \lgroup \lhd \ll \llcorner \Lleftarrow \lll \llless \lmoustache \lnapprox \lneq \lneqq \lnsim
+        \Longleftarrow \longleftarrow \Longleftrightarrow \longleftrightarrow \longmapsto \Longrightarrow
+        \longrightarrow \looparrowleft \looparrowright \lor \lparen \Lrarr \lrArr \lrarr \lrcorner \Lsh \lt \ltimes
+        \lVert \lvert \lvertneqq \mapsto \mid \models \mp \multimap \ncong \nearrow \ngeq \ngeqq \ngeqslant \ngtr \ni
+        \nLeftarrow \nleftarrow \nLeftrightarrow \nleftrightarrow \nleq \nleqq \nleqslant \nless \nmid \nparallel \nprec
+        \npreceq \nRightarrow \nrightarrow \nshortmid \nshortparallel \nsim \nsubseteq \nsubseteqq \nsucc \nsucceq
+        \nsupseteq \nsupseteqq \ntriangleleft \ntrianglelefteq \ntriangleright \ntrianglerighteq \nVDash \nVdash \nvDash
+        \nvdash \nwarrow \odot \oiiint \oiint \oint \ominus \oplus \origof \oslash \otimes \owns \parallel \perp
+        \pitchfork \plusmn \pm \prec \precapprox \preccurlyeq \preceq \precnapprox \precneqq \precnsim \precsim \propto
+        \rang \rangle \Rarr \rArr \rarr \rbrace \rceil \restriction \rfloor \rgroup \rhd \Rightarrow \rightarrow
+        \rightarrowtail \rightharpoondown \rightharpoonup \rightleftarrows \rightleftharpoons \rightrightarrows
+        \rightsquigarrow \rightthreetimes \risingdotseq \rmoustache \rparen \Rrightarrow \Rsh \rtimes \rVert \rvert
+        \sdot \searrow \setminus \shortmid \shortparallel \sim \simeq \smallfrown \smallsetminus \smallsmile \smile
+        \sqcap \sqcup \sqsubset \sqsubseteq \sqsupset \sqsupseteq \star \sub \sube \Subset \subset \subseteq \subseteqq
+        \subsetneq \subsetneqq \succ \succapprox \succcurlyeq \succeq \succnapprox \succneqq \succnsim \succsim \supe
+        \Supset \supset \supseteq \supseteqq \supsetneq \supsetneqq \swarrow \therefore \thickapprox \thicksim \times
+        \to \triangleleft \trianglelefteq \triangleq \triangleright \trianglerighteq \twoheadleftarrow
+        \twoheadrightarrow \Uarr \uArr \uarr \ulcorner \unlhd \unrhd \Uparrow \uparrow \Updownarrow \updownarrow
+        \upharpoonleft \upharpoonright \uplus \upuparrows \urcorner \varpropto \varsubsetneq \varsubsetneqq
+        \varsupsetneq \varsupsetneqq \vartriangle \vartriangleleft \vartriangleright \Vdash \vDash \vdash \vee \veebar
+        \Vvdash \wedge \wr",
         command: SIGN,
     },
     Row {
         names: r"
-        \approxcolon \approxcoloncolon \arccos \arcctg \arcsin \arctan \arctg \arg \argmax \argmin \bigcap \bigcup
-        \bigodot \bigoplus \bigotimes \bigsqcup \biguplus \bigvee \bigwedge \bmod \cdots \ch \colon \Colonapprox
-        \colonapprox \coloncolon \coloncolonapprox \coloncolonequals \coloncolonminus \coloncolonsim \Coloneq \coloneq
-        \Coloneqq \coloneqq \colonequals \colonminus \Colonsim \colonsim \coprod \cos \cosec \cosh \cot \cotg \coth \csc
-        \ctg \cth \dblcolon \deg \det \dim \dotsb \dotsi \dotsm \Eqcolon \eqcolon \Eqqcolon \eqqcolon \equalscolon
-        \equalscoloncolon \exp \gcd \hom \iff \imath \impliedby \implies \inf \injlim \intop \jmath \ker \lBrace \lg
-        \lim \liminf \limsup \llbracket \ln \log \max \min \minuscolon \minuscoloncolon \minuso \ne \neq \not \notin
-        \notni \plim \Pr \prod \projlim \ratio \rBrace \rrbracket \sec \sh \simcolon \simcoloncolon \sin \sinh \smallint
-        \sum \sup \tan \tanh \tg \th \varinjlim \varliminf \varlimsup \varprojlim \vcentcolon",
+        \arccos \arcctg \arcsin \arctan \arctg \arg \cdots \ch \cos \cosec \cosh \cot \cotg \coth \csc \ctg \cth \deg
+        \dim \dotsb \dotsi \dotsm \exp \hom \imath \jmath \ker \lg \ln \log \sec \sh \sin \sinh \tan \tanh \tg \th",
+        command: Command {
+            is_operand: true,
+            ..OPERATOR
+        },
+    },
+    Row {
+        names: r"
+        \approxcolon \approxcoloncolon \argmax \argmin \bigcap \bigcup \bigodot \bigoplus \bigotimes \bigsqcup \biguplus
+        \bigvee \bigwedge \bmod \colon \Colonapprox \colonapprox \coloncolon \coloncolonapprox \coloncolonequals
+        \coloncolonminus \coloncolonsim \Coloneq \coloneq \Coloneqq \coloneqq \colonequals \colonminus \Colonsim
+        \colonsim \coprod \dblcolon \det \Eqcolon \eqcolon \Eqqcolon \eqqcolon \equalscolon \equalscoloncolon \gcd \iff
+        \impliedby \implies \inf \injlim \intop \lBrace \lim \liminf \limsup \llbracket \max \min \minuscolon
+        \minuscoloncolon \minuso \ne \neq \not \notin \notni \plim \Pr \prod \projlim \ratio \rBrace \rrbracket
+        \simcolon \simcoloncolon \smallint \sum \sup \varinjlim \varliminf \varlimsup \varprojlim \vcentcolon",
         command: OPERATOR,
     },
     Row {
@@ -170,6 +199,7 @@ static ROWS: &[Row] = &[
         \S \sect \TeX \vdots \yen \{ \}",
         command: Command {
             mode: Mode::Both,
+            is_operand: true,
             ..SIGN
         },
     },
@@ -177,6 +207,7 @@ static ROWS: &[Row] = &[
         names: r"\AA \aa \copyright \dots \dotsc \dotso \dotsx \textcopyright \textregistered",
         command: Command {
             mode: Mode::Both,
+            is_operand: true,
             ..OPERATOR
         },
     },
@@ -209,6 +240,7 @@ static ROWS: &[Row] = &[
         names: r"\enskip \enspace \hfill \qquad \quad",
         command: Command {
             stands_alone: false,
+            is_operand: false,
             ..SPACE
         },
     },
@@ -217,6 +249,7 @@ static ROWS: &[Row] = &[
         command: Command {
             mode: Mode::Formula,
             stands_alone: false,
+            is_operand: false,
             ..SPACE
         },
     },
@@ -282,8 +315,15 @@ static ROWS: &[Row] = &[
         },
     },
     Row {
-        names: r"\overset \stackrel",
+        names: r"\overset",
         command: built(&[Argument::Box(BoxName::Above), Argument::Box(BoxName::Group)]),
+    },
+    Row {
+        names: r"\stackrel",
+        command: Command {
+            is_operand: false,
+            ..built(&[Argument::Box(BoxName::Above), Argument::Box(BoxName::Group)])
+        },
     },
     Row {
         names: r"\underset",
@@ -296,6 +336,7 @@ static ROWS: &[Row] = &[
         \xrightequilibrium \xrightharpoondown \xrightharpoonup \xrightleftarrows \xrightleftharpoons \xtofrom
         \xtwoheadleftarrow \xtwoheadrightarrow",
         command: Command {
+            is_operand: false,
             optional: Some(Argument::Box(BoxName::Below)),
             ..built(&[Argument::Box(BoxName::Above)])
         },
@@ -306,13 +347,28 @@ static ROWS: &[Row] = &[
         \widetilde \overgroup \overleftarrow \overleftharpoon \overleftrightarrow \overline \overlinesegment
         \overrightarrow \Overrightarrow \overrightharpoon \undergroup \underleftarrow \underleftrightarrow
         \underlinesegment \underrightarrow \utilde \overbrace \overbracket \underbrace \underbracket \bcancel \boxed
-        \cancel \centernot \phase \slashed \xcancel \mod \pmod \pod \vcenter",
+        \cancel \phase \slashed \xcancel \vcenter",
         command: built(GROUP),
     },
     Row {
-        names: r"\mathbin \mathclose \mathinner \mathop \mathopen \mathord \mathpunct \mathrel",
+        names: r"\centernot \mod \pmod \pod",
+        command: Command {
+            is_operand: false,
+            ..built(GROUP)
+        },
+    },
+    Row {
+        names: r"\mathclose \mathinner \mathord",
         command: Command {
             reads_as_power: true,
+            ..built(GROUP)
+        },
+    },
+    Row {
+        names: r"\mathbin \mathop \mathopen \mathpunct \mathrel",
+        command: Command {
+            reads_as_power: true,
+            is_operand: false,
             ..built(GROUP)
         },
     },
@@ -418,6 +474,7 @@ static ROWS: &[Row] = &[
     Row {
         names: r"\color",
         command: Command {
+            is_operand: false,
             optional: Some(Argument::Piece),
             arguments: PIECE,
             ..WHOLE
@@ -462,24 +519,11 @@ const IN_PIECES: &[&str] = &[
     r"\bond",
 ];
 
-/// The commands that can be a bracket after `\left`, `\middle`, `\right` and `\big`.
-const BRACKETS: &str = r"
-    \{ \} \| \lbrace \rbrace \lbrack \rbrack \lparen \rparen \langle \rangle \lang \rang \lt \gt \lfloor \rfloor
-    \lceil \rceil \vert \Vert \lvert \rvert \lVert \rVert \lgroup \rgroup \lmoustache \rmoustache \backslash \uparrow
-    \downarrow \updownarrow \Uparrow \Downarrow \Updownarrow";
-
 /// The environments that the engine has. Those for proofs have commands of their own, which the reader does not know.
 const ENVIRONMENTS: &str = "
     matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix matrix* pmatrix* bmatrix* Bmatrix* vmatrix* Vmatrix* smallmatrix
     array darray subarray cases dcases rcases drcases align align* aligned split alignat alignat* alignedat gather
     gather* gathered equation equation* CD";
-
-/// The signs that the engine takes for a command such as `\neq` or `\sum`. They are not for a text, and need braces to
-/// be a power.
-const OPERATOR_SIGNS: &str = "‼∉∌∏∐∑∷∹≔≕≘≙≚≛≝≞≟≠⋀⋁⋂⋃⟦⟧⦃⦄⦵⨀⨁⨂⨄⨆⩴";
-
-/// The signs that the engine takes for a command such as `\int` or `\mathscr{L}`. They are not for a text.
-const FORMULA_SIGNS: &str = "ℋℌℐℒℛℨℬℭℰℱℳ∫∬∭∮∯∰⌜⌝⌞⌟⟂";
 
 /// The table by name. A formula of some KiB has thousands of commands, and is read with each key.
 static BY_NAME: LazyLock<HashMap<&str, &Command>> = LazyLock::new(|| {
@@ -508,32 +552,9 @@ pub(super) fn can_be_in_a_piece(name: &str) -> bool {
     find(name).is_some() || IN_PIECES.contains(&name)
 }
 
-/// Whether the command `name` is a bracket that can grow.
-pub(super) fn is_bracket(name: &str) -> bool {
-    BRACKETS.split_ascii_whitespace().any(|known| known == name)
-}
-
 /// Whether the reader knows the environment `name`.
 pub(super) fn is_environment(name: &str) -> bool {
     ENVIRONMENTS
         .split_ascii_whitespace()
         .any(|known| known == name)
-}
-
-/// Whether `sign` can stand in a text.
-pub(super) fn sign_is_for_text(sign: char) -> bool {
-    !OPERATOR_SIGNS.contains(sign) && !FORMULA_SIGNS.contains(sign)
-}
-
-/// Whether `sign` can be a power without braces.
-pub(super) fn sign_stands_alone(sign: char) -> bool {
-    !OPERATOR_SIGNS.contains(sign) && !matches!(sign, '©' | '®')
-}
-
-/// Whether a `\dots` before `sign` is as high as a `\cdots`: before a sign such as `+`, an arrow and the like.
-pub(super) fn sign_makes_dots_high(sign: char) -> bool {
-    matches!(
-        sign,
-        '*' | '+' | '-' | ':' | '<' | '=' | '>' | '±' | '×' | '÷' | '\u{2190}'..='\u{2bff}'
-    )
 }

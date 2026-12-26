@@ -4,12 +4,15 @@
 //! the same box: then all parts beside it are what they were. If they are not, braces are tried that make it so.
 
 mod attempt;
+mod build;
 mod find;
 mod take;
 #[cfg(test)]
 mod tests;
 
 use nagira_core::{ByteRange, Replacement};
+
+pub use self::build::{Script, fraction, insert, script};
 
 use self::attempt::{Attempt, in_braces, needs_blank, with_blanks};
 use self::take::{power_sign, prime_before, take_away, take_prime, take_prime_before, take_sign};

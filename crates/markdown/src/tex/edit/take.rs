@@ -141,7 +141,7 @@ pub(super) fn power_sign(tex: &str, read: &Tex, scripts: PartId) -> Option<u32> 
 }
 
 /// Where the last script before the byte `at` ends, and where the first sign behind it is.
-fn script_before(tex: &str, read: &Tex, scripts: &Part, at: u32) -> (u32, u32) {
+pub(super) fn script_before(tex: &str, read: &Tex, scripts: &Part, at: u32) -> (u32, u32) {
     let boxes = scripts.boxes.iter().map(|id| &read.boxes[id.index()]);
     let ends = boxes.map(end_with_brace).take_while(|&end| end <= at);
     let mut end = ends.last().unwrap_or(scripts.range.start);
@@ -202,7 +202,7 @@ fn needs_braces(tex: &str, read: &Tex, part: &Part) -> bool {
 }
 
 /// Whether a power, an index or a `'` is of `part`. Those behind a `\mod` are of the last part in its box.
-fn has_scripts(tex: &str, read: &Tex, part: &Part) -> bool {
+pub(super) fn has_scripts(tex: &str, read: &Tex, part: &Part) -> bool {
     let end_of = |part: &Part| Place {
         at: part.range.end,
         within: part.within,

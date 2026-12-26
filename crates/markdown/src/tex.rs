@@ -14,7 +14,9 @@ mod tests;
 use nagira_core::ByteRange;
 
 pub use commands::commands;
-pub use edit::{Deletion, TexEdited, delete, delete_part, type_sign};
+pub use edit::{
+    Deletion, Script, TexEdited, delete, delete_part, fraction, insert, script, type_sign,
+};
 
 use read::Reader;
 

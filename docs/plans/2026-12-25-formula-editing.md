@@ -985,7 +985,8 @@ for the corpus, random parts and random texts.
 
 ## Task 22: fractions, powers and templates
 
-**Files:** new `crates/markdown/src/tex/build.rs`, tests.
+**Files:** new `crates/markdown/src/tex/edit/build.rs`, since it is made of what `edit` has, `build/operand.rs`,
+`tex/commands/signs.rs`, tests.
 
 ```rust
 /// `None` where the edit cannot be read again, as in task 21.
@@ -996,10 +997,24 @@ pub fn script(tex: &str, read: &Tex, place: Place, script: Script) -> Option<Tex
 pub fn insert(tex: &str, read: &Tex, place: Place, selected: Option<ByteRange>, template: &str) -> Option<TexEdited>;
 ```
 
+- **What goes into the numerator** is only what is surely an operand. A comma, a wide space such as `\quad` and a switch
+  end it, as an operator does, and so do `\sum`, `\int`, `\lim` and all that has `\limits`. `\sin` and its like go in.
+  `|a+b|` counts as closed brackets, and so does `|a⟩`. Signs such as `＋`, `，` and `（`, of East Asian keyboards, count
+  as `+`, `,` and `(`. Which line goes with which is told only by what is before it, so in rare cases, such as
+  `\ln|\ln|x||`, the numerator is empty or too long. A selection says it then.
+- **All that belongs to it comes along:** the scripts behind the caret or the selection, and a `\not` before it. What is
+  put in goes behind the scripts of what is before the caret.
+- **What cannot come along stops the edit:** a power behind `\mod{…}`, which is of the last sign in that box, and a color
+  or a style in the selection that is for more than the selection. So does a selection that would be a second power. The
+  key then does nothing.
+- With a selection the caret is in the first empty box, or else behind the content. The cells of a grid are no boxes, so
+  there the caret is behind it, and tasks 16 and 27 find the first cell themselves.
+
 **Tests:** `/` after `x=-b` gives `x=-\frac{b}{¦}`; after `(a+b)` `\frac{(a+b)}{¦}`; after `2\pi r` `\frac{2\pi r}{¦}`;
 after `a+` `a+\frac{¦}{}`; after `x^2` `\frac{x^2}{¦}`. `^` after `x` gives `x^{¦}`, after `x^2` goes into the power and
 changes nothing, after `x_1` gives `x_1^{¦}`, at the start `^{¦}`. In `\text` all are signs, as in task 21. Each
-template of task 16 in `a¦b` and at `\alpha¦`. The random tests of task 21 with these.
+template of task 16 in `a¦b` and at `\alpha¦`. The random tests of task 21 with these. In `nagira-ui`, the engine
+reads the same as before but for what is built: the corpus and random formulas.
 
 **Commit:** `feat(markdown): build fractions and powers in a formula`
 

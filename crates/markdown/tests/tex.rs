@@ -1,10 +1,16 @@
 //! Keys at random places of formulas: only what a key is for changes.
 
+#[path = "tex/build.rs"]
+mod build;
+
 use nagira_core::Replacement;
 use nagira_markdown::tex::{
-    Deletion, Part, PartId, PartKind, Place, Tex, TexEdited, delete, delete_part, type_sign,
+    Deletion, Part, PartId, PartKind, Place, Script, Tex, TexEdited, delete, delete_part, fraction,
+    script, type_sign,
 };
 use proptest::prelude::*;
+
+use self::build::{TEMPLATES, check_part_built, check_put};
 
 /// The formulas that the engine is tested with.
 const CORPUS: &str = include_str!("../../ui/src/math/corpus.txt");
@@ -34,10 +40,16 @@ const SIGNS: [(char, &str, &str); 21] = [
     (' ', "", " "),
 ];
 
-/// A key: a sign that is typed, by its number, or something that deletes.
+/// A key: a sign that is typed, by its number, something that builds, or something that deletes.
 #[derive(Clone, Copy, Debug)]
 enum Key {
     Sign(usize),
+    /// A `/`.
+    Fraction,
+    /// A `^` or `_`.
+    Script(Script),
+    /// A template, by its number. The other numbers are of the parts that are selected, if any.
+    Put(usize, Option<(usize, usize)>),
     Backspace,
     Delete,
     /// Deletes the part with this number.
@@ -279,6 +291,8 @@ fn check(tex: &str, place: usize, key: Key) -> Result<(), String> {
     let place = places[place % places.len()];
     let done = match key {
         Key::Sign(sign) => check_typed(tex, &read, place, sign),
+        Key::Fraction | Key::Script(_) => check_part_built(tex, &read, place, key),
+        Key::Put(template, selected) => check_put(tex, &read, place, template, selected),
         Key::Backspace => check_deleted(tex, &read, place, false),
         Key::Delete => check_deleted(tex, &read, place, true),
         Key::Part(_) if read.parts().is_empty() => Ok(()),
@@ -298,6 +312,11 @@ fn keys() -> impl Strategy<Value = Key> {
         1 => Just(Key::Backspace),
         1 => Just(Key::Delete),
         1 => any::<usize>().prop_map(Key::Part),
+        2 => Just(Key::Fraction),
+        1 => Just(Key::Script(Script::Power)),
+        1 => Just(Key::Script(Script::Index)),
+        3 => (0..TEMPLATES.len(), any::<Option<(usize, usize)>>())
+            .prop_map(|(template, selected)| Key::Put(template, selected)),
     ]
 }
 
@@ -353,7 +372,14 @@ fn each_key_at_each_place_of_the_corpus() {
             continue;
         };
         let signs = (0..SIGNS.len()).map(Key::Sign);
-        for key in signs.chain([Key::Backspace, Key::Delete]) {
+        let builds = [
+            Key::Fraction,
+            Key::Script(Script::Power),
+            Key::Script(Script::Index),
+        ];
+        let puts = (0..TEMPLATES.len()).map(|template| Key::Put(template, None));
+        let others = [Key::Backspace, Key::Delete].into_iter().chain(builds);
+        for key in signs.chain(others).chain(puts) {
             for place in 0..read.places().count() {
                 assert_eq!(check(tex, place, key), Ok(()));
             }
@@ -366,6 +392,10 @@ fn each_key_at_each_place_of_the_corpus() {
                 type_sign(tex, &read, place, 'x').is_some(),
                 "{tex} {place:?}"
             );
+            let is_built = fraction(tex, &read, place).is_some()
+                && script(tex, &read, place, Script::Power).is_some()
+                && script(tex, &read, place, Script::Index).is_some();
+            assert!(is_built, "{tex} {place:?}");
             let is_start = place.at == read.boxes()[place.within.index()].range.start;
             let is_nothing = delete(tex, &read, place, false) == Deletion::Nothing;
             assert_eq!(is_nothing, is_start, "{tex} {place:?}");
