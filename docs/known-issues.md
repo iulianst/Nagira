@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 164
+Next number: 166
 
 Entry format:
 
@@ -1045,6 +1045,8 @@ Entry format:
 - **Problem:** a single backslash that ends a block is text. When the next block is joined to it and starts with a sign, it
   escapes that. One typed in Edit mode is written twice and stays, so this is only for those that were in the file or were
   pasted.
+  A deletion inside a paragraph does the same: of `\`, a space and `\\*x`, Backspace on the space leaves `\\\*x`, where only
+  one backslash is seen before the `*`, and the next Backspace takes a half of each pair.
 - **Reproduce:** open `# a\` with `*b*` as the next paragraph, and press Delete at the end of the heading.
 - **Suggested fix:** write the backslash twice then, as for a typed one.
 
@@ -1068,6 +1070,8 @@ Entry format:
   This was decided so: the backslashes of the file stay as they are.
 - **Reproduce:** open a file with `a\`, go to the end of the line in Edit mode and type `*`: only `a*` is seen.
   The same goes when a backslash is selected and typed again over itself: that changes nothing, so it stays single.
+  A backslash typed behind it and deleted again leaves two: in `C:\new`, Markdown reads the one of the file and the first
+  typed one as a pair, and Backspace takes the other. What is seen stays right, and an undo brings the bytes back.
 - **Suggested fix:** none for now. The backslash can be deleted and typed again.
 
 ## 161. Copy in the menu can put a tab between two lines of a selection far beyond the view
@@ -1116,3 +1120,26 @@ Entry format:
   The same goes for a plain web address, which Edit mode shows as text too.
 - **Reproduce:** type `$\{a\}$` in Edit mode.
 - **Suggested fix:** comes with the editor for formulas on their drawing, which shows no TeX.
+
+## 164. The task list command does nothing on many copies of an item with code by indent
+
+- **Where:** `set_block` in `crates/markdown/src/edit/block.rs`
+- **Severity:** low: nothing is written
+- **Found:** 2026-12-27
+- **Problem:** the command changes one such item, but not a selection over 50 of them. The random test
+  `a_block_above_many_others_changes` in `crates/markdown/tests/block/random.rs` fails on it now and then.
+- **Reproduce:** select all of a `# first` heading and 50 copies of `123.`, a line break, two tabs, `#` and a blank line, and
+  make a task list of it. With one copy it works.
+- **Suggested fix:** 47 copies work and 48 do not, which is `ROUNDS` in `crates/markdown/src/edit/block/draft.rs`: each
+  item seems to need a round of its own. Let one round mend all that are alike.
+
+## 165. In Edit mode, Backspace behind a space typed before a shown line break takes the letter before it
+
+- **Where:** `field` in `crates/render/src/field.rs`, which hides the space, and `seen_beside` in `crates/ui/src/page/input.rs`
+- **Severity:** medium: a letter goes that was not meant, and an undo brings it back
+- **Found:** 2026-12-27
+- **Problem:** a space at the end of a line that goes on in the next one is written but not seen, because Markdown drops it. The
+  caret is behind it, and Backspace takes what is seen before that: the last letter.
+- **Reproduce:** open `one` and `two` on two lines of one paragraph, go to the end of `one`, type a space and press Backspace:
+  `on` is left.
+- **Suggested fix:** show such a space, as the one at the end of a block is shown, or let Backspace take it.
