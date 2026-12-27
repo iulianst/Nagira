@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use nagira_markdown::edit::CodeChange;
 use nagira_markdown::flowchart::{
-    Action, Arrow, ArrowKind, Chart, ChartBox, ChartPart, End, Head, Limits, Line, Offered,
-    Refused, Shape, change, read,
+    Action, ArrowKind, Chart, ChartBox, ChartPart, End, Head, Limits, Line, Offered, Refused,
+    Shape, change, read,
 };
 use proptest::prelude::*;
 
@@ -13,11 +13,14 @@ use proptest::prelude::*;
 mod blocks;
 #[path = "common/charts.rs"]
 mod charts;
+#[path = "common/loops.rs"]
+mod loops;
 #[path = "common/steps.rs"]
 mod steps;
 
 use blocks::{applied, check, document};
 use charts::{changed_charts, charts};
+use loops::has_loop;
 use steps::{Step, steps};
 
 /// Those of the app.
@@ -246,6 +249,9 @@ fn act(code: &str, step: &Step) -> Result<Option<Vec<CodeChange>>, String> {
         Err(why) if can_be_refused(why, code, &chart, &action) => return Ok(None),
         Err(why) => return Err(format!("{why:?} for {action:?}")),
     };
+    if !changed.changes.is_empty() && (has_loop(&chart) || has_loop(&changed.chart)) {
+        return Err(format!("{action:?} beside an arrow to itself"));
+    }
     let after = applied(code, &changed.changes);
     let new = match changed.part {
         Some(ChartPart::Box(number)) if matches!(action, Action::NewFrom(_) | Action::NewAlone) => {
@@ -359,7 +365,7 @@ fn can_be_refused(why: Refused, code: &str, chart: &Chart, action: &Action) -> b
             );
             can_move && !chart.unknown_lines().is_empty() && has_number
         }
-        // Mermaid 11 draws no arrow from an empty subgraph to itself.
+        Refused::Unwritable if has_loop(chart) => true,
         Refused::Unwritable => match action {
             Action::Connect { from, to } if from == to => {
                 let name = &chart.boxes()[*from as usize].name;
@@ -379,13 +385,9 @@ fn can_be_refused(why: Refused, code: &str, chart: &Chart, action: &Action) -> b
             {
                 true
             }
-            // An empty subgraph without arrows has a box that is nowhere in the code. With the last box of one that has an
-            // arrow to itself, it is empty.
+            // An empty subgraph without arrows has a box that is nowhere in the code.
             Action::Delete(ChartPart::Box(number)) => {
-                let is_loop =
-                    |own: &Arrow| own.from == own.to && matches!(own.from, End::Subgraph(_));
                 is_for_subgraph(chart, &chart.boxes()[*number as usize])
-                    || chart.arrows().iter().any(is_loop)
             }
             _ => false,
         },

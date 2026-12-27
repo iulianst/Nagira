@@ -317,11 +317,17 @@ fn a_subgraph_gets_no_arrow_to_itself() {
             New::Arrow("A", "A"),
             "subgraph s\nA\nend\nA --> A",
         ),
-        // It has one already.
+        // A box can have many.
         (
-            "s --> s\nsubgraph s\nA\nend",
-            New::From("A"),
-            "s --> s\nsubgraph s\nA\nA --> B[New]\nend",
+            "subgraph s\nA --> A\nend",
+            New::Arrow("A", "A"),
+            "subgraph s\nA --> A\nend\nA --> A",
+        ),
+        // The name of the subgraph is `s-`.
+        (
+            "subgraph s-\nend\ns",
+            New::Arrow("s", "s"),
+            "subgraph s-\nend\ns\ns --> s",
         ),
     ]);
 }

@@ -1289,7 +1289,8 @@ pub(super) fn count_again(chart: &Chart, order: &[Option<u32>]) -> Vec<CodeChang
 - **What only Mermaid refuses** is counted in `edit/faults.rs`, and no edit may bring more of it:
   - a box whose name ends in the word `call`, `click` or `href` with a blank or nothing behind it
   - an arrow from a subgraph to itself. Mermaid 11 draws no chart with one if the subgraph is empty, and when it is empty
-    has too many cases: names in quotes, names with a blank behind them, boxes in several subgraphs.
+    has too many cases: names in quotes, names with a blank behind them, boxes in several subgraphs. So a chart that has
+    one is not edited at all ([known issue 135](../known-issues.md)).
   - the first arrow, if a box or a subgraph has a name such as `constructor` or `toString`. Mermaid 11 draws nearly no
     chart with both.
 - **Tags:** in one, Mermaid makes each `="a"` a `='a'`, and one can be open over many lines. So Mermaid also has to do that

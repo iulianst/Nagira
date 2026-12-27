@@ -13,11 +13,14 @@ use proptest::sample::{Index, select};
 mod blocks;
 #[path = "common/charts.rs"]
 mod charts;
+#[path = "common/loops.rs"]
+mod loops;
 #[path = "common/texts.rs"]
 mod texts;
 
 use blocks::{applied, blocks_of, check, document};
 use charts::{changed_charts, charts};
+use loops::has_loop;
 use texts::text;
 
 /// Those of the app.
@@ -133,7 +136,8 @@ fn can_be_refused(why: Refused, code: &str, chart: &Chart, part: ChartPart, text
     let others = || code.lines().filter(|line| has_name(line));
     let mut odd_lines = ["style", "classDef", "direction", "<"].iter();
     let is_odd = |line: &str| line.contains("%%") && line.contains('{');
-    !chart.takes_text(part)
+    has_loop(chart)
+        || !chart.takes_text(part)
         || has_name_of_arrow
         || NOT_EVERYWHERE.iter().any(|odd| text.contains(odd))
         || odd_lines.any(|odd| {
@@ -166,6 +170,9 @@ fn act(code: &str, (pick, new): &(Index, String)) -> Result<Option<Vec<CodeChang
         } else {
             Err("nothing is changed".to_owned())
         };
+    }
+    if has_loop(&chart) {
+        return Err("an edit beside an arrow to itself".to_owned());
     }
     let mut wanted = drawn(&chart, Some((part, &trimmed(new))));
     let mut made = drawn(&changed.chart, None);

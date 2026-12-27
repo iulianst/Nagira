@@ -412,6 +412,23 @@ fn what_is_said_of_a_part_is_behind_its_name() {
     ]);
 }
 
+/// Mermaid 11 does not draw it if the subgraph is empty, and other rules say there when it is. So nothing is changed.
+#[test]
+fn a_chart_with_an_arrow_from_a_subgraph_to_itself_stays() {
+    let codes = [
+        "t --> t\nsubgraph t\nX\nend",
+        "t --> t\nsubgraph \"t\"\nX\nend",
+        "subgraph t\nX --> X\nend\nt --> t",
+        "subgraph t\nX\nB\nend\nt --> t",
+        "subGraph0 --> subGraph0\nX\nsubgraph one two\nend",
+    ];
+    for code in codes {
+        let code = format!("graph TD\n{code}");
+        assert_eq!(without(&code, "X"), Err(Refused::Unwritable), "{code}");
+        assert_eq!(texted(&code, "X", "y"), Err(Refused::Unwritable), "{code}");
+    }
+}
+
 /// The box goes with each chain that names the subgraph, and Mermaid needs one of them for the class or the link.
 #[test]
 fn a_subgraph_does_not_lose_its_class_with_its_box() {

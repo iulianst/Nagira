@@ -902,15 +902,18 @@ Entry format:
   no `x`.
 - **Suggested fix:** none in the code. The editor could refuse the second one, or say that some versions do not show it.
 
-## 130. In a chart with a box named `constructor`, an arrow can still be added that Mermaid 11 cannot draw
+## 130. In a chart with a box named `constructor`, an arrow can still be added that Mermaid 10 and 11 cannot draw
 
 - **Where:** `has_taken_name` in `crates/markdown/src/flowchart/edit/faults.rs`
 - **Severity:** low: it needs a box or a subgraph with a name that each JavaScript object has, and an arrow already
 - **Found:** 2026-12-27
 - **Problem:** Mermaid 11 draws nearly no chart with such a box and an arrow, so the first arrow is refused. It does draw
   where all arrows are within a subgraph, or where no arrow is at a box named `__proto__`. Then an arrow outside the
-  subgraph, or at that box, is not refused. Mermaid 12.2.0 draws all of them that have no subgraph with such a name.
+  subgraph, or at that box, is not refused. Mermaid 10.9.8 has the same fault, but draws more of these charts as long as
+  no arrow is at such a box, so there are more arrows that it cannot draw. Mermaid 12.2.0 draws all of them that have no
+  subgraph with such a name.
 - **Reproduce:** add an arrow from A to `valueOf` in a chart with the lines `valueOf`, `subgraph s`, `A --> B` and `end`.
+  In Mermaid 10.9.8: add one from `toString` to itself in a chart with the lines `toString` and `A --> B`.
 - **Suggested fix:** count such arrows too, if such charts turn out to be written.
 
 ## 131. A comment behind a `;` can make Mermaid refuse a flowchart once a `style` before it is deleted
@@ -955,3 +958,14 @@ Entry format:
   11.12.2 and 11.17.2 do not.
 - **Reproduce:** give the arrow in `A -->||  B` the text `x`. The code is `A -->|x|  B`.
 - **Suggested fix:** take the blanks but the last one along where the bars were empty, as for an arrow without bars.
+
+## 135. A flowchart where a subgraph has an arrow to itself cannot be edited
+
+- **Where:** `has_loop` in `crates/markdown/src/flowchart/edit/faults.rs`
+- **Severity:** low: such arrows are very rare, and nothing is lost
+- **Found:** 2026-12-27
+- **Problem:** Mermaid 11 cannot draw an arrow from a subgraph to itself if the subgraph is empty. Its rules for when one is
+  empty are not those of this reader, and each rule that let some edits through also let one through that made a chart
+  which cannot be drawn. So each edit of such a chart is refused, also one that would take the arrow away.
+- **Reproduce:** change the text of A in a chart with the lines `s --> s`, `subgraph s`, `A` and `end`.
+- **Suggested fix:** allow the edits after which the chart has no such arrow any more, if such charts turn out to be written.

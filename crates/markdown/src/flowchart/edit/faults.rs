@@ -14,9 +14,11 @@ use crate::flowchart::{Chart, End, Shape, Subgraph};
 /// The faults of a chart.
 pub(super) struct Faults {
     /// How many there are of each kind.
-    counts: [usize; 4],
+    counts: [usize; 3],
     /// What [`ignored`] finds, sorted.
     ignored: Vec<String>,
+    /// Whether it [`has_loop`]. Such a chart is not edited at all.
+    has_loop: bool,
 }
 
 impl Faults {
@@ -24,13 +26,16 @@ impl Faults {
     pub(super) fn of(code: &str, chart: &Chart) -> Self {
         let counts = [
             words(code, chart),
-            loops(code, chart),
             swapped(code, chart),
             usize::from(has_taken_name(code, chart)),
         ];
         let mut ignored = ignored(code, chart);
         ignored.sort_unstable();
-        Self { counts, ignored }
+        Self {
+            counts,
+            ignored,
+            has_loop: has_loop(code, chart),
+        }
     }
 
     /// Whether `before` has all of them. One that goes does not make up for a new one of another kind.
@@ -39,7 +44,10 @@ impl Faults {
         // Both are sorted, so what is before a match is not needed any more.
         let mut left = before.ignored.iter();
         let mut ignored = self.ignored.iter();
-        counts.all(|(now, was)| now <= was) && ignored.all(|own| left.any(|other| other == own))
+        !self.has_loop
+            && !before.has_loop
+            && counts.all(|(now, was)| now <= was)
+            && ignored.all(|own| left.any(|other| other == own))
     }
 }
 
@@ -227,28 +235,24 @@ fn ignored(code: &str, chart: &Chart) -> Vec<String> {
     ignored.collect()
 }
 
-/// The arrows from a subgraph to itself. Mermaid 11 draws no chart with one if the subgraph is empty for it, and that is not
-/// the same as here. So one with a box counts too, but less than one that is a box itself.
-fn loops(code: &str, chart: &Chart) -> usize {
-    let own = chart.arrows.iter().filter(|own| own.from == own.to);
-    let counts = own.map(|own| match own.from {
-        End::Subgraph(_) => 1,
+/// Whether there is an arrow from a subgraph to itself. Mermaid 11 draws no chart with one if the subgraph is empty for it,
+/// and each rule for when that is had a case that it got wrong. So one at a box counts too if a subgraph has its name.
+fn has_loop(code: &str, chart: &Chart) -> bool {
+    let subgraphs = chart.named_subgraphs(code);
+    // Mermaid gives a subgraph without a name a number, as in `subGraph0`. Any number counts here.
+    let is_counted = |name: &str| {
+        let number = name.strip_prefix("subGraph");
+        !chart.subgraphs.is_empty()
+            && number.is_some_and(|number| number.bytes().all(|sign| sign.is_ascii_digit()))
+    };
+    let mut own = chart.arrows.iter().filter(|own| own.from == own.to);
+    own.any(|own| match own.from {
+        End::Subgraph(_) => true,
         End::Box(number) => {
             let own = chart.boxes.get(number as usize);
-            2 * usize::from(own.is_some_and(|own| can_be_subgraph(code, chart, &own.name)))
+            own.is_some_and(|own| subgraphs.contains_key(&*own.name) || is_counted(&own.name))
         }
-    });
-    counts.sum()
-}
-
-/// Whether a subgraph can have this name for Mermaid, which gives one without a name a number, as in `subGraph0`. Any number
-/// counts here.
-fn can_be_subgraph(code: &str, chart: &Chart, name: &str) -> bool {
-    let number = name.strip_prefix("subGraph");
-    let is_counted = number.is_some_and(|number| number.bytes().all(|sign| sign.is_ascii_digit()));
-    let name = bare(name);
-    let mut subgraphs = chart.subgraphs.iter();
-    subgraphs.any(|own| is_counted || bare_name(code, own) == name)
+    })
 }
 
 /// The name of a subgraph, or its title if it has none, [`bare`].
