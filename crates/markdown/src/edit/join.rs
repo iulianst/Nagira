@@ -335,6 +335,11 @@ pub(super) fn lines_of(before: Spot<'_>, after: Spot<'_>) -> String {
     let is_line = matches!(before.piece().kind, PieceKind::Heading(_))
         && heading_start(before) < before.piece().content.start as usize;
     let prefix = before.piece().prefix(before.text);
+    let breaks = if is_line {
+        Paragraph::new(after).breaks()
+    } else {
+        Vec::new()
+    };
     let end = piece.content.end as usize;
     let mut at = piece.content.start as usize;
     let mut out = String::new();
@@ -344,10 +349,10 @@ pub(super) fn lines_of(before: Spot<'_>, after: Spot<'_>) -> String {
         let line = &after.text[start..next];
         let words = line.trim_end_matches(is_break);
         if is_line && words.len() < line.len() {
-            let words = words.trim_end_matches([' ', '\t']);
-            // Of two backslashes, the second one is text.
-            let backslashes = words.len() - words.trim_end_matches('\\').len();
-            out.push_str(&words[..words.len() - backslashes % 2]);
+            let is_break =
+                words.ends_with('\\') && breaks.binary_search(&(start + words.len() - 1)).is_ok();
+            let words = &words[..words.len() - usize::from(is_break)];
+            out.push_str(words.trim_end_matches([' ', '\t']));
             out.push(' ');
         } else {
             out.push_str(line);

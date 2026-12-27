@@ -13,9 +13,11 @@ editor that exports Markdown.
 2. **An edit changes only the bytes it has to.** No reflowing, re-wrapping, re-indenting or re-numbering of
    untouched text.
 3. **No normalization, ever.** Don't swap `*`/`_`, bullet characters, heading styles, code block styles,
-   fence characters or link styles. Don't re-pad tables or add escapes the user didn't type. The one exception is
-   a `|` typed in a cell of a table, which is written `\|` because a bare one would end the cell. A new construct
-   uses the style already used nearby in the document, then a fixed default. A new table always uses the default.
+   fence characters or link styles. Don't re-pad tables or add escapes the user didn't type. There are two
+   exceptions, for the sign that is typed: a `|` in a cell of a table is written `\|`, because a bare one would end
+   the cell, and a `\` right before a sign or a line break is written `\\`, because a bare one would escape that.
+   A new construct uses the style already used nearby in the document, then a fixed default. A new table always uses the
+   default.
 4. **Unknown content passes through untouched.** Raw HTML, front matter, extension syntax and malformed
    Markdown keep their bytes. If something can't be rendered, show it as source.
 5. **Structured edits are source edits.** A table grid, task checkbox, image or math widget turns each action
