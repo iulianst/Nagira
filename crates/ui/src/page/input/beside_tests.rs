@@ -115,6 +115,76 @@ fn the_keys_of_a_mac_take_what_is_seen_too() {
     assert_eq!(shown(&rt), "ab¦d\n");
 }
 
+#[test]
+fn backspace_takes_a_space_that_was_typed_before_a_line_break() {
+    for before in [
+        "one¦\ntwo\n",
+        "one¦\r\ntwo\r\n",
+        "- one¦\n  two\n",
+        "> one¦\n> two\n",
+        "- > one¦\r\n  > two\r\n",
+        "**one¦**\ntwo\n",
+        "**one¦\ntwo**\n",
+        "`one¦\ntwo`\n",
+        "a &amp;¦\ntwo\n",
+        "a \\*¦\ntwo\n",
+        "one¦\\\ntwo\n",
+        "one¦  \ntwo\n",
+        "one¦\n",
+        "# one¦\n",
+        "| one¦ |\n|---|\n",
+    ] {
+        for typed in [" ", "\t", "  ", "   ", " \t", "\t "] {
+            let mut rt = open(before);
+            for character in typed.chars() {
+                let above = text(&rt).to_owned();
+                types(&mut rt, &character.to_string());
+                // A second space would make a hard break, and is not written.
+                if text(&rt) == above {
+                    continue;
+                }
+                let with_it = shown(&rt);
+                press(&mut rt, Key::Backspace);
+                assert_eq!(text(&rt), above, "{before:?}, {typed:?}");
+                types(&mut rt, &character.to_string());
+                assert_eq!(shown(&rt), with_it, "{before:?}, {typed:?}");
+            }
+            for _ in 0..typed.len() {
+                if text(&rt) != before.replace('¦', "") {
+                    press(&mut rt, Key::Backspace);
+                }
+            }
+            assert_eq!(text(&rt), before.replace('¦', ""), "{typed:?}");
+        }
+    }
+}
+
+#[test]
+fn delete_before_a_space_at_the_end_of_a_line_takes_no_letter_for_it() {
+    for (before, first, second) in [
+        ("on¦e \ntwo\n", "on¦ \ntwo\n", "on¦\ntwo\n"),
+        ("one¦ \ntwo\n", "one¦\ntwo\n", "one¦two\n"),
+        (
+            "- one¦ \r\n  two\r\n",
+            "- one¦\r\n  two\r\n",
+            "- one¦two\r\n",
+        ),
+        ("> one¦ \n> two\n", "> one¦\n> two\n", "> one¦two\n"),
+        ("one¦\t\ntwo\n", "one¦\ntwo\n", "one¦two\n"),
+        // The spaces of a hard break go with it.
+        ("one¦  \ntwo\n", "one¦two\n", "one¦wo\n"),
+    ] {
+        let mut rt = open(before);
+        press(&mut rt, Key::Delete);
+        assert_eq!(shown(&rt), first);
+        press(&mut rt, Key::Delete);
+        assert_eq!(shown(&rt), second);
+    }
+    let mut rt = open("a one ¦\ntwo\n");
+    press_with(&mut rt, Key::Backspace, by_words());
+    assert_eq!(text(&rt), "a \ntwo\n");
+}
+
 /// The ways to delete, or to type over, what is on one side of the caret.
 fn ways() -> Vec<(Vec<Press>, &'static str)> {
     let plain = Mods::default();

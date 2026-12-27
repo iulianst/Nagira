@@ -6,6 +6,7 @@ use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::edit::{
     Edited, Kept, Spot, delete, insert, insert_on_row, insert_typed, source, source_between,
 };
+use nagira_render::{Field, UnitKind};
 use rune::{ClipboardContent, El, Key, KeyEvent, KeyPlatform, Tx};
 
 use super::keys::page_key;
@@ -189,7 +190,7 @@ impl Page {
         forward: bool,
         platform: KeyPlatform,
     ) -> ByteRange {
-        let field = &self.active.field;
+        let field = &with_line_ends(&self.active.field);
         let mut hidden = super::concealed(field).into_iter();
         let around = hidden.find(|hidden| hidden.start <= at && at <= hidden.end);
         let at = around.map_or(at, |hidden| if forward { hidden.end } else { hidden.start });
@@ -405,6 +406,27 @@ impl Page {
             _ => text[range.start as usize..range.end as usize].to_owned(),
         }
     }
+}
+
+/// `field` with the spaces before its line breaks, which are hidden as in Read mode. A key takes one of them as any other space, or
+/// it would take a letter for a space that was just typed.
+fn with_line_ends(field: &Field) -> Field {
+    let mut field = field.clone();
+    let mut last = 0;
+    for unit in &field.units {
+        let (start, end) = (unit.range.start, unit.range.end);
+        if unit.kind == UnitKind::Break {
+            let before = &field.text[last as usize..start as usize];
+            let words = last + before.trim_end_matches([' ', '\t']).len() as u32;
+            for hidden in &mut field.hidden {
+                if hidden.start < start && words < hidden.end {
+                    hidden.end = hidden.start.max(words);
+                }
+            }
+        }
+        last = end;
+    }
+    field
 }
 
 #[cfg(test)]

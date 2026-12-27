@@ -236,7 +236,11 @@ fn seen_whole(text: &str, pieces: &[Piece]) -> Vec<Vec<Seen>> {
                 continue;
             }
             Event::HardBreak => {
-                seen[at].push(Seen::Break("hard", range.start));
+                // Spaces before the two that make it are no part of it.
+                let own = &text[range.start as usize..range.end as usize];
+                let spaces = own.len() - own.trim_start_matches(' ').len();
+                let start = range.start + spaces.saturating_sub(2) as u32;
+                seen[at].push(Seen::Break("hard", start));
                 continue;
             }
             Event::Start(Tag::Image { .. }) => {

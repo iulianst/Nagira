@@ -1132,14 +1132,3 @@ Entry format:
   make a task list of it. With one copy it works.
 - **Suggested fix:** 47 copies work and 48 do not, which is `ROUNDS` in `crates/markdown/src/edit/block/draft.rs`: each
   item seems to need a round of its own. Let one round mend all that are alike.
-
-## 165. In Edit mode, Backspace behind a space typed before a shown line break takes the letter before it
-
-- **Where:** `field` in `crates/render/src/field.rs`, which hides the space, and `seen_beside` in `crates/ui/src/page/input.rs`
-- **Severity:** medium: a letter goes that was not meant, and an undo brings it back
-- **Found:** 2026-12-27
-- **Problem:** a space at the end of a line that goes on in the next one is written but not seen, because Markdown drops it. The
-  caret is behind it, and Backspace takes what is seen before that: the last letter.
-- **Reproduce:** open `one` and `two` on two lines of one paragraph, go to the end of `one`, type a space and press Backspace:
-  `on` is left.
-- **Suggested fix:** show such a space, as the one at the end of a block is shown, or let Backspace take it.

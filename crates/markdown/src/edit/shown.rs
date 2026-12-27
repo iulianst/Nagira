@@ -117,16 +117,16 @@ pub fn read<'a>(text: &'a str, piece: &Piece, definitions: &Definitions) -> Read
             }
             InlineKind::Character(character) => shown.push((range, character.clone().into())),
             InlineKind::Image { .. } => shown.push((range, IMAGE.into())),
-            InlineKind::SoftBreak => {
+            InlineKind::SoftBreak | InlineKind::HardBreak => {
                 let end = shown.last().map_or(content.start, |(range, _)| range.end);
                 if let Some(before) = text.get(end..range.start) {
                     let spaces = before.len() - before.trim_end_matches([' ', '\t']).len();
                     let start = range.start - spaces;
                     shown.extend((start..range.start).map(|at| (at..at + 1, "".into())));
                 }
-                push_break(&mut shown, range, " ");
+                let is_hard = inline.kind == InlineKind::HardBreak;
+                push_break(&mut shown, range, if is_hard { "\n" } else { " " });
             }
-            InlineKind::HardBreak => push_break(&mut shown, range, "\n"),
             InlineKind::Emphasis
             | InlineKind::Strong
             | InlineKind::Strikethrough
