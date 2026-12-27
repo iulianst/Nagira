@@ -269,6 +269,9 @@ fn press(s: &mut State, at: (usize, Option<usize>), id: &str, tx: &mut Tx) {
 }
 
 #[cfg(test)]
+mod code_tests;
+
+#[cfg(test)]
 mod file_tests;
 
 #[cfg(test)]

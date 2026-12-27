@@ -5,6 +5,7 @@ use nagira_render::Row;
 use rune::{Cursor, El, Tx, el, icon, row, text, tok};
 
 use crate::copied::{CodeAt, copy_code};
+use crate::links::is_rest_of_click;
 use crate::style::{BORDER_WIDTH, ICON_SIZE, code_font};
 use crate::view::items::{CARD_RADIUS, CODE_PAD_X};
 use crate::view::pictures::Pictures;
@@ -97,7 +98,12 @@ pub(crate) fn with_head_of(card: El, row: &Row, t: &tok::Theme, pictures: Pictur
         // Within the border of the card, which cuts off what is outside.
         .focus_ring(RING_WIDTH, -RING_WIDTH - BORDER_WIDTH, t.text_secondary)
         .focus_ring_radius(CARD_RADIUS - BORDER_WIDTH)
-        .on_press(move |s: &mut State, tx: &mut Tx| copy_code(s, tx, at));
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            // A link or a menu can have brought the button under a double click.
+            if !is_rest_of_click(s, tx) {
+                copy_code(s, tx, at);
+            }
+        });
     with_head(card, tag, copy, scale)
 }
 
