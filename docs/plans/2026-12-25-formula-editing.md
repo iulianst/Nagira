@@ -18,6 +18,8 @@ TeX into parts, the engine draws it a second time with a color for each part, an
   `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace`,
   `cargo clippy -p nagira-ui --all-targets -- -D warnings` (without `math`) and
   `cargo nextest run -p nagira-ui --features mhchem math`.
+- **The first version** has the tasks 1 to 14, 20 to 28, 32 and a short 34. The tasks 15 to 18, 29 to 31 and 33 come
+  later. Until then a formula that the drawing cannot take, such as a matrix or chemistry, opens its TeX line.
 - Work on the branch `math-edit`. **Stages 1 to 3 are merged together,** once formulas can be edited in the drawing, and
   stages 4 and 5 each by itself. Every stage ends in an app that works. Within a stage a commit only has to build and
   pass.
@@ -853,6 +855,8 @@ and the bytes of the cache are those after 100; `the_old_drawing_stays_at_half_s
 
 ## Task 15: insert a formula
 
+**Not in the first version.** There is no command to insert a formula yet: one types it between dollar signs.
+
 **Files:** `crates/ui/src/commands.rs`, `commands/toolbar.rs`, `page/commands.rs`; new `page/commands/formula.rs`,
 tests; `crates/core/src/history.rs`; `crates/ui/src/undo/buttons.rs`; the catalogs.
 
@@ -896,6 +900,8 @@ first bytes.
 
 ## Task 16: the buttons for parts
 
+**Not in the first version.** There are no buttons for parts yet: fractions and powers are typed with `/`, `^` and `_`.
+
 **Files:** new `crates/ui/src/page/formula/bar.rs`, tests; `style.rs` (icons), the catalogs.
 
 ```rust
@@ -915,6 +921,8 @@ then Fraction: `$\frac{a+b}{}$` with the caret in the second box. `\alpha` befor
 **Commit:** `feat(ui): add buttons for the parts of a formula`
 
 ## Task 17: chemistry
+
+**Not in the first version.** A chemistry formula opens its TeX line.
 
 **Files:** new `crates/ui/src/page/formula/reaction.rs`, tests; `crates/markdown/src/edit/formula.rs`; the catalogs.
 
@@ -940,6 +948,8 @@ line has `a}`. `a{` and `a\` keep the line too. `\pu{1.5 m}` has the line `1.5 m
 **Commit:** `feat(ui): insert and change a chemical reaction`
 
 ## Task 18: random keys with the new commands
+
+**Not in the first version.**
 
 The random test of task 14 gets the commands, the buttons and the line of the reaction. The first bytes come back after
 all undos, also when a box was open. Then the end of the stage.
@@ -970,6 +980,8 @@ name "Formula" was not noted, but the test of the trial checks that. Reading a f
 **Commit:** `docs(specs): say how a drawn formula takes an input method`
 
 ## Task 20: read TeX into parts
+
+**Built already,** on the branch `math-tex`. It is joined after task 13.
 
 **Files:** new `crates/markdown/src/tex.rs`, `tex/commands.rs`, `tex/tests.rs`; `lib.rs`.
 
@@ -1038,6 +1050,8 @@ box. 49 formulas of the corpus are read. 16 KiB in under 1 ms (a bench).
 
 ## Task 21: type and delete in the parts
 
+**Built already,** on the branch `math-tex`. It is joined after task 13.
+
 **Files:** new `crates/markdown/src/tex/edit.rs`, `tex/edit/tests.rs`, `tests/tex.rs`.
 
 ```rust
@@ -1083,6 +1097,8 @@ for the corpus, random parts and random texts.
 
 ## Task 22: fractions, powers and templates
 
+**Built already,** on the branch `math-tex`. It is joined after task 13.
+
 **Files:** new `crates/markdown/src/tex/build.rs`, tests.
 
 ```rust
@@ -1102,6 +1118,8 @@ template of task 16 in `a¦b` and at `\alpha¦`. The random tests of task 21 wit
 **Commit:** `feat(markdown): build fractions and powers in a formula`
 
 ## Task 23: the drawing with marks
+
+**Built already,** on the branch `math-tex`. It is joined after task 13.
 
 **Files:** new `crates/ui/src/math/engine/marks.rs`, `marks/copies.rs`, tests; `math/engine.rs`, `math/no_engine.rs`,
 `math.rs`.
@@ -1266,6 +1284,9 @@ stage.
 
 ## Task 29: select, copy and paste
 
+**Not in the first version.** A selection in the drawing comes later. To copy or delete a whole formula, select it
+on the page.
+
 **Files:** `crates/markdown/src/tex/edit.rs`; new `crates/ui/src/page/formula/selected.rs`, tests.
 
 ```rust
@@ -1288,6 +1309,8 @@ line breaks.
 
 ## Task 30: names after a backslash
 
+**Not in the first version.** Names after a backslash come later.
+
 **Files:** new `crates/ui/src/page/formula/name.rs`, tests; `crates/markdown/src/tex/commands.rs`.
 
 `suggestions(start: &str) -> impl Iterator<Item = &'static str>`: at most eight, the usual ones first. The small field
@@ -1305,6 +1328,8 @@ and none for a dropped one.
 
 ## Task 31: words, and buttons around a selection
 
+**Not in the first version.** Words that become a function or a Greek letter come later.
+
 **Files:** `crates/markdown/src/tex/build.rs`, `crates/ui/src/page/formula/draw_keys.rs`, tests.
 
 `name_before(tex, read, place) -> Option<TexEdited>`: all letters in a row before the caret, if they are a function or a
@@ -1319,6 +1344,8 @@ empty one. The random test of task 28 with selections, names and words. Then the
 # Stage 5: grids
 
 ## Task 32: rows and columns in the TeX
+
+**Built already,** on the branch `math-tex`. It is joined after task 13.
 
 **Files:** `crates/markdown/src/tex.rs`; new `tex/grid.rs`, tests; `crates/ui/src/page/formula/drawing.rs` and the
 catalogs, since the names of the boxes are matched there: "row 2, column 1".
@@ -1342,6 +1369,8 @@ same with each row on its own line, and with a comment. Random edits: the other 
 **Commit:** `feat(markdown): change the rows and columns of a matrix`
 
 ## Task 33: grids on the page
+
+**Not in the first version.** A matrix opens its TeX line.
 
 **Files:** `crates/ui/src/page/formula/keys.rs`, `bar.rs`, `page/menu.rs`, tests; the catalogs.
 
