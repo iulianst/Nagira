@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use super::*;
 use crate::reading_items;
 
@@ -71,5 +73,31 @@ fn the_case_counts_only_when_nothing_fits() {
     }
     for name in ["b", "", "text", "a-1", "a "] {
         assert_eq!(heading_named(&items, name), None, "{name:?}");
+    }
+}
+
+#[test]
+fn equal_headings_take_time_in_proportion() {
+    /// The best time of three to find the last of `count` headings.
+    fn time(count: usize, heading: fn(usize) -> String, last: &str) -> Duration {
+        let text: String = (0..count).map(heading).collect();
+        let items = reading_items(&text);
+        let times = (0..3).map(|_| {
+            let started = Instant::now();
+            assert_eq!(heading_named(&items, last), Some(count - 1), "{last}");
+            started.elapsed()
+        });
+        times.min().expect("three times")
+    }
+    let equal = |_| "# a\n".to_owned();
+    // Each name that a second `a` would get is taken by the time that it comes.
+    let numbered = |number| match number {
+        0 => "# a\n".to_owned(),
+        _ => format!("# a-{number}\n"),
+    };
+    for heading in [equal as fn(usize) -> String, numbered] {
+        let few = time(10_000, heading, "a-9999");
+        let many = time(100_000, heading, "a-99999");
+        assert!(many < few * 30, "{few:?}, {many:?}");
     }
 }

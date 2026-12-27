@@ -5,6 +5,7 @@
 
 mod commands;
 mod diagrams;
+mod links;
 mod selection;
 
 use std::fmt::Display;
@@ -18,6 +19,7 @@ use crate::undo::travel;
 use crate::{State, poll, view};
 
 pub use diagrams::run_diagrams;
+pub use links::run_links;
 
 /// The size the document is laid out in, in points.
 const SIZE: (f32, f32) = (900.0, 700.0);

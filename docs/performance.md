@@ -337,3 +337,30 @@ found on the PC took 0.22 ms at most for each 16 KB.
 
 The Windows release binary has 52,756,480 bytes, and had 51,723,264 without colors. A phone and the GPU were not
 measured.
+
+## Links (2026-12-27)
+
+The document of 20,000 lines, which has 620 plain addresses, before Read mode knew addresses and links and after. The
+median of five runs in turns on the dev PC, with the harness above:
+
+| Measure | Before | After | Budget |
+| --- | --- | --- | --- |
+| Load (parse and build the items) | 16.8 ms | 23.2 ms | not budgeted |
+| First frame, including setup | 31.1 ms | 37.8 ms | 500 ms |
+| Drawn idle frame, p50 / p95 | 0.03 / 0.06 ms | 0.03 / 0.06 ms | 1 ms |
+| Steady scroll, p50 / p95 | 0.46 / 0.60 ms | 0.47 / 0.60 ms | p95 8 ms |
+| Fling, p50 / p95 | 1.11 / 1.33 ms | 1.13 / 1.34 ms | not budgeted |
+
+Finding the addresses is half of what the load takes longer: `cargo bench -p nagira-markdown --bench parse` gives 18.1 ms
+for Read mode, before 14.8 ms. For the other modes, which look for none, it gives 11.9 ms, before 14.7 ms. 20,000
+paragraphs with three addresses each take 110.9 ms.
+
+`cargo run --release -p nagira-ui --example measure --features measure -- --links` has a paragraph of 10,000 links, the
+most that work in one, and 2,000 headings. Each time includes the frame:
+
+| Measure | p50 | p95 |
+| --- | --- | --- |
+| A move of the mouse over the paragraph | 4.65 ms | 5.02 ms |
+| A jump to the heading in the middle | 4.80 ms | 5.04 ms |
+
+A phone was not measured.

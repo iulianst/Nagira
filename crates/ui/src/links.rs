@@ -272,6 +272,9 @@ fn press(s: &mut State, at: (usize, Option<usize>), id: &str, tx: &mut Tx) {
 mod file_tests;
 
 #[cfg(test)]
+mod hostile_tests;
+
+#[cfg(test)]
 mod picture_tests;
 
 #[cfg(test)]
