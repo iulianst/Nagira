@@ -389,9 +389,7 @@ fn insert_text(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option
 /// `edited`, which put in text that ends with a `\`, with another one where that is within an escaped sign or a hard line
 /// break of a text. The edit can make another block of what it was in, so the document is read again.
 fn apart_from_next(at: Spot<'_>, mut edited: Edited) -> Edited {
-    // Code has no escapes.
-    let is_code = matches!(at.piece().kind, PieceKind::Code(_));
-    if is_code || !is_in_new_escape(at, &edited) {
+    if !is_in_new_escape(at, &edited) {
         return edited;
     }
     let Edited { made, caret, kept } = &mut edited;

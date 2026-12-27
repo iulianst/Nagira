@@ -354,6 +354,22 @@ fn a_backslash_that_makes_blocks_with_text_escapes_nothing() {
 }
 
 #[test]
+fn a_backslash_that_makes_text_of_code_escapes_nothing() {
+    let text = "- \n      | a | $x$ |\n  |---|---|\n  | $x$ |\n";
+    let pieces = split(text);
+    let at = Spot {
+        text,
+        ending: LineEnding::Lf,
+        split: &pieces,
+        piece: 0,
+    };
+    let edited = insert(at, ByteRange::new(2, 2), "\\", &Kept::default()).expect("an edit");
+    let after = edited.made.apply(text).expect("a place in the text");
+    assert_eq!(after, text.replacen("- ", "- \\\\", 1));
+    assert_eq!(edited.caret, 4);
+}
+
+#[test]
 fn a_pasted_backslash_in_place_of_one_escapes_nothing() {
     for (text, range, after) in [
         ("a\\\\*b* c", 1..3, "ap\n\nq\\\\*b* c"),

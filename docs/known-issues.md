@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 183
+Next number: 185
 
 Entry format:
 
@@ -1197,17 +1197,6 @@ Entry format:
 - **Reproduce:** in `[d]: [l *m*](u)`, select the text of the link and type a backslash.
 - **Suggested fix:** decide from the blocks that the document has after the edit, as for the others.
 
-## 157. In Edit mode, a backslash typed over the indent and the first sign of code in an item hides the next sign
-
-- **Where:** `apart_from_next` in `crates/markdown/src/edit.rs`
-- **Severity:** low: the backslash is not seen, and an undo takes it back
-- **Found:** 2026-12-27
-- **Problem:** code has no escapes, so a backslash typed there is written once. But without its indent the code is a
-  paragraph, and there the backslash escapes the sign after it.
-- **Reproduce:** in an item that starts with indented code, `- `, two tabs and `**d e****`, replace the tabs and the first
-  `*` with a backslash.
-- **Suggested fix:** decide from the blocks that the document has after the edit, also for code.
-
 ## 160. In Edit mode, a sign typed behind a backslash hides the backslash
 
 - **Where:** where typed text is written, `apart_from_next` in `crates/markdown/src/edit.rs` looks only at what follows
@@ -1295,7 +1284,7 @@ Entry format:
 
 ## 175. In Edit mode, text typed after a space over the only text above a table in an item goes into the table
 
-- **Where:** `insert` in `crates/markdown/src/edit.rs`, and `update_with` in `crates/ui/src/page.rs`
+- **Where:** `insert` in `crates/markdown/src/edit.rs`, and `update_by` in `crates/ui/src/page.rs`
 - **Severity:** low: no text is lost, and the caret shows where the text goes
 - **Found:** 2026-12-27. Older than that
 - **Problem:** the space leaves an empty line in the item, so the lines below are a table, and the caret goes to its first
@@ -1376,3 +1365,23 @@ Entry format:
 - **Problem:** without the marks before it, a line of a paragraph can start with what reads as the marker of an item.
 - **Reproduce:** open `- ]` with `*1)*` in the line below. Select the `1)` and take italic off: `1)` is an item then.
 - **Suggested fix:** write a backslash before the point or the bracket of the number, or before the sign.
+
+## 183. In Edit mode, text put at the end of a link before a web address and a formula goes into the link
+
+- **Where:** `insert` in `crates/markdown/src/edit.rs`, which keeps formulas
+- **Severity:** low: no text is lost, but it is in the link and not behind it
+- **Found:** 2026-12-27
+- **Problem:** behind the link, the text makes a web address that takes in the `$` of the formula. Within the link the
+  formula stays one, so the text goes there.
+- **Reproduce:** open `[ab](u)$x$` in Edit mode, delete the `b` with the caret before it and paste `https://x.yz`.
+- **Suggested fix:** put the text behind the link, also where the formula becomes text then.
+
+## 184. In Edit mode, new numbers of a list can take a quote below into an item
+
+- **Where:** `crates/markdown/src/edit/numbers.rs`
+- **Severity:** low: no text is lost, and an undo takes it back
+- **Found:** 2026-12-27, by the random test `a_nested_document_keeps_its_text`, which rarely comes upon it
+- **Problem:** a shorter number makes the item narrower. A line below that had too little indent for the item then has
+  enough.
+- **Reproduce:** in an item, start the list of `123.` again at 1, with a line of five spaces and a `>` below its quote.
+- **Suggested fix:** keep the width of the marker, or refuse the change, if a line below would come into the item.
