@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 160
+Next number: 161
 
 Entry format:
 
@@ -951,3 +951,16 @@ Entry format:
 - **Reproduce:** in an item that starts with indented code, `- `, two tabs and `**d e****`, replace the tabs and the first
   `*` with a backslash.
 - **Suggested fix:** decide from the blocks that the document has after the edit, also for code.
+
+## 160. In Edit mode, a sign typed behind a backslash hides the backslash
+
+- **Where:** where typed text is written, `apart_from_next` in `crates/markdown/src/edit.rs` looks only at what follows
+- **Severity:** medium: easy to reach, but no other text changes, and an undo takes it back
+- **Found:** 2026-12-27
+- **Problem:** a backslash typed before a sign that is already there is written twice, so that it is seen. When the sign is
+  typed after the backslash, it is escaped by it, and the backslash is not seen any more.
+- **Reproduce:** in Edit mode type a backslash and then `*`: only `*` is seen. Two backslashes and `server` show one
+  backslash before `server`.
+- **Suggested fix:** when a sign is typed or pasted behind a backslash that is seen, put one more backslash there and change
+  nothing else, also when that backslash was in the file before. An escape that is not seen stays as it is. Then `\*` typed
+  in Edit mode shows both signs, which was agreed on; Source Edit stays as it is.
