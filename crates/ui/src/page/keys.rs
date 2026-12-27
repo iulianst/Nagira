@@ -66,7 +66,8 @@ fn reveal(tx: &mut Tx, target: Target) {
 
 impl State {
     /// Deletes what is seen before or after the caret, for a key of that. Returns whether it did.
-    fn delete_shown(&mut self, ev: &KeyEvent, platform: KeyPlatform) -> bool {
+    fn delete_shown(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let platform = tx.key_platform();
         let forward = match (&ev.key, ev.control_binding_on(platform)) {
             (Key::Delete, _) | (_, Some('d')) => true,
             (Key::Backspace, _) | (_, Some('h')) => false,
@@ -78,7 +79,12 @@ impl State {
             page.recorded(doc, kind, |page, doc| page.write(doc, range, "", kind));
             Some(())
         });
-        made.flatten().is_some()
+        let is_made = made.flatten().is_some();
+        if is_made {
+            // As when Rune deletes: a block that becomes another one is there at once.
+            tx.instant();
+        }
+        is_made
     }
 
     /// The key of the row with the caret.
@@ -154,7 +160,7 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ if has_selection => return false,
         Key::Backspace if page.is_at_edge(false) => Press::Backspace,
         Key::Delete if page.is_at_edge(true) => Press::Delete,
-        _ if s.delete_shown(ev, tx.key_platform()) => return true,
+        _ if s.delete_shown(ev, tx) => return true,
         _ if mods.shift => return false,
         _ if is_far => {
             let to_end = matches!(ev.key, Key::End | Key::Down);
