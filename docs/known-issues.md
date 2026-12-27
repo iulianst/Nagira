@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 161
+Next number: 162
 
 Entry format:
 
@@ -1090,3 +1090,15 @@ Entry format:
 - **Suggested fix:** when a sign is typed or pasted behind a backslash that is seen, put one more backslash there and change
   nothing else, also when that backslash was in the file before. An escape that is not seen stays as it is. Then `\*` typed
   in Edit mode shows both signs, which was agreed on; Source Edit stays as it is.
+
+## 161. Copy in the menu can put a tab between two lines of a selection far beyond the view
+
+- **Where:** `pick_of_text` in `crates/ui/src/links/menu.rs`, and `beside` in Rune's `selection/selectable.rs`
+- **Severity:** low: only the copied plain text differs, no file does, and Ctrl+C right before copied it right
+- **Found:** 2026-12-27
+- **Problem:** Copy in the right-click menu of Read mode sends the keys of Copy after the pick. Rune puts a tab between texts
+  that are drawn beside each other. After the menu, two paragraphs of a long selection can count as such, probably because
+  a row that was just built has no place yet.
+- **Reproduce:** open `line *e*` and a blank line, 300 times, in Read mode in a window of 900 × 700, press Ctrl+A, turn the
+  wheel by 2,000 points, right-click a paragraph and choose Copy. One of the 299 line breaks is a tab.
+- **Suggested fix:** find out in Rune which row has no place. Sending the keys one frame later does not help.
