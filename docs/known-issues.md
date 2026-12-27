@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 185
+Next number: 188
 
 Entry format:
 
@@ -1412,3 +1412,17 @@ Entry format:
   420 wide. Put the caret at the end of the first line and press Down: it goes to the end of the image on the third line.
 - **Suggested fix:** don't ask what is at a point. Go through the places that the caret can have, with the line of each,
   and take the one on the next line that is nearest to the column.
+
+## 187. In Edit mode, Up and Down go wrong from the end of a wrapped line that ends right behind a formula
+
+- **Where:** `byte_on_line` in `crates/ui/src/page/vertical.rs`, used by `go_vertically`
+- **Severity:** low: only where a line breaks right behind a formula without a space, as in Chinese or Japanese text. No
+  text changes
+- **Found:** 2026-12-27
+- **Problem:** for a caret at the end of a line, the character before it tells the line. That of a drawn formula is
+  hidden and counts as behind the picture, which is the start of the next line. So Down goes a line too far, and Up stays
+  on the line, at its start.
+- **Reproduce:** a paragraph of sixty times `公式$x$是這$y+z$`, in a window 900 wide. From the start, press Down, Down and
+  End, then Down: the caret goes to the start of the line after the next one.
+- **Suggested fix:** take the start of a drawn formula that ends at the caret. One in `$$` with a line of its own needs
+  care, because its start can be on the line above.
