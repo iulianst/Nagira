@@ -1,11 +1,11 @@
-//! Random boxes and arrows that come and go: the chart has what is wanted, and all else is as it was.
+//! Random boxes and arrows that come, go and look different: the chart has what is wanted, and all else is as it was.
 
 use std::collections::HashMap;
 
 use nagira_markdown::edit::CodeChange;
 use nagira_markdown::flowchart::{
-    Action, Arrow, ArrowKind, Chart, ChartBox, ChartPart, End, Head, Limits, Line, Refused, Shape,
-    change, read,
+    Action, Arrow, ArrowKind, Chart, ChartBox, ChartPart, End, Head, Limits, Line, Offered,
+    Refused, Shape, change, read,
 };
 use proptest::prelude::*;
 
@@ -180,6 +180,26 @@ fn wanted(before: &Shown, code: &str, chart: &Chart, action: &Action, new: Optio
             shown.arrows.remove(place.expect("the arrow"));
             None
         }
+        Action::Shape(number, to) => {
+            let own = &chart.boxes()[*number as usize];
+            let shape = shape_of(&own.shape, *to);
+            let place = shown.boxes.iter().position(|(name, _)| *name == own.name);
+            let place = place.expect("the box");
+            shown.boxes[place].1 = format!("{:?} {shape:?} {:?}", own.text, own.subgraph);
+            None
+        }
+        Action::Kind(number, kind) => {
+            let own = &Shown::arrows(code, chart)[*number as usize];
+            let place = shown.arrows.iter().position(|other| other == own);
+            shown.arrows[place.expect("the arrow")].2 = format!("{kind:?}");
+            None
+        }
+        Action::Direction(to) => {
+            let old = format!("{:?} ", chart.direction());
+            let others = shown.others.strip_prefix(&old).expect("the direction");
+            shown.others = format!("{to:?} {others}");
+            None
+        }
         Action::Text(..) => None,
     };
     let kind = ArrowKind {
@@ -190,6 +210,27 @@ fn wanted(before: &Shown, code: &str, chart: &Chart, action: &Action, new: Optio
     let arrow = ends.map(|ends| (ends, String::new(), format!("{kind:?}"), Vec::new()));
     shown.arrows.extend(arrow);
     shown.sorted()
+}
+
+/// The shape that a box with the shape `old` has once it gets `to`.
+fn shape_of(old: &Shape, to: Offered) -> Shape {
+    if Offered::of(old) == Some(to) {
+        return old.clone();
+    }
+    let (name, shape) = match to {
+        Offered::Rectangle => ("rect", Shape::Rectangle),
+        Offered::Rounded => ("rounded", Shape::Rounded),
+        Offered::Pill => ("stadium", Shape::Pill),
+        Offered::Diamond => ("diam", Shape::Diamond),
+        Offered::Circle => ("circle", Shape::Circle),
+        Offered::Hexagon => ("hex", Shape::Hexagon),
+        Offered::Cylinder => ("cyl", Shape::Cylinder),
+        Offered::Slanted => ("lean-r", Shape::Slanted),
+    };
+    match old {
+        Shape::Named(_) => Shape::Named(name.to_owned()),
+        _ => shape,
+    }
 }
 
 /// Makes the step in `code`, and checks what comes out.
@@ -207,7 +248,9 @@ fn act(code: &str, step: &Step) -> Result<Option<Vec<CodeChange>>, String> {
     };
     let after = applied(code, &changed.changes);
     let new = match changed.part {
-        Some(ChartPart::Box(number)) => Some(&*changed.chart.boxes()[number as usize].name),
+        Some(ChartPart::Box(number)) if matches!(action, Action::NewFrom(_) | Action::NewAlone) => {
+            Some(&*changed.chart.boxes()[number as usize].name)
+        }
         _ => None,
     };
     if new
@@ -238,8 +281,16 @@ fn act(code: &str, step: &Step) -> Result<Option<Vec<CodeChange>>, String> {
 
 /// What is in each line that `action` may change.
 fn words_of(chart: &Chart, action: &Action) -> Vec<String> {
-    let Action::Delete(part) = action else {
-        return Vec::new();
+    let part = match action {
+        Action::Delete(part) => *part,
+        Action::Shape(number, _) => ChartPart::Box(*number),
+        Action::Kind(number, _) => ChartPart::Arrow(*number),
+        Action::Direction(_) => {
+            return ["direction", "graph", "flowchart"]
+                .map(str::to_owned)
+                .to_vec();
+        }
+        _ => return Vec::new(),
     };
     let name = |end| match end {
         End::Box(number) => chart.boxes()[number as usize].name.clone(),
@@ -249,8 +300,8 @@ fn words_of(chart: &Chart, action: &Action) -> Vec<String> {
         }
     };
     let own = match part {
-        ChartPart::Box(number) => name(End::Box(*number)),
-        ChartPart::Arrow(number) => name(chart.arrows()[*number as usize].from),
+        ChartPart::Box(number) => name(End::Box(number)),
+        ChartPart::Arrow(number) => name(chart.arrows()[number as usize].from),
     };
     // The name of an arrow, and a line that would begin to count.
     [&own, "e1", "e2", "direction", "linkStyle"]
@@ -302,7 +353,11 @@ fn can_be_refused(why: Refused, code: &str, chart: &Chart, action: &Action) -> b
             let has_number = statements(code)
                 .filter_map(link_style)
                 .any(|own| !own.0.is_empty());
-            *action != Action::NewAlone && !chart.unknown_lines().is_empty() && has_number
+            let can_move = !matches!(
+                action,
+                Action::NewAlone | Action::Shape(..) | Action::Direction(_)
+            );
+            can_move && !chart.unknown_lines().is_empty() && has_number
         }
         // Mermaid 11 draws no arrow from an empty subgraph to itself.
         Refused::Unwritable => match action {
@@ -311,7 +366,13 @@ fn can_be_refused(why: Refused, code: &str, chart: &Chart, action: &Action) -> b
                 let mut subgraphs = chart.subgraphs().iter();
                 subgraphs.any(|own| own.name.as_ref() == Some(name))
             }
-            Action::Delete(_) if has_name_twice(code, chart) || has_box_twice(code) => true,
+            // One that is there for an empty subgraph, or has a picture.
+            Action::Shape(number, _) => !chart.takes_shape(*number),
+            Action::Delete(_) | Action::Kind(..)
+                if has_name_twice(code, chart) || has_box_twice(code) =>
+            {
+                true
+            }
             // Mermaid would read the `@{ }` before the box that goes behind the marks after it.
             Action::Delete(ChartPart::Box(number))
                 if is_between_marks(code, &chart.boxes()[*number as usize].name) =>
@@ -352,11 +413,11 @@ proptest! {
             let again = read(&after, &LIMITS);
             prop_assert_eq!(again.as_ref(), Ok(&changed.chart));
             let boxes = chart.boxes().iter().filter(|own| !is_for_subgraph(&chart, own));
-            let gone = match &action {
-                Action::Delete(ChartPart::Box(number)) => &chart.boxes()[*number as usize].name,
+            let changed_box = match &action {
+                Action::Delete(ChartPart::Box(number)) | Action::Shape(number, _) => &chart.boxes()[*number as usize].name,
                 _ => "",
             };
-            for own in boxes.filter(|own| own.name != gone) {
+            for own in boxes.filter(|own| own.name != changed_box) {
                 let stays = changed.chart.boxes().iter().any(|new| {
                     new.name == own.name && described(new) == described(own)
                 });

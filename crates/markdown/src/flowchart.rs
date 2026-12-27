@@ -15,7 +15,7 @@ mod statement;
 use nagira_core::ByteRange;
 
 use build::Builder;
-pub use edit::{Action, Changed, Refused, change};
+pub use edit::{Action, Changed, Offered, Refused, change};
 use label::Site;
 use statement::Statement;
 
@@ -371,6 +371,16 @@ impl Direction {
             "LR" => Some(Self::Right),
             "RL" => Some(Self::Left),
             _ => None,
+        }
+    }
+
+    /// The word for it in the header.
+    fn word(self) -> &'static str {
+        match self {
+            Self::Down => "TD",
+            Self::Up => "BT",
+            Self::Right => "LR",
+            Self::Left => "RL",
         }
     }
 }

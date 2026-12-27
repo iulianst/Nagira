@@ -2,6 +2,7 @@
 
 mod delete;
 mod insert;
+mod marks;
 mod texts;
 
 use super::*;
@@ -167,9 +168,6 @@ fn texts_of_arrows() {
         ("A -- yes --> B", "-", "no", Some("A -- no --> B")),
         ("A -. no .-> B", "-", "", Some("A -.-> B")),
         ("A -. no .-> B", "-", "v1.2", Some(r#"A -. "v1.2" .-> B"#)),
-        // One arrow of a list.
-        ("A & B --> C", "-", "yes", None),
-        ("A & B -->|no| C", "-", "yes", None),
     ]);
 }
 

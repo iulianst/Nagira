@@ -1403,25 +1403,33 @@ The random tests get the action, and delete a chart down to its last box.
 ## Task 21: shape, kind, direction and one arrow of a list
 
 **Files:** `crates/markdown/src/flowchart/edit.rs`, `flowchart/edit/cut.rs`, `flowchart/edit/wanted.rs`; new
-`flowchart/edit/marks.rs`; tests.
+`flowchart/edit/marks.rs` (shapes) and `flowchart/edit/arrow.rs` (texts and kinds of arrows); tests.
 
 ```rust
 pub enum Action { /* … */ Shape(u32, Offered), Kind(u32, ArrowKind), Direction(Direction) }
 /// The shapes that the editor offers.
 pub enum Offered { Rectangle, Rounded, Pill, Diamond, Circle, Hexagon, Cylinder, Slanted }
 impl Offered { pub const ALL: [Self; 8]; pub fn of(shape: &Shape) -> Option<Self>; }
-/// The statement as several, in which this arrow has a link of its own with the bytes `link`.
-pub(super) fn with_own_link(chart: &Chart, arrow: u32, link: &str) -> Vec<Part>;
+/// The statement as several, in which this arrow has the link that `changes` make of the one it shares.
+pub(super) fn with_own_link<'a>(code: &str, chart: &'a Chart, own: &Arrow, changes: &[CodeChange]) -> Option<Stays<'a>>;
 ```
 
-- Text and kind of an arrow whose link has several go through `with_own_link`. Task 9 left that out. It can move arrows,
-  so it can be `Counted`.
-- Only the marks change where the text reads the same between the new ones. One within an arrow that has a `.` or a `=`
-  is always written anew, by the rules of task 9. `@{ }` keeps its form and gets the name that Mermaid has for the
-  shape: `rect`, `rounded`, `stadium`, `diam`, `circle`, `hex`, `cyl`, `lean-r`.
+- Text and kind of an arrow whose link has several go through `with_own_link`. Task 9 left that out. The arrows keep their
+  order. As a delete it is `Counted` beside a line that is not understood, and `Unwritable` where the name of an arrow is
+  not clear.
+- Only the marks change where the text reads the same between the new ones. `fits` in both files says which texts do: each
+  sign and each two were tried at both ends and in the middle, in Mermaid 10.9.8, 11.12.2 and 12.2.0. One within an arrow
+  that has a `.` or a `=` is written anew for another line, by the rules of task 9, and so is a text with brackets.
+- **A long dotted arrow with a text** has it behind, as in `A -..->|yes| B`: the engine takes the first dots of
+  `-. yes ..->` for a part of the text.
+- **Heads:** Mermaid knows one at the start only with the same one at the end, so others are `Unwritable`. A letter that is a
+  head gets a blank where it would touch a name.
+- `@{ }` keeps its form and gets the name that Mermaid has for the shape: `rect`, `rounded`, `stadium`, `diam`, `circle`,
+  `hex`, `cyl`, `lean-r`.
 - **A `direction` line outside all subgraphs** counts for the engine, but Mermaid goes by the header. So `Direction`
   changes the header and each such line. `Down` is `TD` in the header and `TB` in a line, where older Mermaid does not
-  know `TD`. Nothing is written where either stands already.
+  know `TD`. Nothing is written where either stands already. A sign such as `>` in the header is a direction for Mermaid and
+  goes, any other word there is a part of the chart.
 
 **Tests:** `shapes`, `kinds`, `directions` and `one_arrow_of_a_list`, all in `graph TD`:
 
@@ -1441,6 +1449,7 @@ pub(super) fn with_own_link(chart: &Chart, arrow: u32, link: &str) -> Vec<Part>;
 | `A -- v1.2 --> B`; `A -- a=b --> B` | Dotted; thick | `A -. "v1.2" .-> B`; `A == "a=b" ==> B` |
 | `A --o B` | Thick, its end as it is | `A ==o B` |
 | `A ---> B` | Dotted | `A -..-> B` |
+| `A -- yes ---> B` | Dotted | `A -..->\|yes\| B` |
 | `A & B --> C` | Dotted, of A–C | `A & B⏎A -.-> C⏎B --> C` |
 | `A & B --> C` | Text `yes`, of B–C | `A & B⏎A --> C⏎B -->\|yes\| C` |
 | `A & B --> C⏎linkStyle 1 x` | Text `yes`, of A–C | `A & B⏎A -->\|yes\| C⏎B --> C⏎linkStyle 1 x` |

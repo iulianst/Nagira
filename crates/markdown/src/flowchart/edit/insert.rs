@@ -30,7 +30,6 @@ pub(super) fn plan<'a>(
     };
     let new = chart.boxes.len() as u32;
     Ok(match *action {
-        Action::Text(..) | Action::Delete(_) => return Err(Refused::Unwritable),
         Action::Connect { from, to } => {
             let statement = format!("{} --> {}", own(from)?.name, own(to)?.name);
             count()?;
@@ -55,6 +54,8 @@ pub(super) fn plan<'a>(
             wanted: before.with_box(name, TEXT, None),
             made: Made::Box(name),
         },
+        // The others make nothing new.
+        _ => return Err(Refused::Unwritable),
     })
 }
 

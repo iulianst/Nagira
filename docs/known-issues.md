@@ -947,7 +947,7 @@ Entry format:
 
 ## 134. A text cannot mend an arrow with empty bars and two blanks
 
-- **Where:** `at_arrow` in `crates/markdown/src/flowchart/edit.rs`
+- **Where:** `with_text` in `crates/markdown/src/flowchart/edit/arrow.rs`
 - **Severity:** low: Mermaid refuses such a chart before the edit too, and Nagira draws it before and after
 - **Found:** 2026-12-27
 - **Problem:** Mermaid refuses empty bars, and up to version 11 also more than one blank behind bars. A new text goes between

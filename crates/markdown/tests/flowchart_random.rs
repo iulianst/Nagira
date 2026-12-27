@@ -3,7 +3,9 @@
 use nagira_core::ByteRange;
 use nagira_core::newline::{LineEnding, normalize};
 use nagira_markdown::edit::CodeChange;
-use nagira_markdown::flowchart::{Action, Chart, ChartPart, Limits, Refused, Shape, change, read};
+use nagira_markdown::flowchart::{
+    Action, Chart, ChartPart, End, Limits, Refused, Shape, change, read,
+};
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
 
@@ -53,7 +55,12 @@ fn drawn(chart: &Chart, part: Option<(ChartPart, &str)>) -> Vec<String> {
     let arrows = (0..).zip(chart.arrows()).map(|(number, own)| {
         let text = text_of(ChartPart::Arrow(number), own.text.as_deref().unwrap_or(""));
         let text = trimmed(&text);
-        format!("{:?} {:?} {text:?} {:?}", own.from, own.to, own.kind)
+        let name = |end| match end {
+            End::Box(number) => chart.boxes()[number as usize].name.clone(),
+            End::Subgraph(number) => format!("subgraph {number}"),
+        };
+        let ends = [name(own.from), name(own.to)];
+        format!("{ends:?} {text:?} {:?}", own.kind)
     });
     let others = [format!(
         "{:?} {:?} {:?}",
@@ -62,7 +69,8 @@ fn drawn(chart: &Chart, part: Option<(ChartPart, &str)>) -> Vec<String> {
             .iter()
             .map(|own| (&own.name, own.parent))
             .collect::<Vec<_>>(),
-        chart.unknown_lines(),
+        // A list of arrows can become several lines.
+        chart.unknown_lines().len(),
         chart.direction()
     )];
     boxes.chain(arrows).chain(others).collect()
@@ -80,6 +88,14 @@ const NOT_EVERYWHERE: [&str; 8] = [
     "\u{0}",
 ];
 
+/// Whether other arrows have the same link in the code.
+fn is_shared(chart: &Chart, part: ChartPart) -> bool {
+    let place = chart.place(part);
+    let arrows = 0..chart.arrows().len() as u32;
+    let same = arrows.filter(|&number| chart.place(ChartPart::Arrow(number)) == place);
+    matches!(part, ChartPart::Arrow(_)) && same.count() > 1
+}
+
 /// Whether `text` can be refused, although nothing is wrong with the chart.
 fn can_be_refused(why: Refused, code: &str, chart: &Chart, part: ChartPart, text: &str) -> bool {
     let place = chart.place(part);
@@ -90,11 +106,19 @@ fn can_be_refused(why: Refused, code: &str, chart: &Chart, part: ChartPart, text
         return code.len() + most > LIMITS.bytes
             || lines.any(|line| line.len() + most > LIMITS.line);
     }
-    let is_shared = || {
-        let arrows = 0..chart.arrows().len() as u32;
-        let same = arrows.filter(|&number| chart.place(ChartPart::Arrow(number)) == place);
-        matches!(part, ChartPart::Arrow(_)) && same.count() > 1
+    let is_shared = is_shared(chart, part);
+    let has_number = |line: &str| {
+        let numbers = line.trim_start().strip_prefix("linkStyle ");
+        numbers.is_some_and(|own| {
+            own.trim_start()
+                .starts_with(|sign: char| sign.is_ascii_digit())
+        })
     };
+    if why == Refused::Counted {
+        return is_shared && !chart.unknown_lines().is_empty() && code.lines().any(has_number);
+    }
+    // The name of an arrow may not be clear then.
+    let has_name_of_arrow = is_shared && (code.contains("e1@") || code.contains("e2@"));
     let start = code[..place.start as usize]
         .rfind(['\n', '\r'])
         .map_or(0, |at| at + 1);
@@ -110,7 +134,7 @@ fn can_be_refused(why: Refused, code: &str, chart: &Chart, part: ChartPart, text
     let mut odd_lines = ["style", "classDef", "direction", "<"].iter();
     let is_odd = |line: &str| line.contains("%%") && line.contains('{');
     !chart.takes_text(part)
-        || is_shared()
+        || has_name_of_arrow
         || NOT_EVERYWHERE.iter().any(|odd| text.contains(odd))
         || odd_lines.any(|odd| {
             let is_setting = |line: &str| line.trim_start().starts_with(odd);
@@ -143,12 +167,20 @@ fn act(code: &str, (pick, new): &(Index, String)) -> Result<Option<Vec<CodeChang
             Err("nothing is changed".to_owned())
         };
     }
-    let wanted = drawn(&chart, Some((part, &trimmed(new))));
-    if drawn(&changed.chart, None) != wanted {
-        return Err(format!("{:?} for {wanted:?}", drawn(&changed.chart, None)));
+    let mut wanted = drawn(&chart, Some((part, &trimmed(new))));
+    let mut made = drawn(&changed.chart, None);
+    if is_shared(&chart, part) {
+        // A box that is there for an empty subgraph can come at another place.
+        wanted.sort();
+        made.sort();
+    }
+    if made != wanted {
+        return Err(format!("{made:?} for {wanted:?}"));
     }
     let after = applied(code, &changed.changes);
-    check_line(code, &after, changed.chart.place(part))?;
+    if !is_shared(&chart, part) {
+        check_line(code, &after, changed.chart.place(part))?;
+    }
     Ok(Some(changed.changes))
 }
 
@@ -303,8 +335,13 @@ proptest! {
         if let Ok(changed) = change(&code, &chart, &Action::Text(part, new.clone()), &LIMITS)
             && !changed.changes.is_empty()
         {
-            let wanted = drawn(&chart, Some((part, &trimmed(&new))));
-            prop_assert_eq!(drawn(&changed.chart, None), wanted);
+            let mut wanted = drawn(&chart, Some((part, &trimmed(&new))));
+            let mut made = drawn(&changed.chart, None);
+            if is_shared(&chart, part) {
+                wanted.sort();
+                made.sort();
+            }
+            prop_assert_eq!(made, wanted);
         }
     }
 }

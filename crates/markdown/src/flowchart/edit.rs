@@ -3,11 +3,13 @@
 //! They are made on a copy, which is read again and has to say what is wanted and nothing else. So a way to write a text
 //! that is not as safe as it looks is not taken.
 
+mod arrow;
 mod cut;
 mod delete;
 mod faults;
 mod find;
 mod insert;
+mod marks;
 mod numbers;
 mod text;
 mod wanted;
@@ -18,11 +20,12 @@ use nagira_core::newline::{LineEnding, normalize};
 use super::label::Site;
 use super::lines::Span;
 use super::open::{COLOR_WORDS, loses_its_end};
-use super::statement::{Kind, Link, Mention, styled_links};
-use super::{Chart, ChartPart, Head, Limits, Shape, Unread, read};
+use super::statement::{Kind, Link, Marks, Mention, styled_links};
+use super::{ArrowKind, Chart, ChartPart, Direction, Limits, Shape, Unread, read};
 use crate::edit::CodeChange;
 use faults::Faults;
-use text::{Old, is_blank, written};
+pub use marks::Offered;
+use text::{Old, written};
 use wanted::Meaning;
 
 /// What is done to a chart.
@@ -44,6 +47,12 @@ pub enum Action {
     NewAlone,
     /// The part goes, and what is said only of it: a box with its arrows. Other boxes and arrows stay as they are.
     Delete(ChartPart),
+    /// The box with this number gets this shape.
+    Shape(u32, Offered),
+    /// The arrow with this number is drawn like this. Only this one, also if others share its link.
+    Kind(u32, ArrowKind),
+    /// The chart runs to this side.
+    Direction(Direction),
 }
 
 /// Why an action is not done.
@@ -119,27 +128,99 @@ pub fn change(
     let before = Meaning::of(code, chart);
     let name = insert::free_name(code, chart);
     let plan = match action {
-        Action::Text(part, text) => {
-            let old = before.text(*part).filter(|_| chart.takes_text(*part));
-            let old = old.ok_or(Refused::Unwritable)?;
-            let text = tidied(text, old);
-            if old == text {
-                return Ok(Changed {
-                    changes: Vec::new(),
-                    chart: chart.clone(),
-                    part: Some(*part),
-                });
-            }
-            Plan {
-                ways: ways(code, chart, *part, &text),
-                wanted: before.with_text(*part, text),
-                made: Made::Part(*part),
-            }
+        Action::Text(part, text) => text_plan(code, chart, *part, text, before)?,
+        Action::Delete(part) => Some(delete::plan(code, chart, *part, before)?),
+        Action::Shape(number, to) => marks::plan(code, chart, *number, *to, before)?,
+        Action::Kind(number, kind) => arrow::plan(code, chart, *number, *kind, before)?,
+        Action::Direction(to) => direction_plan(code, chart, *to, before)?,
+        Action::Connect { .. } | Action::NewFrom(_) | Action::NewAlone => {
+            Some(insert::plan(code, chart, action, before, &name)?)
         }
-        Action::Delete(part) => delete::plan(code, chart, *part, before)?,
-        new => insert::plan(code, chart, new, before, &name)?,
+    };
+    let Some(plan) = plan else {
+        return Ok(Changed {
+            changes: Vec::new(),
+            chart: chart.clone(),
+            part: part_of(action),
+        });
     };
     carry_out(code, chart, plan, limits)
+}
+
+/// The part that `action` changes. `None` for a new one, or one that goes.
+fn part_of(action: &Action) -> Option<ChartPart> {
+    match *action {
+        Action::Text(part, _) => Some(part),
+        Action::Shape(number, _) => Some(ChartPart::Box(number)),
+        Action::Kind(number, _) => Some(ChartPart::Arrow(number)),
+        _ => None,
+    }
+}
+
+/// How `part` gets `text`. `None` if it has it already.
+fn text_plan<'a>(
+    code: &str,
+    chart: &'a Chart,
+    part: ChartPart,
+    text: &str,
+    before: Meaning<'a>,
+) -> Result<Option<Plan<'a>>, Refused> {
+    let old = before.text(part).filter(|_| chart.takes_text(part));
+    let old = old.ok_or(Refused::Unwritable)?;
+    let text = tidied(text, old);
+    if old == text {
+        return Ok(None);
+    }
+    Ok(Some(Plan {
+        ways: ways(code, chart, part, &text)?,
+        wanted: before.with_text(part, text),
+        made: Made::Part(part),
+    }))
+}
+
+/// How the chart gets to run to another side. `None` if it does already. The engine goes by the last `direction` line
+/// outside all subgraphs and before the first arrow, and Mermaid by the header. So all of them change.
+fn direction_plan<'a>(
+    code: &str,
+    chart: &Chart,
+    to: Direction,
+    before: Meaning<'a>,
+) -> Result<Option<Plan<'a>>, Refused> {
+    // These stand for a direction in Mermaid. Any other word is a part of the chart.
+    const SIGNS: [&str; 4] = [">", "<", "^", "v"];
+    let mut changes = Vec::new();
+    match chart.header.direction {
+        None => changes.push(put(chart.header.keyword.end, format!(" {}", to.word()))),
+        Some(range) => {
+            let old = Direction::named(slice(code, range));
+            if old.is_none() && !SIGNS.contains(&slice(code, range)) {
+                return Err(Refused::Unwritable);
+            }
+            if old != Some(to) {
+                let text = to.word().to_owned();
+                changes.push(CodeChange { range, text });
+            }
+        }
+    }
+    for own in chart.statements.iter().filter(|own| own.subgraph.is_none()) {
+        if let Kind::Direction(range, old) = own.kind
+            && old != to
+        {
+            // Older Mermaid does not know `TD` there.
+            let word = if to == Direction::Down {
+                "TB"
+            } else {
+                to.word()
+            };
+            let text = word.to_owned();
+            changes.push(CodeChange { range, text });
+        }
+    }
+    Ok((!changes.is_empty()).then(|| Plan {
+        ways: vec![changes],
+        wanted: before.with_direction(to),
+        made: Made::Nothing,
+    }))
 }
 
 /// Whether `text` can be one of a chart at all.
@@ -277,12 +358,21 @@ fn is_line_cut(line: &str) -> bool {
 }
 
 /// The ways to give `part` the text, the best first.
-fn ways(code: &str, chart: &Chart, part: ChartPart, text: &str) -> Vec<Vec<CodeChange>> {
-    let ways = match part {
-        ChartPart::Box(number) => in_box(code, chart, number, text),
-        ChartPart::Arrow(number) => at_arrow(code, chart, number, text),
-    };
-    ways.unwrap_or_default()
+fn ways(
+    code: &str,
+    chart: &Chart,
+    part: ChartPart,
+    text: &str,
+) -> Result<Vec<Vec<CodeChange>>, Refused> {
+    match part {
+        ChartPart::Box(number) => Ok(in_box(code, chart, number, text).unwrap_or_default()),
+        ChartPart::Arrow(number) => {
+            let own = chart.arrows.get(number as usize);
+            let own = own.ok_or(Refused::Unwritable)?;
+            let ways = arrow::with_text(code, chart, own, text).unwrap_or_default();
+            arrow::for_one(code, chart, own, ways)
+        }
+    }
 }
 
 /// The ways to write the text of a box. It takes the place of the last one, or goes behind the first name.
@@ -318,23 +408,12 @@ fn in_box(code: &str, chart: &Chart, number: u32, text: &str) -> Option<Vec<Vec<
     }
     if let Some(at) = own.marks {
         let marks = chart.mention(at)?.marks.as_ref()?;
-        let inner = slice(code, marks.range)
-            .strip_prefix("@{")?
-            .strip_suffix('}')?
-            .trim_end();
-        let end = marks.range.start + ("@{".len() + inner.len()) as u32;
-        let before = if inner.is_empty() || inner.ends_with(',') {
-            " "
-        } else {
-            ", "
-        };
         let texts = written(text, Old::default(), Site::Settings, line_break("", code));
-        return Some(
-            texts
-                .into_iter()
-                .map(|text| vec![put(end, format!("{before}label: {text}"))])
-                .collect(),
-        );
+        let ways = texts.into_iter().map(|text| {
+            let own = add_setting(code, marks, &format!("label: {text}"))?;
+            Some(vec![own])
+        });
+        return ways.collect();
     }
     let mention = chart.mention(*own.mentions.first()?)?;
     let texts = written(text, Old::default(), Site::Marks, line_break("", code));
@@ -344,6 +423,21 @@ fn in_box(code: &str, chart: &Chart, number: u32, text: &str) -> Option<Vec<Vec<
             .map(|text| with_marks(code, mention, &format!("[{text}]")))
             .collect(),
     )
+}
+
+/// Adds `setting` at the end of `marks`, which are `@{ }`.
+fn add_setting(code: &str, marks: &Marks, setting: &str) -> Option<CodeChange> {
+    let inner = slice(code, marks.range)
+        .strip_prefix("@{")?
+        .strip_suffix('}')?
+        .trim_end();
+    let end = marks.range.start + ("@{".len() + inner.len()) as u32;
+    let before = if inner.is_empty() || inner.ends_with(',') {
+        " "
+    } else {
+        ", "
+    };
+    Some(put(end, format!("{before}{setting}")))
 }
 
 /// Puts `text` in place of `range` between brackets or bars. Mermaid refuses a blank before a quote mark there, so it goes.
@@ -378,93 +472,6 @@ fn with_marks(code: &str, mention: &Mention, marks: &str) -> Vec<CodeChange> {
     }
     if !behind.starts_with(char::is_whitespace) {
         changes.push(put(end as u32 + 1, " ".to_owned()));
-    }
-    changes
-}
-
-/// The ways to write the text of an arrow, with those that share its link.
-fn at_arrow(code: &str, chart: &Chart, number: u32, text: &str) -> Option<Vec<Vec<CodeChange>>> {
-    let own = chart.arrows.get(number as usize)?;
-    let link = chart.link(own.link)?;
-    if text.is_empty() {
-        return Some(vec![without_text(code, link)]);
-    }
-    let has_text = own.text.is_some();
-    let range = if has_text {
-        Some(own.place)
-    } else {
-        link.bars.map(|bars| bars.text)
-    };
-    let is_inner = has_text && link.inner.is_some_and(|inner| inner.text == own.place);
-    let site = if is_inner { Site::Link } else { Site::Marks };
-    let mut old = range.map(|range| old_at(code, range)).unwrap_or_default();
-    // Mermaid reads the dashes with the blank before them. A letter that would be a head gets one from `apart`.
-    old.is_apart |= is_inner
-        && (code[..link.marks.start as usize].ends_with(is_blank)
-            || text.starts_with(HEADS) && !old.source.starts_with('`'));
-    let texts = written(text, old, site, line_break(old.source, code));
-    let way = |text: String| match range {
-        Some(range) if is_inner => CodeChange {
-            range,
-            text: apart(code, range, &text),
-        },
-        Some(range) => between_marks(code, range, text),
-        None => CodeChange {
-            range: spare_blanks(code, link.marks.end),
-            text: format!("|{text}|"),
-        },
-    };
-    Some(texts.into_iter().map(|text| vec![way(text)]).collect())
-}
-
-/// The blanks from `start` on without the last one. Mermaid 11 refuses more than one behind the text of an arrow.
-fn spare_blanks(code: &str, start: u32) -> ByteRange {
-    let behind = &code[start as usize..];
-    let is_spare = |sign: char| is_blank(sign) && !matches!(sign, '\n' | '\r');
-    let blanks = &behind[..behind.len() - behind.trim_start_matches(is_spare).len()];
-    let last = blanks.char_indices().next_back().map_or(0, |(at, _)| at);
-    ByteRange::new(start, start + last as u32)
-}
-
-/// The letters that are a head of an arrow beside its dashes.
-const HEADS: [char; 2] = ['o', 'x'];
-
-/// `text`, which comes in place of `range` within an arrow, with a blank where it begins or ends with a letter that would
-/// be a head of the arrow for Mermaid.
-fn apart(code: &str, range: ByteRange, text: &str) -> String {
-    let is_blank = char::is_whitespace;
-    let is_before = text.starts_with(HEADS) && !code[..range.start as usize].ends_with(is_blank);
-    let is_behind = text.ends_with(HEADS) && !code[range.end as usize..].starts_with(is_blank);
-    let blank = |is_there| if is_there { " " } else { "" };
-    [blank(is_before), text, blank(is_behind)].concat()
-}
-
-/// Takes the texts of an arrow away with their marks.
-fn without_text(code: &str, link: &Link) -> Vec<CodeChange> {
-    let mut changes = Vec::new();
-    if let Some(inner) = link.inner {
-        // `-- text -->` keeps its end, and `-. text .->` its first dash too.
-        let is_dotted = slice(code, inner.marks) == "-.";
-        let end = inner.text.end as usize;
-        let blanks = code[end..].len() - code[end..].trim_start().len();
-        let start = inner.marks.start + u32::from(is_dotted);
-        changes.push(CodeChange {
-            range: ByteRange::new(start, (end + blanks) as u32),
-            text: String::new(),
-        });
-    }
-    if let Some(bars) = link.bars {
-        // The next name must not touch a head that is a letter, nor give the arrow one.
-        let behind = &code[bars.marks.end as usize..];
-        let is_close = match link.kind.end {
-            Head::Arrow => false,
-            Head::Round | Head::Cross => !behind.starts_with(char::is_whitespace),
-            Head::None => behind.starts_with(['o', 'x']),
-        };
-        changes.push(CodeChange {
-            range: ByteRange::new(link.marks.end, bars.marks.end),
-            text: if is_close { " " } else { "" }.to_owned(),
-        });
     }
     changes
 }

@@ -64,7 +64,12 @@ pub(super) fn plan<'a>(
 
 /// The changes that leave only `stays` of some statements, and nothing that is said of the box `name` or of an arrow that
 /// is gone.
-fn changes(code: &str, chart: &Chart, stays: &Stays<'_>, name: Option<&str>) -> Vec<CodeChange> {
+pub(super) fn changes(
+    code: &str,
+    chart: &Chart,
+    stays: &Stays<'_>,
+    name: Option<&str>,
+) -> Vec<CodeChange> {
     let order = order(chart, stays);
     let left: HashSet<u32> = order.iter().copied().collect();
     let is_gone = |number: u32| !left.contains(&number);
@@ -156,7 +161,7 @@ fn names_gone<'a>(code: &'a str, chart: &'a Chart, left: &HashSet<u32>) -> HashS
 
 /// Whether it is not clear what the name of an arrow means. If a box has it too, Mermaid takes some places of the box for the
 /// arrow. If the last box before the arrow is in its list twice, the name is that of the first of the two.
-fn has_unclear_name(code: &str, chart: &Chart) -> bool {
+pub(super) fn has_unclear_name(code: &str, chart: &Chart) -> bool {
     let boxes: HashSet<&str> = chart.boxes.iter().map(|own| &*own.name).collect();
     chart.statements.iter().any(|own| {
         let Kind::Chain { groups, links } = &own.kind else {

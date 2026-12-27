@@ -214,6 +214,29 @@ impl<'a> Meaning<'a> {
         self
     }
 
+    /// What is wanted once the box `number` has this shape. An opener without its closer is gone then.
+    pub(super) fn with_shape(mut self, number: u32, shape: Shape) -> Self {
+        if let Some(own) = self.boxes.get_mut(number as usize) {
+            own.shape = shape;
+            own.is_loose_text = false;
+        }
+        self
+    }
+
+    /// What is wanted once the arrow `number` is of this kind.
+    pub(super) fn with_kind(mut self, number: u32, kind: ArrowKind) -> Self {
+        if let Some(own) = self.arrows.get_mut(number as usize) {
+            own.kind = kind;
+        }
+        self
+    }
+
+    /// What is wanted once the chart runs to this side.
+    pub(super) fn with_direction(mut self, direction: Direction) -> Self {
+        self.direction = direction;
+        self
+    }
+
     /// What is wanted once there is a box `name` with `text` in `subgraph`.
     pub(super) fn with_box(mut self, name: &'a str, text: &str, subgraph: Option<u32>) -> Self {
         self.boxes.push(BoxMeaning {

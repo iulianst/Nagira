@@ -32,7 +32,7 @@ impl<'a> Old<'a> {
         let end = behind.find(|sign| is_blank(sign) || sign == '"');
         Self {
             source,
-            is_quoted: source.len() > 1 && source.starts_with('"') && source.ends_with('"'),
+            is_quoted: is_quoted(source),
             is_apart: before.ends_with(is_blank),
             behind: &behind[..end.unwrap_or(behind.len())],
         }
@@ -52,6 +52,11 @@ impl<'a> Old<'a> {
         let (inner, behind) = rest.split_at(inner.len());
         [before, inner, behind]
     }
+}
+
+/// Whether the first and the last sign of `source` are quote marks around it.
+pub(super) fn is_quoted(source: &str) -> bool {
+    source.len() > 1 && source.starts_with('"') && source.ends_with('"')
 }
 
 /// How an empty text is written.

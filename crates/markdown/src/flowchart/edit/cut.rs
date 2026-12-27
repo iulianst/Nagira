@@ -7,7 +7,7 @@ use std::ops::Range;
 use nagira_core::ByteRange;
 
 use super::text::is_blank;
-use super::{CodeChange, Kind, Link, Mention, slice};
+use super::{CodeChange, Kind, Link, Mention, apply, slice};
 use crate::flowchart::{Arrow, Chart, ChartBox};
 use needed::needed;
 
@@ -22,6 +22,8 @@ pub(super) struct Part<'a> {
     groups: Vec<Vec<Member<'a>>>,
     /// Its boxes are named again, so without their marks and classes.
     is_again: bool,
+    /// Its only link from the marks on, up to the next box, in place of the one in the code.
+    link: Option<String>,
 }
 
 /// A box in a group.
@@ -63,6 +65,7 @@ impl<'a> Chain<'a> {
             first: groups.start,
             groups: groups.map(|group| self.members(group)).collect(),
             is_again: false,
+            link: None,
         }
     }
 
@@ -90,7 +93,7 @@ impl<'a> Chain<'a> {
                 let from = part.groups[link - part.first].last();
                 let is_last = from.is_some_and(|own| own.number + 1 == self.groups[link].len());
                 let is_first = group.first().is_some_and(|own| own.number == 0);
-                self.write_link(to, link, [is_last, is_first], part.is_again);
+                self.write_link(to, link, [is_last, is_first], part);
             }
             for (place, member) in group.iter().enumerate() {
                 if let Some(before) = place.checked_sub(1).map(|before| group[before]) {
@@ -118,13 +121,13 @@ impl<'a> Chain<'a> {
         to: &mut Writer<'_>,
         link: usize,
         [is_last, is_first]: [bool; 2],
-        is_again: bool,
+        part: &Part<'_>,
     ) {
         let own = &self.links[link];
         let before = self.groups[link].last().map_or(0, |own| own.range.end);
         let behind = self.groups[link + 1][0].range.start;
         to.keep(ByteRange::new(before, own.range.start));
-        if before == own.range.start && (is_again || !is_last) {
+        if before == own.range.start && (part.is_again || !is_last) {
             to.add(" ");
         }
         let start = if is_last && is_first {
@@ -132,9 +135,16 @@ impl<'a> Chain<'a> {
         } else {
             own.marks.start
         };
-        let range = ByteRange::new(start, behind);
-        to.keep(range);
-        if !is_first && !slice(to.code, range).ends_with(char::is_whitespace) {
+        let is_apart = if let Some(link) = &part.link {
+            to.keep(ByteRange::new(start, own.marks.start));
+            to.add(link);
+            link.ends_with(char::is_whitespace)
+        } else {
+            let range = ByteRange::new(start, behind);
+            to.keep(range);
+            slice(to.code, range).ends_with(char::is_whitespace)
+        };
+        if !is_first && !is_apart {
             to.add(" ");
         }
     }
@@ -229,27 +239,18 @@ pub(super) fn without_arrow<'a>(code: &str, chart: &'a Chart, own: &Arrow) -> Ve
         return Vec::new();
     };
     let link = own.link.link as usize;
-    let [from, to] = own.members.map(|number| number as usize);
-    let before = chain.part(0..link + 1);
-    let behind = chain.part(link + 1..chain.groups.len());
-    let (all_from, all_to) = (chain.members(link), chain.members(link + 1));
-    let again = |from: &[Member<'a>], to: &[Member<'a>]| Part {
-        first: link,
-        groups: vec![from.to_vec(), to.to_vec()],
-        is_again: true,
-    };
-    let others = [
-        again(&all_from[..from], &all_to),
-        again(&all_from[from..=from], &all_to[..to]),
-        again(&all_from[from..=from], &all_to[to + 1..]),
-        again(&all_from[from + 1..], &all_to),
-    ];
-    let is_there = |own: &Part<'_>| own.groups.iter().all(|group| !group.is_empty());
-    let others: Vec<_> = others.into_iter().filter(is_there).collect();
+    let Pieces {
+        before,
+        others: [first, second],
+        behind,
+        ..
+    } = chain.pieces(own);
+    let others = [first, second].concat();
     let named = Part {
         first: link + 1,
-        groups: vec![all_to],
+        groups: vec![chain.members(link + 1)],
         is_again: true,
+        link: None,
     };
     let way = |parts: [&[Part<'a>]; 4]| vec![(chain.statement, parts.concat())];
     let [before, named, behind] = [&[before], &[named], &[behind]];
@@ -260,6 +261,83 @@ pub(super) fn without_arrow<'a>(code: &str, chart: &'a Chart, own: &Arrow) -> Ve
         needed(code, chart, way([before, named, &others, behind])),
         way([before, behind, &others, &[]]),
     ]
+}
+
+/// The statement of the arrow `own` as several, in which it has the link that `changes` make of the one it shares. `None` if
+/// they are not in that link.
+pub(super) fn with_own_link<'a>(
+    code: &str,
+    chart: &'a Chart,
+    own: &Arrow,
+    changes: &[CodeChange],
+) -> Option<Stays<'a>> {
+    let chain = Chain::new(chart, own.link.statement)?;
+    let link = own.link.link as usize;
+    let start = chain.links.get(link)?.marks.start;
+    let end = chain.groups.get(link + 1)?.first()?.range.start;
+    let within = |own: &CodeChange| {
+        let range = ByteRange::new(
+            own.range.start.checked_sub(start)?,
+            own.range.end.checked_sub(start)?,
+        );
+        let text = own.text.clone();
+        Some(CodeChange { range, text })
+    };
+    let changes: Vec<_> = changes.iter().map(within).collect::<Option<_>>()?;
+    let mut pieces = chain.pieces(own);
+    pieces.own.link = Some(apply(slice(code, ByteRange::new(start, end)), &changes)?);
+    let [first, second] = pieces.others;
+    let parts = [
+        vec![pieces.before],
+        first,
+        vec![pieces.own],
+        second,
+        vec![pieces.behind],
+    ];
+    Some(needed(code, chart, vec![(chain.statement, parts.concat())]))
+}
+
+/// The statement of an arrow, cut around it.
+struct Pieces<'a> {
+    /// All up to the boxes that it can start at.
+    before: Part<'a>,
+    own: Part<'a>,
+    /// The arrows with the same link that are before it, and those behind it.
+    others: [Vec<Part<'a>>; 2],
+    /// All from the boxes on that it can end at.
+    behind: Part<'a>,
+}
+
+impl<'a> Chain<'a> {
+    fn pieces(self, own: &Arrow) -> Pieces<'a> {
+        let link = own.link.link as usize;
+        let [from, to] = own.members.map(|number| number as usize);
+        let (all_from, all_to) = (self.members(link), self.members(link + 1));
+        let again = |from: &[Member<'a>], to: &[Member<'a>]| Part {
+            first: link,
+            groups: vec![from.to_vec(), to.to_vec()],
+            is_again: true,
+            link: None,
+        };
+        let is_there = |own: &Part<'_>| own.groups.iter().all(|group| !group.is_empty());
+        let own_from = &all_from[from..=from];
+        let others = [
+            [
+                again(&all_from[..from], &all_to),
+                again(own_from, &all_to[..to]),
+            ],
+            [
+                again(own_from, &all_to[to + 1..]),
+                again(&all_from[from + 1..], &all_to),
+            ],
+        ];
+        Pieces {
+            before: self.part(0..link + 1),
+            own: again(own_from, &all_to[to..=to]),
+            others: others.map(|parts| parts.into_iter().filter(is_there).collect()),
+            behind: self.part(link + 1..self.groups.len()),
+        }
+    }
 }
 
 impl<'a> Chain<'a> {
@@ -277,6 +355,7 @@ impl<'a> Chain<'a> {
                     first: number,
                     groups: Vec::new(),
                     is_again: false,
+                    link: None,
                 };
                 open.get_or_insert_with(new).groups.push(group);
             }

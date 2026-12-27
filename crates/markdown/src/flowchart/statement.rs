@@ -410,13 +410,17 @@ fn line_of(run: &str) -> Line {
 /// How many ranks the engine makes the link long.
 fn length_of(run: &str, line: Line, end: Head) -> u32 {
     const LONGEST: usize = 8;
+    run_length(run, line, end).clamp(1, LONGEST) as u32
+}
+
+/// How many ranks long the link with these signs between its heads is written.
+pub(super) fn run_length(run: &str, line: Line, end: Head) -> usize {
     let dots = run.matches('.').count();
-    let length = match (line, end) {
+    match (line, end) {
         (Line::Dotted, _) => dots,
         (_, Head::None) => (run.len() - dots).saturating_sub(2),
         _ => (run.len() - dots).saturating_sub(1),
-    };
-    length.clamp(1, LONGEST) as u32
+    }
 }
 
 /// How long the quoted text is for the engine, where a `\` takes the next sign along.
