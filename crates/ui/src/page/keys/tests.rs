@@ -634,6 +634,45 @@ fn code_without_a_line_does_not_take_the_next_quote() {
 }
 
 #[test]
+fn text_typed_above_a_table_stays_out_of_it() {
+    // The text right above is one block with the table's lines, which are a table without it.
+    for (before, after) in [
+        ("- a|\n  | t |\n  |---|\n", "- cd|\n  | t |\n  |---|\n"),
+        ("a|\n| t |\n|---|\n", "cd|\n| t |\n|---|\n"),
+        ("- a|\n\n  | t |\n  |---|\n", "- cd|\n\n  | t |\n  |---|\n"),
+    ] {
+        let mut rt = open(before);
+        press(&mut rt, Key::Backspace);
+        assert!(
+            matches!(page(&rt).active.place, Where::After(_)),
+            "{before:?}"
+        );
+        for letter in ["c", "d"] {
+            press(&mut rt, Key::Text(letter.into()));
+        }
+        assert_eq!(shown(&rt), after);
+        let mut rt = open(before);
+        press(&mut rt, Key::Backspace);
+        press(&mut rt, Key::Down);
+        assert!(
+            matches!(page(&rt).active.place, Where::Cell(_)),
+            "{before:?}"
+        );
+        press(&mut rt, Key::Text("x".into()));
+        assert!(text(&rt).contains("| xt |\n"), "{:?}", text(&rt));
+    }
+    for before in ["- a|\n  | t |\n  |---|\n", "a|\n| t |\n|---|\n"] {
+        let mut rt = open(before);
+        press(&mut rt, Key::Backspace);
+        let emptied = shown(&rt);
+        for key in [Key::Enter, Key::Backspace, Key::Delete, Key::Tab] {
+            press(&mut rt, key);
+            assert_eq!(shown(&rt), emptied);
+        }
+    }
+}
+
+#[test]
 fn backspace_in_an_emptied_item_deletes_no_syntax() {
     for (before, after) in [
         ("- a|\n  ```\n  b\n  ```", "x|\n\n```\nb\n```"),

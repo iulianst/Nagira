@@ -202,14 +202,22 @@ impl Page {
             .collect();
         self.ids.splice(change.removed, new);
         let (place, caret) = match self.place_of(text, caret) {
+            // The text goes above the block, into the item that both are in.
+            Where::On(piece) | Where::After(piece) if self.kept.above.is_some() => {
+                (Where::After(piece), caret)
+            }
+            // The line above a table went, and comes back with the text that is typed next.
+            Where::After(piece) | Where::Cell(CellPlace { piece, .. })
+                if self.kept.after.contains(['\r', '\n']) =>
+            {
+                (Where::After(piece), caret)
+            }
             // The dashes of a new table can still be written.
             Where::After(piece)
                 if self.is_table(piece) && !self.writes_dashes(text, piece, made, caret) =>
             {
                 self.past_cells(text, piece, caret)
             }
-            // The text goes above the block, into the item that both are in.
-            Where::On(piece) if self.kept.above.is_some() => (Where::After(piece), caret),
             place => (place, caret),
         };
         let id = self.active.id;
@@ -528,7 +536,7 @@ impl Page {
             // The text of an item just emptied goes above the block that is left in it.
             Where::After(piece) => {
                 let block = self.split.pieces.get(piece);
-                let is_above = block.is_some_and(|block| self.active.caret < block.content.start);
+                let is_above = block.is_some_and(|block| self.active.caret <= block.content.start);
                 Some(piece + usize::from(!is_above))
             }
             Where::Below(piece) => Some(piece + 1),

@@ -10,7 +10,7 @@ use super::super::selected::Selected;
 use super::super::tests::{
     assert_focused, click_at, click_box, open, open_at, page, put_caret, rect_of, shown, text,
 };
-use super::super::{Page, Where};
+use super::super::{CellPlace, Page, Where};
 use super::{contrast, frame_color};
 use crate::commands::Command;
 use crate::document::undo::Way;
@@ -535,6 +535,14 @@ fn the_row_of_an_emptied_item_is_above_the_block_left_in_it() {
     for (block, below) in [
         ("  ```math\n  x\n  ```", Where::On(1)),
         ("  ***", Where::Piece(2)),
+        (
+            "  | t |\n  |---|",
+            Where::Cell(CellPlace {
+                piece: 1,
+                row: 0,
+                column: 0,
+            }),
+        ),
     ] {
         let source = format!("- t\n- a|\n\n{block}\n\nb\n");
         for (key, expected) in [

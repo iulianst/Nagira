@@ -839,17 +839,6 @@ Entry format:
   before it. Delete the first one. A rule in place of the first block does the same.
 - **Suggested fix:** let the empty row keep the tab, or write the spaces of the item in its place.
 
-## 88. In Edit mode, text typed into an item just emptied above a table goes into the table
-
-- **Where:** `Page::update` in `crates/ui/src/page.rs`
-- **Severity:** medium: the letter breaks the table, and an undo takes it back
-- **Found:** 2026-12-26
-- **Problem:** the text belongs into the item, above the table. But the caret goes on to the first cell, as it does behind
-  the cells of a table.
-- **Reproduce:** open `- a` with the table `| t |`, `|---|` right below it, each line two spaces in. Delete the `a` with
-  Backspace and type `c`.
-- **Suggested fix:** let the caret stay above the table as it does above a `math` block.
-
 ## 89. In Edit mode, HTML that comes out of an item goes on in the block below it
 
 - **Where:** `leave_item` in `crates/markdown/src/edit`

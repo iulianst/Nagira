@@ -331,6 +331,14 @@ impl Page {
         let caret = self.caret();
         let piece = match self.active.place {
             Where::Cell(_) | Where::New(_) | Where::On(_) => return None,
+            // Nothing is on the line above the table yet, not even an item of its own.
+            Where::After(piece)
+                if self.is_table(piece)
+                    && self.kept.above.is_none()
+                    && caret <= self.split.pieces[piece].content.start =>
+            {
+                return None;
+            }
             Where::Row => {
                 return match press {
                     Press::Enter => enter_on_row(text, ending, caret),
