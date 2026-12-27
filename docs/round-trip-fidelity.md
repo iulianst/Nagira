@@ -15,7 +15,8 @@ editor that exports Markdown.
 3. **No normalization, ever.** Don't swap `*`/`_`, bullet characters, heading styles, code block styles,
    fence characters or link styles. Don't re-pad tables or add escapes the user didn't type. There are two
    exceptions, for the sign that is typed: a `|` in a cell of a table is written `\|`, because a bare one would end
-   the cell, and a `\` right before a sign or a line break is written `\\`, because a bare one would escape that.
+   the cell, and a `\` typed in the text of Edit mode is written `\\`, because a bare one would hide itself before a sign;
+   a pasted one is written so only at the end of what is pasted, right before a sign or a line break.
    A new construct uses the style already used nearby in the document, then a fixed default. A new table always uses the
    default.
 4. **Unknown content passes through untouched.** Raw HTML, front matter, extension syntax and malformed

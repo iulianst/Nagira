@@ -7,7 +7,6 @@ use nagira_core::history::StepKind;
 use rune::{KeyEvent, Tx};
 
 use crate::mode::Mode;
-use crate::page::Page;
 use crate::{State, source, undo};
 
 /// What waits until the text being composed is written.
@@ -99,7 +98,8 @@ pub(crate) fn focus_changed(s: &mut State, has_focus: bool, tx: &mut Tx) {
     }
     if s.page.is_some() {
         s.on_page(|page, doc| {
-            page.recorded(doc, StepKind::Typing, Page::take_edit);
+            let kind = StepKind::Typing;
+            page.recorded(doc, kind, |page, doc| page.take_edit(doc, kind));
             page.take_focus();
         });
     } else if s.doc.is_some() {

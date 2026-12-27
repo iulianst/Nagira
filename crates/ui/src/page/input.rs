@@ -4,7 +4,7 @@ use nagira_core::history::StepKind;
 use nagira_core::newline::{LineEnding, normalize};
 use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::edit::{
-    Edited, Kept, Spot, delete, insert, insert_on_row, source, source_between,
+    Edited, Kept, Spot, delete, insert, insert_on_row, insert_typed, source, source_between,
 };
 use rune::{ClipboardContent, El, Key, KeyEvent, Mods, Tx};
 
@@ -43,7 +43,7 @@ pub(super) fn with_input(field: El) -> El {
         .accepts_text_drop(false)
         .on_input_change(|s: &mut State, tx: &mut Tx| {
             let kind = step_of(tx.input_cause());
-            s.on_page(|page, doc| page.recorded(doc, kind, Page::take_edit));
+            s.on_page(|page, doc| page.recorded(doc, kind, |page, doc| page.take_edit(doc, kind)));
         })
         .on_input_selection(|s: &mut State, _: &mut Tx| {
             s.on_page(|page, doc| {
@@ -69,7 +69,7 @@ fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bool {
     }
     let written = s.on_page(|page, doc| {
         page.recorded(doc, StepKind::Paste, |page, doc| {
-            page.replace_selected(doc, content.text());
+            page.replace_selected(doc, content.text(), StepKind::Paste);
         });
     });
     written.is_some()
@@ -86,8 +86,8 @@ impl Page {
         self.active.edit.finish_composition();
     }
 
-    /// Takes what was edited in the field into the document. Text being composed is not edited yet.
-    pub(crate) fn take_edit(&mut self, doc: &mut Document) {
+    /// Takes what was edited in the field into the document, as the step `kind`. Text being composed is not edited yet.
+    pub(crate) fn take_edit(&mut self, doc: &mut Document, kind: StepKind) {
         let active = &self.active;
         let edit = &active.edit;
         if edit.is_composing() || edit.text == active.field.text {
@@ -101,7 +101,7 @@ impl Page {
         // The field has none of a selection over several blocks, so it only put in text at its caret.
         // Text that an assistive tool put in place of other text goes there.
         if self.selected.is_some() && (made.range.is_empty() || made.text.is_empty()) {
-            self.replace_selected(doc, &made.text);
+            self.replace_selected(doc, &made.text, kind);
             return;
         }
         let mut range = made.range;
@@ -109,7 +109,7 @@ impl Page {
         if range.is_empty() && range.start == active.start + active.placed as u32 {
             range = ByteRange::new(active.caret, active.caret);
         }
-        self.write(doc, range, &made.text);
+        self.write(doc, range, &made.text, kind);
     }
 
     /// The deletion meant by `made`, if that one only took hidden text beside the caret.
@@ -144,10 +144,16 @@ impl Page {
         edit_of(field, *start, &edit.text, edit.range().1)
     }
 
-    /// Puts `new` in place of `range`, as the rules for hidden marks say.
-    pub(super) fn write(&mut self, doc: &mut Document, range: ByteRange, new: &str) {
+    /// Puts `new` in place of `range`, as the rules for hidden marks say. Only what is pasted is Markdown.
+    pub(super) fn write(
+        &mut self,
+        doc: &mut Document,
+        range: ByteRange,
+        new: &str,
+        kind: StepKind,
+    ) {
         match self.fits_tag(doc.text(), range, new) {
-            Some(new) => self.put(doc, range, new),
+            Some(new) => self.put(doc, range, new, kind),
             None => self.show_again(doc.text()),
         }
     }
@@ -172,10 +178,16 @@ impl Page {
         self.active.select(anchor, caret);
     }
 
-    /// Puts `new` in place of `range`, whatever that makes of the block.
-    pub(super) fn put(&mut self, doc: &mut Document, range: ByteRange, new: &str) {
+    /// As [`Page::write`], whatever that makes of the block.
+    pub(super) fn put(&mut self, doc: &mut Document, range: ByteRange, new: &str, kind: StepKind) {
         let new = normalize(new, doc.ending());
-        let edited = self.edited(doc.text(), doc.ending(), range, &new);
+        let text = doc.text();
+        let insert = |new: &str| self.edited(text, doc.ending(), range, new);
+        let edited = if kind == StepKind::Paste {
+            insert(&new)
+        } else {
+            insert_typed(text, &self.split, &new, insert)
+        };
         let takes_text = |edited: &Edited| range.is_empty() && !edited.made.range.is_empty();
         if self.is_in_code() && edited.as_ref().is_some_and(takes_text) {
             // The end of the code took the place of the line of a typed one. An undo brings back just that line.
@@ -331,5 +343,7 @@ impl Page {
     }
 }
 
+#[cfg(test)]
+mod backslash_tests;
 #[cfg(test)]
 pub(super) mod tests;

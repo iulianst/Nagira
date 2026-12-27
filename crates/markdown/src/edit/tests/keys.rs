@@ -307,6 +307,9 @@ fn backspace_joins_blocks() {
     presses(Backspace, "# a\n\n|b\nc", "# a|b c");
     presses(Backspace, "# a\n\n|b\\\nc", "# a|b c");
     presses(Backspace, "# a\n\n|b\\\\\nc", "# a|b\\\\ c");
+    // One that was typed does not hide the sign that comes behind it.
+    presses(Delete, "# a\\\\|\n\n*b*", "# a\\\\|*b*");
+    presses(Backspace, "a\\\\\n\n|\\*b", "a\\\\|\\*b");
     // Before a space, and in code, one is text too.
     presses(Backspace, "# a\n\n|b\\ \nc", "# a|b\\ c");
     presses(Backspace, "# a\n\n|`b\\\nc`", "# a|`b\\ c`");

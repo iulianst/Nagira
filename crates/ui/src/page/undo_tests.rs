@@ -186,10 +186,10 @@ fn a_backslash_and_a_letter_show_as_typed() {
         ("a|\nb\n", "a\\\\x|\nb\n"),
         ("a|\r\nb\r\n", "a\\\\x|\r\nb\r\n"),
         ("a|*b", "a\\\\x|*b"),
-        ("a|", "a\\x|"),
-        ("- a|\n- b\n", "- a\\x|\n- b\n"),
+        ("a|", "a\\\\x|"),
+        ("- a|\n- b\n", "- a\\\\x|\n- b\n"),
         ("> a|\n> b\n", "> a\\\\x|\n> b\n"),
-        ("| a| |\n|---|\n", "| a\\x| |\n|---|\n"),
+        ("| a| |\n|---|\n", "| a\\\\x| |\n|---|\n"),
         ("| a|*b |\n|---|\n", "| a\\\\x|*b |\n|---|\n"),
         ("| a|\\|b |\n|---|\n", "| a\\\\x|\\|b |\n|---|\n"),
         ("```\na|\nb\n```\n", "```\na\\x|\nb\n```\n"),
@@ -211,5 +211,5 @@ fn a_backslash_and_a_letter_show_as_typed() {
     // The sign that ends the cell would be escaped too.
     let mut rt = open_at("|a|\n|---|\n", 2);
     types(&mut rt, "\\x");
-    assert_eq!(shown(&rt), "|a\\x| |\n|---|\n");
+    assert_eq!(shown(&rt), "|a\\\\x| |\n|---|\n");
 }

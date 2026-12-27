@@ -2,7 +2,6 @@
 
 use std::ops::Range;
 
-use nagira_core::newline::is_break;
 use nagira_core::replacement::is_inside_crlf;
 
 use super::{Paragraph, Wanted};
@@ -61,11 +60,9 @@ impl Paragraph<'_> {
         if let Some(first) = first.and_then(|first| places.iter().rposition(|&at| at <= first)) {
             places[..=first].rotate_right(1);
         }
-        let put =
-            |place: usize, with_marks: bool| self.put(&change.gone, place, with_marks, text, caret);
         for (index, &place) in places.iter().enumerate() {
             for with_marks in [true, false] {
-                let written = put(place, with_marks);
+                let written = self.plain(&change.gone, place, with_marks, text, caret);
                 match self.fit(&written.source, &change.wanted) {
                     Fit::Exact => return written,
                     Fit::AllButNew => all_but_new = all_but_new.or(Some(written)),
@@ -81,28 +78,12 @@ impl Paragraph<'_> {
             return written;
         }
         let area = self.area(change);
-        let at = change.new.start - area.wanted.start;
-        let as_it_is = |wanted: &[Wanted<'_>], least: Fit| {
+        let again = |wanted: &[Wanted<'_>], least: Fit| {
             let written = self.write_area(change, &area, wanted)?;
             let fit = self.fit(&written, &change.wanted);
             (fit != Fit::Wrong && (fit == least || least == Fit::Characters)).then(|| Written {
                 caret: self.caret_in(&written, change.caret),
                 source: written,
-            })
-        };
-        let again = |wanted: &[Wanted<'_>], least: Fit| {
-            as_it_is(wanted, least).or_else(|| {
-                // A new `\` can escape the sign or mark that comes after it.
-                let last = (at + change.new.len()).checked_sub(1)?;
-                let mut doubled = wanted.to_vec();
-                let last = doubled.get_mut(last).filter(|last| last.is_new)?;
-                if last.text != "\\" {
-                    return None;
-                }
-                last.source = "\\\\".into();
-                let is_sign = |c: char| c.is_ascii_punctuation() || is_break(c);
-                as_it_is(&doubled, least)
-                    .filter(|written| written.source[written.caret..].starts_with(is_sign))
             })
         };
         let wanted = &change.wanted[area.wanted.clone()];
@@ -112,9 +93,10 @@ impl Paragraph<'_> {
         if let Some(written) = all_but_new {
             return written;
         }
+        let at = change.new.start - area.wanted.start;
         with_less_format(wanted, at)
             .find_map(|wanted| again(&wanted, Fit::Characters))
-            .unwrap_or_else(|| put(places[0], true))
+            .unwrap_or_else(|| self.plain(&change.gone, places[0], true, text, caret))
     }
 
     /// As [`Paragraph::best`], with one pair of marks around the new text and formatted text beside it. Where
@@ -218,40 +200,6 @@ impl Paragraph<'_> {
             caret: caret + usize::from(is_inside),
             source,
         }
-    }
-
-    /// As [`Paragraph::plain`], with another `\` where the text before the caret ends with one that would escape what
-    /// comes after it, or make a hard line break of it. So it shows, and what comes after it stays as it is.
-    pub(super) fn put(
-        &self,
-        gone: &Range<usize>,
-        place: usize,
-        with_marks: bool,
-        text: &str,
-        caret: usize,
-    ) -> Written {
-        let written = self.plain(gone, place, with_marks, text, caret);
-        let (new, kept) = text.split_at(caret);
-        if !new.ends_with('\\') || !self.is_in_escape(&written) {
-            return written;
-        }
-        let doubled = [new, "\\", kept].concat();
-        let doubled = self.plain(gone, place, with_marks, &doubled, caret + 1);
-        // Where another kind of block comes of it, only the whole document tells whether that is text.
-        if self.is_other_block(&written.source) {
-            written
-        } else {
-            doubled
-        }
-    }
-
-    /// Whether the caret is right behind the first byte of an escaped character or hard line break, if this is still a
-    /// paragraph.
-    fn is_in_escape(&self, written: &Written) -> bool {
-        let Written { source, caret } = written;
-        let shown = read(source, &self.piece_in(source), self.definitions).shown;
-        let is_in = |range: &Range<usize>| range.start + 1 == *caret && *caret < range.end;
-        shown.iter().any(|character| is_in(&character.range))
     }
 
     /// The paragraph without any text. The underline of a heading goes too: alone it would be text.

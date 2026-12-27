@@ -8,7 +8,7 @@ pub(crate) mod tests;
 
 use std::ops::Range;
 
-use rune_markdown::{Event, LinkType, Parser, Tag, TagEnd};
+use rune_markdown::{Event, LinkType, Parser, ReferenceDefinitions, Tag, TagEnd};
 
 use crate::web::{WebAddress, may_have_address, web_addresses};
 use crate::{Part, options};
@@ -79,6 +79,27 @@ pub(crate) fn parts(text: &str) -> Vec<Placed<'_>> {
     parts
 }
 
+/// Where the formulas are in `text`, the text of one paragraph, heading or cell without what is before its lines.
+pub(crate) fn ranges(text: &str, definitions: &ReferenceDefinitions) -> Vec<Range<usize>> {
+    if !text.contains('$') {
+        return Vec::new();
+    }
+    let events = Parser::new_inline_with_refs(text, options(), definitions).into_offset_iter();
+    let leaf = Leaf {
+        events: events.collect(),
+        containers: Vec::new(),
+        is_cell: false,
+    };
+    let Some((formulas, parts)) = with_found(text, &leaf) else {
+        return Vec::new();
+    };
+    let is_formula = |(part, _): &Placed<'_>| matches!(part, Part::Formula { .. });
+    if !parts.iter().any(is_formula) {
+        return Vec::new();
+    }
+    formulas.into_iter().map(|formula| formula.range).collect()
+}
+
 /// Whether `event` belongs to a leaf when it is not in a code or HTML block.
 fn is_inline(event: &Event<'_>) -> bool {
     match event {
@@ -101,7 +122,7 @@ fn is_inline(event: &Event<'_>) -> bool {
 
 /// Moves the parts of the leaf that has ended to `parts`.
 fn finish<'a>(text: &str, leaf: &mut Leaf<'a>, parts: &mut Vec<Placed<'a>>) {
-    if let Some(again) = with_found(text, leaf) {
+    if let Some((_, again)) = with_found(text, leaf) {
         leaf.events.clear();
         parts.extend(again);
     } else {
@@ -110,8 +131,9 @@ fn finish<'a>(text: &str, leaf: &mut Leaf<'a>, parts: &mut Vec<Placed<'a>>) {
     }
 }
 
-/// The parts of `leaf` with its formulas and web addresses. `None` when it stays as it was read.
-fn with_found<'a>(text: &str, leaf: &Leaf<'a>) -> Option<Vec<Placed<'a>>> {
+/// The formulas that were looked for in `leaf`, and its parts with those and its web addresses. `None` when it stays as it
+/// was read. Without a formula in the parts, those were none.
+fn with_found<'a>(text: &str, leaf: &Leaf<'a>) -> Option<(Vec<Formula>, Vec<Placed<'a>>)> {
     let range = leaf.range(text)?;
     let written = &text[range.clone()];
     // Most leaves end here. One `$` in a document must not cost work for all of it.
@@ -134,12 +156,8 @@ fn with_found<'a>(text: &str, leaf: &Leaf<'a>) -> Option<Vec<Placed<'a>>> {
     // The first event can start after the `\` before it, which the source has.
     let (_, first) = leaf.events.first()?;
     let range = first.start..range.end;
-    Some(
-        parts
-            .into_iter()
-            .map(|part| (part, range.clone()))
-            .collect(),
-    )
+    let parts = parts.into_iter().map(|part| (part, range.clone()));
+    Some((formulas, parts.collect()))
 }
 
 impl Leaf<'_> {

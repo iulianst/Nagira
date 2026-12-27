@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use nagira_core::ByteRange;
 
-use crate::pieces::{Piece, PieceKind, Place, line_end, trim_break};
+use crate::pieces::{Piece, PieceKind, line_end, trim_break};
 
 /// The cells of a table. The parser reads the lines of a table the same way.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -252,14 +252,7 @@ impl CellText {
     /// The text as a piece of its own.
     #[must_use]
     pub fn piece(&self) -> Piece {
-        let whole = ByteRange::new(0, self.text.len() as u32);
-        Piece {
-            range: whole,
-            content: whole,
-            kind: PieceKind::Cell,
-            levels: Vec::new(),
-            place: Place::Only,
-        }
+        Piece::of_cell(&self.text)
     }
 
     /// The place in the document of byte `at` of the text.

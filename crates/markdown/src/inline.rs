@@ -6,8 +6,8 @@ use std::ops::Range;
 use nagira_core::ByteRange;
 use rune_markdown::{Event, Parser, Tag, TagEnd};
 
-use crate::options;
 use crate::pieces::{Definitions, Piece, PieceKind, line_end};
+use crate::{math, options};
 
 /// An inline construct and its source, delimiters included.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -99,6 +99,13 @@ pub fn inlines(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<Inli
         }
     }
     found.out
+}
+
+/// Where the formulas are in `piece`, a paragraph, heading or cell of `text`, with their signs.
+pub(crate) fn formulas(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<Range<usize>> {
+    let joined = Joined::new(text, piece);
+    let ranges = math::ranges(&joined.text, &definitions.0);
+    ranges.iter().map(|range| joined.range(range)).collect()
 }
 
 /// The content of `piece` with the prefix of every line removed.
