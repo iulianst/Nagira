@@ -1,6 +1,6 @@
 # Plan: formulas and chemistry in Edit mode
 
-Date: 2026-12-25. Spec: [formulas in Edit mode](../specs/2026-12-25-formula-editing.md). Status: **not started**.
+Date: 2026-12-25. Spec: [formulas in Edit mode](../specs/2026-12-25-formula-editing.md). Status: **in work**, tasks 1 to 10 are built.
 
 **Goal:** Edit mode shows formulas as Read mode does, and one changes them there: at first in a line with the TeX, then
 in the drawing itself. "Insert formula" and "Insert chemistry" make new ones. Read mode and Source Edit do not change.

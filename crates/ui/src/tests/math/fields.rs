@@ -368,3 +368,81 @@ fn a_full_cache_comes_to_rest() {
         assert_ne!(page.pictures(), NONE);
     }
 }
+
+const WIDE: &str = "x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x\
+    +x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x";
+
+#[test]
+fn a_lone_formula_is_where_read_mode_has_it() {
+    let wide = format!("above\n\n$${WIDE}$$\n\nbelow");
+    for source in [
+        "above\n\n$$x^2$$\n\nbelow",
+        "above\n\n$$\nx^2\n$$\n\nbelow",
+        "above\n\n> $$\n> \\frac{a}{b}\n> $$\n\nbelow",
+        &wide,
+    ] {
+        let read = drawn(source);
+        for caret in [0, source.find("$$").expect("a formula") as u32] {
+            let mut page = window(state(source, caret));
+            page.wait();
+            // A low picture is on the line of its text there, and Rune keeps the shape of a very wide one.
+            let near = |a: f32, b: f32, most: f32| {
+                assert!((a - b).abs() <= most, "{source:?} {caret}: {a} and {b}");
+            };
+            let ([x, y, w, _], [x_there, y_there, w_there, _]) = (page.picture(), read.picture());
+            let middle = |x: f32, w: f32| x + w / 2.0;
+            near(middle(x, w), middle(x_there, w_there), 1.0);
+            near(y, y_there, 2.0);
+            near(w, w_there, w_there * 0.03);
+            let below = |page: &Page| page.text("below").rect[1];
+            near(below(&page), below(&read), 1.0);
+        }
+    }
+}
+
+#[test]
+fn a_wide_one_scrolls_to_the_caret() {
+    for (open, line, close) in [
+        ("$$", "", "$$"),
+        ("$$\n", "", "\n$$"),
+        ("> $$\n> ", "", "\n> $$"),
+    ] {
+        let source = format!("above\n\n{open}{line}{WIDE}{close}");
+        let mut page = window(state(&source, source.len() as u32));
+        page.wait();
+        press(&mut page, Key::Home);
+        let left = page.picture()[0];
+        press(&mut page, Key::End);
+        let [x, _, w, _] = page.picture();
+        assert!(x < left - 100.0, "{left} {x}");
+        assert!(x + w < WINDOW.0, "{x} {w}");
+        assert_eq!(caret(&page) as usize, source.len());
+    }
+}
+
+#[test]
+fn text_beside_it_ends_that() {
+    let wide = format!("$${WIDE}$$|");
+    for source in ["$$x$$|", &wide] {
+        let mut page = editing(source);
+        press(&mut page, Key::Text("a".into()));
+        page.wait();
+        assert_eq!(with_caret(&page.rt), source.replacen('|', "a|", 1));
+        let field = page
+            .rt
+            .elements()
+            .into_iter()
+            .find(|e| e.focused)
+            .expect("the field");
+        let [x, _, w, _] = page.picture();
+        assert!((x - field.rect[0]).abs() < 8.0, "{x} {:?}", field.rect);
+        assert!(w <= TEXT + 16.0, "{w}");
+        // It goes on with the next key, and back again.
+        press(&mut page, Key::Text("b".into()));
+        press(&mut page, Key::Backspace);
+        press(&mut page, Key::Backspace);
+        assert_eq!(with_caret(&page.rt), source);
+        press(&mut page, Key::Text("c".into()));
+        assert_eq!(with_caret(&page.rt), source.replacen('|', "c|", 1));
+    }
+}

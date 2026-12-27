@@ -19,7 +19,7 @@ pub(crate) const EM: f32 = 1.21;
 pub(crate) const MOST_IN_TEXT: usize = 200;
 
 /// The space above and below a formula with a line of its own, in points.
-const PAD_Y: f32 = 4.0;
+pub(crate) const PAD_Y: f32 = 4.0;
 
 /// The size of a text that is not seen, in points.
 const UNSEEN: f32 = 0.0001;

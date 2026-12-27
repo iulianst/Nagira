@@ -7,18 +7,19 @@ use nagira_markdown::{Cell, Level, Piece, PieceKind, Place};
 use nagira_render::{Field, Role, Row, Style, Table, field, item_marker, row_of, table_of};
 use rune::tok::{self, TextStyle};
 use rune::{
-    El, GrowthSpec, TextEdit, TextHighlight, Tx, col, edit_access_opt, el, row, text, text_input,
+    Align, El, GrowthSpec, TextEdit, TextHighlight, Tx, col, edit_access_opt, el, row, text,
+    text_input,
 };
 
 use super::cells::place_of;
 use super::float::show_rows;
 use super::input::with_input;
 use super::mouse::Under;
-use super::pictures::{Drawings, edit_of};
+use super::pictures::{Drawings, Showing, edit_of, size_alone};
 use super::{Page, Slot, Where};
 use crate::State;
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill};
-use crate::view::formulas::Inks;
+use crate::view::formulas::{Inks, PAD_Y};
 use crate::view::items::{
     CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, CellSlot, INDENT, LEAST_ROOM, cell_el, cell_font,
     code_card, in_grid, row_el, rune_decorations, rune_spans, table_grid,
@@ -345,21 +346,37 @@ impl Drawn<'_> {
         let indent = self.piece.levels.len() as f32 * INDENT;
         let pictures = self.pictures.within(self.pictures.width - indent);
         if self.page.active.place == Where::Piece(self.index) {
-            return active_el(self.page, self.text, style, self.look, pictures).w_full();
+            let active = &self.page.active;
+            let is_drawn = active.showing == [Showing::Drawn];
+            let size = self.size_alone(&active.field).filter(|_| is_drawn);
+            return alone_in(pictures, size, |pictures| {
+                active_el(self.page, self.text, style, self.look, pictures)
+            });
         }
         let field = field(self.text, self.piece, &self.page.split.definitions);
+        let size = self.size_alone(&field);
         let start = self.piece.content.start;
         let selected = self.page.selected_in(start, field.text.len());
         let target = self.page.target(self.index);
-        passive_el(
-            &field,
-            selected,
-            target,
-            (style, self.font_at(1.0).size),
-            self.look,
-            pictures,
-        )
-        .w_full()
+        alone_in(pictures, size, |pictures| {
+            passive_el(
+                &field,
+                selected,
+                target,
+                (style, self.font_at(1.0).size),
+                self.look,
+                pictures,
+            )
+        })
+    }
+
+    /// How large the picture of the formula is that is all of this paragraph, whose field is `field`.
+    fn size_alone(&self, field: &Field) -> Option<[f32; 2]> {
+        let is_paragraph = self.piece.kind == PieceKind::Paragraph;
+        let formulas = &self.pictures.s.formulas;
+        let size = is_paragraph.then(|| size_alone(field, self.font_at(1.0).size, formulas));
+        size.flatten()
+            .map(|size| size.map(|side| side * self.look.scale))
     }
 
     /// The table, with a field for each cell that has text or can get some.
@@ -520,6 +537,27 @@ fn card(place: Place, t: &tok::Theme) -> El {
         .pt(end(top, CODE_PAD_Y))
         .pb(end(bottom, CODE_PAD_Y))
 }
+
+/// The field that `draw` makes. If it is a formula alone, whose picture has this `size`, that is centred, in a place as high
+/// as in Read mode. One without room scrolls sideways.
+fn alone_in(
+    pictures: Pictures<'_>,
+    size: Option<[f32; 2]>,
+    draw: impl FnOnce(Pictures<'_>) -> El,
+) -> El {
+    let Some([width, height]) = size else {
+        return draw(pictures).w_full();
+    };
+    let field = draw(pictures.within(f32::INFINITY));
+    let place = row().w_full().min_h(height + 2.0 * PAD_Y).items_center();
+    if width <= pictures.width {
+        return place.child(field.w_full().align(Align::Center));
+    }
+    place.scroll_x().child(field.w(width + CARET_ROOM))
+}
+
+/// The room for the caret behind a formula, in points.
+const CARET_ROOM: f32 = 4.0;
 
 /// The field with the caret.
 pub(super) fn active_el(

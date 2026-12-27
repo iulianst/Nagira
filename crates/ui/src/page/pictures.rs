@@ -11,7 +11,7 @@ use rune::{El, InlineImage, Mark, MarkRange, TextEdit};
 use super::cells::CellPlace;
 use super::draw::{Part, Target};
 use super::{Page, Where};
-use crate::math::{Formulas, Key, Shown};
+use crate::math::{Drawn, Formulas, Key, Shown};
 use crate::style::{body_font, font, table_head_font};
 use crate::view::formulas::{EM, Inks, MOST_IN_TEXT, mark};
 use crate::view::pictures::Pictures;
@@ -98,6 +98,23 @@ impl Formula<'_> {
             is_among(0..self.range.start),
             is_among(self.range.end..field.text.len()),
         ]
+    }
+}
+
+/// The width and the height of the picture of the formula that is all of `field`, before the zoom, if it is there. The
+/// text has this `size`.
+pub(super) fn size_alone(field: &Field, size: f32, there: &Formulas) -> Option<[f32; 2]> {
+    let mut all = formulas(field);
+    let formula = all.next().filter(Formula::is_display)?;
+    let is_all = all.next().is_none()
+        && field.spans.is_empty()
+        && !shows(field, &(0..formula.range.start))
+        && !shows(field, &(formula.range.end..field.text.len()));
+    match formula.there(size, there) {
+        Shown::Drawn(Drawn { size: own, .. }) if is_all => {
+            Some([own.width, own.ascent + own.descent].map(|side| side * size * EM))
+        }
+        _ => None,
     }
 }
 
