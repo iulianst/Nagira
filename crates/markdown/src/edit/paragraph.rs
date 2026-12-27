@@ -8,7 +8,7 @@ use nagira_core::ByteRange;
 use nagira_core::newline::is_break;
 
 use super::shown::{FORMATS, IMAGE, MarkKind, Marks, Reading, Shown, read};
-use super::{Edited, Formats, Kept, Spot, changed, typed};
+use super::{Edited, Formats, Kept, Spot, apart_from_sign, changed, typed};
 use crate::pieces::{Definitions, Piece, Split, line_end, trim_break};
 
 mod ways;
@@ -213,7 +213,7 @@ impl<'a> Paragraph<'a> {
         let mut rest = new;
         while let Some(blank) = blank_lines(rest) {
             let (before, after) = (&rest[..blank.start], &rest[blank.end..]);
-            text.push_str(before);
+            text.push_str(&apart_from_sign(before, &close));
             text.push_str(&close);
             text.push_str(&rest[blank]);
             text.push_str(&open);
@@ -223,7 +223,7 @@ impl<'a> Paragraph<'a> {
         let caret = text.len();
         text.push_str(&kept.after);
         let place = self.places(&gone)[0];
-        let written = self.plain(&gone, place, true, &text, caret);
+        let written = self.put(&gone, place, true, &text, caret);
         self.edited(&written, Kept::default())
     }
 
@@ -253,6 +253,39 @@ impl<'a> Paragraph<'a> {
             open.push_str(&self.source[marks.open.clone()]);
         }
         (close, open)
+    }
+
+    /// Where the line breaks start in the document, in order: a `\` there can be one. The text of an image has them too.
+    pub fn breaks(&self) -> Vec<usize> {
+        let mut breaks = Vec::new();
+        for shown in &self.reading.shown {
+            let start = self.start + shown.range.start;
+            if self.is_line_break(shown) {
+                breaks.push(start);
+            }
+            let source = &self.source[shown.range.clone()];
+            let Some(link) = source.strip_prefix('!').filter(|_| shown.text == IMAGE) else {
+                continue;
+            };
+            // Without its `!`, an image is a link with the same text.
+            let mut piece = self.piece.clone();
+            piece.range = ByteRange::new(0, link.len() as u32);
+            piece.content = piece.range;
+            let link = Self::from_source(link, piece, self.definitions);
+            let inside = link.reading.shown.iter();
+            let inside = inside.filter(|shown| link.is_line_break(shown));
+            breaks.extend(inside.map(|shown| start + 1 + shown.range.start));
+        }
+        breaks
+    }
+
+    /// Whether byte `at` of the document is right behind the `\` of an escaped sign or a line break.
+    pub fn has_inside(&self, at: usize) -> bool {
+        let mut shown = self.reading.shown.iter();
+        shown.any(|is| {
+            let (start, end) = (self.start + is.range.start, self.start + is.range.end);
+            start + 1 == at && at < end
+        })
     }
 
     /// Which characters `range` touches. An empty range is after the characters before it.

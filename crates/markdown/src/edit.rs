@@ -31,15 +31,16 @@ mod signs;
 mod state;
 mod table;
 
+use std::borrow::Cow;
 use std::ops::Range;
 
-use nagira_core::newline::LineEnding;
+use nagira_core::newline::{LineEnding, is_break};
 use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{ByteRange, Replacement};
 
 use crate::indent::{TAB, Walk};
 use crate::pieces::{PIECE_BYTES, Piece, PieceKind, Split, line_end, line_start, trim_break};
-use beside::{Ground, Made, Plan, has_formulas, keep_formulas};
+use beside::{Ground, Made, Plan, has_formulas, keep_formulas, longer};
 use marks::code_marks;
 use paragraph::{Paragraph, blank_lines};
 
@@ -180,28 +181,29 @@ impl Formats {
     }
 
     /// `text` with the marks around it, and around each paragraph if it has blank lines. Also where the text ends
-    /// in that.
-    fn wrap(self, text: &str) -> (String, usize) {
+    /// in that. `next` is what comes right after it.
+    fn wrap(self, text: &str, next: &str) -> (String, usize) {
         let marks = self.marks();
         let open: String = marks.iter().flatten().copied().collect();
         let close: String = marks.iter().rev().flatten().copied().collect();
         let (mut out, mut end) = (String::new(), 0);
-        let mut add = |paragraph: &str, blank: &str| {
+        let mut add = |paragraph: &str, blank: &str, next: &str| {
             let (open_code, close_code) = if self.code == Some(true) {
                 code_marks(paragraph, 1)
             } else {
                 Default::default()
             };
-            out.extend([&open, &open_code, paragraph]);
+            let after = [&close_code, &close, blank, next].concat();
+            out.extend([&open, &open_code, &*apart_from_sign(paragraph, &after)]);
             end = out.len();
             out.extend([&close_code, &close, blank]);
         };
         let mut rest = text;
         while let Some(blank) = blank_lines(rest) {
-            add(&rest[..blank.start], &rest[blank.clone()]);
+            add(&rest[..blank.start], &rest[blank.clone()], "");
             rest = &rest[blank.end..];
         }
-        add(rest, "");
+        add(rest, "", next);
         (out, end)
     }
 }
@@ -323,12 +325,17 @@ impl<'a> Spot<'a> {
 /// Puts `new` in place of `range`. A formula beside it stays one. `None` for a space that Markdown cannot hold.
 #[must_use]
 pub fn insert(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option<Edited> {
-    at.keeping(
+    let edited = at.keeping(
         at.piece..at.piece + 1,
         (range, new),
         kept,
         |ground, at, range| insert_alone(at, range, &ground.typed(new), &ground.kept),
-    )
+    )?;
+    if !new.ends_with('\\') {
+        return Some(edited);
+    }
+    // The text above can have something else in place of a `$`.
+    Some(apart_from_next(at, edited))
 }
 
 /// As [`insert`], in a text whose formulas hold.
@@ -368,6 +375,63 @@ fn insert_text(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option
         return Some(apart_from_below(at, edited));
     }
     paragraph.insert(range, new, kept)
+}
+
+/// `edited`, which put in text that ends with a `\`, with another one where that is within an escaped sign or a hard line
+/// break of a text. The edit can make another block of what it was in, so the document is read again.
+fn apart_from_next(at: Spot<'_>, mut edited: Edited) -> Edited {
+    if !is_in_new_escape(at, &edited) {
+        return edited;
+    }
+    let Edited { made, caret, kept } = &mut edited;
+    let behind = |at: u32| at + u32::from(at >= *caret);
+    *kept = Kept {
+        new_formula: kept.new_formula.map(behind),
+        ..kept.moved(behind)
+    };
+    // Text at an end that was there before is not in the edit. The `\` can be that.
+    let ByteRange { start, end } = made.range;
+    if let Some(same) = at.text.get(*caret as usize..start as usize) {
+        made.text.insert_str(0, same);
+        made.range.start = *caret;
+    }
+    let place = (*caret - made.range.start) as usize;
+    let same = place.saturating_sub(made.text.len());
+    made.text
+        .push_str(&at.text[end as usize..end as usize + same]);
+    made.range.end += same as u32;
+    made.text.insert(place, '\\');
+    *caret += 1;
+    edited
+}
+
+/// Whether `edited` leaves the caret within an escaped sign or a hard line break of a text.
+fn is_in_new_escape(at: Spot<'_>, edited: &Edited) -> bool {
+    let Some(text) = edited.made.apply(at.text) else {
+        return false;
+    };
+    let caret = edited.caret as usize;
+    let is_sign = |character: char| character.is_ascii_punctuation() || is_break(character);
+    if !text
+        .get(caret..)
+        .is_some_and(|next| next.starts_with(is_sign))
+    {
+        return false;
+    }
+    if at.piece().kind == PieceKind::Cell {
+        // It is text without its document, and stays a cell.
+        let piece = longer(at.piece(), text.len());
+        return Paragraph::from_source(&text, piece, &at.split.definitions).has_inside(caret);
+    }
+    let mut split = at.split.clone();
+    split.update(&text, &edited.made);
+    let holds = |piece: &Piece| {
+        (piece.content.start as usize) < caret && caret < piece.content.end as usize
+    };
+    let piece = split.pieces.iter().position(holds);
+    piece
+        .filter(|&piece| split.pieces[piece].kind.has_words())
+        .is_some_and(|piece| Paragraph::of(&text, &split, piece).has_inside(caret))
 }
 
 /// The edit that put lines in a block, with a blank line after them if the line below would go on with
@@ -555,7 +619,7 @@ pub fn insert_on_row(
     }
     let new = with_prefix(new, ending, prefix);
     let formats = kept.formats.unwrap_or_default();
-    let (written, end) = formats.wrap(&new);
+    let (written, end) = formats.wrap(&new, "");
     let caret = caret + (start.len() + end) as u32;
     start.push_str(&written);
     if is_row && !is_blank(below) {
@@ -602,7 +666,7 @@ fn insert_above(
     }
     let formats = kept.formats.unwrap_or_default();
     let new = with_prefix(new, ending, prefix);
-    let (written, end) = formats.wrap(&new);
+    let (written, end) = formats.wrap(&new, &above.end);
     Some(Edited {
         caret: above.at + end as u32,
         ..edited(
@@ -616,20 +680,20 @@ fn insert_above(
 /// Writes the first text of a heading or item. A space completes a marker that has none.
 fn insert_first(at: Spot<'_>, caret: u32, new: &str, kept: &Kept) -> Option<Edited> {
     let range = ByteRange::new(caret, caret);
-    let before = &at.text[..caret as usize];
+    let (before, next) = at.text.split_at(caret as usize);
     let is_space = new.trim_matches(' ').is_empty();
     if is_space && (before.is_empty() || before.ends_with([' ', '\t', '\r', '\n'])) {
         return None;
     }
     if is_space || new.contains(['\r', '\n']) {
-        let mut edited = insert_plain(at, range, new, kept);
+        let mut edited = insert_plain(at, range, &apart_from_sign(new, next), kept);
         if !is_space {
             edited.made.text.push_str(&at.line_before_next());
         }
         return Some(edited);
     }
     let formats = kept.formats.unwrap_or_default();
-    let (written, end) = formats.wrap(new);
+    let (written, end) = formats.wrap(new, next);
     Some(Edited {
         caret: caret + end as u32,
         ..edited(range, written + &at.line_before_text(), typed(formats))
@@ -699,6 +763,18 @@ fn with_prefix(text: &str, ending: LineEnding, prefix: &str) -> String {
         out.push_str(line);
     }
     out
+}
+
+/// `text`, with another `\` where it ends with one that would escape the sign that `next`, right after it, starts
+/// with. A tick there ends inline code, which has no escapes.
+fn apart_from_sign<'a>(text: &'a str, next: &str) -> Cow<'a, str> {
+    let backslashes = text.len() - text.trim_end_matches('\\').len();
+    let is_sign = |character: char| character.is_ascii_punctuation() && character != '`';
+    if backslashes % 2 == 1 && next.starts_with(is_sign) {
+        [text, "\\"].concat().into()
+    } else {
+        text.into()
+    }
 }
 
 /// Adds `part` to `text`. Two line breaks that meet stay two, as in `Replacement::apart`.

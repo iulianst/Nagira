@@ -258,11 +258,11 @@ fn brackets_around_a_link_with_a_formula_stay_text() {
 }
 
 #[test]
-fn a_sign_behind_a_backslash_beside_a_link_does_not_go_into_it() {
+fn a_sign_inside_an_escape_beside_a_link_does_not_go_into_it() {
     let end = "\n\n[$x$]: u\n[b]: v";
     for link in ["[$x$]", "[b]"] {
-        let before = [link, "|`", end].concat();
-        types(&before, "\\`", &[link, "`|\\`", end].concat());
+        let before = [link, "\\|`", end].concat();
+        types(&before, "`", &[link, "`|\\`", end].concat());
     }
 }
 

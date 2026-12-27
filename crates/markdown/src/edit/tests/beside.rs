@@ -23,8 +23,7 @@ fn signs_change_beside_text() {
     types("$x$|", "s", "$`x`$s|");
     types("$x$|", ",", "$x$,|");
     types("|$x$", "a", "a|$`x`$");
-    // It is text now.
-    types("|$x$", "\\", "\\|$x$");
+    types("|$x$", "\\", "\\\\|$x$");
     types("**$x$|**", "s", "**$`x`$s|**");
     types("$$a$$|", "$", "$`a`$$|");
     types("> $$\n> x\n> $$|", "s", "> $$\n> x\n> $$s|");
@@ -34,6 +33,15 @@ fn signs_change_beside_text() {
     deletes("a |$x$", " ", "a|$`x`$");
     presses(Backspace, "$$a$$\n\n|$$b$$", "$`a`$|$`b`$");
     presses(Delete, "a|\n\n$x$ b", "a|$`x`$ b");
+}
+
+#[test]
+fn a_typed_backslash_escapes_no_dollar() {
+    types("a|$b", "\\x", "a\\\\x|$b");
+    types("$x$ a|$b", "\\x", "$x$ a\\\\x|$b");
+    types("a |$$x$$", "\\", "a \\\\|$$x$$");
+    types("$x$|*b", "\\x", "$x$\\\\x|*b");
+    types("[a|$b](u)", "\\x", "[a\\\\x|$b](u)");
 }
 
 #[test]

@@ -192,6 +192,216 @@ fn what_stands_for_one_character_goes_whole() {
 }
 
 #[test]
+fn a_sign_typed_inside_an_escape_stays_out_of_the_text_before_it() {
+    let end = "\n\n[b]: v";
+    for before in ["[b]", "[b](v)", "**b**"] {
+        for sign in ["`", "*"] {
+            types(
+                &[before, "\\|", sign, end].concat(),
+                sign,
+                &[before, sign, "|\\", sign, end].concat(),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_typed_backslash_escapes_nothing() {
+    // Before a line break, and before the end of a line.
+    types("a|\nb", "\\x", "a\\\\x|\nb");
+    types("- a|\n  b", "\\x", "- a\\\\x|\n  b");
+    types("> a|\n> b\n", "\\x", "> a\\\\x|\n> b\n");
+    types("a|", "\\x", "a\\x|");
+    types("# a|\n\nb", "\\x", "# a\\x|\n\nb");
+    for sign in "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{}~".chars() {
+        types(&format!("a|{sign}b"), "\\x", &format!("a\\\\x|{sign}b"));
+    }
+    types("a|&amp;", "\\x", "a\\\\x|&amp;");
+    types("a|\\*", "\\x", "a\\\\x|\\*");
+    types("**a|**", "\\x", "**a\\\\x|**");
+    types("[a|](u)", "\\x", "[a](u)\\x|");
+}
+
+#[test]
+fn a_path_can_be_typed_in_text() {
+    types("in | now", "C:\\new\\_a", "in C:\\new\\_a| now");
+    types("a|b", "\\\\x", "a\\\\x|b");
+    types("`a|b`", "\\x", "`a\\x|b`");
+}
+
+#[test]
+fn a_backslash_goes_as_a_whole_and_leaves_the_others() {
+    let back = |page: &mut Page| {
+        page.put("\\");
+        page.delete("\\\\");
+    };
+    check("a|*b", back, "a|*b");
+    check("a|\nb", back, "a|\nb");
+    // The others are as they were.
+    types("\\* a|*b \\", "\\", "\\* a\\\\|*b \\");
+    // Without what comes after it, it is still one.
+    check(
+        "a|*",
+        |page| {
+            page.put("\\");
+            page.delete("*");
+            page.put("x");
+        },
+        "a\\\\x|",
+    );
+    let paste = |page: &mut Page| {
+        page.put(&normalize("\\*\nc\\", page.ending));
+    };
+    check("a|*b", paste, "a\\*\nc\\\\|*b");
+    check("a| b", paste, "a\\*\nc\\| b");
+    // Of pasted text, only the last one is beside what was there.
+    check(
+        "a|*b",
+        |page| {
+            page.put("\\*c\\");
+        },
+        "a\\*c\\\\|*b",
+    );
+    check(
+        "a|*b",
+        |page| {
+            page.put("\\\\");
+        },
+        "a\\\\|*b",
+    );
+}
+
+#[test]
+fn a_backslash_as_the_first_text_escapes_no_mark_or_sign() {
+    let first = |before: &str, new: &'static str, after: &str| {
+        let edit = |page: &mut Page| {
+            page.delete("a");
+            page.put(&normalize(new, page.ending));
+            page.put("x");
+        };
+        check(before, edit, after);
+    };
+    first("**a|**", "\\", "**\\\\x|**");
+    first("- *a|*\n- b", "\\", "- *\\\\x|*\n- b");
+    first("# ~~a|~~ #", "\\", "# ~~\\\\x|~~ #");
+    first("- **a|**\n\n  b", "\\", "- **\\\\x|**\n\n  b");
+    first("**a|**", "p\\\n\nq\\", "**p\\\\**\n\n**q\\\\x|**");
+    first("# a|#", "\\", "# \\\\x|#");
+    // Without marks or a sign after it, one is enough. Inline code has no escapes.
+    first("- a|\n- b", "\\", "- \\x|\n- b");
+    let code = |page: &mut Page| {
+        page.kept.formats = Some(Formats {
+            code: Some(true),
+            ..Formats::default()
+        });
+        page.put("\\");
+    };
+    check("|", code, "`\\|`");
+}
+
+#[test]
+fn a_backslash_that_makes_text_of_a_block_escapes_nothing() {
+    types("|<div>\nb", "\\x", "\\\\x|<div>\nb");
+    types("> |<div>\n> b", "\\x", "> \\\\x|<div>\n> b");
+    types("|[b]: v", "\\x", "\\\\x|[b]: v");
+    types("<div>\n|*a*", "\\x", "<div>\n\\x|*a*");
+    types("<b|>", "\\x", "<b\\\\x|>");
+    types("<div|>\n*a*", "\\x", "<div\\\\x|>\n*a*");
+    types("[d|]: v", "\\x", "[d\\\\x|]: v");
+    types("[d]|: v", "\\x", "[d]\\\\x|: v");
+}
+
+#[test]
+fn a_backslash_in_long_html_or_source_is_written_once() {
+    let html = |caret: &str| {
+        format!(
+            "<div>\n{}{caret}<i>x</i>\n{0}</div>\n",
+            "<i>x</i>\n".repeat(63)
+        )
+    };
+    types(&html("|"), "\\", &html("\\|"));
+    let words = |caret: &str| format!("{}{caret}*a* b\n{0}", "*a* b\n".repeat(3000));
+    types(&words("|"), "\\", &words("\\|"));
+}
+
+#[test]
+fn a_backslash_that_makes_another_block_is_written_once() {
+    types("[d]:|\nb c", "\\", "[d]:\\|\nb c");
+    let paste = |page: &mut Page| {
+        page.put(&normalize("p\nq\\", page.ending));
+    };
+    check("<|*a*", paste, "<p\nq\\|*a*");
+}
+
+#[test]
+fn a_backslash_that_makes_blocks_with_text_escapes_nothing() {
+    types("a\n1. |\nb", "\\x", "a\n1. \\\\x|\nb");
+    let paste = |page: &mut Page| {
+        page.put(&normalize("p\nq\\", page.ending));
+        page.put("x");
+    };
+    check("[d]:|*a*", paste, "[d]:p\nq\\\\x|*a*");
+    check("# `|`", paste, "# `p\nq\\\\x|`");
+}
+
+#[test]
+fn a_pasted_backslash_in_place_of_one_escapes_nothing() {
+    for (text, range, after) in [
+        ("a\\\\*b* c", 1..3, "ap\n\nq\\\\*b* c"),
+        ("a b\\\\\nc", 2..5, "a p\n\nq\\\\\nc"),
+    ] {
+        let mut page = Page::new(&[text, "|"].concat());
+        let range = ByteRange::new(range.start, range.end);
+        assert!(page.edit(|spot, kept| insert(spot, range, "p\n\nq\\", kept)));
+        assert_eq!(page.text, after);
+        assert_eq!(page.caret as usize, after.rfind('\\').expect("one") + 1);
+    }
+    // The sign after it was there before too.
+    let mut page = Page::new("# [a]: v\\**é1. *b*<b>**|");
+    let range = page.find("\\**é1. *");
+    assert!(page.edit(|spot, kept| insert(spot, range, "\\", kept)));
+    assert_eq!(page.shown(), "# [a]: v\\\\|**b*<b>**");
+}
+
+#[test]
+fn a_backslash_that_was_there_stays_out_of_the_edit() {
+    let mut page = Page::new("ab\\ c|");
+    let range = page.find("b\\");
+    let edit = |spot: Spot<'_>, kept: &Kept| {
+        let edited = insert(spot, range, "\\", kept)?;
+        assert_eq!(edited.made.range, ByteRange::new(1, 2));
+        assert_eq!(edited.made.text, "");
+        Some(edited)
+    };
+    assert!(page.edit(edit));
+    assert_eq!(page.shown(), "a\\| c");
+}
+
+#[test]
+fn a_backslash_over_formats_keeps_them_as_a_letter_does() {
+    for (text, range, after) in [
+        ("[l m](u) **a *b* c** +", 1..12, "[\\\\](u) ***b* c** +"),
+        ("a[l m](u)**x y** c", 4..12, "a[l \\\\](u) **y** c"),
+        ("**x y** *x*", 4..8, "**x** \\\\*x*"),
+    ] {
+        let mut page = Page::new(&[text, "|"].concat());
+        let range = ByteRange::new(range.start, range.end);
+        assert!(page.edit(|spot, kept| insert(spot, range, "\\", kept)));
+        assert_eq!(page.text, after);
+    }
+}
+
+#[test]
+fn a_backslash_before_a_pasted_blank_line_escapes_no_mark() {
+    let paste = |page: &mut Page| {
+        page.put(&normalize("p\\\n\nq", page.ending));
+    };
+    check("**a|b**", paste, "**ap\\\\**\n\n**q|b**");
+    check("`a|b`", paste, "`ap\\`\n\n`q|b`");
+    check("a|b", paste, "ap\\\n\nq|b");
+}
+
+#[test]
 fn a_deleted_word_typed_again_looks_as_it_did() {
     let again = |word: &'static str, new: &'static str| {
         move |page: &mut Page| {

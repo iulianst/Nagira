@@ -20,7 +20,8 @@ use super::{Edited, Kept, Shifted, Spot, changed};
 use crate::inline::inlines;
 use crate::pieces::{Definitions, Piece, PieceKind, Split, line_start, split};
 
-use blocks::{Found, back, can_be_blocks, inlines_of, longer, usize_range};
+pub(super) use blocks::longer;
+use blocks::{Found, back, can_be_blocks, inlines_of, usize_range};
 pub(super) use held::DOLLARS;
 use held::{Held, Moves, Settled};
 use labels::Touched;
@@ -446,7 +447,7 @@ impl<'a> Own<'a> {
 
 impl Kept {
     /// The same with each place where `at` puts it.
-    fn moved(&self, at: impl Fn(u32) -> u32) -> Self {
+    pub(super) fn moved(&self, at: impl Fn(u32) -> u32) -> Self {
         let mut kept = self.clone();
         if let Some(above) = &mut kept.above {
             above.at = at(above.at);

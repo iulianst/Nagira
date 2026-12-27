@@ -151,7 +151,8 @@ What is hidden is still in the document, so each edit has a rule for it:
   between them go too, and so does a space or line break left where it could not be typed. Text typed in the same
   place gets the format of the first character deleted, and that space or line break back.
 - **Marks are never exchanged and nothing is escaped.** An edit does not write `*` for `_`, or a `\` the person did
-  not type. So a few edits lose format: see below.
+  not type. So a few edits lose format: see below. The one exception: a `\` typed or pasted right before a sign or a
+  line break is written `\\`, or it would escape that, and what is typed next would go behind it.
 - **Typing Markdown** works: `**word**` or `# ` formats as soon as it is complete, and its symbols are then
   hidden. Until then the characters show as typed.
 - **Links:** Ctrl+K on a link, or Edit link in its context menu, opens a small form with its text and address. An

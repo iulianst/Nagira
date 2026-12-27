@@ -8,7 +8,7 @@ use nagira_core::replacement::is_inside_crlf;
 use nagira_markdown::edit::{
     CellSpot, Edited, Kept, Spot, delete, delete_between, insert, insert_on_row, read,
 };
-use nagira_markdown::{CellText, Grid, InlineKind, InlineRange, Piece, inlines, split};
+use nagira_markdown::{CellText, Grid, InlineKind, InlineRange, Piece, PieceKind, inlines, split};
 use proptest::prelude::*;
 
 use super::document::document;
@@ -356,6 +356,39 @@ fn check_letters(text: &str, gone: ByteRange, typed: &str, after: &str) -> Resul
     }
 }
 
+/// Checks that a backslash that was just typed before `caret` stands for itself.
+fn check_backslash(after: &str, caret: u32) -> Result<(), String> {
+    let split = split(after);
+    let Some(spot) = Spot::find(after, dominant(after), &split, caret) else {
+        return Ok(());
+    };
+    let piece = &split.pieces[spot.piece];
+    let is_words = |kind| matches!(kind, PieceKind::Paragraph | PieceKind::Heading(_));
+    let is_in = |text: &str, piece: &Piece, caret: u32| {
+        let mut shown = read(text, piece, &split.definitions).shown.into_iter();
+        let caret = caret as usize;
+        let is_escape = |range: &Range<usize>| text[range.clone()].starts_with('\\');
+        shown.any(|shown| {
+            let range = shown.range;
+            range.start < caret && caret < range.end && is_escape(&range)
+        })
+    };
+    let is_inside = match Grid::of(after, piece) {
+        None => is_words(piece.kind) && is_in(after, piece, caret),
+        Some(grid) => grid.cell_at(caret).is_some_and(|cell| {
+            let cell = CellText::new(after, cell.content);
+            (0..cell.text.len() as u32)
+                .filter(|at| cell.text.is_char_boundary(*at as usize))
+                .any(|at| cell.outer(at) == caret && is_in(&cell.text, &cell.piece(), at))
+        }),
+    };
+    if is_inside {
+        Err(format!("the backslash escapes in {after:?}"))
+    } else {
+        Ok(())
+    }
+}
+
 /// Makes the edits one after the other, from right beside the formula `number` on.
 fn check_all(text: &str, number: usize, is_before: bool, edits: &[Edit]) -> Result<(), String> {
     let all = formulas(text);
@@ -382,6 +415,10 @@ fn check_all(text: &str, number: usize, is_before: bool, edits: &[Edit]) -> Resu
             })
             .map_err(|what| format!("{what}: {edit:?} at {caret} of {text:?}"))?;
         (_, caret) = edited.made.clone().apart_at(&text, edited.caret);
+        if matches!(edit, Edit::Type(new) if new.ends_with('\\')) {
+            check_backslash(&after, caret)
+                .map_err(|what| format!("{what}: {edit:?} of {text:?}"))?;
+        }
         (text, kept) = (after, edited.kept);
     }
     Ok(())

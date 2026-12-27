@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 69
+Next number: 160
 
 Entry format:
 
@@ -935,17 +935,6 @@ Entry format:
 - **Reproduce:** write another TeX for the formula in `[$x$]`.
 - **Suggested fix:** write the old label behind the text, `[$y$][$x$]`, as the form for links does.
 
-## 152. In Edit mode, a letter typed behind a new backslash can go behind what follows it
-
-- **Where:** `Paragraph::insert` in `crates/markdown/src/edit/paragraph.rs`
-- **Severity:** medium: no text is lost, but it is in another order than typed, and an undo takes it back
-- **Found:** 2026-12-27. Not new with the editing of formulas: also in ea3cf72
-- **Problem:** a backslash is written as it is typed. Before a line break it is a hard line break then, and before a sign
-  it escapes that. So the caret is inside of one unit, and the next letter goes behind it.
-- **Reproduce:** open `a` with `b` on the line below, put the caret behind the `a` and type `\` and `x`. The `x` is before
-  the `b`. The same with the caret before the `*` of `a*b`.
-- **Suggested fix:** write a new backslash as `\\` where it would escape what follows, or make a line break.
-
 ## 153. In Edit mode, a deletion between a lone CR and an LF makes one line break of them
 
 - **Where:** `delete_between` and `delete_at_end` in `crates/markdown/src/edit/`
@@ -955,7 +944,37 @@ Entry format:
 - **Reproduce:** delete the code in a CR, `` `d` `` and an LF.
 - **Suggested fix:** write another line break between them, as for typed ones.
 
-## 157. In Edit mode, the caret before a formula in right-to-left text is too far to the left
+## 154. In Edit mode, a backslash at the end of a block hides the sign that a join puts behind it
+
+- **Where:** `join` in `crates/markdown/src/edit/join.rs`
+- **Severity:** low: a format goes and a backslash is not seen any more, and an undo takes it back
+- **Found:** 2026-12-27
+- **Problem:** a backslash that ends a block is text. When the next block is joined to it and starts with a sign, it escapes
+  that.
+- **Reproduce:** open `# a\` with `*b*` as the next paragraph, and press Delete at the end of the heading.
+- **Suggested fix:** write the backslash twice then, as for a typed one.
+
+## 155. In Edit mode, the form for links refuses a text that ends with a backslash
+
+- **Where:** `set_link` in `crates/markdown/src/edit/link.rs`
+- **Severity:** low: nothing is written
+- **Found:** 2026-12-27
+- **Problem:** the text goes between the brackets as it is, so the backslash escapes the closing one. In the middle of the
+  text, one before a sign is not seen.
+- **Reproduce:** make a link with the text `b\`.
+- **Suggested fix:** write the backslash twice, as for a typed one.
+
+## 156. In Edit mode, a backslash typed over formatted text behind `[a]: ` shows twice
+
+- **Where:** `Paragraph::best` in `crates/markdown/src/edit/paragraph/ways.rs`
+- **Severity:** low: one backslash too many, and an undo takes it back
+- **Found:** 2026-12-27
+- **Problem:** the backslash is written twice, so that it does not escape the mark after it. But without the text that was
+  there, the line is a link definition, which shows as source.
+- **Reproduce:** in `[d]: [l *m*](u)`, select the text of the link and type a backslash.
+- **Suggested fix:** decide from the blocks that the document has after the edit, as for the others.
+
+## 158. In Edit mode, the caret before a formula in right-to-left text is too far to the left
 
 - **Where:** Rune, for a picture in place of a mark in a field
 - **Severity:** low: only the place is wrong where the caret is drawn

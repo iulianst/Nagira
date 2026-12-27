@@ -10,7 +10,7 @@ use crate::pieces::{Definitions, PIECE_BYTES, Piece, PieceKind, Place, split};
 use crate::table::{CellText, Grid};
 
 /// `piece` as the only one of lines that are `length` bytes long. What is after its text stays.
-pub(super) fn longer(piece: &Piece, length: usize) -> Piece {
+pub(in crate::edit) fn longer(piece: &Piece, length: usize) -> Piece {
     let mut own = piece.clone();
     let start = own.range.start as usize;
     (own.range, own.content) = (back(own.range, start), back(own.content, start));
