@@ -409,9 +409,21 @@ fn at_arrow(code: &str, chart: &Chart, number: u32, text: &str) -> Option<Vec<Ve
             text: apart(code, range, &text),
         },
         Some(range) => between_marks(code, range, text),
-        None => put(link.marks.end, format!("|{text}|")),
+        None => CodeChange {
+            range: spare_blanks(code, link.marks.end),
+            text: format!("|{text}|"),
+        },
     };
     Some(texts.into_iter().map(|text| vec![way(text)]).collect())
+}
+
+/// The blanks from `start` on without the last one. Mermaid 11 refuses more than one behind the text of an arrow.
+fn spare_blanks(code: &str, start: u32) -> ByteRange {
+    let behind = &code[start as usize..];
+    let is_spare = |sign: char| is_blank(sign) && !matches!(sign, '\n' | '\r');
+    let blanks = &behind[..behind.len() - behind.trim_start_matches(is_spare).len()];
+    let last = blanks.char_indices().next_back().map_or(0, |(at, _)| at);
+    ByteRange::new(start, start + last as u32)
 }
 
 /// The letters that are a head of an arrow beside its dashes.

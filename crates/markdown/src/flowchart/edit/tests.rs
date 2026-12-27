@@ -152,6 +152,10 @@ fn texts_of_boxes() {
 fn texts_of_arrows() {
     check(&[
         ("A --> B", "-", "yes", Some("A -->|yes| B")),
+        // Mermaid 11 refuses more than one blank behind the text.
+        ("A -->  B", "-", "yes", Some("A -->|yes| B")),
+        ("A --> \t\u{a0}B", "-", "yes", Some("A -->|yes|\u{a0}B")),
+        ("A  -->B", "-", "yes", Some("A  -->|yes|B")),
         ("A -->|yes| B", "-", "no", Some("A -->|no| B")),
         ("A -->|yes| B", "-", "", Some("A --> B")),
         (

@@ -739,10 +739,10 @@ Entry format:
   Mermaid's drawing and none here, and so does `style A,B`, which is a style for both here. After `direction LR` or
   `accTitle:` Mermaid does not read the rest of the line.
   `A---oB` ends at the box `B` with a round head in Mermaid, and at the box `oB` here. The text of
-  `A -- no--> B` is `n` there. Behind an arrow named `e1`, all of `e1@{ label: "L" } & A` is a setting of that arrow
-  here, and Mermaid also reads the box `A`. An empty subgraph `t` that a chain in the subgraph `s` names is in `s` for
-  Mermaid, and here only if its lines are there. With a blank behind it, as in `subgraph s `, Mermaid takes the name only
-  for a title.
+  `A -- no--> B` is `n` there. An edit beside such a letter can leave a chart that Mermaid refuses. Behind an arrow
+  named `e1`, all of `e1@{ label: "L" } & A` is a setting of that arrow here, and Mermaid also reads the box `A`. An
+  empty subgraph `t` that a chain in the subgraph `s` names is in `s` for Mermaid, and here only if its lines are
+  there. With a blank behind it, as in `subgraph s `, Mermaid takes the name only for a title.
 - **Reproduce:** open a flowchart with the line `A&B --> C`, and compare it with the same one on mermaid.live.
 - **Suggested fix:** report it to Rune.
 
