@@ -910,3 +910,22 @@ Entry format:
 - **Problem:** together, the two are taken for the marks of inline code with nothing in it, and go as empty marks do.
 - **Reproduce:** open `` a ` ``, an empty line and `` ` b ``. Press Backspace before the second text: `a  b`.
 - **Suggested fix:** take away only marks that were marks before.
+
+## 94. In Edit mode, taking a format off can make a list of a line
+
+- **Where:** `set_format` in `crates/markdown/src/edit/format.rs`
+- **Severity:** low: only the marks go, and an undo brings them back
+- **Found:** 2026-12-27
+- **Problem:** without the marks before it, a line of a paragraph can start with what reads as the marker of an item.
+- **Reproduce:** open `- ]` with `*1)*` in the line below. Select the `1)` and take italic off: `1)` is an item then.
+- **Suggested fix:** write a backslash before the point or the bracket of the number, or before the sign.
+
+## 95. In Edit mode, text put on the empty line of an item can end the item
+
+- **Where:** `insert_on_row` in `crates/markdown/src/edit.rs`
+- **Severity:** low: no text is lost, and an undo takes it back
+- **Found:** 2026-12-27
+- **Problem:** the text is written without the indent of the item. It ends the item, and a paragraph below it that
+  belongs to the item can be read as code. Whether the caret can get to such a line in the app was not checked.
+- **Reproduce:** put text with `insert_on_row` on the empty line of `- a`, an empty line and `    $x$`.
+- **Suggested fix:** give the line the indent of the item that goes on below it.
