@@ -146,11 +146,10 @@ private `TestFolder` deletes the folder when it is dropped, which is when the te
 - `config_folder` and the tests in `apps/desktop/src/main.rs`, `file_modes.rs`, `open_files.rs`, `settings.rs` and
   `tests/preferences.rs` need a folder that is not there, because the app makes it. They get a path inside the new one.
 - The places are those of `git grep temp_dir`, but for `platform/src/file.rs`, which deletes its folder, and
-  `platform/src/lib.rs` and one test in `images.rs`, which make none. `io.rs` and a test in
-  `open_files.rs` are changed on `links`, and `page/whole_tests.rs` on two branches, so they stay for later, and issue
-  99 says so.
+  `platform/src/lib.rs` and one test in `images.rs`, which make none. `io.rs`, a test in `open_files.rs` and
+  `page/whole_tests.rs` were changed on other branches, so they came with the merge of `links`.
 - **Tests** (`crates/core/tests/folder.rs`): the folder is gone after its thread, also after a panic. One that was there
-  before stays, and the same name gives another one. A run of all tests leaves only the folders of the places that wait.
+  before stays, and the same name gives another one. A run of all tests leaves no folder.
 
 ## Task 4: after the merges, not now
 
@@ -161,4 +160,3 @@ private `TestFolder` deletes the folder when it is dropped, which is when the te
   `fence/random_tests` and `tag/random_tests` have them already.
 - The seeds in `crates/ui/proptest-regressions/page/whole_tests.txt` repeat nothing: the test has other arguments since
   they were saved. The cases are in the comments beside them. Each one becomes a fixed test, then the file goes.
-- The folders of issue 99 that are left, with those of the new tests on `links`. Then the issue goes.

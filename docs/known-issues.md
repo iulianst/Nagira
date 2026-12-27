@@ -857,18 +857,6 @@ Entry format:
 - **Reproduce:** in Edit mode, type `~a~~` in an empty document.
 - **Suggested fix:** where the typed mark cannot be written inside the marks, write it behind them.
 
-## 99. Some tests leave their folders in the folder for temporary files
-
-- **Where:** `scratch` in the tests of `crates/ui/src/io.rs`, `every_file_opened_and_written_is_the_same` in
-  `crates/ui/src/page/whole_tests.rs`, and `a_resolved_path_is_absolute_and_names_a_file_one_way` in
-  `crates/core/src/open_files.rs`
-- **Severity:** low: only on the computers of developers, three folders for each run
-- **Found:** 2026-12-26
-- **Problem:** the first makes a folder with the number of the process in its name and does not delete it. The others
-  delete their folder only when they pass. The rest of the tests use `test_folder`, whose folders go when a test ends.
-- **Reproduce:** run the tests and look for `nagira-worker-*` in the folder for temporary files.
-- **Suggested fix:** use `test_folder` there too, once the branches that change these files are merged.
-
 ## 100. Screen readers read the TeX of a formula, not the formula
 
 - **Where:** `picture` in `crates/ui/src/view/formulas.rs`, which gives the TeX as the label. The field for editing a

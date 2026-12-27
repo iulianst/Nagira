@@ -10,6 +10,7 @@ use super::*;
 use crate::files::LoadRequest;
 use crate::io::{Done, Job};
 use crate::links::open::follow;
+use crate::tests::folder::test_folder;
 
 /// The files, each with its name as its text at the start.
 const NAMES: [&str; 3] = ["a.md", "b.md", "c.md"];
@@ -395,9 +396,13 @@ impl Pair {
     }
 }
 
-fn run(name: &str, is_watched: bool, events: &[Event]) -> Result<(), String> {
-    let dir = std::env::temp_dir().join(format!("nagira-leaving-{}-{name}", std::process::id()));
-    fs::create_dir_all(&dir).expect("a folder");
+thread_local! {
+    /// All cases of a test use the same one.
+    static FOLDER: PathBuf = test_folder("leaving");
+}
+
+fn run(is_watched: bool, events: &[Event]) -> Result<(), String> {
+    let dir = FOLDER.with(PathBuf::clone);
     let files = NAMES.map(|file| {
         let path = dir.join(file);
         fs::write(&path, file).expect("it writes");
@@ -455,6 +460,6 @@ proptest! {
         is_watched: bool,
         events in prop::collection::vec(event(), 1..25),
     ) {
-        prop_assert_eq!(run("random", is_watched, &events), Ok(()));
+        prop_assert_eq!(run(is_watched, &events), Ok(()));
     }
 }

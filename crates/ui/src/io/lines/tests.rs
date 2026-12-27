@@ -13,6 +13,7 @@ use crate::document::{Seen, Write};
 use crate::files::LoadRequest;
 use crate::io::{Done, FileKind, Saved};
 use crate::links::open::Followed;
+use crate::tests::folder::test_folder;
 
 const LONG: Duration = Duration::from_secs(20);
 
@@ -46,10 +47,7 @@ struct Rig {
 
 impl Rig {
     fn new(name: &str) -> Self {
-        let folder =
-            std::env::temp_dir().join(format!("nagira-lines-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("a folder");
+        let folder = test_folder(name);
         let (inbox, gate) = (Inbox::default(), Arc::new(Gate::default()));
         let (found, results) = mpsc::channel();
         let (stops, stopped) = mpsc::channel();

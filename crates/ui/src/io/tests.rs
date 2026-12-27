@@ -1,10 +1,9 @@
 use super::*;
+use crate::tests::folder::test_folder;
 use std::fs;
 
 fn scratch(name: &str, text: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nagira-worker-{}-{name}", std::process::id()));
-    fs::create_dir_all(&dir).expect("scratch folder");
-    let path = dir.join("doc.md");
+    let path = test_folder(name).join("doc.md");
     fs::write(&path, text).expect("write");
     path
 }

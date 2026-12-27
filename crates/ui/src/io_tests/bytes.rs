@@ -10,6 +10,7 @@ use super::*;
 use crate::files::LoadRequest;
 use crate::io::{Done, Job, Saved};
 use crate::links::open::follow;
+use crate::tests::folder::test_folder;
 
 const BOM: &str = "\u{feff}";
 const NAMES: [&str; 3] = ["a.md", "b.md", "c.md"];
@@ -466,9 +467,13 @@ impl Model {
     }
 }
 
+thread_local! {
+    /// All cases of a test use the same one.
+    static FOLDER: PathBuf = test_folder("bytes");
+}
+
 fn run(start: usize, is_watched: bool, events: &[Event]) -> Result<(), String> {
-    let dir = std::env::temp_dir().join(format!("nagira-bytes-{}", std::process::id()));
-    fs::create_dir_all(&dir).expect("a folder");
+    let dir = FOLDER.with(PathBuf::clone);
     let mut model = Model {
         files: Vec::new(),
         first: HashMap::new(),

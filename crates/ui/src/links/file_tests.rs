@@ -17,15 +17,14 @@ use super::tests::{below_the_top, click, failure, links_of, long, place_of, pres
 use crate::dialog::{Answer, Dialog, Next, Prompt};
 use crate::io::{self, Io, Job};
 use crate::mode::Mode;
+use crate::tests::folder::test_folder;
 use crate::tests::helpers::{centre, opened, settle};
 use crate::{State, edits, set_mode, window_title};
 
 /// A new folder with the folder `docs`, which has these files.
 fn folder(name: &str, files: &[(&str, &str)]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nagira-links-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    let docs = dir.join("docs");
-    fs::create_dir_all(&docs).expect("a folder");
+    let docs = test_folder(name).join("docs");
+    fs::create_dir(&docs).expect("a folder");
     for (file, text) in files {
         fs::write(docs.join(file), text).expect("it writes");
     }

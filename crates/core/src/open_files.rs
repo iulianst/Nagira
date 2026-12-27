@@ -210,8 +210,8 @@ mod tests {
     #[test]
     fn a_resolved_path_is_absolute_and_names_a_file_one_way() {
         assert!(resolve(Path::new("missing.md")).is_absolute());
-        let dir = std::env::temp_dir().join(format!("nagira-resolve-{}", std::process::id()));
-        fs::create_dir_all(dir.join("sub")).expect("folder");
+        let dir = test_folder("resolve");
+        fs::create_dir(dir.join("sub")).expect("folder");
         fs::write(dir.join("a.md"), "a").expect("write");
         let direct = resolve(&dir.join("a.md"));
         assert_eq!(resolve(&dir.join("sub").join("..").join("a.md")), direct);
@@ -223,7 +223,6 @@ mod tests {
             let sub = resolve(&dir.join("sub"));
             assert_eq!(resolve(&dir.join("SUB").join("b.md")), sub.join("b.md"));
         }
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

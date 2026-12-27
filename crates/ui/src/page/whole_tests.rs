@@ -13,6 +13,7 @@ use crate::document::Seen;
 use crate::document::undo::Way;
 use crate::documents::{files, nested};
 use crate::mode::Mode;
+use crate::tests::folder::test_folder;
 use crate::tests::helpers::{click, env, opened, primary, settle};
 use crate::{State, show_mode, view};
 
@@ -322,8 +323,7 @@ fn press(rt: &mut Runtime<State>, key: Key) {
 
 #[test]
 fn every_file_opened_and_written_is_the_same() {
-    let folder = std::env::temp_dir().join(format!("nagira-edit-mode-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("a folder");
+    let folder = test_folder("edit-mode");
     for (index, (name, _)) in files().iter().enumerate() {
         let bytes = std::fs::read(name).expect("the file reads");
         let path = folder.join(format!("{index}.md"));
@@ -367,5 +367,4 @@ fn every_file_opened_and_written_is_the_same() {
             "{name} was not written"
         );
     }
-    std::fs::remove_dir_all(&folder).expect("the folder goes");
 }
