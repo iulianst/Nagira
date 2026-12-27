@@ -130,7 +130,9 @@ pub(super) fn go_vertically(s: &mut State, tx: &mut Tx, arrow: KeyEvent) -> bool
         if let Some(hit) = hit {
             let [left, _, width, _] = hit.rect();
             let is_line_end = column.x > left + width / 2.0;
-            go_to_column(s, active, hit.offset(), column, is_line_end);
+            let page = s.page.as_ref();
+            let offset = page.map_or(hit.offset(), |page| page.past_formula(hit.offset(), down));
+            go_to_column(s, active, offset, column, is_line_end);
         }
     });
     true

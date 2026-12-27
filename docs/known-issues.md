@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 160
+Next number: 178
 
 Entry format:
 
@@ -906,7 +906,7 @@ Entry format:
 - **Reproduce:** put text with `insert_on_row` on the empty line of `- a`, an empty line and `    $x$`.
 - **Suggested fix:** give the line the indent of the item that goes on below it.
 
-## 150. In Edit mode, a link with another text over two lines can make a table of its paragraph
+## 170. In Edit mode, a link with another text over two lines can make a table of its paragraph
 
 - **Where:** `set_link` in `crates/markdown/src/edit/link.rs`
 - **Severity:** low: no text is lost but what the link replaces, and an undo takes it back
@@ -924,7 +924,7 @@ Entry format:
 
 - **Suggested fix:** do not make the link if the paragraph would be another block, as for the formats.
 
-## 151. In Edit mode, the TeX of a formula in the label of a link cannot be changed
+## 171. In Edit mode, the TeX of a formula in the label of a link cannot be changed
 
 - **Where:** `FormulaSpot::write` in `crates/markdown/src/edit/formula.rs`
 - **Severity:** low: nothing is changed, and a note says so
@@ -935,7 +935,7 @@ Entry format:
 - **Reproduce:** write another TeX for the formula in `[$x$]`.
 - **Suggested fix:** write the old label behind the text, `[$y$][$x$]`, as the form for links does.
 
-## 153. In Edit mode, a deletion between a lone CR and an LF makes one line break of them
+## 172. In Edit mode, a deletion between a lone CR and an LF makes one line break of them
 
 - **Where:** `delete_between` and `delete_at_end` in `crates/markdown/src/edit/`
 - **Severity:** low: only a blank line goes, in a file with mixed line endings, and an undo brings it back
@@ -950,7 +950,7 @@ Entry format:
 - **Severity:** low: a format goes and a backslash is not seen any more, and an undo takes it back
 - **Found:** 2026-12-27
 - **Problem:** a backslash that ends a block is text. When the next block is joined to it and starts with a sign, it escapes
-  that.
+  that. The same where the text between a backslash and a sign or a formula is deleted.
 - **Reproduce:** open `# a\` with `*b*` as the next paragraph, and press Delete at the end of the heading.
 - **Suggested fix:** write the backslash twice then, as for a typed one.
 
@@ -974,7 +974,7 @@ Entry format:
 - **Reproduce:** in `[d]: [l *m*](u)`, select the text of the link and type a backslash.
 - **Suggested fix:** decide from the blocks that the document has after the edit, as for the others.
 
-## 158. In Edit mode, the caret before a formula in right-to-left text is too far to the left
+## 173. In Edit mode, the caret before a formula in right-to-left text is too far to the left
 
 - **Where:** Rune, for a picture in place of a mark in a field
 - **Severity:** low: only the place is wrong where the caret is drawn
@@ -983,3 +983,49 @@ Entry format:
   to the left. The picture is right, and so is what is typed.
 - **Reproduce:** put the caret before the formula of a Hebrew paragraph.
 - **Suggested fix:** in Rune.
+
+## 174. In Edit mode, an undo can select something else in a quote that starts with a formula block
+
+- **Where:** `restore` in `crates/ui/src/page/held.rs`
+- **Severity:** low: the text is as it was, only what is selected is not
+- **Found:** 2026-12-27, by the random test `what_is_done_with_a_selection_changes_nothing_else`, seed 374197 with 400
+  cases. Also without the drawn formulas.
+- **Problem:** after text was composed over a selection from the code of a `math` block on, an undo brings the text back, but
+  the selection starts at the block and the caret is there too.
+- **Reproduce:** in the document `` > ```math ``, `> code`, `> я`, an empty line, `` > ``` `` and `>`, select from the `o` of
+  the code to the end, compose a letter with an input method and undo.
+- **Suggested fix:** not looked into yet.
+
+## 175. In Edit mode, text typed after a space over the only text above a table in an item goes into the table
+
+- **Where:** `insert` in `crates/markdown/src/edit.rs`, and `update_with` in `crates/ui/src/page.rs`
+- **Severity:** low: no text is lost, and the caret shows where the text goes
+- **Found:** 2026-12-27. Older than that
+- **Problem:** the space leaves an empty line in the item, so the lines below are a table, and the caret goes to its first
+  cell. After the text was deleted, a space is refused.
+- **Reproduce:** in an item `- a` with a table on the next line, select the `a` and type a space and a letter.
+- **Suggested fix:** delete the text and leave the space out, as for a space typed after a deletion.
+
+## 176. In Edit mode, an assistive tool cannot change text on both sides of a formula or a mark at once
+
+- **Where:** `set_text` in `crates/ui/src/page/reading.rs`
+- **Severity:** low: the edit is refused, nothing in the document changes, and the tool reads the old text back
+- **Found:** 2026-12-27
+- **Problem:** a tool that sets all of the text of a paragraph knows nothing of the hidden marks, and only the TeX of the
+  formulas. A change that reaches over one of these is refused, and so is one between a mark and a formula or picture right
+  beside it. Each other change by itself is taken. Before formulas were shown,
+  such a change was taken with format marks too, but the bold text, the link or the code in it was lost, even where only one
+  word was changed. Where all of the paragraph is selected, the text still takes the place of what is selected then.
+- **Reproduce:** in `a **b** c`, have a tool set the text to `x b y`.
+- **Suggested fix:** split what the tool set into the changes between these places, and make each as an edit of its own, in
+  one step of the undo.
+
+## 177. In Edit mode, deleting the last text between two formulas can take a displayed formula into the line
+
+- **Where:** `delete` in `crates/markdown/src/edit/`, where the signs of the formulas beside a deletion are chosen
+- **Severity:** low: the TeX stays, only the signs of a formula change
+- **Found:** 2026-12-27. Older than that
+- **Problem:** the formula behind the deleted text gets the signs that work right behind another formula, and those are the
+  signs of one in the line.
+- **Reproduce:** in ``$`A`$h$$B$$i``, delete the `h` with Backspace. The document has ``$`A`$$`B`$i``.
+- **Suggested fix:** refuse the deletion, or keep a displayed formula apart.

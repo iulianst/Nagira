@@ -8,6 +8,7 @@ use rune::{Cursor, Drag, El, Phase, Pick, Picked, PointerEvent, PointerPress, Te
 use super::cells::CellPlace;
 use super::draw::{PAGE_KEY, Part, Target};
 use super::pictures::{BesideFormula, edit_of};
+use super::reading::whole_units;
 use super::selected::Selected;
 use super::{Page, Where, menu};
 use crate::State;
@@ -478,8 +479,9 @@ impl Page {
             edit.set_selection(0, field.text.len());
         }
         let (from, to) = edit.range();
+        let found = whole_units(ByteRange::new(from as u32, to as u32), &field.units);
         Some((
-            ByteRange::new(start + from as u32, start + to as u32),
+            ByteRange::new(start + found.start, start + found.end),
             place,
         ))
     }

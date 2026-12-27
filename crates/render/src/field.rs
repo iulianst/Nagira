@@ -8,6 +8,10 @@ use nagira_markdown::{CellText, Definitions, InlineKind, Piece, PieceKind, Signs
 
 use crate::{Span, Style};
 
+/// Fills the place of a formula in the text of a field. It is no blank, so that a step by words stops at a formula, and
+/// nobody types it, so that a space typed over one is told from what was there.
+const FORMULA: char = '\u{1a}';
+
 /// The text of an editor's field, and how it is drawn. All ranges are in `text`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Field {
@@ -160,7 +164,9 @@ impl Builder {
                         signs: *signs,
                         is_apart: *signs == Signs::Dollars && is_among,
                     };
-                    self.unit(range, "", kind);
+                    let filled = FORMULA.to_string().repeat(range.len());
+                    self.unit(range.clone(), &filled, kind);
+                    self.shown[range].fill(false);
                 }
                 InlineKind::Code { content } => self.shown[place(*content)].fill(true),
                 // One that does not fit in the bytes of its source shows as written.

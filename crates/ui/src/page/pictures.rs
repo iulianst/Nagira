@@ -13,7 +13,7 @@ use super::draw::{Part, Target};
 use super::{Page, Where};
 use crate::math::{Drawn, Formulas, Key, Shown};
 use crate::style::{body_font, font, table_head_font};
-use crate::view::formulas::{EM, Inks, MOST_IN_TEXT, mark};
+use crate::view::formulas::{EM, Inks, MOST_IN_TEXT, mark, one_line};
 use crate::view::pictures::Pictures;
 
 /// How a formula of a field is shown.
@@ -195,7 +195,7 @@ fn show(edit: &mut TextEdit, field: &Field, showing: &[Showing]) {
         let [before, after] = formula.breaks(field);
         let line_break = |is_there: bool| if is_there { "\n" } else { "" };
         if showing.get(index) != Some(&Showing::Drawn) {
-            let tex = formula.tex.trim().replace(['\r', '\n'], " ");
+            let tex = one_line(formula.tex);
             let tex = [line_break(before), &tex, line_break(after)].concat();
             shown.push((start..end, tex));
             continue;
@@ -293,9 +293,25 @@ impl Page {
         if showing == active.showing {
             return false;
         }
+        let has_field = self.active.place.field_piece().is_some();
         let active = &mut self.active;
+        let was = active.edit.range();
         show(&mut active.edit, &active.field, &showing);
         active.showing = showing;
+        // Rune moves the caret within hidden text, which is no move of the caret.
+        if has_field && was == (active.from, active.placed) {
+            let around = formula_around(&active.field, active.edit.focus);
+            if let Some(range) = around.filter(|_| was.0 == was.1) {
+                // Marks behind a formula are one hidden text with it. The caret can only be at the end of that.
+                let end = |end: usize, hidden: ByteRange| {
+                    let is_next = hidden.start as usize == end;
+                    if is_next { hidden.end as usize } else { end }
+                };
+                let end = concealed(&active.field).into_iter().fold(range.end, end);
+                active.edit.set_caret(end);
+            }
+            (active.from, active.placed) = active.edit.range();
+        }
         self.revision += 1;
         true
     }
@@ -331,12 +347,7 @@ impl Page {
     pub(super) fn leave_formula(&mut self) {
         let active = &mut self.active;
         let focus = active.edit.focus;
-        let inside =
-            |formula: &Formula<'_>| formula.range.start < focus && focus < formula.range.end;
-        let Some(range) = formulas(&active.field)
-            .find(inside)
-            .map(|formula| formula.range)
-        else {
+        let Some(range) = formula_around(&active.field, focus) else {
             return;
         };
         let from = if active.is_backward {
@@ -349,6 +360,29 @@ impl Page {
             active.edit.set_caret(to);
         } else {
             active.edit.set_selection(active.edit.anchor, to);
+        }
+    }
+
+    /// Byte `at` of a field, or the nearer end of the formula that it is inside of. The mouse finds places inside of one with
+    /// a line of its own.
+    pub(super) fn out_of_formula(&self, text: &str, target: Target, at: usize) -> usize {
+        let range = self
+            .field_of(text, target)
+            .and_then(|(_, field)| formula_around(&field, at));
+        match range {
+            Some(range) if at - range.start < range.end - at => range.start,
+            Some(range) => range.end,
+            None => at,
+        }
+    }
+
+    /// Byte `at` of the field with the caret, or the end of the formula that it is inside of where a step down or up gets
+    /// past it.
+    pub(super) fn past_formula(&self, at: usize, down: bool) -> usize {
+        match formula_around(&self.active.field, at) {
+            Some(range) if down => range.end,
+            Some(range) => range.start,
+            None => at,
         }
     }
 
@@ -432,6 +466,13 @@ impl Page {
         self.follow_caret(text);
         true
     }
+}
+
+/// The formula of `field` that byte `at` is inside of.
+fn formula_around(field: &Field, at: usize) -> Option<Range<usize>> {
+    formulas(field)
+        .map(|formula| formula.range)
+        .find(|range| range.start < at && at < range.end)
 }
 
 fn usize_range(range: ByteRange) -> Range<usize> {

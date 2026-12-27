@@ -70,6 +70,18 @@ impl State {
             .unwrap_or(false)
     }
 
+    /// Deletes the character before or after the caret, in a field with a drawn formula. Returns whether it did.
+    fn delete_shown(&mut self, forward: bool) -> bool {
+        let made = self.on_page(|page, doc| {
+            let range = page.next_shown(forward)?;
+            page.recorded(doc, StepKind::Deletion, |page, doc| {
+                page.write(doc, range, "");
+            });
+            Some(())
+        });
+        made.flatten().is_some()
+    }
+
     fn is_at_edge(&self, forward: bool) -> bool {
         let page = self.page.as_ref();
         page.is_some_and(|page| page.is_at_edge(forward))
@@ -150,6 +162,7 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Backspace | Key::Delete if s.select_formula(ev.key == Key::Delete) => return true,
         Key::Backspace if s.is_at_edge(false) => Press::Backspace,
         Key::Delete if s.is_at_edge(true) => Press::Delete,
+        Key::Backspace | Key::Delete if is_plain => return s.delete_shown(ev.key == Key::Delete),
         _ if mods.shift => return false,
         _ if is_far => {
             let to_end = matches!(ev.key, Key::End | Key::Down);

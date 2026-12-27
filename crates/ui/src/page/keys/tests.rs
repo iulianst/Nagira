@@ -661,6 +661,24 @@ fn text_typed_above_a_table_stays_out_of_it() {
         press(&mut rt, Key::Text("x".into()));
         assert!(text(&rt).contains("| xt |\n"), "{:?}", text(&rt));
     }
+    for (before, after) in [
+        ("- a|\n  | t |\n  |---|\n", "- c|\n  | t |\n  |---|\n"),
+        (
+            "1. a|\r\n   | t |\r\n   |---|",
+            "1. c|\r\n   | t |\r\n   |---|",
+        ),
+        (
+            "- > a|\n  > | t |\n  > |---|",
+            "- > c|\n  > | t |\n  > |---|",
+        ),
+    ] {
+        let mut rt = open(before);
+        press(&mut rt, Key::Backspace);
+        for letter in [" ", " ", "c"] {
+            press(&mut rt, Key::Text(letter.into()));
+        }
+        assert_eq!(shown(&rt), after);
+    }
     for before in ["- a|\n  | t |\n  |---|\n", "a|\n| t |\n|---|\n"] {
         let mut rt = open(before);
         press(&mut rt, Key::Backspace);

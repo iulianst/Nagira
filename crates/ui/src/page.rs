@@ -370,9 +370,10 @@ impl Page {
         }
     }
 
-    /// The place in the document of byte `offset` of a field.
+    /// The place in the document of byte `offset` of a field, or beside the formula that it is inside of.
     fn caret_at(&self, text: &str, target: Target, offset: usize) -> Option<u32> {
         let piece = self.ids.iter().position(|other| *other == target.id)?;
+        let offset = self.out_of_formula(text, target, offset);
         Some(if self.has_active_field(piece, target) {
             self.active.start + offset as u32
         } else if let Part::Cell { row, column } = target.part {

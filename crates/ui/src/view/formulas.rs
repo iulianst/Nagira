@@ -73,7 +73,7 @@ impl Inks {
     ) -> InlineImage {
         let em = em(self.size, pictures);
         let share = pictures.width.max(1.0) / (formula.size.width * em);
-        picture(formula, em * share.min(1.0), &math.tex)
+        picture(formula, em * share.min(1.0), &one_line(&math.tex))
     }
 
     /// The color of the mark on a formula that cannot be drawn.
@@ -254,6 +254,11 @@ fn picture(formula: &Drawn, em: f32, tex: &str) -> InlineImage {
     InlineImage::new(formula.image.pixels().clone(), width, ascent, descent)
         .bleed(MARGIN * em)
         .label(tex)
+}
+
+/// The TeX of a formula in a field, as it shows and as assistive tools read it.
+pub(crate) fn one_line(tex: &str) -> String {
+    tex.trim().replace(['\r', '\n'], " ")
 }
 
 /// The dotted line under a formula that cannot be drawn.

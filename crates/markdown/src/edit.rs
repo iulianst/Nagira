@@ -362,6 +362,11 @@ fn insert_text(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option
         let prefix = at.prefix_below(above.at as usize);
         return insert_above(above, at.ending, &prefix, new, kept);
     }
+    // The line right above a table is not there yet. It cannot start with a space.
+    let is_above_table = piece.kind == PieceKind::Table && kept.after.contains(['\r', '\n']);
+    if is_above_table && new.trim_matches(' ').is_empty() {
+        return None;
+    }
     if !is_in_words(piece, range) {
         return Some(insert_plain(at, range, new, kept));
     }
