@@ -30,7 +30,7 @@ use mouse::Mouse;
 use nagira_core::newline::LineEnding;
 use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{BlockId, ByteRange, Replacement};
-use nagira_markdown::edit::{Kept, Spot};
+use nagira_markdown::edit::{Backslashes, Kept, Spot};
 use nagira_markdown::{Piece, PieceKind, Place, Split, split};
 use nagira_render::{Field, Unit, UnitKind, field, image_text};
 use row::NewRow;
@@ -414,6 +414,9 @@ impl Page {
         }
         edit.focused = focused;
         let before = (row, self.active.id);
+        if (self.active.id, self.active.place) != (id, place) {
+            self.left.backslashes = Backslashes::default();
+        }
         self.active = Active {
             id,
             place,

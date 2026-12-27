@@ -27,6 +27,7 @@ mod shift;
 mod shown;
 mod state;
 mod table;
+mod typed;
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -42,7 +43,6 @@ use end_code::insert_end;
 use marks::code_marks;
 use paragraph::{Paragraph, blank_lines};
 
-pub use backslash::insert_typed;
 pub use between::source_between;
 pub use block::{BlockType, block_state, block_type, set_block, set_block_on_row};
 pub use cell::CellSpot;
@@ -61,6 +61,7 @@ pub use shift::{Shifted, indent_between, unindent_between};
 pub use shown::{IMAGE, MarkKind, Marks, Reading, Shown, read};
 pub use state::State;
 pub use table::{ChangedTable, NEW_TABLE, TableEdit, change_table};
+pub use typed::{Backslashes, insert_typed};
 
 /// Where an edit is made.
 #[derive(Clone, Copy, Debug)]
@@ -109,6 +110,8 @@ pub struct Kept {
     pub is_row: bool,
     /// Set when Enter split text and the spaces there went.
     pub gap: Option<Gap>,
+    /// The backslashes typed in the paragraph with the caret, after [`insert_typed`]. All other edits leave none.
+    pub backslashes: Backslashes,
 }
 
 /// The spaces that went where text was split. They come back when it is joined again.

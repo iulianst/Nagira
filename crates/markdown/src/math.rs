@@ -79,9 +79,10 @@ pub(crate) fn parts(text: &str) -> Vec<Placed<'_>> {
     parts
 }
 
-/// Where the formulas are in `text`, the text of one paragraph, heading or cell without what is before its lines.
-pub(crate) fn ranges(text: &str, definitions: &ReferenceDefinitions) -> Vec<Range<usize>> {
-    if !text.contains('$') {
+/// Where the formulas and web addresses are in `text`, the text of one paragraph, heading or cell without what is before
+/// its lines. They have no Markdown.
+pub(crate) fn literals(text: &str, definitions: &ReferenceDefinitions) -> Vec<Range<usize>> {
+    if !text.contains('$') && !may_have_address(text) {
         return Vec::new();
     }
     let events = Parser::new_inline_with_refs(text, options(), definitions).into_offset_iter();
@@ -90,14 +91,25 @@ pub(crate) fn ranges(text: &str, definitions: &ReferenceDefinitions) -> Vec<Rang
         containers: Vec::new(),
         is_cell: false,
     };
-    let Some((formulas, parts)) = with_found(text, &leaf) else {
+    let Some(found) = with_found(text, &leaf) else {
         return Vec::new();
     };
-    let is_formula = |(part, _): &Placed<'_>| matches!(part, Part::Formula { .. });
-    if !parts.iter().any(is_formula) {
-        return Vec::new();
+    let has = |is_it: &dyn Fn(&Part<'_>) -> bool| found.parts.iter().any(|(part, _)| is_it(part));
+    let mut literals = Vec::new();
+    if has(&|part| matches!(part, Part::Formula { .. })) {
+        literals.extend(found.formulas.into_iter().map(|formula| formula.range));
     }
-    formulas.into_iter().map(|formula| formula.range).collect()
+    let formulas = literals.len();
+    for address in found.addresses {
+        let is_link = |part: &Part<'_>| match part {
+            Part::Event(Event::Start(Tag::Link { dest_url, .. })) => **dest_url == *address.dest,
+            _ => false,
+        };
+        if has(&is_link) && !overlaps(&literals[..formulas], &address.range) {
+            literals.push(address.range);
+        }
+    }
+    literals
 }
 
 /// Whether `event` belongs to a leaf when it is not in a code or HTML block.
@@ -122,18 +134,26 @@ fn is_inline(event: &Event<'_>) -> bool {
 
 /// Moves the parts of the leaf that has ended to `parts`.
 fn finish<'a>(text: &str, leaf: &mut Leaf<'a>, parts: &mut Vec<Placed<'a>>) {
-    if let Some((_, again)) = with_found(text, leaf) {
+    if let Some(found) = with_found(text, leaf) {
         leaf.events.clear();
-        parts.extend(again);
+        parts.extend(found.parts);
     } else {
         let events = leaf.events.drain(..);
         parts.extend(events.map(|(event, range)| (Part::Event(event), range)));
     }
 }
 
-/// The formulas that were looked for in `leaf`, and its parts with those and its web addresses. `None` when it stays as it
-/// was read. Without a formula in the parts, those were none.
-fn with_found<'a>(text: &str, leaf: &Leaf<'a>) -> Option<(Vec<Formula>, Vec<Placed<'a>>)> {
+/// What a leaf has in it that is no Markdown.
+struct Found<'a> {
+    /// The parts of the leaf, with what was found.
+    parts: Vec<Placed<'a>>,
+    /// What looked like formulas and addresses. Not all have to be in `parts`.
+    formulas: Vec<Formula>,
+    addresses: Vec<WebAddress>,
+}
+
+/// `leaf` with its formulas and web addresses. `None` when it stays as it was read.
+fn with_found<'a>(text: &str, leaf: &Leaf<'a>) -> Option<Found<'a>> {
     let range = leaf.range(text)?;
     let written = &text[range.clone()];
     // Most leaves end here. One `$` in a document must not cost work for all of it.
@@ -157,7 +177,11 @@ fn with_found<'a>(text: &str, leaf: &Leaf<'a>) -> Option<(Vec<Formula>, Vec<Plac
     let (_, first) = leaf.events.first()?;
     let range = first.start..range.end;
     let parts = parts.into_iter().map(|part| (part, range.clone()));
-    Some((formulas, parts.collect()))
+    Some(Found {
+        parts: parts.collect(),
+        formulas,
+        addresses,
+    })
 }
 
 impl Leaf<'_> {

@@ -2,7 +2,7 @@
 //! back.
 
 use nagira_core::{ByteRange, Replacement};
-use nagira_markdown::edit::{Gap, Kept};
+use nagira_markdown::edit::{Backslashes, Gap, Kept};
 use nagira_markdown::{Level, PieceKind, Split};
 
 /// The places are in the document as it is now, so each edit moves them.
@@ -12,11 +12,15 @@ pub(super) struct Left {
     blanks: Vec<ByteRange>,
     /// The spaces that went where Enter split text last.
     pub gap: Option<Gap>,
+    /// The backslashes typed in the block or cell with the caret.
+    pub backslashes: Backslashes,
 }
 
 impl Left {
-    /// Moves the places with an edit. What it changed is forgotten.
+    /// Moves the places with an edit. What it changed is forgotten. So are all typed backslashes, which [`Left::add`] gets
+    /// from text that is typed.
     pub fn update(&mut self, made: &Replacement) {
+        self.backslashes = Backslashes::default();
         self.blanks.retain_mut(|blank| {
             let is_below = made.range.end <= blank.start;
             if is_below {
@@ -36,11 +40,21 @@ impl Left {
         });
     }
 
-    /// Adds what the edit just made left.
-    pub fn add(&mut self, kept: &Kept) {
+    /// Adds what the edit just made left. Returns what holds only until the caret moves.
+    pub fn add(&mut self, mut kept: Kept) -> Kept {
         self.blanks.extend(kept.blank);
         if kept.gap.is_some() {
             self.gap.clone_from(&kept.gap);
+        }
+        self.backslashes = std::mem::take(&mut kept.backslashes);
+        kept
+    }
+
+    /// What an undo gives back. It forgets the typed backslashes, so that none of the file is taken for one.
+    pub fn undone(&self) -> Self {
+        Self {
+            backslashes: Backslashes::default(),
+            ..self.clone()
         }
     }
 
@@ -79,7 +93,7 @@ mod tests {
         let start = text.find("\n\n").expect("a blank line") as u32 + 1;
         let left = Left {
             blanks: vec![ByteRange::new(start, start + 1)],
-            gap: None,
+            ..Left::default()
         };
         let split = split(text);
         left.blank_above(text, &split, split.pieces.len() - 1)

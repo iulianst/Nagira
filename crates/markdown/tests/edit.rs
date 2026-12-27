@@ -118,7 +118,8 @@ impl Edit<'_> {
     }
 
     fn type_text(&self, range: ByteRange, new: &str) -> Option<Edited> {
-        insert_typed(self.text, &split(self.text), new, |new| {
+        let typed = self.kept.backslashes.clone();
+        insert_typed(self.text, &split(self.text), range, new, &typed, |new| {
             self.insert(range, new)
         })
     }
@@ -344,9 +345,9 @@ const PLACES: [&str; 14] = [
     "a|\n===",
     "a\n\n|b\n\nc",
 ];
-const KEYS: [&str; 26] = [
+const KEYS: [&str; 25] = [
     "\\", "\\", "\\", "\\", "\\", "w", "y", " ", ".", "*", "_", "~", "[", "]", "(", ")", "#", "-",
-    "+", ">", "&", ";", "!", "$", "{", "|",
+    "+", ">", "&", ";", "!", "{", "|",
 ];
 
 /// Types `keys` one by one. All letters and backslashes are seen, in the order they were typed, and all signs that are seen
@@ -405,13 +406,19 @@ fn check_typed(place: &str, keys: &[&str]) -> Result<(), String> {
     let mut typed = String::new();
     for key in keys {
         let pieces = split(&text);
+        let backslashes = kept.backslashes.clone();
         let at = ByteRange::new(caret, caret);
-        let edited = insert_typed(&text, &pieces, key, |new| {
-            match Spot::find(&text, ending, &pieces, caret) {
+        let edited = insert_typed(
+            &text,
+            &pieces,
+            at,
+            key,
+            &backslashes,
+            |new| match Spot::find(&text, ending, &pieces, caret) {
                 Some(spot) => insert(spot, at, new, &kept),
                 None => insert_on_row(&text, ending, &pieces, caret, new, &kept),
-            }
-        });
+            },
+        );
         let Some(edited) = edited else {
             continue;
         };

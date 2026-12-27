@@ -153,7 +153,10 @@ What is hidden is still in the document, so each edit has a rule for it:
 - **Marks are never exchanged and nothing is escaped.** An edit does not write `*` for `_`, or a `\` the person did
   not type. So a few edits lose format: see below. The one exception: a typed `\` is always written `\\`, so that it is
   seen whatever comes behind it: `C:\new` is written `C:\\new`. So `\*` typed here shows both signs, and escaping by hand is
-  for Source Edit. In code, in a formula and in what shows as source, a typed `\` stays single. A `\` that is already in the
+  for Source Edit. In code, in a formula, in a plain web address and in what shows as source, a typed `\` stays
+  single. When a sign makes one of these of what was typed before it, the backslashes typed there become single in the same step: `$\\alpha` and
+  a `$` give `$\alpha$`. When it is none any more, they are written twice again, so `$HOME\*:$PATH` keeps its `\`. That goes as long as
+  the caret stays in the paragraph or cell and nothing but text is typed, pasted or deleted there. A `\` that is already in the
   file does not change. Pasted text is Markdown and stays as it is, but for a `\` at its end that would escape what comes
   after it: that one is written `\\` too.
 - **Typing Markdown** works: `**word**` or `# ` formats as soon as it is complete, and its symbols are then

@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 162
+Next number: 164
 
 Entry format:
 
@@ -1060,14 +1060,15 @@ Entry format:
 
 ## 160. In Edit mode, a sign typed behind a backslash of the file hides the backslash
 
-- **Where:** `insert_typed` in `crates/markdown/src/edit/backslash.rs` changes only what is typed
+- **Where:** `insert_typed` in `crates/markdown/src/edit/typed.rs` changes only what is typed
 - **Severity:** low: no other text changes, and an undo takes it back
 - **Found:** 2026-12-27
 - **Problem:** a backslash typed in Edit mode is written twice, so it is always seen. One that was in the file before, or came
   with pasted text, can be single. When a sign is typed right behind it, the backslash escapes that and is not seen any more.
   This was decided so: the backslashes of the file stay as they are.
 - **Reproduce:** open a file with `a\`, go to the end of the line in Edit mode and type `*`: only `a*` is seen.
-- **Suggested fix:** none for now. The backslash can be typed again in its place.
+  The same goes when a backslash is selected and typed again over itself: that changes nothing, so it stays single.
+- **Suggested fix:** none for now. The backslash can be deleted and typed again.
 
 ## 161. Copy in the menu can put a tab between two lines of a selection far beyond the view
 
@@ -1080,3 +1081,38 @@ Entry format:
 - **Reproduce:** open `line *e*` and a blank line, 300 times, in Read mode in a window of 900 × 700, press Ctrl+A, turn the
   wheel by 2,000 points, right-click a paragraph and choose Copy. One of the 299 line breaks is a tab.
 - **Suggested fix:** find out in Rune which row has no place. Sending the keys one frame later does not help.
+
+## 162. In Edit mode, a typed backslash does not always follow when its text becomes a formula or code
+
+- **Where:** `follow` in `crates/markdown/src/edit/typed.rs`
+- **Severity:** low: a formula or code shows one backslash too many, no text is lost, and Source Edit puts it right
+- **Found:** 2026-12-27
+- **Problem:** a typed backslash is written twice in text and once in a formula or code, and changes when a sign makes one of
+  the other. It stays as it was in these cases:
+  - A `$` right behind it: in `$a\$b$` the second `$` ends the formula, and written once the backslash would escape it.
+  - Nagira no longer knows that it was typed, and takes it for one of the file, which stay as they are. It knows this only while
+    the caret stays in the paragraph or cell, and only text typed, pasted or deleted there goes on with it. It is forgotten when
+    the caret goes to another block or cell, or with an undo or redo, a command such as bold, Enter, a click on a task box, a
+    change of the mode, or a change of the file from outside. So `$\pi$`, an undo and a `$` give a formula with two
+    backslashes. The same goes when more than 64 were typed, and for a backslash typed or deleted where the marks of a format
+    move with it.
+  - It is the other way round when a formula or code is broken after its backslashes were forgotten, or by Enter, a deletion
+    over several blocks or a paste: a typed backslash that became single stays so, and a sign behind it hides it, as in
+    issue 160.
+  - Runs of two and more ticks right beside each other, such as `` `\``\`` ``.
+  - The text becomes a link definition or a block of HTML, as when `[a\b]` gets a `:` behind it.
+- **Reproduce:** type `$a\$b$` in Edit mode and look at it in Read mode.
+- **Suggested fix:** none for the `$`, for which Markdown with formulas has no other form. The editor for formulas on their
+  drawing will not have it.
+
+## 163. In Edit mode, the backslash before a sign in a formula or plain web address is not seen
+
+- **Where:** `read` in `crates/markdown/src/edit/shown.rs`, which knows nothing of formulas
+- **Severity:** low: the file and Read mode are right
+- **Found:** 2026-12-27
+- **Problem:** Edit mode shows a formula as text, where a backslash before a sign is an escape. So `$\{a\}$` shows as `${a}$`.
+  While it is typed, the backslashes are seen until the last `$` makes a formula of it. Those before a letter, as in
+  `$\alpha$`, are always seen. Two backslashes in a formula, such as the line break of TeX, show as one, and a key takes both.
+  The same goes for a plain web address, which Edit mode shows as text too.
+- **Reproduce:** type `$\{a\}$` in Edit mode.
+- **Suggested fix:** comes with the editor for formulas on their drawing, which shows no TeX.

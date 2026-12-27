@@ -94,7 +94,10 @@ impl Page {
             return;
         }
         let made = edit_of(&active.field, active.start, &edit.text, edit.range().1);
-        let made = made.map(|made| self.shown_deletion(&made).unwrap_or(made));
+        let made = made.map(|made| {
+            let meant = self.typed_over().or_else(|| self.shown_deletion(&made));
+            meant.unwrap_or(made)
+        });
         let Some(made) = made else {
             return;
         };
@@ -110,6 +113,32 @@ impl Page {
             range = ByteRange::new(active.caret, active.caret);
         }
         self.write(doc, range, &made.text, kind);
+    }
+
+    /// The edit that typed a `\` over what is selected. Where that starts with two that show as one, the change of the
+    /// field alone looks like a deletion.
+    fn typed_over(&self) -> Option<Replacement> {
+        let Active {
+            field,
+            edit,
+            start,
+            from,
+            placed,
+            ..
+        } = &self.active;
+        let new = edit.text.get(*from..edit.range().1)?;
+        let is_over = from != placed
+            && new.contains('\\')
+            && edit.text[..*from] == field.text[..*from]
+            && edit.text[edit.range().1..] == field.text[*placed..];
+        is_over.then(|| {
+            let over = ByteRange::new(*from as u32, *placed as u32);
+            let range = whole_units(over, &field.units);
+            Replacement {
+                range: ByteRange::new(start + range.start, start + range.end),
+                text: new.to_owned(),
+            }
+        })
     }
 
     /// The deletion meant by `made`, if that one only took hidden text beside the caret.
@@ -183,10 +212,15 @@ impl Page {
         let new = normalize(new, doc.ending());
         let text = doc.text();
         let insert = |new: &str| self.edited(text, doc.ending(), range, new);
+        let typed = &self.left.backslashes;
         let edited = if kind == StepKind::Paste {
-            insert(&new)
+            insert(&new).map(|mut edited| {
+                edited.kept.backslashes =
+                    typed.after_paste(text, &self.split, &edited, range, &new);
+                edited
+            })
         } else {
-            insert_typed(text, &self.split, &new, insert)
+            insert_typed(text, &self.split, range, &new, typed, insert)
         };
         let takes_text = |edited: &Edited| range.is_empty() && !edited.made.range.is_empty();
         if self.is_in_code() && edited.as_ref().is_some_and(takes_text) {
@@ -252,10 +286,12 @@ impl Page {
             let (made, caret) = doc.replace_at(edited.made, edited.caret)?;
             Some((made, caret, edited.kept))
         });
-        if let Some((made, caret, _)) = &made
+        if let Some((made, caret, kept)) = &made
             && made.range.is_empty()
             && made.text.is_empty()
         {
+            // What was typed over the same text is typed now.
+            self.left.backslashes.clone_from(&kept.backslashes);
             self.set_caret(doc.text(), *caret);
             return;
         }
@@ -265,8 +301,7 @@ impl Page {
             return;
         };
         self.update_by(doc.text(), &made, caret, typed);
-        self.left.add(&kept);
-        self.kept = kept;
+        self.kept = self.left.add(kept);
     }
 
     /// Follows the caret that Rune moved in the field. Returns whether it moved.

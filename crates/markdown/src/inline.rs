@@ -101,10 +101,10 @@ pub fn inlines(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<Inli
     found.out
 }
 
-/// Where the formulas are in `piece`, a paragraph, heading or cell of `text`, with their signs.
-pub(crate) fn formulas(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<Range<usize>> {
+/// Where the formulas, with their signs, and the plain web addresses are in `piece`, a paragraph, heading or cell of `text`.
+pub(crate) fn literals(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<Range<usize>> {
     let joined = Joined::new(text, piece);
-    let ranges = math::ranges(&joined.text, &definitions.0);
+    let ranges = math::literals(&joined.text, &definitions.0);
     ranges.iter().map(|range| joined.range(range)).collect()
 }
 
