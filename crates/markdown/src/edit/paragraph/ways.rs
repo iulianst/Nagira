@@ -56,7 +56,8 @@ impl Paragraph<'_> {
         let mut all_but_new = None;
         let mut other_block = None;
         let mut places = self.places(&change.gone);
-        if let Some(first) = first.and_then(|first| places.iter().position(|&at| at == first)) {
+        // Behind a `\` that was just typed, the caret is within a character. The nearest place is before that.
+        if let Some(first) = first.and_then(|first| places.iter().rposition(|&at| at <= first)) {
             places[..=first].rotate_right(1);
         }
         for (index, &place) in places.iter().enumerate() {

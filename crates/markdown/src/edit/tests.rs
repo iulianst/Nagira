@@ -199,6 +199,20 @@ fn what_stands_for_one_character_goes_whole() {
 }
 
 #[test]
+fn a_sign_typed_behind_a_backslash_stays_out_of_the_text_before_it() {
+    let end = "\n\n[b]: v";
+    for before in ["[b]", "[b](v)", "**b**"] {
+        for sign in ["`", "*"] {
+            types(
+                &[before, "|", sign, end].concat(),
+                &["\\", sign].concat(),
+                &[before, sign, "|\\", sign, end].concat(),
+            );
+        }
+    }
+}
+
+#[test]
 fn a_deleted_word_typed_again_looks_as_it_did() {
     let again = |word: &'static str, new: &'static str| {
         move |page: &mut Page| {
