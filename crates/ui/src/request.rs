@@ -184,6 +184,14 @@ impl Request {
         }
     }
 
+    /// Takes back that edits may go for another file, since the shown one is found to have no text any more: the user let
+    /// them go while it had one. The answer to read it again stands.
+    pub(crate) fn keep_only_copy(&mut self) {
+        if !self.is_reading_again() {
+            self.end_permission();
+        }
+    }
+
     /// Whether a file is on its way, also one that is still looked up.
     pub(crate) fn awaits_file(&self) -> bool {
         self.file.is_some() || self.reading.is_some()

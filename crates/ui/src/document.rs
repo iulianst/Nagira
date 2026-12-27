@@ -64,6 +64,9 @@ pub struct Document {
     /// What the file was last found to have in place of a text of the document's own, while there were edits. The
     /// document counts as unsaved then even with every edit undone.
     other: Option<Arc<Seen>>,
+    /// The bytes that a look found, if they are no text and another look has to tell whether they stay: a program can be
+    /// in the middle of writing them. The document counts as unsaved meanwhile.
+    unsettled: Option<Vec<u8>>,
     /// Kept until a save that started later has written, also while the file has a text of the document's own again.
     told: Option<Told>,
     /// The saves under way, oldest first.
@@ -85,6 +88,7 @@ impl Document {
             saved: text.to_owned(),
             has_bom,
             other: None,
+            unsettled: None,
             told: None,
             saves: VecDeque::new(),
             ending: newline::dominant(text),
@@ -119,12 +123,34 @@ impl Document {
     /// Whether there are edits that the file does not hold for certain. While a save is under way that goes for any
     /// text: the file has none of them until the save has written.
     pub fn is_dirty(&self) -> bool {
-        self.other.is_some() || self.edit.text != self.saved || self.is_saving()
+        self.has_other() || self.edit.text != self.saved || self.is_saving()
     }
 
     /// Records that the file has `seen`, which is no text of the document's own.
     pub fn found(&mut self, seen: Arc<Seen>) {
         self.other = Some(seen);
+        self.unsettled = None;
+    }
+
+    /// The bytes that a look found and that another look has to tell of.
+    pub fn unsettled(&self) -> Option<&Vec<u8>> {
+        self.unsettled.as_ref()
+    }
+
+    /// Notes such bytes, or that the file was found to have a text.
+    pub fn set_unsettled(&mut self, bytes: Option<Vec<u8>>) {
+        self.unsettled = bytes;
+    }
+
+    /// Whether the file was last found to have something that is no text, so that only the document has the text. A file
+    /// that could not be read can still have one.
+    pub fn has_only_copy(&self) -> bool {
+        self.unsettled.is_some() || matches!(self.other.as_deref(), Some(Seen::Other(Some(_))))
+    }
+
+    /// Whether the file was last found to have something else than a text of the document's own.
+    fn has_other(&self) -> bool {
+        self.other.is_some() || self.unsettled.is_some()
     }
 
     /// What the file was last found to have, if that is no text of the document's own.
@@ -180,7 +206,7 @@ impl Document {
     pub fn will_write_all(&self, queued: Option<&str>) -> bool {
         let last = self.saves.back().map(|save| save.text.as_str());
         let is_all = queued.or(last) == Some(self.edit.text.as_str());
-        self.other.is_none() && self.is_saving() && is_all
+        !self.has_other() && self.is_saving() && is_all
     }
 
     /// Whether the save numbered `number` is under way.
@@ -214,6 +240,7 @@ impl Document {
         if let Some(save) = self.end_save(number) {
             self.saved = save.text;
             self.other = None;
+            self.unsettled = None;
             self.told.take_if(|told| told.newest_save < number);
         }
     }

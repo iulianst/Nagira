@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::State;
 use crate::files::LoadRequest;
 use crate::io::{self, Io, Job, Lines};
-use crate::watch::Watch;
+use crate::watch::{Look, Watch};
 use rune::{Tx, Waker};
 
 /// Starts the file worker, the loading of images, the drawing of formulas and diagrams and the watch on the shown file.
@@ -20,8 +20,8 @@ pub fn setup(s: &mut State, wake: Waker) {
     s.colors.start(wake.clone());
     s.formulas.start(wake.clone());
     s.diagrams.start(wake);
-    let watch = Watch::spawn(move |path| {
-        lines.add(Job::Load(LoadRequest::look(path.to_path_buf())));
+    let watch = Watch::spawn(move |path, look| {
+        lines.add(Job::Load(LoadRequest::look_of(path.to_path_buf(), look)));
     });
     match watch {
         Ok(watch) => {
@@ -54,6 +54,19 @@ pub(crate) fn set_missing(s: &mut State, path: &Path, missing: bool) {
     if let Some(listed) = s.files.iter_mut().find(|listed| listed.file.path == path) {
         listed.missing = missing;
     }
+}
+
+/// Has the shown file looked at again after a while, if there is a look after `look`.
+pub(crate) fn look_again(s: &State, look: Look) {
+    let next = next_look(s, look);
+    if let (Some(watch), Some(path), Some(next)) = (&s.watch, s.shown_path(), next) {
+        watch.look_again(path, next);
+    }
+}
+
+/// The look after `look`, if there is one.
+pub(crate) fn next_look(s: &State, look: Look) -> Option<Look> {
+    s.watch.as_ref().and_then(|_| look.next())
 }
 
 /// Points the watcher at the shown file, after the shown file changes.

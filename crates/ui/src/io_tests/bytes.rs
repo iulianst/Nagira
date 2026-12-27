@@ -447,8 +447,15 @@ impl Model {
         let Ok(bytes) = fs::read(path) else {
             return Ok(());
         };
-        if self.has_missed || String::from_utf8(bytes.clone()).is_err() {
+        if self.has_missed {
             return Ok(());
+        }
+        if String::from_utf8(bytes.clone()).is_err() {
+            return if doc.is_dirty() {
+                Ok(())
+            } else {
+                Err(format!("{:?} counts as saved in {bytes:?}", doc.text()))
+            };
         }
         let (text, has_bom) = decode(&bytes);
         let is_shown = doc.text() == text && doc.holds(&text, has_bom);
@@ -459,7 +466,7 @@ impl Model {
     }
 }
 
-fn run(start: usize, events: &[Event]) -> Result<(), String> {
+fn run(start: usize, is_watched: bool, events: &[Event]) -> Result<(), String> {
     let dir = std::env::temp_dir().join(format!("nagira-bytes-{}", std::process::id()));
     fs::create_dir_all(&dir).expect("a folder");
     let mut model = Model {
@@ -489,6 +496,7 @@ fn run(start: usize, events: &[Event]) -> Result<(), String> {
     model.last = model.own.clone();
     let mut rt = Runtime::new(opened(&shown), view, (900.0, 700.0), env());
     io::hold(&mut rt.state);
+    rt.state.watch = is_watched.then(silent_watch);
     let mut result = Ok(());
     rt.update(|s, tx| {
         for event in events.iter().chain([&Event::Poll]) {
@@ -510,8 +518,9 @@ proptest! {
     #[test]
     fn a_file_has_only_what_was_saved_and_no_change_is_lost(
         start in 0..5usize,
+        is_watched: bool,
         events in prop::collection::vec(event(), 1..35),
     ) {
-        prop_assert_eq!(run(start, &events), Ok(()));
+        prop_assert_eq!(run(start, is_watched, &events), Ok(()));
     }
 }

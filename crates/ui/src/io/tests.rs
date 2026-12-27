@@ -34,6 +34,20 @@ fn a_file_changed_on_disk_is_seen_and_a_missing_one_is_not() {
 }
 
 #[test]
+fn only_what_is_no_text_comes_with_its_bytes() {
+    let path = scratch("no-text", "text");
+    assert!(read_source(&path).is_ok());
+    fs::write(&path, b"\xffq").expect("write");
+    let (error, bytes) = read_source(&path).expect_err("no text");
+    assert!(matches!(error, CoreError::NotUtf8 { .. }));
+    assert_eq!(bytes.as_deref(), Some(&b"\xffq"[..]));
+    let folder = path.parent().expect("a folder");
+    let (error, bytes) = read_source(folder).expect_err("a folder");
+    assert!(matches!(error, CoreError::Read { .. }));
+    assert_eq!(bytes, None);
+}
+
+#[test]
 fn a_job_that_panics_still_answers_with_its_failure() {
     let path = PathBuf::from("doc.md");
     let save = Job::Save {

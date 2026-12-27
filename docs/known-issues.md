@@ -853,20 +853,6 @@ Entry format:
 - **Reproduce:** open a paragraph of 200 lines with links in Read mode and press Tab several times.
 - **Suggested fix:** scroll to the rectangle that `on_link_focus` gives.
 
-## 123. A page counts as saved after its file became unreadable
-
-- **Where:** `looked` in `crates/ui/src/files/loads.rs`
-- **Severity:** low: a message tells of it, and a save of new edits still asks before it writes
-- **Found:** 2026-12-27
-- **Problem:** another program writes something that is no text into the shown file. The message comes, but a page
-  without edits, or with every edit undone, does not count as unsaved. Ctrl+S does nothing then, and quitting asks
-  nothing, although only the page still has the text. It is the same if a program locks the file while the app looks at
-  it after a change. The app does not look again when the lock goes, so the page keeps the old text until the next
-  change.
-- **Reproduce:** open a file, write the bytes `FF 71` into it with another program, close the message, press Ctrl+S.
-- **Suggested fix:** note what the file has as for a changed file, so that a save asks. Look again after a moment if
-  the file is locked.
-
 ## 124. A double click on Copy in the menu of a text presses the link below it
 
 - **Where:** the menu that Rune opens on the text of Read mode, `doc_menu` in `crates/ui/src/view.rs`
@@ -888,3 +874,25 @@ Entry format:
 - **Reproduce:** in Read mode press on a badge that is a link and pull the mouse down over the text below it.
 - **Suggested fix:** Rune needs a way to pass a pull on an element that can be pressed to the selection of the text
   around it.
+
+## 126. No message about a file that is locked and written again and again
+
+- **Where:** `run` in `crates/ui/src/watch.rs`
+- **Severity:** low: no text is lost, and a save still asks
+- **Found:** 2026-12-27
+- **Problem:** each change begins the looks at a file that cannot be read anew, and only the last look tells of it. If
+  a program keeps the file locked and writes into it every few seconds, that look never comes, so the page shows the
+  old text without a word. It is the same for something that is no text and changes all the time, but then the page
+  counts as unsaved.
+- **Reproduce:** open a file, lock it for reading with another program and write into it every 3 seconds.
+- **Suggested fix:** count the time since the first look that failed, also across changes.
+
+## 127. A page stays unsaved after a save that met a locked file
+
+- **Where:** `saved` in `crates/ui/src/edits.rs`
+- **Severity:** low: no text is lost, and the next save or change of the file ends it
+- **Found:** 2026-12-27
+- **Problem:** a save that cannot read the file notes that it has something else, and nothing looks at the file again when
+  the lock goes. With the edits undone the page then counts as unsaved although the file has its text.
+- **Reproduce:** type, lock the file with another program, press Ctrl+S, answer Cancel, undo and end the lock.
+- **Suggested fix:** look at the file again a few times after such a save, as after a change.

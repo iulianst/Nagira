@@ -395,7 +395,7 @@ impl Pair {
     }
 }
 
-fn run(name: &str, events: &[Event]) -> Result<(), String> {
+fn run(name: &str, is_watched: bool, events: &[Event]) -> Result<(), String> {
     let dir = std::env::temp_dir().join(format!("nagira-leaving-{}-{name}", std::process::id()));
     fs::create_dir_all(&dir).expect("a folder");
     let files = NAMES.map(|file| {
@@ -415,6 +415,8 @@ fn run(name: &str, events: &[Event]) -> Result<(), String> {
     };
     let mut rt = Runtime::new(opened(&files[0]), view, (900.0, 700.0), env());
     io::hold(&mut rt.state);
+    rt.state.watch = is_watched.then(silent_watch);
+    pair.table.is_watched = is_watched;
     let mut result = Ok(());
     rt.update(|s, tx| {
         // In the end all work is done, and then nothing waits any more.
@@ -450,8 +452,9 @@ proptest! {
 
     #[test]
     fn unsaved_edits_go_only_when_the_user_lets_them(
+        is_watched: bool,
         events in prop::collection::vec(event(), 1..25),
     ) {
-        prop_assert_eq!(run("random", &events), Ok(()));
+        prop_assert_eq!(run("random", is_watched, &events), Ok(()));
     }
 }

@@ -93,6 +93,9 @@ pub(crate) fn saved(s: &mut State, tx: &mut Tx, end: SaveEnd) {
         Saved::Written => doc.saved(end.number),
         Saved::Changed(seen) => {
             doc.not_saved(end.number);
+            if matches!(**seen, Seen::Other(_)) && !doc.has_only_copy() {
+                s.request.keep_only_copy();
+            }
             doc.found(Arc::clone(seen));
             is_asking = true;
         }

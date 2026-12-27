@@ -3,9 +3,11 @@
 mod bytes;
 mod leaving;
 mod order;
+mod unreadable;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use nagira_core::open_files;
 use rune::{QuitResponse, Runtime};
@@ -15,6 +17,7 @@ use super::*;
 use crate::dialog::{Answer, Dialog, Next, Prompt};
 use crate::document::Seen;
 use crate::files::drop_open;
+use crate::watch::Watch;
 
 /// Two Markdown files, `a.md` and `b.md`, in a folder unique to `name`.
 fn two_files(name: &str) -> (PathBuf, PathBuf) {
@@ -196,6 +199,12 @@ fn unsaved(next: Next) -> Dialog {
 fn changed_outside(rt: &mut Runtime<State>, path: &Path, text: &str) {
     fs::write(path, text).expect("write");
     rt.update(|s, tx| is_told(s, tx, path));
+}
+
+/// A watch whose looks the test takes itself. All tests have the same one.
+fn silent_watch() -> Watch {
+    static WATCH: LazyLock<Watch> = LazyLock::new(|| Watch::spawn(|_, _| {}).expect("a watch"));
+    WATCH.clone()
 }
 
 /// A look at `path` ends before the jobs that wait, and the app takes what it found at its next poll.

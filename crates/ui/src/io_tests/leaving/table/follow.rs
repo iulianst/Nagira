@@ -190,6 +190,7 @@ impl Table {
         self.reading.take_if(|reading| reading.next.is_none());
         if let Some(page) = &mut self.page {
             page.other = Some(disk.clone());
+            page.unsettled = None;
         }
         let (version, is_again) = if let Some(Question::Changed {
             version, is_again, ..

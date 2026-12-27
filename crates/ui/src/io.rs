@@ -197,8 +197,15 @@ pub(crate) struct LoadFailure {
     /// Whether nothing at all is seen there, also since it is being deleted or its folder cannot be looked into. The
     /// list strikes such a file through when it changes.
     pub(crate) is_missing: bool,
-    /// What the file has, if that is no text.
+    /// What the file has, if that is no text. `None` if it could not be read.
     pub(crate) bytes: Option<Vec<u8>>,
+}
+
+impl LoadFailure {
+    /// Whether the file has something that is no text.
+    pub(crate) fn is_no_text(&self) -> bool {
+        self.bytes.is_some()
+    }
 }
 
 /// Where jobs are done.
@@ -301,11 +308,11 @@ fn run(job: Job, saving: &Saving) -> Done {
         },
         Job::Load(request) => {
             let result = saving.apart(|| {
-                Source::load(&request.path).map_err(|error| LoadFailure {
+                read_source(&request.path).map_err(|(error, bytes)| LoadFailure {
                     error,
                     gone: kind_at(&request.path) == FileKind::Gone,
                     is_missing: !request.path.exists(),
-                    bytes: fs::read(&request.path).ok(),
+                    bytes,
                 })
             });
             let result = result.map(|source| files::parsed(&source));
@@ -330,6 +337,20 @@ fn run(job: Job, saving: &Saving) -> Done {
         Job::List { path, files } => stored(open_files::save(&path, &files, PATHS)),
         Job::Modes { path, modes } => stored(file_modes::save(&path, &modes, PATHS)),
     }
+}
+
+/// Reads the document at `path`. If it is no text, its bytes come with the error. They are those of the same read:
+/// another program can lock or change the file before a second one.
+fn read_source(path: &Path) -> Result<Source, (CoreError, Option<Vec<u8>>)> {
+    let bytes = fs::read(path).map_err(|source| {
+        let path = path.to_path_buf();
+        (CoreError::Read { path, source }, None)
+    })?;
+    if std::str::from_utf8(&bytes).is_err() {
+        let path = path.to_path_buf();
+        return Err((CoreError::NotUtf8 { path }, Some(bytes)));
+    }
+    Source::from_bytes(path, bytes).map_err(|error| (error, None))
 }
 
 /// What is at `path`. What cannot be looked at counts as a file, and reading it tells why. At a path through a file, or
@@ -366,10 +387,13 @@ fn save_document(path: &Path, write: &Write) -> Saved {
 /// What the file at `path` has, if that is none of what is `expected`. A file that is gone counts as unchanged, since a
 /// save recreates it.
 fn change_on_disk(path: &Path, expected: &[Arc<Seen>]) -> Option<Seen> {
-    let Ok(source) = Source::load(path) else {
-        let seen = Seen::Other(fs::read(path).ok());
-        let is_expected = expected.iter().any(|expected| **expected == seen);
-        return (path.exists() && !is_expected).then_some(seen);
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err((_, bytes)) => {
+            let seen = Seen::Other(bytes);
+            let is_expected = expected.iter().any(|expected| **expected == seen);
+            return (path.exists() && !is_expected).then_some(seen);
+        }
     };
     let (own, has_own_bom) = (source.text(), source.has_bom());
     let is_expected = expected.iter().any(|expected| {

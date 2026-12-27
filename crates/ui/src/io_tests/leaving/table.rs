@@ -65,6 +65,8 @@ pub(super) struct Page {
     saved: String,
     /// What the file was last found to have in place of a text of the page's own.
     other: Option<Disk>,
+    /// What is no text there, if another look has to tell whether it stays.
+    unsettled: Option<Disk>,
     /// What the user was asked about last, and the job of the newest save that was under way then, or 0.
     told: Option<(Disk, usize)>,
     /// The saves under way, oldest first.
@@ -82,6 +84,7 @@ impl Page {
             changes: 0,
             saved: text,
             other: None,
+            unsettled: None,
             told: None,
             saves: Vec::new(),
             again: None,
@@ -93,7 +96,10 @@ impl Page {
     }
 
     pub(super) fn is_edited(&self) -> bool {
-        self.other.is_some() || !self.saves.is_empty() || self.saved != self.text()
+        self.other.is_some()
+            || self.unsettled.is_some()
+            || !self.saves.is_empty()
+            || self.saved != self.text()
     }
 
     /// The texts of the page's own.
@@ -111,6 +117,16 @@ impl Page {
         is_own
     }
 
+    /// The file is found to have no text. If that is new, the permission to drop the edits for another file ends.
+    fn has_no_text_now(&self, reading: &mut Option<Reading>) {
+        let is_known = self.unsettled.is_some() || matches!(self.other, Some(Disk::Garbled(_)));
+        if let Some(reading) = reading.as_mut().filter(|reading| reading.next.is_some())
+            && !is_known
+        {
+            reading.let_go = None;
+        }
+    }
+
     fn newest_save(&self) -> usize {
         self.saves.last().map_or(0, |(job, _)| *job)
     }
@@ -120,7 +136,9 @@ impl Page {
         let Some((_, last)) = self.saves.last() else {
             return false;
         };
-        self.other.is_none() && self.again.as_ref().unwrap_or(last) == self.text()
+        self.other.is_none()
+            && self.unsettled.is_none()
+            && self.again.as_ref().unwrap_or(last) == self.text()
     }
 }
 
@@ -204,6 +222,8 @@ pub(super) struct Table {
     /// The messages above the question.
     pub(super) failures: Vec<Failure>,
     pub(super) has_quit: bool,
+    /// Whether the app has a watcher, which looks again.
+    pub(super) is_watched: bool,
     file: Option<File>,
     leave: Option<Next>,
     reading: Option<Reading>,
@@ -224,6 +244,7 @@ impl Table {
             question: None,
             failures: Vec::new(),
             has_quit: false,
+            is_watched: false,
             file: None,
             leave: None,
             reading: None,
@@ -494,8 +515,28 @@ impl Table {
                     self.strike(read.file, disk == Disk::Gone);
                 }
                 let is_it = |reading: &mut Reading| Some(reading.job) == read.job;
+                let is_asked = self.reading.as_mut().is_some_and(is_it);
+                let is_sure = is_asked || !read.is_look || !self.is_watched;
+                let mut has_to_look_again = false;
+                if let Some(page) = self.page.as_mut().filter(|page| page.file == read.file) {
+                    match &disk {
+                        Disk::Gone => {}
+                        Disk::Text(_) => page.unsettled = None,
+                        Disk::Garbled(_) => {
+                            page.has_no_text_now(&mut self.reading);
+                            has_to_look_again = !is_sure && page.unsettled.as_ref() != Some(&disk);
+                            if has_to_look_again {
+                                page.unsettled = Some(disk.clone());
+                            } else {
+                                page.other = Some(disk.clone());
+                                page.unsettled = None;
+                            }
+                        }
+                    }
+                }
                 match self.reading.take_if(is_it) {
                     Some(reading) => self.is_read(&reading, read.file, disk),
+                    None if has_to_look_again => {}
                     None if read.is_look && self.shown() == Some(read.file) => {
                         self.is_seen(read.file, disk);
                     }
@@ -615,6 +656,7 @@ impl Table {
             End::Written => {
                 page.saved = ended.into_iter().map(|(_, text)| text).collect();
                 page.other = None;
+                page.unsettled = None;
                 page.told.take_if(|(_, newest)| *newest < job);
                 if again.is_some() {
                     self.saves();
@@ -623,7 +665,11 @@ impl Table {
                 false
             }
             End::Other(disk) => {
+                if matches!(disk, Disk::Garbled(_)) {
+                    page.has_no_text_now(&mut self.reading);
+                }
                 page.other = Some(disk);
+                page.unsettled = None;
                 true
             }
             End::Failed => is_overwrite,

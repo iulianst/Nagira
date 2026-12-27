@@ -178,7 +178,10 @@ fn a_save_goes_before_the_one_read_that_waits() {
     });
     assert_eq!(texts, ["first", "second"]);
     let read = format!("{:?}", waiting.take(0));
-    assert!(read.contains("number: Some(3), is_look: true"), "{read}");
+    assert!(
+        read.contains("number: Some(3), look: Some(Look(0))"),
+        "{read}"
+    );
     assert_eq!(waiting.jobs().count(), 0);
 }
 
