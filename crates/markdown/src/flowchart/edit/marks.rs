@@ -2,6 +2,7 @@
 
 use nagira_core::ByteRange;
 
+use super::faults::with_single_quotes;
 use super::text::{Old, is_quoted, written};
 use super::wanted::Meaning;
 use super::{CodeChange, Made, Plan, Refused, add_setting, line_break, old_at, slice, with_marks};
@@ -158,10 +159,12 @@ pub(super) fn with_shape(
         let [from, to_end] = [start + old_open.len() as u32, end - old_close.len() as u32];
         let quoted = marks.text.filter(|text| is_quoted(slice(code, *text)));
         let inner = slice(code, ByteRange::new(from, to_end));
-        if quoted.is_some() || to.fits(inner) {
-            // Mermaid refuses a blank before a quote mark, but for one in slanted marks.
+        if quoted.is_some() || to.fits(&with_single_quotes(inner)) {
+            // Mermaid refuses a blank before a quote mark, but for one in slanted marks. Quotes with nothing in them are
+            // nothing for it, so the blank beside them is the text, and it needs one.
+            let is_empty = |text| matches!(slice(code, text), "\"\"" | "\"``\"");
             let from = match quoted {
-                Some(text) if to != Offered::Slanted => text.start,
+                Some(text) if to != Offered::Slanted && !is_empty(text) => text.start,
                 _ => from,
             };
             let change = |start, end, text: &str| CodeChange {

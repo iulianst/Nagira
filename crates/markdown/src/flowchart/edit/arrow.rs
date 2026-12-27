@@ -4,6 +4,7 @@ use nagira_core::ByteRange;
 
 use super::cut::with_own_link;
 use super::delete::{changes, has_unclear_name};
+use super::faults::with_single_quotes;
 use super::numbers::are_uncertain;
 use super::text::{is_blank, is_quoted, written};
 use super::wanted::Meaning;
@@ -199,10 +200,18 @@ fn with_kind(
         let arrow = format!("{head}-{run}{}", tail.trim_end());
         return Some(with_text_behind(code, link, inner, &arrow));
     }
-    if kind.line == link.kind.line || is_quoted(old) {
+    // Mermaid reads what is behind the second quote mark as a text without quotes.
+    let is_whole = is_quoted(old) && old.matches('"').count() == 2;
+    if kind.line == link.kind.line || is_whole {
         return Some(vec![around(None)]);
     }
-    if fits(old) {
+    // A tag with `="a"` cannot be in quotes. A single `=` ends only a thick arrow, and a `<` behind a blank is no head.
+    let single = with_single_quotes(old);
+    let is_apart = code[..inner.text.start as usize].ends_with(is_blank);
+    let rest = single.strip_prefix('<').filter(|_| is_apart);
+    let rest = rest.unwrap_or(&single).replace('=', "");
+    let is_tag = kind.line != Line::Thick && single != old && fits(&rest);
+    if is_tag || fits(old) {
         let text = apart(code, inner.text, old);
         return Some(vec![around((text != old).then_some(text))]);
     }

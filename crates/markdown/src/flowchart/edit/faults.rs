@@ -79,6 +79,19 @@ pub(super) fn keep_quotes(code: &str, after: &str, changes: &[CodeChange]) -> bo
     was.eq(is_now.map(|(at, _)| at))
 }
 
+/// `text` as Mermaid reads it, with each `="a"` in a tag as `='a'`. So these quote marks end no text.
+pub(super) fn with_single_quotes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for (at, _) in lost_quotes(text) {
+        out.push_str(&text[from..at]);
+        out.push('\'');
+        from = at + 1;
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
 /// Each `"` of `code` that Mermaid makes a `'`, and where its tag starts. What is in a comment does not matter.
 fn lost_quotes(code: &str) -> Vec<(usize, usize)> {
     let mut quotes = Vec::new();

@@ -77,6 +77,17 @@ fn shapes() {
         // Only slanted marks can have a blank before a quote mark.
         (r#"A[/ "x" /]"#, "A", Rounded, r#"A("x" )"#),
         (r#"A[\ "x" \]"#, "A", Slanted, r#"A[/ "x" /]"#),
+        // To Mermaid the quotes in a tag are others, and end no text.
+        (
+            r#"A[<b class="k">x</b>]"#,
+            "A",
+            Rounded,
+            r#"A(<b class="k">x</b>)"#,
+        ),
+        // Empty quotes need a blank beside them.
+        (r#"A[/ ""/]"#, "A", Pill, r#"A([ ""])"#),
+        (r#"A{{ ""}}"#, "A", Rectangle, r#"A[ ""]"#),
+        (r#"A(( "``"))"#, "A", Diamond, r#"A{ "``"}"#),
         // The engine reads brackets in a text, and Mermaid does not.
         ("A[a (b)]", "A", Diamond, r#"A{"a (b)"}"#),
         ("A[/One]", "A", Diamond, r#"A{"/One"}"#),
@@ -198,7 +209,19 @@ fn kinds() {
         ("A -. x .- B", 0, line(Line::Solid), "A -- x --> B"),
         ("A -.xy.-> B", 0, line(Line::Solid), "A -- xy--> B"),
         ("A -- \"v1.2\" --> B", 0, dotted, "A -. \"v1.2\" .-> B"),
+        (
+            r#"A -. "a"="" .-> B"#,
+            0,
+            thick,
+            r#"A == "a#quot;=#quot;" ==> B"#,
+        ),
         ("A -->|v1.2| B", 0, dotted, "A -.->|v1.2| B"),
+        (
+            r#"A -- <b class="k">x</b> --> B"#,
+            0,
+            dotted,
+            r#"A -. <b class="k">x</b> .-> B"#,
+        ),
         ("A ~~~|x| B", 0, dotted, "A -.->|x| B"),
         ("A e1@--> B", 0, thick, "A e1@==> B"),
         // It is as long as before, also where the engine counts no further.

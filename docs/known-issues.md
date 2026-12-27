@@ -969,3 +969,14 @@ Entry format:
   which cannot be drawn. So each edit of such a chart is refused, also one that would take the arrow away.
 - **Reproduce:** change the text of A in a chart with the lines `s --> s`, `subgraph s`, `A` and `end`.
 - **Suggested fix:** allow the edits after which the chart has no such arrow any more, if such charts turn out to be written.
+
+## 136. Some arrows whose text has a tag with quote marks get no other line
+
+- **Where:** `with_kind` in `crates/markdown/src/flowchart/edit/arrow.rs`
+- **Severity:** low: the edit is refused, and nothing is changed
+- **Found:** 2026-12-27
+- **Problem:** a text with a tag such as `<b class="k">` cannot be put in quotes, so it has to be safe without them between
+  the new marks. It is not for a thick line, since Mermaid cannot read the `=` there, nor for a long dotted arrow, nor
+  between a solid and a dotted line if the text has a `.` too.
+- **Reproduce:** make the arrow in `A -- <b class="k">x</b> --> B` thick.
+- **Suggested fix:** put the text in bars behind the arrow, if Mermaid reads it the same there.
