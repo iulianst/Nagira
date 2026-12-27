@@ -416,7 +416,8 @@ fn run(is_watched: bool, events: &[Event]) -> Result<(), String> {
     };
     let mut rules = Rules {
         let_go: None,
-        written: HashSet::new(),
+        // A page whose file is no text for a moment takes what the file had before that, too.
+        written: NAMES.map(str::to_owned).into(),
     };
     let mut rt = Runtime::new(opened(&files[0]), view, (900.0, 700.0), env());
     io::hold(&mut rt.state);
