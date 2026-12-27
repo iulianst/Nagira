@@ -16,9 +16,15 @@ const COPY_ADDRESS: &str = "copy-link";
 const COPY: &str = "copy";
 
 /// Opens the menu of the link at `place`, or that of a task box for `None`, which has no address. `id` is what Rune
-/// calls the link or the box.
-pub(super) fn open(s: &mut State, place: Option<Place>, id: &str, at: PointerPress, tx: &mut Tx) {
-    let focused = tx.by_keys().then(|| id.to_owned());
+/// calls the link or the box in a text. A picture has none.
+pub(super) fn open(
+    s: &mut State,
+    place: Option<Place>,
+    id: Option<&str>,
+    at: PointerPress,
+    tx: &mut Tx,
+) {
+    let focused = id.filter(|_| tx.by_keys()).map(str::to_owned);
     let dest = place.and_then(|place| place.dest(s));
     let address = dest.as_ref().map(|dest| target(s, dest).address);
     let mut menu = PopupMenu::new();

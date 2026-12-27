@@ -1,10 +1,11 @@
 //! Draws the images of the page in place of their alt texts.
 
-use nagira_render::{Image, Row};
+use nagira_render::{Image, Link, Row};
 use rune::{El, InlineImage, Pixels, el};
 
 use crate::State;
 use crate::images::Shown;
+use crate::links::{Place, picture_link};
 use crate::math::TextAt;
 use crate::view::items::INDENT;
 
@@ -27,7 +28,8 @@ impl Pictures<'_> {
         Self { width, ..self }
     }
 
-    /// `drawn`, the text of `row`, with its images. A row that is one image alone is that image.
+    /// `drawn`, the text of `row`, with its images. A row that is one image alone is that image, and a link if it is in
+    /// one.
     pub(crate) fn in_row(self, row: &Row, drawn: El) -> El {
         let indent = row.depth as f32 * INDENT;
         let pictures = self.within(self.width - indent);
@@ -36,7 +38,10 @@ impl Pictures<'_> {
             && image.range.end as usize == row.text.len()
             && let Some(picture) = pictures.alone(image)
         {
-            return el().w_full().pl(indent).child(picture);
+            return el()
+                .w_full()
+                .pl(indent)
+                .child(pictures.linked(row, image, picture));
         }
         pictures.in_text(&row.images, drawn)
     }
@@ -58,6 +63,22 @@ impl Pictures<'_> {
         images
             .iter()
             .any(|image| self.s.image(&image.dest).is_some())
+    }
+
+    /// `picture`, which is all of `row`, as a link if the row is in one.
+    fn linked(self, row: &Row, image: &Image, picture: El) -> El {
+        let is_around = |link: &Link| {
+            link.range.start <= image.range.start && image.range.end <= link.range.end
+        };
+        let number = row.links.iter().position(is_around);
+        match number.filter(|_| self.are_links_followed) {
+            Some(number) => {
+                let (item, cell) = self.at;
+                let place = Place { item, cell, number };
+                picture_link(self.s, place, &row.links[number].dest, &image.alt, picture)
+            }
+            None => picture,
+        }
     }
 
     fn alone(self, image: &Image) -> Option<El> {

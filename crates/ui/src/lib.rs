@@ -166,8 +166,8 @@ pub struct State {
     rest_from: Option<SystemTime>,
     /// When a question last went by itself, on the same clock.
     question_end: Option<f64>,
-    /// When a button of the mouse or a finger last went down in Read mode or a dialog, on the same clock.
-    last_press: f64,
+    /// The last time a button of the mouse or a finger went down in Read mode or a dialog.
+    last_press: links::Press,
     /// The links that the mouse and the keyboard are on.
     pointed: links::shown::Pointed,
     /// The dialog shown over the window, if any.
@@ -227,7 +227,7 @@ impl Default for State {
             link_click: None,
             rest_from: None,
             question_end: None,
-            last_press: 0.0,
+            last_press: links::Press::default(),
             pointed: links::shown::Pointed::default(),
             dialog: None,
             settings: Settings::default(),

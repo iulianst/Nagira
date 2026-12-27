@@ -877,3 +877,14 @@ Entry format:
 - **Reproduce:** select a text above a link, click it with the right button and click Copy twice where the link is
   below.
 - **Suggested fix:** give the menu a Copy item of the app's own, as the menu of a link has.
+
+## 125. No text is selected by pulling the mouse from a picture that is a link
+
+- **Where:** `picture_link` in `crates/ui/src/links.rs`
+- **Severity:** low: the same text can be selected from its other end
+- **Found:** 2026-12-27
+- **Problem:** a picture that is a link takes the press of the mouse, so a selection cannot begin there. From a picture
+  without a link it can, and one that ends on a linked picture works too.
+- **Reproduce:** in Read mode press on a badge that is a link and pull the mouse down over the text below it.
+- **Suggested fix:** Rune needs a way to pass a pull on an element that can be pressed to the selection of the text
+  around it.
