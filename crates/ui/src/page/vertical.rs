@@ -276,6 +276,7 @@ fn go_to_column(s: &mut State, target: Target, offset: usize, column: Column, is
         let selected = column
             .anchor
             .map(|anchor| page.with_whole_tables(doc.text(), Selected { anchor, caret }));
+        let started_in = page.start_block();
         page.go_to_target(doc.text(), target, caret);
         page.active.edit.affinity = if is_line_end {
             Affinity::Upstream
@@ -284,6 +285,7 @@ fn go_to_column(s: &mut State, target: Target, offset: usize, column: Column, is
         };
         if let Some(selected) = selected {
             page.select(selected);
+            page.started_in = started_in;
         }
         page.column = Some(column.x);
         page.take_focus();

@@ -795,19 +795,6 @@ Entry format:
   the `p` to the start of the first `x` and press Delete.
 - **Suggested fix:** start the line that comes first with the markers of the first line of the quote.
 
-## 83. In Edit mode, a far jump of the selection over the table or formula it starts in leaves that out
-
-- **Where:** `extend_far` in `crates/ui/src/page/selected.rs`, `extend_by_page` in `page/vertical.rs` and `start_press` in
-  `page/mouse.rs`
-- **Severity:** low: nothing is lost, but Delete and Copy miss the block
-- **Found:** 2026-12-26
-- **Problem:** a selection that goes out of a table takes it whole, and starts at its near edge then. When the end of the
-  selection jumps over that edge in one step, the start stays there, on the wrong side of the table.
-- **Reproduce:** open `one`, a table and `end` in Edit mode, put the caret into the table and press Shift+Down twice, then
-  Ctrl+Shift+Home. Only `one` is selected.
-- **Suggested fix:** keep the block that the selection starts in. Its place alone does not say whether that was the block
-  or the empty row right below it.
-
 ## 84. In Edit mode, code with few spaces can move into the item above when the rule between them goes
 
 - **Where:** `delete_between` in `crates/markdown/src/edit/delete_between.rs`

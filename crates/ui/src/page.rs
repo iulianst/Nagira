@@ -59,6 +59,9 @@ pub(crate) struct Page {
     row: Option<NewRow>,
     /// What is selected, if it is not all in the field with the caret.
     selected: Option<Selected>,
+    /// The table or drawn block that it started in, which it has whole. Its start alone does not say so: the empty row
+    /// right below a block has the same place as its end.
+    started_in: Option<BlockId>,
     /// Where the caret was before a composition deleted what was selected. The history does not have the
     /// deletion yet.
     before_composing: Option<Stop>,
@@ -154,6 +157,7 @@ impl Page {
             left: Left::default(),
             row: None,
             selected: None,
+            started_in: None,
             before_composing: None,
             mouse: Mouse::default(),
             column: None,
@@ -381,6 +385,7 @@ impl Page {
     fn go_to(&mut self, text: &str, place: Where, caret: u32) {
         self.has_moved = true;
         self.selected = None;
+        self.started_in = None;
         self.column = None;
         self.row = None;
         let piece = place.field_piece();

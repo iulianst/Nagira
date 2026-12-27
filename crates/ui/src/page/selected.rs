@@ -1,6 +1,6 @@
 //! What is selected from one block to another. Inside one block the selection is the one of its field.
 
-use nagira_core::ByteRange;
+use nagira_core::{BlockId, ByteRange};
 use nagira_markdown::{Piece, PieceKind, Place};
 
 use super::keys::is_right_to_left;
@@ -25,6 +25,7 @@ impl Page {
     /// moves under the pointer.
     pub(super) fn select(&mut self, selected: Selected) {
         self.has_moved = true;
+        self.started_in = self.start_block();
         let active = &mut self.active;
         let (start, len) = (active.start, active.field.text.len());
         let has_field = active.place.field_piece().is_some();
@@ -48,8 +49,43 @@ impl Page {
         self.selected = (own.is_none() && !is_empty).then_some(selected);
     }
 
+    /// The table or drawn block that the selection started in, or that it would start in now.
+    pub(super) fn start_block(&self) -> Option<BlockId> {
+        match self.active.place {
+            _ if self.selected.is_some() => self.started_in,
+            Where::Cell(CellPlace { piece, .. }) | Where::On(piece) => Some(self.ids[piece]),
+            _ => None,
+        }
+    }
+
+    /// `selected`, with the block that the selection started in on its side: it starts at the far edge of that, seen from
+    /// the caret.
+    pub(super) fn from_start_block(&self, text: &str, selected: Selected) -> Selected {
+        let start = self.started_in.filter(|_| self.selected.is_some());
+        let piece = start.and_then(|start| self.ids.iter().position(|id| *id == start));
+        let Some(block) = piece.and_then(|piece| self.bounds(text, piece)) else {
+            return selected;
+        };
+        let Selected { anchor, caret } = selected;
+        let is_at_edge = anchor == block.start || anchor == block.end;
+        let anchor = if is_at_edge && caret < block.start {
+            block.end
+        } else if is_at_edge && caret > block.end {
+            block.start
+        } else {
+            anchor
+        };
+        Selected { anchor, caret }
+    }
+
     /// Gives the caret to the block where the selection ends, or to the nearest one in it that has text.
     pub(super) fn settle(&mut self, text: &str) {
+        let started_in = self.start_block();
+        self.give_caret(text);
+        self.started_in = started_in;
+    }
+
+    fn give_caret(&mut self, text: &str) {
         let Some(selected) = self.selected else {
             return;
         };
@@ -250,11 +286,13 @@ impl Page {
             return true;
         }
         let anchor = self.ends().anchor;
+        let started_in = self.start_block();
         match self.next_text(text, forward, true) {
             Some(piece) => {
                 self.go_into(text, piece, forward);
                 let caret = self.caret();
                 self.select_whole(text, Selected { anchor, caret });
+                self.started_in = started_in;
             }
             None => self.extend_far(text, forward),
         }

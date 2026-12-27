@@ -1,11 +1,11 @@
 //! Headless tests of the keys that select over blocks.
 
-use rune::{Key, KeyEvent, Mods, Runtime};
+use rune::{Key, KeyEvent, Mods, PhysicalInput, Runtime};
 
 use super::Where;
 use super::keys::tests::{press, press_with, shift};
 use super::mouse::tests::selected;
-use super::tests::{open, open_at, page, shown, text};
+use super::tests::{click_at, field_rect, open, open_at, page, shown, text};
 use crate::State;
 use crate::tests::helpers::{primary, settle};
 
@@ -86,6 +86,43 @@ fn the_far_keys_select_to_the_ends_of_the_page() {
     assert_eq!(selected(&rt), "# one\n\nt[wo\n\n- end|\n");
     press_with(&mut rt, Key::Home, ctrl_shift);
     assert_eq!(selected(&rt), "# |one\n\nt[wo\n\n- end\n");
+}
+
+#[test]
+fn a_far_jump_over_the_block_it_started_in_keeps_that() {
+    let ctrl_shift = Mods {
+        ctrl: true,
+        ..shift()
+    };
+    for block in ["| a |\n|---|", "```math\nx\n```"] {
+        let source = format!("one\n\n{block}\n\nend\n");
+        let inside = source.find("a |").or(source.find("x\n")).expect("a letter") as u32;
+        let jump = |first: Key, count: usize, then: Key, mods: Mods| {
+            let mut rt = open_at(&source, inside);
+            for _ in 0..count {
+                press_with(&mut rt, first.clone(), shift());
+            }
+            press_with(&mut rt, then, mods);
+            selected(&rt)
+        };
+        let up = format!("|one\n\n{block}[\n\nend\n");
+        let down = format!("one\n\n[{block}\n\nend|\n");
+        assert_eq!(jump(Key::Down, 2, Key::Home, ctrl_shift), up);
+        assert_eq!(jump(Key::Up, 2, Key::End, ctrl_shift), down);
+        assert_eq!(jump(Key::Down, 2, Key::PageUp, shift()), up);
+        assert_eq!(jump(Key::Up, 2, Key::PageDown, shift()), down);
+        for (first, piece, wanted) in [(Key::Down, 0, &up), (Key::Up, 2, &down)] {
+            let mut rt = open_at(&source, inside);
+            for _ in 0..2 {
+                press_with(&mut rt, first.clone(), shift());
+            }
+            let [x, y, w, h] = field_rect(&rt, piece);
+            let x = if piece == 0 { x + 1.0 } else { x + w - 1.0 };
+            rt.physical_input(PhysicalInput::Modifiers(shift()));
+            click_at(&mut rt, x, y + h / 2.0);
+            assert_eq!(&selected(&rt), wanted);
+        }
+    }
 }
 
 #[test]

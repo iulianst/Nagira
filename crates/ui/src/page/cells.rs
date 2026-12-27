@@ -325,6 +325,7 @@ impl Page {
     /// `selected`, with all of a table where it leaves a cell, and with all of a formula that it touches. It has
     /// to be asked before the caret goes out of the cell that the selection starts in.
     pub(super) fn with_whole_tables(&self, text: &str, selected: Selected) -> Selected {
+        let selected = self.from_start_block(text, selected);
         let range = selected.range();
         let active = self.active.place.piece();
         let is_inside = range.is_empty()
