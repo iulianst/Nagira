@@ -2,7 +2,7 @@
 
 use nagira_core::BlockId;
 use nagira_i18n::Message;
-use nagira_markdown::{Place, code_of};
+use nagira_markdown::{Piece, PieceKind, Place, code_of};
 use nagira_render::tag_of_piece;
 use rune::tok::{self, TextStyle};
 use rune::{El, Tx, el, row};
@@ -109,6 +109,53 @@ fn card(place: Place, t: &tok::Theme) -> El {
 }
 
 impl Page {
+    /// The first piece of the block with the caret in its text or tag. `None` in a row.
+    pub(super) fn own_block(&self) -> Option<usize> {
+        self.first_of(self.active.place.field_piece()?)
+    }
+
+    /// The first piece of the block that `piece` is in.
+    fn first_of(&self, piece: usize) -> Option<usize> {
+        let is_first = |piece: &Piece| matches!(piece.place, Place::Only | Place::First);
+        self.split.pieces[..=piece].iter().rposition(is_first)
+    }
+
+    /// The first piece of the code or HTML that gets what is typed, also from the row right below it: after a closing
+    /// fence just typed, and on a new line. From an item without text above the code, the item gets it.
+    pub(crate) fn own_code(&self) -> Option<BlockId> {
+        let piece = match self.active.place {
+            Where::Piece(piece) | Where::Language(piece) | Where::After(piece) => piece,
+            Where::Row if self.kept.is_in_block => {
+                let is_above = |piece: &Piece| piece.range.start < self.active.caret;
+                let count = self.split.pieces.partition_point(is_above);
+                count.checked_sub(1)?
+            }
+            Where::Row | Where::Cell(_) | Where::Below(_) | Where::New(_) | Where::End => {
+                return None;
+            }
+        };
+        let first = self.first_of(piece)?;
+        (self.is_code(first) && self.kept.above.is_none()).then(|| self.ids[first])
+    }
+
+    /// The code or HTML that starts at `start` in the text.
+    pub(crate) fn code_from(&self, start: u32) -> Option<BlockId> {
+        let mut pieces = self.split.pieces.iter();
+        let piece = pieces.position(|piece| piece.range.start == start)?;
+        self.is_code(piece).then(|| self.ids[piece])
+    }
+
+    /// Where the piece `id` starts in the text.
+    pub(crate) fn start_of(&self, id: BlockId) -> Option<u32> {
+        let piece = self.ids.iter().position(|other| *other == id)?;
+        Some(self.split.pieces[piece].range.start)
+    }
+
+    fn is_code(&self, piece: usize) -> bool {
+        let kind = self.split.pieces[piece].kind;
+        matches!(kind, PieceKind::Code(_) | PieceKind::Html)
+    }
+
     /// The code of the block that starts with the piece `id`.
     pub(crate) fn code_text(&self, text: &str, id: BlockId) -> Option<String> {
         let first = self.ids.iter().position(|other| *other == id)?;
@@ -125,5 +172,7 @@ impl Page {
     }
 }
 
+#[cfg(test)]
+mod random_tests;
 #[cfg(test)]
 mod tests;

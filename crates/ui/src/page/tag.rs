@@ -37,10 +37,28 @@ impl Tag {
     }
 }
 
-/// Opens the tag of the block `id`.
+/// Opens the tag of the block `id`, once the text being composed is written. That can give the block another id, so its
+/// fence is found again: the one with the same number, if there are as many as before and the same follows it.
 pub(super) fn open_tag(s: &mut State, tx: &mut Tx, id: BlockId) {
+    let pressed = s.on_page(|page, doc| {
+        let fences: Vec<_> = page.fences(doc.text()).collect();
+        let number = fences.iter().position(|(other, _)| *other == id)?;
+        Some((number, fences.len(), fences[number].1.to_owned()))
+    });
+    let Some((number, count, info)) = pressed.flatten() else {
+        return;
+    };
     s.when_written(tx, move |s, _| {
-        s.on_page(|page, doc| page.open_tag(doc.text(), id));
+        s.on_page(|page, doc| {
+            let fences: Vec<_> = page.fences(doc.text()).collect();
+            if let Some((id, own)) = fences.get(number)
+                && fences.len() == count
+                && *own == info
+            {
+                let id = *id;
+                page.open_tag(doc.text(), id);
+            }
+        });
     });
 }
 
@@ -104,6 +122,15 @@ impl Page {
             let [anchor, caret] = [anchor, caret].map(|at| at - old.info.start + info.start);
             self.select(text, Selected { anchor, caret });
         }
+    }
+
+    /// The first piece of each block with a fence, and what follows that.
+    fn fences<'a>(&'a self, text: &'a str) -> impl Iterator<Item = (BlockId, &'a str)> {
+        let pieces = self.split.pieces.iter().zip(&self.ids);
+        pieces.filter_map(|(piece, id)| {
+            let info = piece.language(text)?;
+            Some((*id, &text[info.start as usize..info.end as usize]))
+        })
     }
 
     /// How many fences are above the caret, and how many there are.

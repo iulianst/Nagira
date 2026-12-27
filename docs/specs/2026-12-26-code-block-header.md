@@ -111,10 +111,12 @@ goes to the start of the code, and what is selected stays. **It closes** when th
 - The icon copies all of the code, without the line break that ends its last line. So a command that is pasted into a
   terminal does not run by itself. Lines end in `\n`, whatever the file has.
 - In Read mode it is the text of the row, in which only front matter still has the line breaks of the file. In Edit mode
-  it is read from the document when the icon is pressed, over all pieces of the block, after text that is still being
-  composed is written. A null character in code is `�` there too. Nothing is prepared while drawing.
-- Both modes copy the same, but for blanks that only Edit mode shows as they are: a line of only blanks at the end of
-  HTML or in an item, and a tab that is partly an indent.
+  it is read from the document when the icon is pressed, over all pieces of the block. Text that is still being composed
+  in the block, or on a new line right below it that goes on with it, is written first. If HTML ends above that text, it
+  is copied without it. Composed elsewhere, it stays as it is. A null character in code is `�` there too. Nothing is
+  prepared while drawing.
+- Both modes copy the same, but for blanks that they read differently: a line of only blanks at the end of HTML or in an
+  item, and a tab that is partly an indent.
 - In Edit mode the caret, the selection and the keyboard stay where they are. A drag from the icon or a closed tag
   selects nothing there. A right click on the line, but not in an open tag, opens the menu as on the start of the code.
   A layer over the page has the mouse in this mode, so it gives icon and tag their hand, tint and press, as it does for

@@ -64,18 +64,34 @@ impl State {
 }
 
 /// Copies the code of a block, unless it is empty. The block shows it once the clipboard has the code. Text that is being
-/// composed is written first, and is copied too.
+/// composed in the block is written first, and is copied too if it is code then. Text composed elsewhere does not change
+/// the code.
 pub(crate) fn copy_code(s: &mut State, tx: &mut Tx, at: CodeAt) {
+    let own = s.page.as_ref().and_then(|page| {
+        let id = page.own_code()?;
+        Some((CodeAt::Block(id), page.start_of(id)?))
+    });
+    let Some((_, start)) = own.filter(|(own, _)| *own == at) else {
+        copy_written(s, tx, at);
+        return;
+    };
     s.when_written(tx, move |s, tx| {
-        let Some(code) = code_at(s, at).filter(|code| !code.is_empty()) else {
-            return;
-        };
-        let page = s.page_number();
-        tx.copy_then(code, move |s: &mut State, result, tx| {
-            if result.is_ok() {
-                s.show_copied(page, at, tx);
-            }
-        });
+        // HTML can end above the text, which is a block of its own then. The text is never above the start of the code.
+        if let Some(id) = s.page.as_ref().and_then(|page| page.code_from(start)) {
+            copy_written(s, tx, CodeAt::Block(id));
+        }
+    });
+}
+
+fn copy_written(s: &mut State, tx: &mut Tx, at: CodeAt) {
+    let Some(code) = code_at(s, at).filter(|code| !code.is_empty()) else {
+        return;
+    };
+    let page = s.page_number();
+    tx.copy_then(code, move |s: &mut State, result, tx| {
+        if result.is_ok() {
+            s.show_copied(page, at, tx);
+        }
     });
 }
 

@@ -7,12 +7,12 @@ use std::cell::RefCell;
 
 use nagira_core::ByteRange;
 use nagira_core::newline::LineEnding;
+use nagira_markdown::PieceKind;
 use nagira_markdown::edit::{
     BlockType, CellSpot, Edited, Format, Formats, LinkParts, Shifted, State, block_state,
     block_type, can_continue, can_restart, continue_numbers, format_state, formats_at, has_word_at,
     link_at, restart_numbers, set_block, set_block_on_row, set_format, set_link,
 };
-use nagira_markdown::{Piece, PieceKind, Place};
 
 use super::keys::Press;
 use super::selected::Selected;
@@ -377,11 +377,8 @@ impl Page {
 
     /// The first piece of the code with the caret. `None` for code without a tag, and elsewhere.
     fn own_tag(&self, text: &str) -> Option<usize> {
-        let piece = self.active.place.field_piece()?;
-        let pieces = &self.split.pieces;
-        let is_first = |piece: &Piece| matches!(piece.place, Place::Only | Place::First);
-        let first = pieces[..=piece].iter().rposition(is_first)?;
-        let is_code = matches!(pieces[first].kind, PieceKind::Code(_));
+        let first = self.own_block()?;
+        let is_code = matches!(self.split.pieces[first].kind, PieceKind::Code(_));
         (is_code && self.info(text, first).is_some()).then_some(first)
     }
 

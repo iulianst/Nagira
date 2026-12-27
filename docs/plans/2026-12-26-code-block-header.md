@@ -186,8 +186,8 @@ impl Page {
 - `press`: `Copy` calls `copy_code`; `Tag` puts the caret behind the name, in `Where::Language`; both after
   `when_written`, with `mouse.press = None`, so a drag does nothing. `found`: all three are `code_start`, for drags
   and the right button too.
-- `copy_code` with `CodeAt::Block` waits for `when_written`, then takes `code_text`. An edit can give the id of a block
-  to another one, so the page counts its edits, and the check mark ends with the next one, as in Read mode.
+- `copy_code` takes `code_text` at once. Only for the block that text is composed in (`own_code`) it waits for
+  `when_written` first. An edit can give the id of a block to another one, so the page counts its edits, and the check mark ends with the next one, as in Read mode.
 - For screen readers the icon and the closed tag have `on_press`, which does the same.
 
 **Tests:** `both_modes_have_the_same_line` (texts and places), `a_block_of_several_pieces_has_one_line`,
@@ -240,7 +240,7 @@ impl Page {
 ```
 
 - `open_tag` takes the id of the block, as the press on the closed tag has it, which can wait for text that is being
-  composed. It moves here from `page/code.rs`.
+  composed. The block can have another id then, so its fence is found again by its number. It moves here from `page/code.rs`.
 - **What Escape brings back** has one rule: with `before` behind the fence, the document is as it was when the tag was
   opened. `Tag::after` keeps the tag through an edit that is all in `info`, and forgets it after any other.
   `see_tag` comes after each `see_line`, in `go_to`, `update_by`, `follow_caret` and `select`. It keeps the tag if

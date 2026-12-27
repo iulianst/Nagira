@@ -5,6 +5,7 @@ use rune::clipboard::MemoryClipboard;
 use rune::{Cursor, Ime, Key, PopupEntry, Runtime};
 
 use super::super::keys::tests::press;
+use super::super::mouse::tests::selected;
 use super::super::selected::Selected;
 use super::super::tests::{
     assert_focused, click_at, field_rect, open, page, put_caret, shown, state, text,
@@ -25,7 +26,7 @@ fn cut() -> (String, String) {
     (format!("On|e\n\n```rust\n{code}\n```\n\nEnd.\n"), code)
 }
 
-fn with_clipboard(rt: &mut Runtime<State>) -> MemoryClipboard {
+pub(super) fn with_clipboard(rt: &mut Runtime<State>) -> MemoryClipboard {
     let board = rune::clipboard::memory();
     board.set_text("old");
     rt.use_clipboard(&board);
@@ -33,7 +34,7 @@ fn with_clipboard(rt: &mut Runtime<State>) -> MemoryClipboard {
 }
 
 /// The text on the clipboard.
-fn on(board: &MemoryClipboard) -> String {
+pub(super) fn on(board: &MemoryClipboard) -> String {
     let content = board.content().expect("a text");
     content.text().to_owned()
 }
@@ -331,6 +332,124 @@ fn a_screen_reader_presses_the_icon() {
     settle(&mut rt);
     assert_eq!(on(&board), "let a;");
     assert_eq!(shown(&rt), "On|e\n\n```rust\nlet a;\n```\n");
+}
+
+/// Composes a text, and presses the icon or the tag of the last block with a line, as a screen reader does.
+fn press_while_composing(markdown: &str, composed: &str, part: &str) -> (Runtime<State>, String) {
+    press_in(open(markdown), composed, part)
+}
+
+fn press_in(mut rt: Runtime<State>, composed: &str, part: &str) -> (Runtime<State>, String) {
+    let board = with_clipboard(&mut rt);
+    let keys = page(&rt).ids.iter().rev().map(|id| format!("{part}-{id}"));
+    let key = keys
+        .into_iter()
+        .find(|key| rt.find(key).is_some())
+        .expect(part);
+    let end = composed.len();
+    rt.ime(Ime::Preedit(composed.into(), Some((end, end)), Vec::new()));
+    settle(&mut rt);
+    assert!(rt.accessibility_action(&key, Action::Click, None));
+    settle(&mut rt);
+    (rt, on(&board))
+}
+
+#[test]
+fn a_screen_reader_copies_code_while_text_is_composed() {
+    for (markdown, composed, code) in [
+        ("|\n\n```rust\na\n```\n", "日", "a"),
+        // The composed text would give the item an indent, end it, or make a fence that has all below it.
+        ("- a\n\n- |\n\n      b\n", "日", "  b"),
+        ("``|\n\nb\n\n```js\na\n```\n", "`", "a"),
+        ("|\r\n\r\n<div>\r\nb", "日", "<div>\nb"),
+    ] {
+        let (mut rt, copied) = press_while_composing(markdown, composed, "copy");
+        assert_eq!(copied, code, "{markdown:?}");
+        assert_eq!(shown(&rt), markdown, "nothing is written for it");
+        assert!(rt.state.is_composing());
+        rt.ime(Ime::Commit(composed.into()));
+        settle(&mut rt);
+        assert!(text(&rt).contains(composed), "it is written later");
+    }
+    // An item without text gets the text, though the caret is in the code below it.
+    let mut rt = open("- b|\n  ```js\n  a");
+    press(&mut rt, Key::Backspace);
+    let (rt, copied) = press_in(rt, "日", "copy");
+    assert_eq!(copied, "a");
+    assert!(rt.state.is_composing());
+    // In the code itself.
+    let (rt, copied) = press_while_composing("```c\r\na|\r\n```\r\n", "日", "copy");
+    assert_eq!(copied, "a日");
+    assert_eq!(shown(&rt), "```c\r\na日|\r\n```\r\n");
+}
+
+/// The text goes on with the code above, though the caret is in a row below it.
+#[test]
+fn a_screen_reader_copies_what_is_composed_on_a_new_line() {
+    for (markdown, code) in [
+        ("<div>\na|\n", "<div>\na\n日"),
+        ("> <div>\r\n> a|", "<div>\na\n日"),
+        ("    a|\n", "a\n日"),
+        ("- b\n\n      a|\n\nc\n", "a\n日"),
+    ] {
+        let mut rt = open(markdown);
+        press(&mut rt, Key::Enter);
+        let (rt, copied) = press_in(rt, "日", "copy");
+        assert_eq!(copied, code, "{markdown:?}");
+        assert!(!rt.state.is_composing());
+    }
+}
+
+/// HTML can end before the last line of its field, and before the new line below it. It is copied without the text then.
+#[test]
+fn a_screen_reader_copies_html_that_ends_above_what_is_composed() {
+    for (markdown, code, after) in [
+        ("<!-- a -->\n|", "<!-- a -->", "<!-- a -->\n日|"),
+        // The text is code of its own there.
+        ("<!-- a -->\n    |", "<!-- a -->", "<!-- a -->\n    日|"),
+        (
+            "> <pre>\r\n> a</pre>\r\n> |",
+            "<pre>\na</pre>",
+            "> <pre>\r\n> a</pre>\r\n> 日|",
+        ),
+    ] {
+        let (rt, copied) = press_while_composing(markdown, "日", "copy");
+        assert_eq!(copied, code, "{markdown:?}");
+        assert_eq!(shown(&rt), after);
+    }
+    let mut rt = open("<!-- a -->|\n");
+    press(&mut rt, Key::Enter);
+    let (rt, copied) = press_in(rt, "日", "copy");
+    assert_eq!(copied, "<!-- a -->");
+    assert_eq!(shown(&rt), "<!-- a -->\n日|\n");
+}
+
+#[test]
+fn a_screen_reader_copies_code_while_its_closing_fence_is_composed() {
+    let (rt, copied) = press_while_composing("```js\na\n``|\n", "`", "copy");
+    assert_eq!(copied, "a");
+    assert_eq!(shown(&rt), "```js\na\n```|\n");
+    // More on that line makes it code again.
+    let (rt, copied) = press_in(rt, "日", "copy");
+    assert_eq!(copied, "a\n```日");
+    assert_eq!(shown(&rt), "```js\na\n```日|\n");
+}
+
+/// The composed text gets a block of its own above the code, and that takes the id of the code.
+#[test]
+fn a_screen_reader_opens_the_tag_while_text_is_composed() {
+    for (markdown, after) in [
+        ("|\n\n```rust\na\n```\n", "日\n\n```[rust|\na\n```\n"),
+        ("|\r\n\r\n- ```js\r\n  a", "日\r\n\r\n- ```[js|\r\n  a"),
+        ("```c\na|\n```\n", "```[c|\na日\n```\n"),
+    ] {
+        let (rt, _) = press_while_composing(markdown, "日", "tag");
+        assert_eq!(selected(&rt), after);
+        assert_focused(&rt, after);
+    }
+    // The new fence has the pressed one in its code.
+    let (rt, _) = press_while_composing("``|\n\n```js\na\n```\n", "`", "tag");
+    assert_eq!(shown(&rt), "```|\n\n```js\na\n```\n");
 }
 
 #[test]
