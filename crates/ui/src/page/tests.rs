@@ -115,7 +115,7 @@ pub(crate) fn put_caret(rt: &mut Runtime<State>, caret: u32) {
 }
 
 /// Puts `new` in place of a range of the document, with the caret after it.
-fn change(rt: &mut Runtime<State>, range: std::ops::Range<usize>, new: &str) {
+pub(super) fn change(rt: &mut Runtime<State>, range: std::ops::Range<usize>, new: &str) {
     let made = Replacement {
         range: ByteRange::new(range.start as u32, range.end as u32),
         text: new.to_owned(),
@@ -395,18 +395,18 @@ fn a_click_on_what_has_no_field_goes_below_it() {
 }
 
 #[test]
-fn the_language_shows_only_with_the_caret_there() {
+fn the_language_is_a_field_only_with_the_caret_there() {
     let has =
         |rt: &Runtime<State>, what: &str| drawn(rt).iter().any(|(shown, _)| shown.contains(what));
-    let rt = open("```rust|\ncode\n```\n");
+    let rt = open("```rust {1}|\ncode\n```\n");
     assert_eq!(page(&rt).active.place, Where::Language(0));
-    assert!(has(&rt, "rust") && has(&rt, "code") && !has(&rt, "`"));
+    assert!(has(&rt, "rust {1}") && has(&rt, "code") && !has(&rt, "`"));
     assert_focused(&rt, "on the fence");
-    let rt = open("```rust\nco|de\n```\n");
-    assert!(!has(&rt, "rust") && has(&rt, "code"));
+    let rt = open("```rust {1}\nco|de\n```\n");
+    assert!(has(&rt, "rust") && !has(&rt, "{1}") && has(&rt, "code"));
     let rt = open("```|");
     assert_eq!(page(&rt).active.place, Where::Language(0));
-    assert!(!has(&rt, "`"));
+    assert!(!has(&rt, "`") && !has(&rt, "<>"));
     assert_focused(&rt, "on an empty fence");
 }
 

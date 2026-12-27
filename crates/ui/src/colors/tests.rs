@@ -84,11 +84,17 @@ fn reads(rt: &Runtime<State>) -> usize {
     rt.state.colors.reads.get()
 }
 
-/// The role, place, text and text size of all elements, and the tree for screen readers.
+/// A language with colors, and one as long without.
+const COLORED: &str = "rust";
+const NO_COLORS: &str = "rusx";
+
+/// The role, place, text and text size of all elements, and the tree for screen readers. The tag of a block says its
+/// language, and [`NO_COLORS`] is there as [`COLORED`].
 fn shape(rt: &Runtime<State>) -> (Vec<impl PartialEq + std::fmt::Debug + use<>>, String) {
     let elements = rt.elements().into_iter();
-    let shapes = elements.map(|e| (e.role, e.rect, e.text, e.text_size));
-    (shapes.collect(), rt.a11y_json())
+    let same = |text: String| text.replace(NO_COLORS, COLORED);
+    let shapes = elements.map(|e| (e.role, e.rect, e.text.map(same), e.text_size));
+    (shapes.collect(), same(rt.a11y_json()))
 }
 
 /// Different blocks of code.
@@ -229,8 +235,8 @@ fn nothing_moves() {
         let copied = (copied.text().to_owned(), copied.html().map(str::to_owned));
         (shape, copied, reads(&rt))
     };
-    let (shape, copied, read) = of_language("rust");
-    let (plain_shape, plain_copied, plain_read) = of_language("rusx");
+    let (shape, copied, read) = of_language(COLORED);
+    let (plain_shape, plain_copied, plain_read) = of_language(NO_COLORS);
     assert_eq!((read, plain_read), (1, 0));
     assert_eq!(shape, plain_shape);
     assert!(copied.1.is_some());

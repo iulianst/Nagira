@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 129
+Next number: 145
 
 Entry format:
 
@@ -125,7 +125,6 @@ Entry format:
 - **Suggested fix:** copy the list with `acl_get_file` and `acl_set_file` on macOS; on Windows rewrite in
   place when the owner is not the current user.
 
-
 ## 14. The Android app crashes at launch on a Galaxy S8
 
 - **Where:** the pinned Rune commit, its Vulkan renderer on Android (`crates/rune-gpu`)
@@ -215,7 +214,8 @@ Entry format:
 - **Problem:** code in an item without a closing fence can have a line outside of the item right below. When all
   the text of that line is deleted, the empty line is part of the code, and so is what is typed there.
 - **Reproduce:** open the lines `` - ``` ``, `  a` and `b` in Edit mode, delete the `b` and type `c`: the `c` is
-  in the code.
+  in the code. The same with `> b` in place of `b`, after Enter twice before the `b`: the row above the quote is in the
+  code too.
 - **Suggested fix:** remember that the line was outside of the code until the caret moves, as `Kept` does for
   the first text of an item, and put a blank line without the indent before the text.
 
@@ -820,6 +820,100 @@ Entry format:
 - **Suggested fix:** add `press_on_return()` to the buttons, and decide which button Enter presses when none has the
   focus.
 
+## 96. A block of the file gets a second closing line after its opening line was damaged and typed again
+
+- **Where:** `see_line` in `crates/ui/src/page/fence.rs`
+- **Severity:** medium: the text below the first closing line changes what it is, but it can be seen at once, and Undo
+  takes the second one back
+- **Found:** 2026-12-26
+- **Problem:** the page knows what a line was only while the caret is on it. A fence that lost a mark is text, or gone.
+  When the caret leaves that line and comes back, or an empty row was opened above it, the fence that is typed there
+  again counts as just typed. So Enter ends its code at once, above the code that is there. While the caret stays on the
+  line, the fence stays an old one.
+- **Reproduce:** open a block whose first line of code is empty, with the caret behind the three opening backticks.
+  Press Backspace, Down, Up, End, backtick and Enter. Or press Backspace, Home, Enter, Backspace, End, backtick and
+  Enter. Or delete all three, leave the line, come back and type them again.
+- **Suggested fix:** follow the marks that were typed, not the line. A fence is new only if each of its marks was typed
+  since the caret came there, so one old mark makes it an old one. That does not help where all marks were deleted.
+
+## 97. In Edit mode, Backspace does not delete a code block without text in an item or quote
+
+- **Where:** `leave_code` in `crates/markdown/src/edit/join.rs`
+- **Severity:** low: nothing is lost, and the block can be selected and deleted
+- **Found:** 2026-12-25
+- **Problem:** in a code block without text, Backspace deletes the block. In an item or quote the empty line has the
+  indent or the `>` of what is around it. That counts as text, so the caret goes to the block above and the code stays.
+- **Reproduce:** open `- a` in Edit mode, press Enter, type three backticks, and press Enter and Backspace.
+- **Suggested fix:** take the block for empty also when its one line has only that prefix (`Piece::line_prefix`), and
+  check what the item needs then without a first block.
+
+## 98. In Edit mode, a second `~` typed behind text between single ones deletes the first
+
+- **Where:** `insert` in `crates/markdown/src/edit/paragraph.rs`
+- **Severity:** medium: a character that was typed is gone, but it can be seen, and Undo brings it back
+- **Found:** 2026-12-26
+- **Problem:** `~a~` is struck text. A `~` typed behind it gives `a~`, where `~a~~` is wanted. So the edit takes a `~`
+  away in front of the text, which it does not have to. `*a*` with another `*` stays as it is typed.
+- **Reproduce:** in Edit mode, type `~a~~` in an empty document.
+- **Suggested fix:** where the typed mark cannot be written inside the marks, write it behind them.
+
+## 99. Some tests leave their folders in the folder for temporary files
+
+- **Where:** `scratch` in the tests of `crates/ui/src/io.rs`, `every_file_opened_and_written_is_the_same` in
+  `crates/ui/src/page/whole_tests.rs`, and `a_resolved_path_is_absolute_and_names_a_file_one_way` in
+  `crates/core/src/open_files.rs`
+- **Severity:** low: only on the computers of developers, three folders for each run
+- **Found:** 2026-12-26
+- **Problem:** the first makes a folder with the number of the process in its name and does not delete it. The others
+  delete their folder only when they pass. The rest of the tests use `test_folder`, whose folders go when a test ends.
+- **Reproduce:** run the tests and look for `nagira-worker-*` in the folder for temporary files.
+- **Suggested fix:** use `test_folder` there too, once the branches that change these files are merged.
+
+## 100. Screen readers read the TeX of a formula, not the formula
+
+- **Where:** `picture` in `crates/ui/src/view/formulas.rs`, which gives the TeX as the label. The field for editing a
+  formula on its drawing, which is not merged yet, has its TeX as text too
+- **Severity:** medium: nothing is lost, but a formula is hard to understand when it is heard
+- **Found:** 2026-12-26, by hand with Narrator in the trial of the field
+- **Problem:** Narrator says "backslash frac" where it reads a fraction in Word. The [design](specs/2026-12-24-math.md)
+  left speech in words for later.
+- **Reproduce:** turn Narrator on, open a document with `$\frac{a}{b}$` in Read mode and go to the formula. This was
+  heard in the trial. In Read mode it follows from the label and was not tried.
+- **Suggested fix:** two ways, which can go together. Neither was tried.
+  - Give the formula in words as its label, for every screen reader and system. The library
+    [MathCAT](https://github.com/daisy/MathCAT) (Rust, MIT) makes them from MathML. To find out: its size and speed, and
+    how to get MathML from the TeX.
+  - Give Windows the MathML, as Word does with a
+    [property of its own](https://learn.microsoft.com/en-us/office/uia/word/wordcustomproperties). Then the keys of
+    Narrator for moving within a formula could work too. `accesskit_windows` 0.35.3 does not pass MathML on, so it needs
+    a change there or in Rune. To find out first: whether Narrator reads the property from other apps than Office.
+  - While a formula is edited its field has to keep the TeX, since the caret moves in it. There the place of the caret
+    could be said, such as "numerator".
+
+## 110. A paragraph with four spaces before it, right below a table in a quote, is copied as code
+
+- **Where:** `source_between` in `crates/markdown/src/edit/between.rs`
+- **Severity:** low: only the copy reads differently, and the document stays as it is
+- **Found:** 2026-12-26
+- **Problem:** the parser reads an indented line without a `>` below a table in a quote as a paragraph. Copied together
+  with an indented block below it, it keeps its four spaces, and without the table above it that is code.
+- **Reproduce:** run `whole_blocks_read_the_same` in `crates/markdown/tests/between.rs` with some thousand cases. One
+  that fails: `> | a | b |`, `> |---|---|`, `> | c | d |`, `    code`, a blank line, `      more`, with the last two
+  blocks copied.
+- **Suggested fix:** leave the spaces before the first line of a paragraph out of the copy.
+
+## 111. In Edit mode, what is below code in an item becomes code when the code is deleted
+
+- **Where:** `delete` in `crates/markdown/src/edit.rs`, which `delete_between` calls too
+- **Severity:** low: no text is lost, and an undo takes it back
+- **Found:** 2026-12-26, by the random test `deleting_keeps_all_the_rest`, which rarely comes upon it
+- **Problem:** without its indented code, the item is only its marker, and the blank line below it ends it. A paragraph
+  or a line across the page below, with four spaces before it, was in the item and is code of its own then. For a
+  paragraph in the place of the code, the blank line goes too, and all is well.
+- **Reproduce:** open the lines `-     code`, an empty one and `    b` in Edit mode, select all of `code` and press
+  Delete.
+- **Suggested fix:** take the blank line below the marker out for code as well, as for a paragraph.
+
 ## 120. A save that is still under way is forgotten when the edits are thrown away
 
 - **Where:** `answer` and `saved` in `crates/ui/src/edits.rs`
@@ -895,3 +989,62 @@ Entry format:
   counts as unsaved, although the file has its text.
 - **Reproduce:** type a letter, write exactly the text of the page into the file with another program, and answer Cancel.
 - **Suggested fix:** let the text of the page count as one of the document's own when a look at the file finds it.
+
+## 140. In Edit mode, text in quotes below a link definition can vanish when its format is taken off
+
+- **Where:** `set_format` in `crates/markdown/src/edit/format.rs`
+- **Severity:** low: it needs a paragraph of only text in quotes right below a definition, and Undo brings it back
+- **Found:** 2026-12-26
+- **Problem:** `*"x"*` right below `[a]: u` is a paragraph. Without the stars, `"x"` is the title of the definition, so
+  the line leaves the page. Its bytes stay in the file.
+- **Reproduce:** open the lines `[a]: u` and `*"x"*` in Edit mode, select `"x"` and press Ctrl+I.
+- **Suggested fix:** compare the definitions before and after, as the commands for links and blocks do, and refuse the
+  change or put a blank line below the definition.
+
+## 141. In Edit mode, a command on a block can add more blank lines below it than it needs
+
+- **Where:** `make` in `crates/markdown/src/edit/block/draft.rs`
+- **Severity:** low: only blank lines are added, but the file changes in more places than it has to
+- **Found:** 2026-12-26
+- **Problem:** when a block takes in several blocks below it, each of these gets a blank line above it. Often the first
+  one is enough, because the others are apart from each other then.
+- **Reproduce:** open `> # T`, `    code` and `text` in Edit mode and make the heading a paragraph. A blank line comes
+  above the code, which it needs, and one above `text`, which it does not.
+- **Suggested fix:** when all is right, take the added blank lines out again from the last one up, as long as the result
+  stays right, or add only the first of a row of joined blocks in each round.
+
+## 142. In Edit mode, a letter typed in and deleted from an open HTML comment right below a table makes a row of it
+
+- **Where:** `delete` in `crates/markdown/src/edit/cell.rs`
+- **Severity:** low: it needs an HTML comment whose end is not on its first line, right below a table. Undo brings the
+  line back
+- **Found:** 2026-12-26, by the random test `a_letter_typed_in_code_and_taken_back_changes_nothing`
+- **Problem:** `<x!-- b` is a row of the table above it. Without the `x` it would start a comment, so Backspace writes
+  `| <!-- b |` to keep it a row. The line was a comment before, and is a row of the table now. The same happens to
+  `<pre>` and other HTML that can go on over blank lines.
+- **Reproduce:** open the lines `| a |`, `|---|` and `<!-- b` in Edit mode, type `x` behind the `<` and press Backspace.
+- **Suggested fix:** let the row become what it is without the letter, as it does when the comment ends on the same line.
+
+## 143. In Edit mode, text typed in a new row between open HTML in an item and the block below goes into the HTML
+
+- **Where:** the row of `Where::New`, in `crates/ui/src/page/row.rs`
+- **Severity:** low: no text is lost, but it is shown as part of the HTML
+- **Found:** 2026-12-26, by the random test `random_keys_and_clicks_keep_the_page_and_the_document_together`
+- **Problem:** the end of the item ends an HTML comment without an end. The new row is written with the indent of the
+  item, so it goes on with the comment.
+- **Reproduce:** open the lines `- <!-- a` and `b` in Edit mode, press Enter at the start of `b` and type `c`.
+- **Suggested fix:** write the row outside of the item then.
+
+## 144. In Edit mode, the first click after text of an input method was written or given up can land late
+
+- **Where:** `drag` in `crates/ui/src/page/mouse.rs`
+- **Severity:** low: only the first click after such text, and the next thing that draws two frames brings the caret
+- **Found:** 2026-12-26, by the random test `random_acts_in_a_table_change_only_what_they_name`
+- **Problem:** after text was composed, the press asks a second time what is under the pointer, because the text that
+  the press wrote is not drawn yet. The answer comes with a later frame, and only a change of the page brings one. When
+  the text was written or given up before the press, nothing changes. A key that is pressed first still goes to the old
+  place, and the click moves the caret after it.
+- **Reproduce:** in a test of Edit mode, send an `Ime::Preedit` with text, and an `Ime::Commit` or a `Preedit` without
+  text. Draw until nothing moves, click in another block, and draw until `frame` returns `false`. The caret is where it
+  was. Not tried in the app itself.
+- **Suggested fix:** ask again only if the press wrote text, or ask for a frame with the second question.

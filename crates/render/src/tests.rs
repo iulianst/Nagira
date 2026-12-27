@@ -88,6 +88,53 @@ fn code_blocks_keep_their_text_and_role() {
 }
 
 #[test]
+fn a_row_has_the_tag_as_it_is_written() {
+    // The tag of the only row with one.
+    let tag = |markdown: &str| {
+        let mut tags = row_items(markdown).into_iter().filter_map(|row| row.tag);
+        let tag = tags.next();
+        assert_eq!(tags.next(), None, "{markdown:?}");
+        tag
+    };
+    let long = "a".repeat(64);
+    for (info, expected) in [
+        ("rs", "rs"),
+        (r"c\+\+", "c"),
+        ("&amp;", ""),
+        ("", ""),
+        ("  ", ""),
+        ("  js x ", "js"),
+        ("title=\"a\"", ""),
+        ("mermaid", "mermaid"),
+        (&long, &long),
+        (&format!("{long}a"), &format!("{long}…")),
+    ] {
+        for markdown in [
+            format!("~~~{info}\na\n~~~\n"),
+            format!("```{info}"),
+            format!("a\n\n> ```{info}\n> a\n> ```"),
+            format!("1. a\n\n   -   ````{info}\n       a\n"),
+        ] {
+            for markdown in [markdown.replace('\n', "\r\n"), markdown] {
+                assert_eq!(tag(&markdown).as_deref(), Some(expected), "{markdown:?}");
+            }
+        }
+    }
+    for markdown in [
+        "    a",
+        "    ```rs",
+        "<div>",
+        "<!-- ``` -->",
+        "---\na: 1\n---\n",
+        "+++\na = 1\n+++\n",
+        "a `b`",
+        "$$\na\n$$",
+    ] {
+        assert_eq!(tag(markdown), None, "{markdown:?}");
+    }
+}
+
+#[test]
 fn a_closed_mermaid_fence_is_a_diagram() {
     let code = "graph LR\nA-->B";
     for (markdown, depth) in [
@@ -126,6 +173,7 @@ fn a_diagram_in_a_list_has_its_marker_in_a_row_of_its_own() {
     assert_eq!(code[1].role, Role::CodeBlock);
     code[1].role = Role::Diagram;
     code[1].language = Language::of_info("mermaid");
+    code[1].tag = Some("mermaid".to_owned());
     assert_eq!(diagram, code);
 }
 

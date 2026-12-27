@@ -44,7 +44,8 @@ fn is_markdown(text: &str, words: &str) -> bool {
     if words.contains("~~~") || words.contains("```") {
         return true;
     }
-    ["[", "<", "&", "\\", "=", "~~~ "]
+    // A letter right behind a bare `-` makes text of the item, also of a fence in it, whose language shows then.
+    ["[", "<", "&", "\\", "=", "~~~ ", "```m"]
         .iter()
         .any(|word| text.contains(word))
 }
@@ -419,7 +420,7 @@ fn tab_keeps_the_text_of_every_short_file() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(1_000))]
+    #![proptest_config(ProptestConfig::with_cases(2_000))]
 
     #[test]
     fn keys_keep_the_text_of_a_nested_document(text in common::nested()) {

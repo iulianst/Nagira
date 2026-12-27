@@ -1,5 +1,6 @@
 name: CI
 
+# What needs a Mac is in macos.yml.
 on:
   push:
     branches: [main]
@@ -56,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -80,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -131,18 +132,3 @@ jobs:
           export CC_aarch64_linux_android="$ndk_bin/aarch64-linux-android24-clang"
           export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
           cargo check -p nagira-ui --features math --target aarch64-linux-android --locked
-
-  ios:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - name: Install the pinned toolchain and iOS target
-        run: |
-          rustup toolchain install
-          rustup target add aarch64-apple-ios
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          # Pull requests read the caches of main and don't crowd them out.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Check the UI crate for iOS
-        run: cargo check -p nagira-ui --features math --target aarch64-apple-ios --locked

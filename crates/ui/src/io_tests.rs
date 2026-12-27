@@ -19,11 +19,9 @@ use crate::document::Seen;
 use crate::files::drop_open;
 use crate::watch::Watch;
 
-/// Two Markdown files, `a.md` and `b.md`, in a folder unique to `name`.
+/// Two Markdown files, `a.md` and `b.md`, in a folder of their own.
 fn two_files(name: &str) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("nagira-io-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("scratch folder");
+    let dir = super::tests::folder::test_folder(name);
     let make = |file: &str, text: &str| {
         let path = dir.join(file);
         fs::write(&path, text).expect("write");

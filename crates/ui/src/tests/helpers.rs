@@ -1,5 +1,6 @@
 //! What the view's tests share.
 
+use super::folder::test_folder;
 use crate::dialog::{Next, Prompt};
 use crate::view::panel::*;
 use crate::*;
@@ -123,11 +124,9 @@ pub(crate) fn panel_files(rt: &Runtime<State>) -> Vec<String> {
         .collect()
 }
 
-/// A copy of the sample document in a folder unique to `name`, so a test can change it.
+/// A copy of the sample document in a folder of its own, so a test can change it.
 pub(crate) fn scratch_copy(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nagira-ui-{}-{name}", std::process::id()));
-    fs::create_dir_all(&dir).expect("scratch folder");
-    let file = dir.join("sample.md");
+    let file = test_folder(name).join("sample.md");
     fs::copy(fixture(), &file).expect("copy the sample");
     open_files::resolve(&file)
 }
@@ -161,11 +160,9 @@ pub(crate) fn opened(path: &Path) -> State {
     startup(Some(path), None, None)
 }
 
-/// A config folder unique to `name`, emptied first.
+/// Where a config folder can be. It is not there yet, since the app makes it.
 pub(crate) fn config_folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nagira-ui-config-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    dir
+    test_folder(name).join("config")
 }
 
 /// The primary-modifier shortcut for `c`: Cmd on macOS, Ctrl elsewhere, as Rune takes it.

@@ -10,8 +10,9 @@ use crate::tests::helpers::{primary, settle};
 
 fn select(rt: &mut Runtime<State>, anchor: u32, caret: u32) {
     rt.update(move |s: &mut State, _| {
+        let text = s.doc.as_ref().expect("the document").text();
         let page = s.page.as_mut().expect("the page");
-        page.select(Selected { anchor, caret });
+        page.select(text, Selected { anchor, caret });
     });
     settle(rt);
 }

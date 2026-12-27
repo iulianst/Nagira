@@ -7,6 +7,7 @@ use rune::{Color, DecorationStyle, El, InlineImage, TextDecoration, TextStyle, e
 
 use crate::math::{Drawn, Key, Look, MARGIN, Shown};
 use crate::style::{body_font, code_font, font, selection_fill};
+use crate::view::code_head::with_head_of;
 use crate::view::items::{INDENT, code_card, in_colors, indented};
 use crate::view::pictures::Pictures;
 
@@ -135,18 +136,20 @@ pub(crate) fn alone_el(row: &Row, math: &Math, t: &tok::Theme, pictures: Picture
 fn source_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>, mark_ink: Option<Color>) -> El {
     let texts = &pictures.s.formulas.texts;
     texts.set(pictures.at, &row.text, Vec::new());
-    let (place, font) = match row.role {
-        Role::CodeBlock => (code_card(t), code_font(pictures.scale)),
-        _ => (el().w_full(), body_font(pictures.scale)),
-    };
-    let source = source(row, t).w_full().font(font).wrap();
+    let is_code = row.role == Role::CodeBlock;
+    let font = if is_code { code_font } else { body_font };
+    let source = source(row, t).w_full().font(font(pictures.scale)).wrap();
     // Only a row of code has a language.
     let source = in_colors(source, &row.text, row.language, t, &pictures.s.colors);
     let source = match mark_ink {
         Some(ink) => source.text_decoration(mark(0..row.text.len(), ink)),
         None => source,
     };
-    place.child(source)
+    if is_code {
+        with_head_of(code_card(t).child(source), row, t, pictures)
+    } else {
+        el().w_full().child(source)
+    }
 }
 
 /// The text that `row` has, also when its formula is drawn. If it were another one then, or at another place in the row,

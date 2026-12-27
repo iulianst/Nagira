@@ -422,7 +422,8 @@ fn shift_enter_over_a_selection_deletes_only_where_it_breaks() {
     let mut rt = open("```rust|\na\n```");
     select(&mut rt, 0, 4);
     press_with(&mut rt, Key::Enter, shift());
-    assert_eq!(shown(&rt), "```rust|\na\n```");
+    // In the tag of code, it goes to the code.
+    assert_eq!(shown(&rt), "```rust\n|a\n```");
 }
 
 #[test]

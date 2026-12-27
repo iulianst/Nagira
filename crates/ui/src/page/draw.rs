@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use nagira_core::BlockId;
-use nagira_markdown::{Cell, Level, Piece, PieceKind, Place};
+use nagira_markdown::{Cell, Level, Piece, PieceKind};
 use nagira_render::{Field, Role, Row, Style, Table, field, item_marker, row_of, table_of};
 use rune::tok::{self, TextStyle};
 use rune::{
@@ -16,11 +16,10 @@ use super::mouse::Under;
 use super::{Page, Slot, Where, edit_of};
 use crate::State;
 use crate::colors::PageText;
-use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill};
+use crate::style::{body_font, code_font, font, selection_fill};
 use crate::view::formulas::FEWEST_PIXELS;
 use crate::view::items::{
-    CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, CellSlot, INDENT, cell_el, cell_font, code_card, in_grid,
-    row_el, rune_decorations, rune_spans, table_grid,
+    CellSlot, INDENT, cell_el, cell_font, in_grid, row_el, rune_decorations, rune_spans, table_grid,
 };
 use crate::view::pictures::Pictures;
 use crate::view::{ESTIMATED_ITEM_HEIGHT, ITEM_GAP, PAGE_PAD_Y};
@@ -33,12 +32,12 @@ const END_KEY: &str = "page-end";
 
 /// Colors and size of what is drawn.
 #[derive(Clone, Copy)]
-struct Look {
-    t: tok::Theme,
+pub(super) struct Look {
+    pub(super) t: tok::Theme,
     link: rune::Color,
     /// The background of code in a line of text. In a table it is another one, as that has the color of a card.
     code: rune::Color,
-    scale: f32,
+    pub(super) scale: f32,
     /// How wide the text of the page is, in points.
     width: f32,
 }
@@ -212,14 +211,14 @@ impl Target {
 }
 
 /// A piece being drawn.
-struct Drawn<'a> {
-    pictures: Pictures<'a>,
-    page: &'a Page,
-    text: &'a str,
-    index: usize,
-    piece: &'a Piece,
-    id: BlockId,
-    look: &'a Look,
+pub(super) struct Drawn<'a> {
+    pub(super) pictures: Pictures<'a>,
+    pub(super) page: &'a Page,
+    pub(super) text: &'a str,
+    pub(super) index: usize,
+    pub(super) piece: &'a Piece,
+    pub(super) id: BlockId,
+    pub(super) look: &'a Look,
 }
 
 impl Drawn<'_> {
@@ -240,7 +239,7 @@ impl Drawn<'_> {
             }
             PieceKind::Source => el().w_full().pl(indent).child(self.field(self.font())),
             PieceKind::Code(_) | PieceKind::Html => el().w_full().pl(indent).child(self.code()),
-            PieceKind::Rule => row_el(&rule(depth), &t, link, scale, &self.pictures.s.colors),
+            PieceKind::Rule => row_el(&rule(depth), &t, link, scale),
             PieceKind::Table => {
                 let table = table_of(self.text, self.piece, &self.page.split.definitions);
                 table.map_or_else(el, |table| self.table(&table))
@@ -286,7 +285,7 @@ impl Drawn<'_> {
         }
     }
 
-    fn font(&self) -> TextStyle {
+    pub(super) fn font(&self) -> TextStyle {
         let scale = self.look.scale;
         match self.piece.kind {
             PieceKind::Heading(level) => font(Role::Heading(level), scale),
@@ -335,7 +334,7 @@ impl Drawn<'_> {
 
     /// The field of the piece: the one with the caret, or one that takes the caret when it is clicked.
     /// Code has its colors.
-    fn field(&self, style: TextStyle) -> El {
+    pub(super) fn field(&self, style: TextStyle) -> El {
         let drawn = if self.page.active.place == Where::Piece(self.index) {
             active_el(self.page, style, self.look)
         } else {
@@ -416,20 +415,6 @@ impl Drawn<'_> {
         )
     }
 
-    /// Code in its card. A block that was cut has one card over its pieces.
-    fn code(&self) -> El {
-        let style = self.font();
-        let card = card(self.piece.place, &self.look.t);
-        if self.page.active.place != Where::Language(self.index) {
-            return card.child(self.field(style));
-        }
-        let line = active_el(self.page, style, self.look).w_full();
-        if self.piece.content.is_empty() {
-            return card.child(line);
-        }
-        card.child(col().w_full().child(line).child(self.field(style)))
-    }
-
     /// The images of a paragraph or heading that has nothing else, once one of them can be shown. They look as in Read
     /// mode.
     fn images(&self) -> Option<El> {
@@ -444,8 +429,7 @@ impl Drawn<'_> {
         let Look { t, link, scale, .. } = *self.look;
         let indent = self.piece.levels.len() as f32 * INDENT;
         let pictures = self.pictures.within(self.pictures.width - indent);
-        let colors = &pictures.s.colors;
-        let drawn = || pictures.in_row(&row, row_el(&row, &t, link, scale, colors));
+        let drawn = || pictures.in_row(&row, row_el(&row, &t, link, scale));
         pictures
             .has_any(&row.images)
             .then(|| self.without_field(drawn()))
@@ -485,35 +469,12 @@ fn rule(depth: u32) -> Row {
         source: nagira_core::ByteRange::default(),
         boxes: Vec::new(),
         language: None,
+        tag: None,
     }
-}
-
-/// The card of a code block, or the part of it around one piece.
-fn card(place: Place, t: &tok::Theme) -> El {
-    if place == Place::Only {
-        return code_card(t);
-    }
-    let end = |is_end: bool, size: f32| if is_end { size } else { 0.0 };
-    let (top, bottom) = (place == Place::First, place == Place::Last);
-    let (above, below) = (end(top, CARD_RADIUS), end(bottom, CARD_RADIUS));
-    let line = [
-        end(top, BORDER_WIDTH),
-        BORDER_WIDTH,
-        end(bottom, BORDER_WIDTH),
-        BORDER_WIDTH,
-    ];
-    el().role("code")
-        .w_full()
-        .fill(t.card)
-        .border_sides(line, t.card_border)
-        .corners([above, above, below, below])
-        .px(CODE_PAD_X)
-        .pt(end(top, CODE_PAD_Y))
-        .pb(end(bottom, CODE_PAD_Y))
 }
 
 /// The field with the caret.
-fn active_el(page: &Page, style: TextStyle, look: &Look) -> El {
+pub(super) fn active_el(page: &Page, style: TextStyle, look: &Look) -> El {
     let active = &page.active;
     let id = active.id;
     let selected = page.selected_in_active();

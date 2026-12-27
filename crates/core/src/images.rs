@@ -162,14 +162,12 @@ mod tests {
 
     #[test]
     fn a_file_is_read_up_to_the_limit() {
-        let folder = std::env::temp_dir().join(format!("nagira-images-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).expect("a folder");
+        let folder = crate::folder::test_folder("images");
         let path = folder.join("a.png");
         std::fs::write(&path, b"12345").expect("a file");
         assert_eq!(read_image(&path, 5).expect("it fits"), b"12345");
         assert!(read_image(&path, 4).is_err());
         assert!(read_image(&folder, 5).is_err());
         assert!(read_image(&folder.join("b.png"), 5).is_err());
-        std::fs::remove_dir_all(&folder).expect("the folder goes");
     }
 }

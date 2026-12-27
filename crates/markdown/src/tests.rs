@@ -1,6 +1,9 @@
 use super::*;
 use nagira_core::Source;
 
+#[path = "../../core/tests/common/folder.rs"]
+mod folder;
+
 /// The source slice a byte range keys, for assertions.
 fn slice_of(text: &str, range: ByteRange) -> &str {
     &text[range.start as usize..range.end as usize]
@@ -167,9 +170,7 @@ fn quotes_wrap_their_blocks() {
 #[test]
 fn ranges_key_the_bom_less_text_of_a_loaded_source() {
     // A BOM on disk must not shift the ranges: they key the parsed text slice.
-    let dir = std::env::temp_dir().join("nagira-markdown-tests");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("bom.md");
+    let path = folder::test_folder("markdown").join("bom.md");
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend_from_slice("# Title\n\nbody\n".as_bytes());
     std::fs::write(&path, &bytes).unwrap();

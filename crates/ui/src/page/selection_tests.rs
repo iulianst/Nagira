@@ -339,7 +339,7 @@ fn a_change_of_mode_does_not_select_a_block_that_the_selection_only_touches() {
             let mut rt = open_at(source, 0);
             rt.update(move |s: &mut State, _| {
                 s.on_page(|page, doc| {
-                    page.select(Selected { anchor, caret });
+                    page.select(doc.text(), Selected { anchor, caret });
                     page.settle(doc.text());
                     page.take_focus();
                 });

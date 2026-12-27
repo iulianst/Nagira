@@ -36,16 +36,23 @@ fn place(markdown: &str, part: &str) -> u32 {
     markdown.find(part).expect("it is there") as u32
 }
 
-/// The lines of code from top to bottom, each as its parts that have a color of their own. Blanks do not show.
+/// The lines of code from top to bottom, each as its parts that have a color of their own. Blanks do not show, and tags
+/// are left out.
 fn code_lines(rt: &mut Runtime<State>) -> Vec<Vec<(String, Color)>> {
     let snapshot = rt.frame_snapshot(0.0).snapshot;
+    let elements = rt.elements();
+    let is_tag = |run: &PaintTextRun| {
+        let parent = run.element_index.and_then(|at| elements[at].parent);
+        let key = parent.and_then(|parent| elements[parent].key.as_deref());
+        key.is_some_and(|key| key.starts_with("tag-"))
+    };
     let mut lines: BTreeMap<i32, Vec<(String, Color)>> = BTreeMap::new();
     for command in &snapshot.commands {
         let PaintCommand::Text(run) = command else {
             continue;
         };
         let text = &run.display[run.bytes.clone()];
-        if run.style.family != code_font(1.0).family || text.trim().is_empty() {
+        if run.style.family != code_font(1.0).family || text.trim().is_empty() || is_tag(run) {
             continue;
         }
         let line = lines.entry(run.baseline_origin[1] as i32).or_default();
@@ -143,7 +150,8 @@ fn colors_stay_around_a_composed_text() {
     assert_eq!(ink(&mut rt, &commented), color(CodeKind::Comment));
 }
 
-/// All letters that are drawn, each with its style, and where each of them is.
+/// All letters that are drawn, each with its style, and where each of them is. The tags have the letters of
+/// [`COLORED`].
 fn letters(rt: &mut Runtime<State>) -> (Vec<(String, TextStyle)>, Vec<[f32; 2]>) {
     let snapshot = rt.frame_snapshot(0.0).snapshot;
     let runs = snapshot
@@ -156,7 +164,8 @@ fn letters(rt: &mut Runtime<State>) -> (Vec<(String, TextStyle)>, Vec<[f32; 2]>)
     let of_run = |run: &PaintTextRun| {
         let [left, y] = run.baseline_origin;
         let letter = |cluster: &PaintCluster| {
-            let text = run.display[cluster.bytes.clone()].to_owned();
+            let shown = run.display.replace(NO_COLORS, COLORED);
+            let text = shown[cluster.bytes.clone()].to_owned();
             ((text, run.style), [left + cluster.x, y])
         };
         run.clusters.iter().map(letter).collect::<Vec<_>>()
@@ -192,9 +201,9 @@ fn nothing_moves_in_edit_mode() {
         (drawn, copied, reads(&rt))
     };
     for (is_quoted, caret) in [(false, "a ="), (false, "End"), (true, "a ="), (true, "End")] {
-        let ((shape, (letters, places)), copied, read) = of_language("rust", is_quoted, caret);
+        let ((shape, (letters, places)), copied, read) = of_language(COLORED, is_quoted, caret);
         let ((plain_shape, (plain_letters, plain_places)), plain_copied, plain_read) =
-            of_language("rusx", is_quoted, caret);
+            of_language(NO_COLORS, is_quoted, caret);
         assert_eq!((read, plain_read), (1, 0));
         assert_eq!(shape, plain_shape, "{is_quoted} {caret}");
         assert_eq!(letters, plain_letters, "{is_quoted} {caret}");

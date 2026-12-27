@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rune::a11y::{Action, ActionData};
-use rune::{Ime, Key, KeyEvent, Mods, QuitResponse, Runtime};
+use rune::{Ime, Key, KeyEvent, KeyPlatform, Mods, QuitResponse, Runtime};
 
 use crate::dialog::{Dialog, Next, Prompt};
 use crate::document::Document;
@@ -59,7 +59,7 @@ fn select(rt: &mut Runtime<State>, from: usize, to: usize) {
 /// Selects as the mouse does, from one place in the document to another.
 fn select_in_page(rt: &mut Runtime<State>, anchor: u32, caret: u32) {
     rt.update(move |s, _| {
-        s.on_page(|page, _| page.select(Selected { anchor, caret }));
+        s.on_page(|page, doc| page.select(doc.text(), Selected { anchor, caret }));
     });
     settle(rt);
 }
@@ -92,10 +92,22 @@ fn typing_at_the_end_of_a_line_of_code_with_crlf_is_kept() {
             "- ```\r\n  a\r\n  x|\r\n  b\r\n  ```",
         ),
     ] {
-        let mut rt = open(before);
-        key(&mut rt, Key::End);
-        types(&mut rt, "x");
-        assert_eq!(shown(&rt), after);
+        // On a Mac, End goes to the end of the whole text.
+        let command = Mods {
+            cmd: true,
+            ..Mods::default()
+        };
+        for (platform, key, mods) in [
+            (KeyPlatform::Windows, Key::End, Mods::default()),
+            (KeyPlatform::Mac, Key::Right, command),
+        ] {
+            let mut rt = open(before);
+            rt.set_key_platform(platform);
+            rt.key(KeyEvent { key, mods });
+            settle(&mut rt);
+            types(&mut rt, "x");
+            assert_eq!(shown(&rt), after, "{platform:?}");
+        }
     }
     let mut rt = open("```\r\na\r\n|cd\r\n```");
     for (pressed, after) in [
@@ -351,8 +363,7 @@ fn text_set_by_an_assistive_tool_is_one_change() {
 
 /// Two files in a folder of their own, the first with these bytes.
 pub(in crate::page) fn files(name: &str, bytes: &[u8]) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("nagira-page-{}-{name}", std::process::id()));
-    fs::create_dir_all(&dir).expect("a folder");
+    let dir = crate::tests::folder::test_folder(name);
     let (a, b) = (dir.join("a.md"), dir.join("b.md"));
     fs::write(&a, bytes).expect("writes");
     fs::write(&b, "other\n").expect("writes");

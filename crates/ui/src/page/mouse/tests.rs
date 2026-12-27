@@ -4,9 +4,16 @@ use super::super::keys::tests::press;
 use super::super::tests::{
     assert_focused, click_at, field_rect, open, open_at, page, put_caret, shown, text,
 };
-use super::super::{CellPlace, Selected, Where};
+use super::super::{CellPlace, Page, Selected, Where};
 use crate::State;
 use crate::tests::helpers::settle;
+
+impl Page {
+    /// Whether text was composed since the last press, so that the next one asks twice what is under the pointer.
+    pub(crate) fn has_composed(&self) -> bool {
+        self.mouse.has_composed
+    }
+}
 
 /// A place in the text of a field: this many points from its start, on its first line.
 fn at(rt: &Runtime<State>, piece: usize, x: f32) -> (f32, f32) {

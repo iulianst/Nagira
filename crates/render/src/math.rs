@@ -83,6 +83,7 @@ fn formula_row(depth: u32, source: ByteRange, tex: &str, written: &str) -> Row {
         source,
         boxes: Vec::new(),
         language: None,
+        tag: None,
     }
 }
 

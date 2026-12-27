@@ -98,7 +98,7 @@ impl Reach {
                 let [anchor, caret] = [from, to].map(|at| places[at % places.len()]);
                 rt.update(move |s: &mut State, _| {
                     s.on_page(|page, doc| {
-                        page.select(Selected { anchor, caret });
+                        page.select(doc.text(), Selected { anchor, caret });
                         page.settle(doc.text());
                         page.take_focus();
                     });

@@ -108,7 +108,6 @@ fn each_file_opens_in_the_mode_it_was_last_shown_in() {
     press(&mut rt, "mode-read");
     let rt = run(startup(Some(&first), Some(&config), None));
     assert_eq!(rt.state.mode, Mode::Read);
-    let _ = fs::remove_dir_all(&config);
 }
 
 #[test]
@@ -127,5 +126,4 @@ fn modes_that_cannot_be_read_are_left_as_they_are() {
     });
     settle(&mut rt);
     assert_eq!(fs::read(&saved).expect("read"), b"\xff\xfe");
-    let _ = fs::remove_dir_all(&config);
 }

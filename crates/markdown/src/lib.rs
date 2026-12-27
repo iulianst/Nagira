@@ -9,6 +9,7 @@
 
 mod build;
 pub mod edit;
+mod fenced_text;
 mod indent;
 mod inline;
 mod mail;
@@ -25,6 +26,7 @@ use rune_markdown::{Event, Options, Parser};
 
 use build::{Frame, end, mark_task, push_block, push_inline, push_text, start};
 
+pub use fenced_text::{code_of, language_name};
 pub use inline::{InlineKind, InlineRange, inlines};
 pub use pieces::{
     Definitions, Fence, Item, Level, PIECE_BYTES, PIECE_LINES, Piece, PieceKind, Place, Resplit,
@@ -58,6 +60,8 @@ pub enum Block<'a> {
         range: ByteRange,
         /// The fence's info string, when fenced.
         info: Option<Cow<'a, str>>,
+        /// What follows the opening fence on its line, as it is written. `None` without a fence.
+        written: Option<&'a str>,
         /// Whether a closing fence ends it. Indented code and HTML have none.
         closed: bool,
         /// The code text, borrowed from the parsed text.
@@ -279,11 +283,17 @@ fn front_matter(text: &str) -> Option<(Block<'_>, usize)> {
         if line.trim_end() == fence {
             let body = end + line.len();
             let range = ByteRange::from_range(0..body).ok()?;
+            let mut code = Cow::Borrowed(&text[start..end]);
+            // As the parser reads it in other code.
+            if code.contains('\0') {
+                code = Cow::Owned(code.replace('\0', "\u{fffd}"));
+            }
             let block = Block::CodeBlock {
                 range,
                 info: Some(Cow::Borrowed(info)),
+                written: None,
                 closed: true,
-                text: Cow::Borrowed(&text[start..end]),
+                text: code,
             };
             return keyed.then_some((block, body));
         }

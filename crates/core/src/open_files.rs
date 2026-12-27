@@ -153,6 +153,7 @@ pub fn save(path: &Path, files: &[OpenFile], paths: PathBytes) -> Result<(), Cor
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::folder::test_folder;
 
     const UTF8_PATHS: PathBytes = PathBytes {
         encode: |path| path.to_string_lossy().into_owned().into_bytes(),
@@ -202,10 +203,7 @@ mod tests {
 
     #[test]
     fn a_missing_file_loads_an_empty_list() {
-        let path = std::env::temp_dir()
-            .join(format!("nagira-open-files-{}-missing", std::process::id()))
-            .join("open-files.txt");
-        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+        let path = test_folder("open-files").join("new").join("open-files.txt");
         assert_eq!(load(&path, UTF8_PATHS).expect("loads"), Vec::new());
     }
 
@@ -244,12 +242,10 @@ mod tests {
 
     #[test]
     fn a_saved_list_loads_back() {
-        let dir =
-            std::env::temp_dir().join(format!("nagira-open-files-{}-saved", std::process::id()));
-        let path = dir.join("open-files.txt");
+        // Its folder is made with it.
+        let path = test_folder("open-files").join("new").join("open-files.txt");
         let files = [file("/a.md", 1)];
         save(&path, &files, UTF8_PATHS).expect("saves");
         assert_eq!(load(&path, UTF8_PATHS).expect("loads"), files);
-        let _ = fs::remove_dir_all(&dir);
     }
 }

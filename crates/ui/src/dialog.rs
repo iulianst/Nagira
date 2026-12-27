@@ -21,7 +21,7 @@ pub enum Dialog {
     Settings,
     /// A question about the document's unsaved edits.
     Prompt(Prompt),
-    /// The form of a link, or of the language of code.
+    /// The form of a link.
     Form(Form),
     /// Something the app could not do.
     Error(Failure),

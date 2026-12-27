@@ -1,6 +1,6 @@
 //! Headless tests of the keys that select over blocks.
 
-use rune::{Key, KeyEvent, Mods, Runtime};
+use rune::{Key, KeyEvent, KeyPlatform, Mods, Runtime};
 
 use super::Where;
 use super::keys::tests::{press, press_with, shift};
@@ -90,18 +90,25 @@ fn the_far_keys_select_to_the_ends_of_the_page() {
 
 #[test]
 fn words_go_on_in_the_next_block() {
-    let word = Mods {
+    let control = Mods {
         ctrl: true,
         ..shift()
     };
-    let mut rt = open("one |two\n\nthree four\n");
-    for expected in ["one [two|\n\nthree four\n", "one [two\n\n|three four\n"] {
+    let option = Mods {
+        alt: true,
+        ..shift()
+    };
+    for (platform, word) in [(KeyPlatform::Windows, control), (KeyPlatform::Mac, option)] {
+        let mut rt = open("one |two\n\nthree four\n");
+        rt.set_key_platform(platform);
+        for expected in ["one [two|\n\nthree four\n", "one [two\n\n|three four\n"] {
+            press_with(&mut rt, Key::Right, word);
+            assert_eq!(selected(&rt), expected, "{platform:?}");
+        }
         press_with(&mut rt, Key::Right, word);
-        assert_eq!(selected(&rt), expected);
+        let held = page(&rt).selected.expect("a selection");
+        assert!(held.caret >= 14, "{platform:?}: {held:?}");
     }
-    press_with(&mut rt, Key::Right, word);
-    let held = page(&rt).selected.expect("a selection");
-    assert!(held.caret >= 14, "{held:?}");
 }
 
 #[test]

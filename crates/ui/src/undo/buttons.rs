@@ -130,7 +130,6 @@ const fn name_of(kind: StepKind) -> Message {
         StepKind::Quote => Message::Quote,
         StepKind::CodeBlock => Message::CodeBlock,
         StepKind::Numbering => Message::Numbering,
-        StepKind::CodeLanguage => Message::CodeLanguage,
         StepKind::InsertTable => Message::InsertTable,
         StepKind::TableRow => Message::TableRow,
         StepKind::TableColumn => Message::TableColumn,

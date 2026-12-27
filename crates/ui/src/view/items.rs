@@ -3,6 +3,7 @@
 use crate::colors::Colors;
 use crate::links::with_links;
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill, table_head_font};
+use crate::view::code_head::with_head_of;
 use crate::view::diagrams::diagram_el;
 use crate::view::formulas::{self, Inks};
 use crate::view::pictures::Pictures;
@@ -25,7 +26,10 @@ pub(crate) fn item_el(
             if let Some(math) = formulas::alone(row) {
                 return formulas::alone_el(row, math, t, pictures);
             }
-            let drawn = row_el(row, t, link, pictures.scale, &pictures.s.colors);
+            if row.role == Role::CodeBlock {
+                return indented(code_el(row, t, pictures), row);
+            }
+            let drawn = row_el(row, t, link, pictures.scale);
             let drawn = pictures.in_row(row, formulas::in_row(row, drawn, t, link, pictures));
             if pictures.are_links_followed {
                 with_links(pictures.s, pictures.at, &row.links, &row.boxes, drawn)
@@ -37,23 +41,14 @@ pub(crate) fn item_el(
     }
 }
 
-/// Paints one display row, with the alt texts of its images.
-pub(crate) fn row_el(
-    row: &Row,
-    t: &tok::Theme,
-    link: rune::Color,
-    scale: f32,
-    colors: &Colors,
-) -> El {
+/// Paints one display row that is no code, with the alt texts of its images.
+pub(crate) fn row_el(row: &Row, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
     match row.role {
         Role::ThematicBreak => el()
             .w_full()
             .h(1.0)
             .fill(t.separator)
             .pl(row.depth as f32 * INDENT),
-        Role::CodeBlock | Role::Diagram => {
-            indented(code_el(&row.text, row.language, t, scale, colors), row)
-        }
         _ => text(row.text.as_str())
             .font(font(row.role, scale))
             .color(t.text)
@@ -67,23 +62,19 @@ pub(crate) fn row_el(
     }
 }
 
-/// Paints a code block in a bordered card whose text wraps inside it, in the colors of its language. The caller
-/// indents it.
-pub(crate) fn code_el(
-    code: &str,
-    language: Option<Language>,
-    t: &tok::Theme,
-    scale: f32,
-    colors: &Colors,
-) -> El {
-    let drawn = text(code)
+/// Paints the code of a row in a bordered card, with the line of its language above it. The text wraps inside it, in the
+/// colors of its language. The caller indents it.
+pub(crate) fn code_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> El {
+    let drawn = text(row.text.as_str())
         .w_full()
-        .font(code_font(scale))
+        .font(code_font(pictures.scale))
         .color(t.text)
         .wrap()
         .selectable(true)
         .selection_color(selection_fill(t));
-    code_card(t).child(in_colors(drawn, code, language, t, colors))
+    let colors = &pictures.s.colors;
+    let card = code_card(t).child(in_colors(drawn, &row.text, row.language, t, colors));
+    with_head_of(card, row, t, pictures)
 }
 
 /// `drawn`, which shows `code`, in the colors of its language.

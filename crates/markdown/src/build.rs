@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use nagira_core::ByteRange;
 use rune_markdown::{Alignment, CodeBlockKind, LinkType, Tag, TagEnd};
 
+use crate::fenced_text::after_fence;
 use crate::{Block, Inline, ListItem, Task, flatten_text, is_closed};
 
 /// One open frame of the block stack while walking the events.
@@ -227,7 +228,7 @@ fn info_of(kind: CodeBlockKind<'_>) -> Option<Cow<'_, str>> {
 pub(crate) fn end<'a>(
     end: TagEnd,
     range: ByteRange,
-    source: &str,
+    source: &'a str,
     stack: &mut Vec<Frame<'a>>,
     root: &mut Vec<Block<'a>>,
 ) {
@@ -263,7 +264,7 @@ pub(crate) fn end<'a>(
 }
 
 /// Closes the leaf frame of a paragraph, heading, code block or table cell.
-fn end_leaf<'a>(source: &str, stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
+fn end_leaf<'a>(source: &'a str, stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'a>>) {
     let Some(Frame::Leaf {
         kind,
         inlines,
@@ -288,13 +289,22 @@ fn end_leaf<'a>(source: &str, stack: &mut Vec<Frame<'a>>, root: &mut Vec<Block<'
             is_fenced,
             code_end,
         } => {
-            let source = source.get(range.start as usize..range.end as usize);
+            let (start, end) = (range.start as usize, range.end as usize);
+            let after = if is_fenced {
+                after_fence(source, start, end)
+            } else {
+                None
+            };
+            let written =
+                after.and_then(|after| source.get(after.start as usize..after.end as usize));
+            let source = source.get(start..end);
             let code_end = code_end.map(|end| end.saturating_sub(range.start) as usize);
             // The code content arrives as Text events while the leaf is open; the block range
             // keys the whole fenced source (fences included).
             let block = Block::CodeBlock {
                 range,
                 info,
+                written,
                 closed: is_fenced && source.is_some_and(|source| is_closed(source, code_end)),
                 text: flatten_text(&inlines),
             };

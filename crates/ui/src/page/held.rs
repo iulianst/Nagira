@@ -5,9 +5,11 @@ use nagira_core::history::StepKind;
 use nagira_core::{BlockId, Replacement};
 use nagira_markdown::edit::{Kept, toggle_task};
 
+use super::fence::Fence;
 use super::left::Left;
 use super::row::NewRow;
 use super::selected::Selected;
+use super::tag::Tag;
 use super::{Page, Where};
 use crate::document::Document;
 use crate::document::undo::Stop;
@@ -25,6 +27,8 @@ pub(crate) struct Held {
     kept: Kept,
     left: Left,
     row: Option<NewRow>,
+    fence: Fence,
+    tag: Option<Tag>,
 }
 
 impl Page {
@@ -57,6 +61,8 @@ impl Page {
                 kept: self.kept.clone(),
                 left: self.left.clone(),
                 row: self.row.clone(),
+                fence: self.fence_undone(),
+                tag: self.tag.clone(),
             }),
         }
     }
@@ -73,7 +79,11 @@ impl Page {
             doc.end_run();
         }
         let before = self.before_composing.take();
-        let before = before.unwrap_or_else(|| self.stop());
+        let mut before = before.unwrap_or_else(|| self.stop());
+        // Enter leaves the line of a fence as it is, so after an undo of that a new one is still new.
+        if let Some(held) = before.held.as_mut().filter(|_| kind == StepKind::LineBreak) {
+            held.fence = self.fence();
+        }
         let made = edit(self, doc);
         doc.record_between(kind, before, self.stop());
         self.has_moved = false;
@@ -84,21 +94,26 @@ impl Page {
     /// was in.
     pub(crate) fn restore(&mut self, text: &str, made: &Replacement, stop: Stop) {
         let (anchor, caret) = stop.selection;
+        self.line = None;
         self.update(text, made, caret as u32);
         let count = self.split.pieces.len();
         let is_there = |held: &Held| held.place.piece().is_none_or(|piece| piece < count);
         let Some(held) = stop.held.filter(is_there) else {
-            self.select_source(text, anchor, caret);
+            if anchor == caret {
+                self.set_caret(text, self.past_fence(text, caret as u32));
+            } else {
+                self.select_source(text, anchor, caret);
+            }
             return;
         };
         self.go_to(text, held.place, held.caret);
         self.kept = held.kept;
         self.left = held.left;
         self.row = held.row;
+        self.set_fence(text, held.fence);
+        self.tag = held.tag;
         let (from, to) = held.selected;
-        self.active.edit.set_selection(from, to);
-        (self.active.from, self.active.placed) = self.active.edit.range();
-        self.active.is_backward = from > to;
+        self.active.select(from, to);
         self.selected = held.across;
     }
 
@@ -122,7 +137,13 @@ impl Page {
         let piece = self.ids.iter().position(|other| *other == id);
         let spot = piece.and_then(|piece| self.spot(doc.text(), piece));
         let made = spot.and_then(toggle_task);
-        let Some(made) = made.and_then(|made| doc.replace(made)) else {
+        if let Some(made) = made {
+            self.keep_tag(doc, |page, doc| page.make_in_box(doc, made));
+        }
+    }
+
+    fn make_in_box(&mut self, doc: &mut Document, made: Replacement) {
+        let Some(made) = doc.replace(made) else {
             return;
         };
         let at = made.range.start as usize;
@@ -153,7 +174,7 @@ impl Page {
             _ => {}
         }
         if !selected.range().is_empty() {
-            self.select(selected);
+            self.select(doc.text(), selected);
         }
     }
 }

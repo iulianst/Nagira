@@ -86,6 +86,8 @@ pub enum Message {
     RestartNumbering,
     ContinueNumbering,
     CodeLanguage,
+    CopyCode,
+    Copied,
     Table,
     InsertTable,
     RowAbove,
@@ -130,7 +132,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 116] = [
+    pub const ALL: [Self; 118] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -207,6 +209,8 @@ impl Message {
         Self::RestartNumbering,
         Self::ContinueNumbering,
         Self::CodeLanguage,
+        Self::CopyCode,
+        Self::Copied,
         Self::Table,
         Self::InsertTable,
         Self::RowAbove,
@@ -330,6 +334,8 @@ impl Message {
             Self::RestartNumbering => "restart-numbering",
             Self::ContinueNumbering => "continue-numbering",
             Self::CodeLanguage => "code-language",
+            Self::CopyCode => "copy-code",
+            Self::Copied => "copied",
             Self::Table => "table",
             Self::InsertTable => "insert-table",
             Self::RowAbove => "row-above",

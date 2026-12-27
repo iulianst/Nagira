@@ -193,7 +193,6 @@ fn the_web_is_asked_only_when_it_is_allowed() {
     assert_eq!(images(&rt), [], "they go at once");
     assert_eq!(count.load(Ordering::SeqCst), 2);
     assert!(!saved().web_images);
-    let _ = fs::remove_dir_all(&config);
 }
 
 #[test]

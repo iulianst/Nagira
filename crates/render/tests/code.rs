@@ -1,7 +1,8 @@
-//! Code has the same colors in both modes, for every fixture file and for generated documents.
+//! Code has the same colors and the same text to copy in both modes, for every fixture file and for generated documents.
 
 use nagira_core::ByteRange;
-use nagira_markdown::{Piece, PieceKind, Place, Split, parse, split};
+use nagira_core::newline::{LineEnding, normalize};
+use nagira_markdown::{Piece, PieceKind, Place, Split, code_of, parse, split};
 use nagira_render::{Code, CodeKind, Item, Role, Row, field, items};
 use proptest::prelude::*;
 
@@ -92,12 +93,16 @@ fn starts_code(piece: &Piece) -> bool {
         && matches!(piece.place, Place::Only | Place::First)
 }
 
-fn check(text: &str) -> Result<(), String> {
+/// Gives `check_block` each block of code of `text`: its pieces, where it starts in them, and its row.
+fn check_with(
+    text: &str,
+    check_block: impl Fn(&Split, usize, &Row) -> Result<(), String>,
+) -> Result<(), String> {
     let items = items(&parse(text));
     let rows: Vec<_> = items
         .iter()
         .filter_map(|item| match item {
-            Item::Row(row) if row.role == Role::CodeBlock => Some(row),
+            Item::Row(row) if matches!(row.role, Role::CodeBlock | Role::Diagram) => Some(row),
             _ => None,
         })
         .collect();
@@ -109,10 +114,28 @@ fn check(text: &str) -> Result<(), String> {
         return Err(format!("{rows:?}\nare not {firsts:?}\nof {text:?}"));
     }
     for (row, first) in rows.into_iter().zip(firsts) {
-        check_block(text, &split, first, row)
+        check_block(&split, first, row)
             .map_err(|problem| format!("{problem}\n{:?}\nof {text:?}", split.pieces[first]))?;
     }
     Ok(())
+}
+
+fn check(text: &str) -> Result<(), String> {
+    check_with(text, |split, first, row| {
+        check_block(text, split, first, row)
+    })
+}
+
+/// Checks that both modes copy the same code of each block of `text`. `seen` gives what has to be the same of it.
+fn check_copies(text: &str, seen: impl Fn(&str) -> String) -> Result<(), String> {
+    check_with(text, |split, first, row| {
+        let read = normalize(&row.text, LineEnding::Lf);
+        let edited = code_of(text, &split.pieces, first);
+        if seen(&read) == seen(&edited) {
+            return Ok(());
+        }
+        Err(format!("read {read:?}\nedit {edited:?}"))
+    })
 }
 
 /// `text` with tokens in its code, and a language for more of it.
@@ -130,8 +153,50 @@ fn both_modes_have_the_same_colors_in_every_file() {
     }
 }
 
+#[test]
+fn both_modes_have_the_same_code_in_every_file() {
+    for (name, text) in common::files() {
+        check_copies(&text, str::to_owned)
+            .unwrap_or_else(|problem| panic!("{name}: {problem:.2000}"));
+    }
+}
+
+#[test]
+fn both_modes_have_the_same_null_character_in_every_kind_of_code() {
+    for text in [
+        "---\na: \0\n---\n",
+        "+++\na = \0\n+++\n",
+        "```\n\0\n```",
+        "    \0",
+        "<div>\0",
+    ] {
+        assert_eq!(check_copies(text, str::to_owned), Ok(()));
+        assert!(code_of(text, &split(text).pieces, 0).contains('\u{fffd}'));
+    }
+}
+
+/// Lines of marks, fences and letters in any order.
+fn fences() -> impl Strategy<Value = String> {
+    let parts = vec![
+        "```", "```", "~~~", "~~~~", "> ", "> ", "- ", "1. ", "\t", " ", "    ", "<div>", "<!--",
+        "a", "b c", "é", "\0", "\n", "\n", "\n", "\n\n",
+    ];
+    let ending = prop::sample::select(vec!["\n", "\r\n", "\r"]);
+    (
+        prop::collection::vec(prop::sample::select(parts), 0..40),
+        ending,
+    )
+        .prop_map(|(parts, ending)| parts.concat().replace('\n', ending))
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2_000))]
+
+    #[test]
+    fn both_modes_have_the_same_code(text in prop_oneof![fences(), common::nested()]) {
+        let without_blanks = |code: &str| code.replace(BLANKS, "");
+        prop_assert_eq!(check_copies(&text, without_blanks), Ok(()));
+    }
 
     #[test]
     fn both_modes_have_the_same_colors(text in common::nested()) {

@@ -67,6 +67,9 @@ show as code.
 
 Code has colors in Read and Edit mode since 2026-12-25 ([spec](../specs/2026-12-25-code-highlighting.md)).
 
+Each code block shows its language and has a button to copy its code since 2026-12-26
+([spec](../specs/2026-12-26-code-block-header.md)). In Edit mode the language is changed there.
+
 Links can be followed in Read mode since 2026-12-27 ([spec](../specs/2026-12-25-links.md)). In Edit mode they cannot.
 
 ## M5: Editor features

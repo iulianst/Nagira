@@ -1,11 +1,14 @@
 //! The commands on blocks, on random documents and selections.
 
+use std::collections::HashSet;
 use std::mem::discriminant;
 
+use crate::checks::{only_changed, same_blocks_but};
 use crate::command::marked;
+use crate::common::blocks::{Kind, beside};
 use crate::common::{files, nested};
 use nagira_core::ByteRange;
-use nagira_core::newline::dominant;
+use nagira_core::newline::{dominant, lines};
 use nagira_core::replacement::is_inside_crlf;
 use nagira_markdown::edit::BlockType::{
     self, BulletList, Code, Heading, NumberedList, Paragraph, Quote, TaskList,
@@ -88,6 +91,47 @@ fn whole(split: &Split, range: ByteRange) -> ByteRange {
     )
 }
 
+/// Whether `after` ends with the lines of `below`, with only blank lines between them.
+fn has_only_blank_lines_more(below: &str, after: &str) -> bool {
+    let (below, after): (Vec<_>, Vec<_>) = (lines(below).collect(), lines(after).collect());
+    let mut after = after.into_iter().rev();
+    below.into_iter().rev().all(|line| {
+        let is_blank = |line: &str| line.trim_matches([' ', '\t', '>']).is_empty();
+        let found = after.find(|other| *other == line || !is_blank(other.0));
+        found == Some(line)
+    })
+}
+
+/// What is wrong outside of `around`, the lists and quotes that the command is in, or with the line breaks.
+fn outside_problem(text: &str, split: &Split, around: ByteRange, after: &str) -> Option<String> {
+    let around = ByteRange::new(around.start, around.end.min(all(text).end));
+    let pieces = &split.pieces;
+    // Known issue 141: blocks further down can get a blank line above them too.
+    let below = pieces.iter().map(|piece| piece.range.start);
+    let below = below.filter(|start| *start > around.end);
+    let allowed: Vec<_> = [around]
+        .into_iter()
+        .chain(below.map(|start| ByteRange::new(start, start)))
+        .collect();
+    let first = pieces.partition_point(|piece| piece.range.end <= around.start);
+    let last = pieces.partition_point(|piece| piece.range.start < around.end);
+    let same = only_changed(text, after, &allowed)
+        .and_then(|()| same_blocks_but(text, after, first..last));
+    if let Err(what) = same {
+        return Some(what);
+    }
+    let mut known: HashSet<_> = lines(text).map(|(_, ending)| ending).collect();
+    known.extend(["", dominant(text).as_str()]);
+    let what = if !has_only_blank_lines_more(&text[around.end as usize..], after) {
+        "more than blank lines below"
+    } else if !lines(after).all(|(_, ending)| known.contains(ending)) {
+        "another line break"
+    } else {
+        return None;
+    };
+    Some(format!("{what}:\n{text:?}\n{after:?}"))
+}
+
 /// What is wrong after the command with `range` selected.
 fn problem(to: BlockType, text: &str, split: &Split, range: ByteRange) -> Option<String> {
     let shifted = set_block(text, dominant(text), split, range, to)?;
@@ -95,6 +139,9 @@ fn problem(to: BlockType, text: &str, split: &Split, range: ByteRange) -> Option
     let Some(after) = made.apply(text) else {
         return Some(format!("{to:?}: the range does not fit in {text:?}"));
     };
+    if let Some(what) = outside_problem(text, split, whole(split, range), &after) {
+        return Some(format!("{to:?} at {range:?}: {what}"));
+    }
     let mut pieces = split.clone();
     pieces.update(&after, made);
     let is_anew = is_read_anew(to, split, range);
@@ -231,22 +278,27 @@ fn other_type(
     (!is_on).then_some("another type")
 }
 
-/// The places in `text` where a selection can end.
-fn places(text: &str) -> Vec<usize> {
-    let is_place = |at: &usize| text.is_char_boundary(*at) && !is_inside_crlf(text, *at);
-    (0..=text.len()).filter(is_place).collect()
+fn all(text: &str) -> ByteRange {
+    ByteRange::new(0, text.len() as u32)
 }
 
-fn any_problem(text: &str, from: usize, to: usize) -> Option<String> {
-    let places = places(text);
+/// The places in `range` of `text` where a selection can end.
+fn places(text: &str, range: ByteRange) -> Vec<usize> {
+    let is_place = |at: &usize| text.is_char_boundary(*at) && !is_inside_crlf(text, *at);
+    let all = range.start as usize..=range.end as usize;
+    all.filter(is_place).collect()
+}
+
+/// What is wrong after any command with a part of `block` selected, with a caret in it, or with the whole text selected.
+fn any_problem(text: &str, block: ByteRange, from: usize, to: usize) -> Option<String> {
+    let places = places(text, block);
     let (from, to) = (places[from % places.len()], places[to % places.len()]);
     let cut = ByteRange::new(from.min(to) as u32, from.max(to) as u32);
     let caret = ByteRange::new(cut.start, cut.start);
-    let all = ByteRange::new(0, text.len() as u32);
     let split = split(text);
     let mut runs = TYPES
         .into_iter()
-        .flat_map(|to| [cut, caret, all].map(|range| (to, range)));
+        .flat_map(|to| [cut, caret, all(text)].map(|range| (to, range)));
     runs.find_map(|(to, range)| problem(to, text, &split, range))
 }
 
@@ -254,30 +306,39 @@ fn any_problem(text: &str, from: usize, to: usize) -> Option<String> {
 fn files_keep_their_text() {
     for (name, text) in files() {
         let split = split(&text);
-        let all = ByteRange::new(0, text.len() as u32);
         for to in TYPES {
-            assert_eq!(problem(to, &text, &split, all), None, "{name}");
+            assert_eq!(problem(to, &text, &split, all(&text)), None, "{name}");
         }
     }
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(1_000))]
+    #![proptest_config(ProptestConfig::with_cases(1_500))]
 
     #[test]
     fn a_nested_document_keeps_its_text(text in nested(), from in any::<usize>(), to in any::<usize>()) {
-        prop_assert_eq!(any_problem(&text, from, to), None);
+        prop_assert_eq!(any_problem(&text, all(&text), from, to), None);
+    }
+
+    #[test]
+    fn a_block_beside_every_other_keeps_its_text(
+        doc in prop::sample::select(&Kind::ALL[..]).prop_flat_map(|kind| beside(kind.any())),
+        from in any::<usize>(),
+        to in any::<usize>(),
+    ) {
+        prop_assert_eq!(any_problem(&doc.text, doc.block, from, to), None);
     }
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(100))]
+    #![proptest_config(ProptestConfig::with_cases(150))]
 
     #[test]
     fn a_long_block_keeps_its_text(text in nested(), from in any::<usize>(), to in any::<usize>()) {
         let lines = text.split_inclusive('\n');
         let lines = lines.map(|line| line.repeat(if line.ends_with("code\n") { 70 } else { 1 }));
-        prop_assert_eq!(any_problem(&lines.collect::<String>(), from, to), None);
+        let text: String = lines.collect();
+        prop_assert_eq!(any_problem(&text, all(&text), from, to), None);
     }
 
     #[test]
@@ -288,8 +349,7 @@ proptest! {
         // Quotes and code are one change around all.
         for to in TYPES.into_iter().filter(|to| !matches!(to, Quote | Code)) {
             let is_changed = |text: &str| {
-                let all = ByteRange::new(0, text.len() as u32);
-                let made = set_block(text, dominant(text), &split(text), all, to);
+                let made = set_block(text, dominant(text), &split(text), all(text), to);
                 let after = made.and_then(|made| made.edited.made.apply(text));
                 after.is_some_and(|after| !after.starts_with("# first\n"))
             };

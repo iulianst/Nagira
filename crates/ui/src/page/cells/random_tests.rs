@@ -3,15 +3,17 @@
 use nagira_markdown::Grid;
 use nagira_markdown::edit::{Format, TableEdit};
 use proptest::prelude::*;
-use rune::{Key, KeyEvent, Mods, Runtime};
+use rune::{Key, Runtime};
 
 use crate::State;
 use crate::commands::Command;
 use crate::document::undo::Way;
-use crate::page::commands::tests::run;
-use crate::page::tests::{assert_focused, click_at, open_at, page, text};
-use crate::page::whole_tests::{check, steps};
+use crate::page::tests::{assert_focused, open_at, page, text};
+use crate::page::whole_tests::check;
 use crate::page::{CellPlace, Where};
+use crate::tests::acts::{
+    Act, First, commands, composing, make, moving, pasting, pressing, steps, undo_all,
+};
 use crate::tests::helpers::{primary, settle};
 
 const TABLES: [&str; 7] = [
@@ -24,29 +26,11 @@ const TABLES: [&str; 7] = [
     "| *a* b |\n|---|\n| ~~c~~ |\n| <b> |",
 ];
 
-#[derive(Clone, Debug)]
-enum Act {
-    Press(Key, bool),
-    Click(f32, f32),
-    Run(Command),
-}
-
 fn act() -> impl Strategy<Value = Act> {
     let typed = ["x", "é", " ", "*", "`", "|", "\\", "-", "<", "["];
-    let typed = prop::sample::select(typed.to_vec()).prop_map(|text| Key::Text(text.to_owned()));
-    let keys = [
-        Key::Enter,
-        Key::Backspace,
-        Key::Delete,
-        Key::Tab,
-        Key::Left,
-        Key::Right,
-        Key::Up,
-        Key::Down,
-        Key::Home,
-        Key::End,
-    ];
-    let commands = [
+    let typed = typed.map(|text| Key::Text(text.to_owned())).to_vec();
+    let keys = vec![Key::Enter, Key::Backspace, Key::Delete, Key::Tab];
+    let of = vec![
         Command::InsertTable,
         Command::DeleteTable,
         Command::Table(TableEdit::RowAbove),
@@ -59,11 +43,12 @@ fn act() -> impl Strategy<Value = Act> {
         Command::Text(Format::Code),
     ];
     prop_oneof![
-        4 => typed.prop_map(|key| Act::Press(key, false)),
-        5 => (prop::sample::select(keys.to_vec()), prop::bool::weighted(0.25))
-            .prop_map(|(key, shift)| Act::Press(key, shift)),
-        2 => (290.0_f32..500.0, 60.0_f32..350.0).prop_map(|(x, y)| Act::Click(x, y)),
-        2 => prop::sample::select(commands.to_vec()).prop_map(Act::Run),
+        6 => pressing(typed, 0.0),
+        2 => pressing(keys, 0.25),
+        6 => moving([290.0..500.0, 60.0..350.0]),
+        2 => commands(of),
+        1 => pasting(vec!["p", "p q", "p\nq", "p\r\n\r\nq", "p|q", ""]),
+        1 => composing(vec!["か", "カ", "か|"]),
     ]
 }
 
@@ -129,40 +114,23 @@ fn check_typed(
     Ok(())
 }
 
-fn make(rt: &mut Runtime<State>, act: &Act) {
-    match act {
-        Act::Click(x, y) => {
-            rt.frame(1.0);
-            click_at(rt, *x, *y);
-        }
-        Act::Run(command) => run(rt, *command),
-        Act::Press(key, shift) => {
-            let mods = Mods {
-                shift: *shift,
-                ..Mods::default()
-            };
-            let key = key.clone();
-            rt.key(KeyEvent { key, mods });
-            settle(rt);
-        }
-    }
-}
-
 fn place(rt: &Runtime<State>) -> (String, u32, Where) {
     let page = page(rt);
     (text(rt).to_owned(), page.caret(), page.active.place)
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(12))]
+    #![proptest_config(ProptestConfig::with_cases(16))]
 
     #[test]
     fn random_acts_in_a_table_change_only_what_they_name(
         source in source(),
-        acts in prop::collection::vec(act(), 25),
+        acts in prop::collection::vec(act(), 28),
     ) {
         let mut rt = open_at(&source, source.find('|').unwrap_or(0) as u32);
+        let mut first = First::of(&rt);
         for act in acts {
+            first.note(&rt);
             rt.state.doc.as_mut().expect("the document").end_run();
             let was = place(&rt);
             let count = steps(&rt, Way::Undo);
@@ -173,7 +141,7 @@ proptest! {
             let what = || format!("{act:?} at {was:?} gave {:?}", place(&rt));
             check(&rt).map_err(|problem| TestCaseError::fail(format!("{}: {problem}", what())))?;
             assert_focused(&rt, &what());
-            let is_letter = matches!(&act, Act::Press(Key::Text(typed), _) if typed == "x");
+            let is_letter = matches!(&act, Act::Press(key) if key.key == Key::Text("x".to_owned()));
             if let Some((own, before)) = before.filter(|_| is_letter) {
                 check_typed(&rt, own, &before)
                     .map_err(|problem| TestCaseError::fail(format!("{}: {problem}", what())))?;
@@ -190,7 +158,7 @@ proptest! {
                 prop_assert_eq!(text(&rt), &is.0, "undo of the row of {:?}", act);
                 rt.key(primary('z'));
                 settle(&mut rt);
-                prop_assert_eq!(text(&rt), &was.0, "undo of {:?}", act);
+                prop_assert_eq!(&place(&rt), &was, "undo of {:?}", act);
                 continue;
             }
             prop_assert_eq!(&place(&rt).0, &was.0, "undo of {:?}", act);
@@ -199,5 +167,6 @@ proptest! {
             settle(&mut rt);
             prop_assert_eq!(&place(&rt), &is, "redo of {:?} in {:?}", act, was);
         }
+        undo_all(&mut rt, first, false)?;
     }
 }

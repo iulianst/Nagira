@@ -299,6 +299,7 @@ fn sync_folder(target: &Path) {
 mod tests {
     use super::*;
     use crate::Source;
+    use crate::folder::test_folder;
 
     const FILES: Replacer = Replacer {
         carry_over: nagira_platform::carry_over,
@@ -311,10 +312,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("nagira-save-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("scratch folder");
-        dir.join("doc.md")
+        test_folder(name).join("doc.md")
     }
 
     #[test]

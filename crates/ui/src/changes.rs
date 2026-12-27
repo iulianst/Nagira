@@ -34,13 +34,14 @@ pub fn setup(s: &mut State, wake: Waker) {
 
 /// Applies what the file worker, the loading of images and the drawing of formulas and diagrams have found. Runs on the
 /// UI thread at each app poll. Each poll also starts a frame for the colors of code, whatever has arrived. All rows are
-/// built again if the last frame left some of it plain.
+/// built again if the last frame left some of it plain, and when a copy of code has been shown for long enough.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut arrived = s.colors.next_frame()
         | io::apply_arrived(s, tx)
         | s.images.take_arrived()
         | s.formulas.take_arrived()
-        | s.formulas.is_time_to_let_go(now);
+        | s.formulas.is_time_to_let_go(now)
+        | s.copied.is_over(now);
     if s.diagrams.take_arrived() {
         // Else the labels of an old drawing would fade to their colors in the new one.
         tx.instant();

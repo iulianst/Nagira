@@ -1,0 +1,58 @@
+name: macOS
+
+# Apart from ci.yml, because a Mac can take many hours to get: a newer push cancels all of that
+# workflow, and here it must not. One job, so that there is only one Mac to wait for.
+on:
+  push:
+    branches: [main]
+    # Nothing here is compiled or tested. Other Markdown is: the test fixtures.
+    paths-ignore: ['docs/**', README.md, LICENSE]
+  pull_request:
+    paths-ignore: ['docs/**', README.md, LICENSE]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The oldest run keeps its place, also while it waits for a Mac. Of the runs behind it only the
+# newest stays, which is what GitHub does by default.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # Nothing here is run under a debugger, and leaving debug info out makes builds and caches smaller.
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Install the pinned toolchain and iOS target
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-ios
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # Pull requests read the caches of main and don't crowd them out.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The quickest check comes first. The later ones run also when an earlier one failed, so that
+      # one wait for a Mac shows everything that is broken.
+      - name: Check the UI crate for iOS
+        run: cargo check -p nagira-ui --features math --target aarch64-apple-ios --locked
+      - name: Test the workspace
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Test the measure harness
+        if: ${{ !cancelled() }}
+        run: cargo test -p nagira-ui --features measure --locked
+      # Link-time optimisation on one code unit takes most of the job's time, so only a run started
+      # by hand builds exactly what users get.
+      - name: Build the release desktop app
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ github.event_name == 'workflow_dispatch' && '1' || '16' }}
+        run: cargo build --release -p nagira-desktop --locked

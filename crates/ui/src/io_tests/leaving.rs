@@ -1,5 +1,6 @@
 //! Leaving a document with unsaved edits while files are read and written.
 
+mod again;
 mod arriving;
 mod random;
 mod table;
