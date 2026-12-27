@@ -46,6 +46,7 @@ mod zoom;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use colors::Colors;
 use diagrams::Diagrams;
@@ -160,6 +161,9 @@ pub struct State {
     /// When the last click on a link was, or the one that ended a dialog, or when a question went by itself, or the last
     /// quick click right after it, on the clock of Rune in seconds.
     link_click: Option<f64>,
+    /// When an item was last picked from a menu or an address was opened, until a button of the mouse or a finger goes
+    /// down.
+    rest_from: Option<SystemTime>,
     /// When a question last went by itself, on the same clock.
     question_end: Option<f64>,
     /// When a button of the mouse or a finger last went down in Read mode or a dialog, on the same clock.
@@ -221,6 +225,7 @@ impl Default for State {
             thumb_len: Arc::new(Live::new(0.0)),
             grab_scroll: 0.0,
             link_click: None,
+            rest_from: None,
             question_end: None,
             last_press: 0.0,
             pointed: links::shown::Pointed::default(),

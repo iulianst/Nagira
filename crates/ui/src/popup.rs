@@ -39,7 +39,8 @@ pub(crate) fn layer(s: &State, t: &tok::Theme, dark: bool, text_scale: f32) -> V
     .inner_border(crate::style::BORDER_WIDTH)
     .border_color(t.separator)
     .build_overlay(&kit, &mut layer);
-    layer
+    // What is selected stays, for its Copy.
+    layer.into_iter().map(El::keeps_text_selection).collect()
 }
 
 /// Nothing: the system draws the menus.

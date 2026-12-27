@@ -866,3 +866,14 @@ Entry format:
 - **Reproduce:** open a file, write the bytes `FF 71` into it with another program, close the message, press Ctrl+S.
 - **Suggested fix:** note what the file has as for a changed file, so that a save asks. Look again after a moment if
   the file is locked.
+
+## 124. A double click on Copy in the menu of a text presses the link below it
+
+- **Where:** the menu that Rune opens on the text of Read mode, `doc_menu` in `crates/ui/src/view.rs`
+- **Severity:** low: one click picks an item, and a second one right after it has to hit a link or a task box
+- **Found:** 2026-12-27
+- **Problem:** the first click closes the menu, and the second one presses what is below it. After Select All and in
+  the menu of a link the app ignores the second click, but it does not hear when Rune's own Copy item is picked.
+- **Reproduce:** select a text above a link, click it with the right button and click Copy twice where the link is
+  below.
+- **Suggested fix:** give the menu a Copy item of the app's own, as the menu of a link has.

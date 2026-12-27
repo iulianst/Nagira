@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use crate::dialog::Dialog;
 use crate::document::Document;
 use crate::files::drop_open;
-use crate::links::{hear_presses, shown};
+use crate::links::{expect_rest, hear_presses, shown};
 use crate::mode::Mode;
 use crate::preferences::{accent_color, is_dark};
 use crate::style::{ICON_BUTTON, PANEL_PAD_X, PANEL_PAD_Y, icon_button, theme, toolbar_font};
@@ -309,8 +309,10 @@ pub(crate) fn doc_menu(_s: &State, _ctx: &SelectionMenuContext, menu: PopupMenu)
 }
 
 /// Selects the whole document when Select All is picked. Copy is Rune's own item.
-pub(crate) fn doc_menu_pick(_s: &mut State, id: &str, _ctx: &SelectionMenuContext, tx: &mut Tx) {
+pub(crate) fn doc_menu_pick(s: &mut State, id: &str, _ctx: &SelectionMenuContext, tx: &mut Tx) {
     if id == SELECT_ALL {
+        // The rest of a double click in the menu would press the link below it.
+        expect_rest(s, tx);
         tx.select_all_text("doc");
     }
 }

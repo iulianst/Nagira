@@ -18,6 +18,8 @@ use nagira_i18n::Message;
 
 pub(super) fn window(s: State) -> Runtime<State> {
     let mut rt = Runtime::new(s, view, (900.0, 700.0), env());
+    // From here on it goes with the clock of the frames.
+    rt.set_wall_time(SystemTime::UNIX_EPOCH);
     settle(&mut rt);
     rt
 }
@@ -603,6 +605,26 @@ fn a_slow_double_click_is_one_click() {
         assert_eq!(failure(&rt), None);
         press(&mut rt, (x, y + below), held);
         assert_eq!(rt.take_url_requests(), NO_ADDRESS, "{below}, {held}");
+    }
+}
+
+#[test]
+fn a_second_click_beside_a_link_waits_for_a_slow_browser_and_opens_nothing() {
+    let mut rt = reading("[first](https://a.b/1)[second](https://a.b/2)");
+    let links = links_of(&rt);
+    let [x, y, w, h] = links[0].rect;
+    let (edge, y) = (x + w, y + h / 2.0);
+    // The second click waits until the system has taken the address, and the mouse has moved a little.
+    for (x, wait, opened) in [
+        (edge - 9.0, 0.0, "https://a.b/1"),
+        (edge + 9.0, 1.5, ""),
+        (edge + 9.0, 1.0, "https://a.b/2"),
+    ] {
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(wait);
+        assert_eq!(rt.take_url_requests().join(" "), opened, "{wait}");
     }
 }
 

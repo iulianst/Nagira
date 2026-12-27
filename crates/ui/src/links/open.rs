@@ -11,6 +11,7 @@ use crate::changes::set_missing;
 use crate::dialog::Next;
 use crate::files::{is_shown, look_up};
 use crate::io::FileKind;
+use crate::links::expect_rest;
 use crate::mode::Mode;
 use crate::view::item_key;
 use crate::{State, edits, undo};
@@ -88,7 +89,13 @@ fn message_of(refusal: Refusal) -> Message {
 /// Hands `address` to the browser or the mail program.
 fn open_address(s: &mut State, address: &str, tx: &mut Tx) {
     let own = address.to_owned();
-    let asked = tx.open_url_then(address, move |s: &mut State, opened, _| {
+    let is_click = !tx.by_keys();
+    let asked = tx.open_url_then(address, move |s: &mut State, opened, tx| {
+        // Nothing else is done until the system has taken it, which can be long. The second click of a double click
+        // waits meanwhile.
+        if is_click {
+            expect_rest(s, tx);
+        }
         report_unopened(s, &own, &opened);
     });
     report_unopened(s, address, &asked);
