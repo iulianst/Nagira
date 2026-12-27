@@ -5,18 +5,26 @@ use nagira_render::Field;
 
 /// The one replacement that turns `old` into `new`, given the caret after it. `None` if they are the same. A plain comparison
 /// cannot tell which of two equal characters was typed or deleted; the caret can.
+///
+/// Text that is set as a whole has its caret anywhere. Then what is the same at both ends stays.
 pub(super) fn edit_between(old: &str, new: &str, caret: usize) -> Option<(ByteRange, String)> {
     if old == new {
         return None;
     }
+    let at_caret = edit_before(old, new, caret);
+    let least = edit_before(old, new, new.len() - same_end(old, new));
+    let size = |(range, text): &(ByteRange, String)| range.len() as usize + text.len();
+    let is_less = size(&least) < size(&at_caret);
+    Some(if is_less { least } else { at_caret })
+}
+
+/// The replacement that turns `old` into `new` and ends at the caret, if the text behind that is the same.
+fn edit_before(old: &str, new: &str, caret: usize) -> (ByteRange, String) {
     let after = &new.as_bytes()[caret.min(new.len())..];
     let same_after = if old.as_bytes().ends_with(after) {
         after.len()
     } else {
-        let pairs = old.bytes().rev().zip(new.bytes().rev());
-        let same = pairs.take_while(|(a, b)| a == b).count();
-        let is_whole = |same: &usize| new.is_char_boundary(new.len() - same);
-        (0..=same).rev().find(is_whole).unwrap_or(0)
+        same_end(old, new)
     };
     let (old_end, new_end) = (old.len() - same_after, new.len() - same_after);
     let pairs = old.bytes().take(old_end).zip(new.bytes().take(new_end));
@@ -24,7 +32,15 @@ pub(super) fn edit_between(old: &str, new: &str, caret: usize) -> Option<(ByteRa
     let is_whole = |at: &usize| old.is_char_boundary(*at) && new.is_char_boundary(*at);
     let start = (0..=same).rev().find(is_whole).unwrap_or(0);
     let range = ByteRange::new(start as u32, old_end as u32);
-    Some((range, new[start..new_end].to_owned()))
+    (range, new[start..new_end].to_owned())
+}
+
+/// How many bytes are the same at the end of both, in whole characters.
+fn same_end(old: &str, new: &str) -> usize {
+    let pairs = old.bytes().rev().zip(new.bytes().rev());
+    let same = pairs.take_while(|(a, b)| a == b).count();
+    let is_whole = |same: &usize| new.is_char_boundary(new.len() - same);
+    (0..=same).rev().find(is_whole).unwrap_or(0)
 }
 
 /// Keeps an edit from cutting apart what stands for one character. What is seen of it is at its start, and the rest is hidden:
@@ -94,6 +110,10 @@ mod tests {
         assert_eq!(edit("aa", 0, "aa|"), None);
         assert_eq!(edit("aé", 0, "aè|"), Some(made(1, 3, "è")));
         assert_eq!(edit("👍👍", 0, "👍|"), Some(made(4, 8, "")));
+        // The caret is at the end of text that was set.
+        assert_eq!(edit("abcd", 0, "axcd|"), Some(made(1, 2, "x")));
+        assert_eq!(edit("abcd", 0, "acd|"), Some(made(1, 2, "")));
+        assert_eq!(edit("éaè", 0, "èaè|"), Some(made(0, 2, "è")));
     }
 
     #[test]

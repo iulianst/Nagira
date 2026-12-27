@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 166
+Next number: 167
 
 Entry format:
 
@@ -1132,3 +1132,15 @@ Entry format:
   make a task list of it. With one copy it works.
 - **Suggested fix:** 47 copies work and 48 do not, which is `ROUNDS` in `crates/markdown/src/edit/block/draft.rs`: each
   item seems to need a round of its own. Let one round mend all that are alike.
+
+## 166. Text that an assistive tool sets loses escapes between two changes
+
+- **Where:** `edit_between` in `crates/ui/src/page/reading.rs`
+- **Severity:** low
+- **Found:** 2026-12-27
+- **Problem:** an assistive tool can set the whole text of a paragraph in Edit mode. The tool gets the text of the field, where
+  an escape, entity or line break is one sign with spaces behind it. What is the same at the start and at the end stays as it
+  is in the file. Where the tool changes two places at once, all between them is written as the tool gave it.
+- **Reproduce:** open `a &amp; b` and set the text of its field with `a` and `b` both changed: the entity becomes `&` and
+  four spaces.
+- **Suggested fix:** compare the texts word by word, and write each change by itself.
