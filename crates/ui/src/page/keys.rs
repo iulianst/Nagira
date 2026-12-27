@@ -10,11 +10,11 @@ use nagira_markdown::edit::{
     unindent_item,
 };
 use nagira_markdown::{Piece, PieceKind};
-use nagira_render::{Field, UnitKind};
 use rune::{Chord, Key, KeyEvent, KeyPlatform, Tx};
 
 use super::cells::CellPlace;
 use super::draw::Target;
+use super::pictures::shows;
 use super::replaced::edit_selection;
 use super::vertical::{extend_by_page, find_caret, go_vertically};
 use super::{Page, Where};
@@ -65,6 +65,16 @@ fn reveal(tx: &mut Tx, target: Target) {
 }
 
 impl State {
+    fn select_formula(&mut self, forward: bool) -> bool {
+        self.on_page(|page, doc| page.select_formula(doc.text(), forward))
+            .unwrap_or(false)
+    }
+
+    fn is_at_edge(&self, forward: bool) -> bool {
+        let page = self.page.as_ref();
+        page.is_some_and(|page| page.is_at_edge(forward))
+    }
+
     /// The key of the row with the caret.
     pub(crate) fn caret_row_key(&self) -> String {
         let id = self.page.as_ref().map(|page| page.active.id);
@@ -136,8 +146,10 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Enter if mods.shift => Press::HardBreak,
         Key::Enter => Press::Enter,
         _ if has_selection => return false,
-        Key::Backspace if page.is_at_edge(false) => Press::Backspace,
-        Key::Delete if page.is_at_edge(true) => Press::Delete,
+        // The next press deletes it.
+        Key::Backspace | Key::Delete if s.select_formula(ev.key == Key::Delete) => return true,
+        Key::Backspace if s.is_at_edge(false) => Press::Backspace,
+        Key::Delete if s.is_at_edge(true) => Press::Delete,
         _ if mods.shift => return false,
         _ if is_far => {
             let to_end = matches!(ev.key, Key::End | Key::Down);
@@ -417,13 +429,13 @@ impl Page {
     /// Whether nothing shows in the field before the caret, or after it.
     pub(super) fn is_at_edge(&self, forward: bool) -> bool {
         let field = &self.active.field;
-        let caret = self.active.edit.focus as u32;
+        let caret = self.active.edit.focus;
         let range = if forward {
-            ByteRange::new(caret, field.text.len() as u32)
+            caret..field.text.len()
         } else {
-            ByteRange::new(0, caret)
+            0..caret
         };
-        self.active.place.field_piece().is_none() || !shows(field, range)
+        self.active.place.field_piece().is_none() || !shows(field, &range)
     }
 
     /// Goes to the next block at the end of one, or to the one before at the start. Returns whether the
@@ -513,18 +525,6 @@ impl Page {
         }
         self.column = column;
     }
-}
-
-/// Whether anything in `range` of a field is seen. An image is.
-fn shows(field: &Field, range: ByteRange) -> bool {
-    let shared = |other: &ByteRange| {
-        let start = other.start.max(range.start);
-        other.end.min(range.end).saturating_sub(start)
-    };
-    let is_image = |kind: &UnitKind| matches!(kind, UnitKind::Image { .. });
-    let mut images = field.units.iter().filter(|unit| is_image(&unit.kind));
-    let hidden: u32 = field.hidden.iter().map(shared).sum();
-    hidden < range.end - range.start || images.any(|unit| shared(&unit.range) > 0)
 }
 
 /// Whether a text runs from right to left, by its first letter: Hebrew, Arabic and the scripts

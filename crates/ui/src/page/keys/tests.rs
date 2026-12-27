@@ -89,7 +89,7 @@ fn check_walk(source: &str) {
             continue;
         }
         assert!(!stops.is_empty(), "piece {piece} is passed over");
-        let range = |from, to| nagira_core::ByteRange::new(from, to);
+        let shows = |from: u32, to: u32| shows(&field, &(from as usize..to as usize));
         // In text of both directions the caret follows what is seen.
         let is_mixed = field.text.chars().any(|c| {
             super::is_right_to_left(&c.to_string())
@@ -97,11 +97,11 @@ fn check_walk(source: &str) {
         });
         for pair in stops.windows(2).filter(|_| !is_mixed) {
             assert!(pair[0] < pair[1], "piece {piece} goes back: {pair:?}");
-            assert!(shows(&field, range(pair[0], pair[1])), "{piece}: {pair:?}");
+            assert!(shows(pair[0], pair[1]), "{piece}: {pair:?}");
         }
         let end = field.text.len() as u32;
-        assert!(!shows(&field, range(0, stops[0])));
-        assert!(!shows(&field, range(stops.pop().unwrap_or(end), end)));
+        assert!(!shows(0, stops[0]));
+        assert!(!shows(stops.pop().unwrap_or(end), end));
     }
     let back = walk(&mut rt, &Key::Left);
     // The row below a table or an image that a document starts with is not on the way back.

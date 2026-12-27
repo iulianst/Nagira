@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use nagira_core::ByteRange;
-use nagira_markdown::{CellText, Definitions, InlineKind, Piece, PieceKind, inlines};
+use nagira_markdown::{CellText, Definitions, InlineKind, Piece, PieceKind, Signs, inlines};
 
 use crate::{Span, Style};
 
@@ -43,6 +43,15 @@ pub enum UnitKind {
         /// Its text, for when it is not drawn.
         alt: String,
     },
+    /// A formula, which is all hidden: the view draws it.
+    Math {
+        /// Its LaTeX.
+        tex: String,
+        /// The signs around it.
+        signs: Signs,
+        /// Whether it has a line of its own among text.
+        is_apart: bool,
+    },
 }
 
 /// The field for `piece` of `text`. A table or a rule has everything hidden: it is drawn as in Read
@@ -53,7 +62,8 @@ pub fn field(text: &str, piece: &Piece, definitions: &Definitions) -> Field {
     let mut builder = Builder::new(&text[start..piece.content.end as usize]);
     match piece.kind {
         PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Cell => {
-            builder.words(start, &inlines(text, piece, definitions));
+            let is_paragraph = piece.kind == PieceKind::Paragraph;
+            builder.words(start, &inlines(text, piece, definitions), is_paragraph);
         }
         PieceKind::Code(_) | PieceKind::Html | PieceKind::Source => builder.lines(text, piece),
         PieceKind::Table | PieceKind::Rule | PieceKind::Empty => {}
@@ -66,7 +76,7 @@ pub fn field(text: &str, piece: &Piece, definitions: &Definitions) -> Field {
 pub fn cell_field(text: &str, content: ByteRange, definitions: &Definitions) -> Field {
     let cell = CellText::new(text, content);
     let mut builder = Builder::new(&cell.text);
-    builder.words(0, &inlines(&cell.text, &cell.piece(), definitions));
+    builder.words(0, &inlines(&cell.text, &cell.piece(), definitions), false);
     builder.widen(&cell.text);
     builder.finish()
 }
@@ -123,18 +133,34 @@ impl Builder {
         }
     }
 
-    /// Shows a paragraph or heading, whose content is at `start` of the document.
-    fn words(&mut self, start: usize, inlines: &[nagira_markdown::InlineRange]) {
+    /// Shows a paragraph, heading or cell, whose content is at `start` of its text. In a paragraph a formula can have a
+    /// line of its own.
+    fn words(
+        &mut self,
+        start: usize,
+        inlines: &[nagira_markdown::InlineRange],
+        is_paragraph: bool,
+    ) {
         let place = |range: ByteRange| range.start as usize - start..range.end as usize - start;
         // Spaces at the end are in no construct, but a user who types one has to see it.
         let end = self.text.trim_end_matches([' ', '\t']).len();
         self.shown[end..].fill(true);
+        // How far what stands directly in the paragraph goes.
+        let mut outer = 0;
         for inline in inlines {
             let range = place(inline.range);
+            let is_direct = outer <= range.start;
+            outer = outer.max(range.end);
             match &inline.kind {
-                // `inlines` gives no formula.
-                InlineKind::Text | InlineKind::Html | InlineKind::Math { .. } => {
-                    self.shown[range].fill(true);
+                InlineKind::Text | InlineKind::Html => self.shown[range].fill(true),
+                InlineKind::Math { tex, signs } => {
+                    let is_among = is_paragraph && is_direct && inlines.len() > 1;
+                    let kind = UnitKind::Math {
+                        tex: tex.clone(),
+                        signs: *signs,
+                        is_apart: *signs == Signs::Dollars && is_among,
+                    };
+                    self.unit(range, "", kind);
                 }
                 InlineKind::Code { content } => self.shown[place(*content)].fill(true),
                 // One that does not fit in the bytes of its source shows as written.
@@ -202,16 +228,27 @@ impl Builder {
         });
     }
 
-    /// Styles what is shown of `range`.
+    /// Styles what is shown of `range`. A formula is, as a picture.
     fn span(&mut self, range: Range<usize>, style: Style) {
         let shown = &self.shown[range.clone()];
         let first = shown.iter().position(|shown| *shown);
         let last = shown.iter().rposition(|shown| *shown);
-        if let (Some(first), Some(last)) = (first, last) {
-            self.spans.push(Span {
-                range: byte_range(&(range.start + first..range.start + last + 1)),
-                style,
-            });
+        let letters = first
+            .zip(last)
+            .map(|(first, last)| byte_range(&(range.start + first..range.start + last + 1)));
+        let ByteRange { start, end } = byte_range(&range);
+        let next = self.units.partition_point(|unit| unit.range.start < start);
+        let inside = self.units[next..]
+            .iter()
+            .take_while(|unit| unit.range.start < end);
+        let formulas = inside
+            .filter(|unit| matches!(unit.kind, UnitKind::Math { .. }))
+            .map(|unit| unit.range);
+        let all = formulas
+            .chain(letters)
+            .reduce(|a, b| ByteRange::new(a.start.min(b.start), a.end.max(b.end)));
+        if let Some(range) = all {
+            self.spans.push(Span { range, style });
         }
     }
 }

@@ -954,3 +954,13 @@ Entry format:
 - **Problem:** where all between the two goes, they are beside each other, which is one line break.
 - **Reproduce:** delete the code in a CR, `` `d` `` and an LF.
 - **Suggested fix:** write another line break between them, as for typed ones.
+
+## 157. In Edit mode, the caret before a formula in right-to-left text is too far to the left
+
+- **Where:** Rune, for a picture in place of a mark in a field
+- **Severity:** low: only the place is wrong where the caret is drawn
+- **Found:** 2026-12-25
+- **Problem:** in text that runs from right to left, the caret before a drawn formula is one width of the picture too far
+  to the left. The picture is right, and so is what is typed.
+- **Reproduce:** put the caret before the formula of a Hebrew paragraph.
+- **Suggested fix:** in Rune.

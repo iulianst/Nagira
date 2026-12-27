@@ -143,7 +143,7 @@ impl Drawn<'_> {
         }
         let indent = row.depth as f32 * INDENT;
         // It has the keyboard, and nothing of it is seen.
-        let field = active_el(self.page, self.text, self.font(), self.look)
+        let field = active_el(self.page, self.text, self.font(), self.look, self.pictures)
             .caret_color(Color::TRANSPARENT)
             .caret_blink(false)
             .label(name)

@@ -241,7 +241,7 @@ pub(crate) const CELL_PAD_X: f32 = 10.0;
 const CARET_MARGIN: f32 = 48.0;
 
 /// The least room for a formula in a cell, in points. One that fits keeps its size, however many columns there are.
-const LEAST_ROOM: f32 = 120.0;
+pub(crate) const LEAST_ROOM: f32 = 120.0;
 
 /// Table cell vertical padding, in points.
 pub(crate) const CELL_PAD_Y: f32 = 6.0;

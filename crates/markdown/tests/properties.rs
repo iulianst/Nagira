@@ -267,6 +267,12 @@ fn check_inlines(text: &str) -> Result<(), String> {
             continue;
         }
         let alone = seen_alone(text, piece, &split.definitions);
+        // The parser knows no formula. The tests of formulas read those.
+        let is_formula =
+            |seen: &Seen| matches!(seen, Seen::Construct(name, _) if name.starts_with("math"));
+        if alone.iter().any(is_formula) {
+            continue;
+        }
         if alone != whole {
             return Err(format!(
                 "{piece:?}\nalone {alone:?}\nwhole {whole:?}\nof {text:?}"

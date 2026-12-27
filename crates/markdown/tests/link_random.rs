@@ -8,7 +8,7 @@ use common::{files, nested};
 use nagira_core::ByteRange;
 use nagira_core::newline::dominant;
 use nagira_markdown::edit::{Shifted, link_at, read, set_link};
-use nagira_markdown::{InlineKind, Split, inlines_with_math, split};
+use nagira_markdown::{InlineKind, Split, inlines, split};
 use proptest::prelude::*;
 use words::{Look, is_words, looks, place, words};
 
@@ -33,7 +33,7 @@ fn set(
 }
 
 fn is_in_formula(text: &str, split: &Split, at: u32) -> bool {
-    let inlines = |piece| inlines_with_math(text, piece, &split.definitions);
+    let inlines = |piece| inlines(text, piece, &split.definitions);
     let mut inlines = split.pieces.iter().flat_map(inlines);
     inlines.any(|inline| {
         let is_formula = matches!(inline.kind, InlineKind::Math { .. });

@@ -23,7 +23,7 @@ use rune_markdown::{Event, Options, Parser};
 
 use build::{Frame, end, mark_task, push_block, push_inline, push_text, start};
 
-pub use inline::{InlineKind, InlineRange, Signs, inlines, inlines_with_math};
+pub use inline::{InlineKind, InlineRange, Signs, inlines};
 pub use pieces::{
     Definitions, Fence, Item, Level, PIECE_BYTES, PIECE_LINES, Piece, PieceKind, Place, Resplit,
     Split, is_math, split,

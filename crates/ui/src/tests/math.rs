@@ -1,6 +1,7 @@
 //! Headless tests of the formulas on the page of Read mode.
 
 mod edit_mode;
+mod fields;
 mod loading;
 mod look;
 mod selection;

@@ -330,6 +330,7 @@ impl State {
             page.take_focus();
             page
         });
+        self.take_drawings();
     }
 }
 

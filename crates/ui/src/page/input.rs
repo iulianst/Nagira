@@ -24,7 +24,15 @@ impl State {
         &mut self,
         change: impl FnOnce(&mut Page, &mut Document) -> T,
     ) -> Option<T> {
-        Some(change(self.page.as_mut()?, self.doc.as_mut()?))
+        let made = change(self.page.as_mut()?, self.doc.as_mut()?);
+        self.take_drawings();
+        Some(made)
+    }
+
+    /// Puts the drawings that are there into the field with the caret. Returns whether anything changed.
+    pub(crate) fn take_drawings(&mut self) -> bool {
+        let page = self.page.as_mut();
+        page.is_some_and(|page| page.take_drawings(&self.formulas))
     }
 }
 
@@ -119,6 +127,7 @@ impl Page {
             start,
             placed,
             from,
+            showing,
             ..
         } = &self.active;
         // What was selected is meant as it is. Typing over it a letter that it starts with looks like this too.
@@ -126,7 +135,7 @@ impl Page {
             return None;
         }
         let (from, to) = (made.range.start - start, made.range.end - start);
-        let hidden = super::concealed(field)
+        let hidden = super::pictures::concealed(field)
             .into_iter()
             .find(|hidden| hidden.start <= from && to <= hidden.end)?;
         if !made.text.is_empty() || from == to {
@@ -137,7 +146,7 @@ impl Page {
         } else {
             (hidden.end, Key::Delete)
         };
-        let mut edit = super::edit_of(field);
+        let mut edit = super::pictures::edit_of(field, showing);
         edit.set_caret(caret as usize);
         let mods = Mods::default();
         edit.key(&KeyEvent { key, mods }, None);
@@ -212,11 +221,12 @@ impl Page {
     }
 
     /// Follows the caret that Rune moved in the field. Returns whether it moved.
-    fn follow_caret(&mut self, text: &str) -> bool {
+    pub(super) fn follow_caret(&mut self, text: &str) -> bool {
         let is_edited = self.active.edit.text != self.active.field.text;
         if is_edited || self.active.edit.is_composing() {
             return false;
         }
+        self.leave_formula();
         if let Some(selected) = self.selected {
             let edit = &self.active.edit;
             if edit.anchor != edit.focus {
@@ -255,6 +265,11 @@ impl Page {
             &active.field.units,
         );
         ByteRange::new(active.start + range.start, active.start + range.end)
+    }
+
+    #[cfg(all(test, feature = "math"))]
+    pub(crate) fn selected_range(&self) -> ByteRange {
+        self.selection()
     }
 
     /// The Markdown of what is selected.

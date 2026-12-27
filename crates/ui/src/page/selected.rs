@@ -60,7 +60,7 @@ impl Page {
 
     /// `selected`, with the block that the selection started in on its side: it starts at the far edge of that, seen from
     /// the caret.
-    pub(super) fn from_start_block(&self, text: &str, selected: Selected) -> Selected {
+    pub(super) fn with_start_block(&self, text: &str, selected: Selected) -> Selected {
         let start = self.started_in.filter(|_| self.selected.is_some());
         let piece = start.and_then(|start| self.ids.iter().position(|id| *id == start));
         let Some(block) = piece.and_then(|piece| self.bounds(text, piece)) else {

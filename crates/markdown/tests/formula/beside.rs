@@ -8,7 +8,7 @@ use nagira_core::replacement::is_inside_crlf;
 use nagira_markdown::edit::{
     CellSpot, Edited, Kept, Spot, delete, delete_between, insert, insert_on_row, read,
 };
-use nagira_markdown::{CellText, Grid, InlineKind, InlineRange, Piece, inlines_with_math, split};
+use nagira_markdown::{CellText, Grid, InlineKind, InlineRange, Piece, inlines, split};
 use proptest::prelude::*;
 
 use super::document::document;
@@ -142,12 +142,12 @@ fn read_all(text: &str) -> Vec<Read> {
     };
     for piece in &split.pieces {
         let Some(grid) = Grid::of(text, piece) else {
-            add(inlines_with_math(text, piece, &split.definitions), &|at| at);
+            add(inlines(text, piece, &split.definitions), &|at| at);
             continue;
         };
         for cell in grid.cells() {
             let cell = CellText::new(text, cell.content);
-            let inlines = inlines_with_math(&cell.text, &cell.piece(), &split.definitions);
+            let inlines = inlines(&cell.text, &cell.piece(), &split.definitions);
             add(inlines, &|at| cell.outer(at));
         }
     }
@@ -325,7 +325,7 @@ fn check_links(
     }
     let links = |text: &str| {
         let split = split(text);
-        let inlines = |piece| inlines_with_math(text, piece, &split.definitions);
+        let inlines = |piece| inlines(text, piece, &split.definitions);
         let inlines = split.pieces.iter().flat_map(inlines);
         inlines
             .filter(|inline| matches!(inline.kind, InlineKind::Link { .. }))

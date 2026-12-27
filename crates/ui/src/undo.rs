@@ -92,6 +92,7 @@ pub(crate) fn travel(s: &mut State, tx: &mut Tx, way: Way, steps: usize) {
         && let Some(page) = &mut s.page
     {
         page.restore(doc.text(), &made, stop);
+        s.take_drawings();
     }
     show_caret(s, tx);
     // Text typed is there at once, and so is text that comes back or goes.

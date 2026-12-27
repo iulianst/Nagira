@@ -5,7 +5,7 @@ use std::ops::Range;
 use nagira_core::ByteRange;
 
 use super::search::Signed;
-use crate::inline::{InlineKind, InlineRange, inlines_with_math};
+use crate::inline::{InlineKind, InlineRange, inlines};
 use crate::pieces::{Definitions, PIECE_BYTES, Piece, PieceKind, Place, split};
 use crate::table::{CellText, Grid};
 
@@ -64,11 +64,11 @@ impl Found {
 /// The inline constructs of `piece` with its formulas, also of the cells of a table.
 pub(super) fn inlines_of(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<InlineRange> {
     let Some(grid) = Grid::of(text, piece) else {
-        return inlines_with_math(text, piece, definitions);
+        return inlines(text, piece, definitions);
     };
     let cells = grid.cells().flat_map(|cell| {
         let cell = CellText::new(text, cell.content);
-        let mut inlines = inlines_with_math(&cell.text, &cell.piece(), definitions);
+        let mut inlines = inlines(&cell.text, &cell.piece(), definitions);
         let outer =
             |range: ByteRange| ByteRange::new(cell.outer(range.start), cell.outer(range.end));
         for inline in &mut inlines {

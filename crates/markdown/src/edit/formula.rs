@@ -12,7 +12,7 @@ use nagira_core::newline::{LineEnding, normalize};
 use super::shown::{MarkKind, marks};
 use super::signs::{Around, Form, Tex};
 use super::{CellSpot, Edited, Kept, Spot, delete, insert};
-use crate::inline::{InlineKind, Signs, inlines_with_math};
+use crate::inline::{InlineKind, Signs, inlines};
 use crate::pieces::{PieceKind, line_end, line_start};
 use crate::table::{Cell, Grid};
 use both::No;
@@ -99,7 +99,7 @@ impl<'a> FormulaSpot<'a> {
         }
         let cell = cell.map(|(grid, cell)| CellSpot::new(at, grid, cell));
         let inner = cell.as_ref().map_or(at, CellSpot::spot);
-        let inlines = inlines_with_math(inner.text, inner.piece(), &inner.split.definitions);
+        let inlines = inlines(inner.text, inner.piece(), &inner.split.definitions);
         let mut formulas = inlines.into_iter().filter_map(|inline| match inline.kind {
             InlineKind::Math { signs, .. } => Some((usize_range(inline.range), signs)),
             _ => None,
@@ -179,7 +179,7 @@ impl<'a> FormulaSpot<'a> {
     /// Whether it is in a link whose text is its label too, as `[$x$]`. Another TeX would be another label.
     fn is_in_label(&self) -> bool {
         let at = self.inner();
-        let inlines = inlines_with_math(at.text, at.piece(), &at.split.definitions);
+        let inlines = inlines(at.text, at.piece(), &at.split.definitions);
         marks(at.text, &inlines).into_iter().any(|marks| {
             let is_label = matches!(&at.text[marks.close.clone()], "]" | "][]");
             marks.kind == MarkKind::Link && is_label && marks.hold(&self.place)

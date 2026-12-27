@@ -4,8 +4,8 @@ use proptest::prelude::*;
 
 use super::{document, leaves};
 use crate::{
-    CellText, Grid, Inline, InlineKind, InlineRange, PieceKind, Signs, inlines, inlines_with_math,
-    parse_with_math, split,
+    CellText, Grid, Inline, InlineKind, InlineRange, PieceKind, Signs, inlines, parse_with_math,
+    split,
 };
 
 /// How a piece is read.
@@ -103,7 +103,7 @@ fn documents() -> impl Strategy<Value = String> {
 #[test]
 fn a_null_character_in_a_cell_hides_no_formula() {
     let text = "|$`x`$\\|\0|\n|-|";
-    let [(_, found)] = &alone(text, inlines_with_math)[..] else {
+    let [(_, found)] = &alone(text, inlines)[..] else {
         panic!("one cell");
     };
     let (tex, signs) = ("x".to_owned(), Signs::Ticks(1));
@@ -117,7 +117,7 @@ proptest! {
     #[test]
     fn the_field_has_the_formulas_of_read_mode(text in documents()) {
         let mut formulas = Vec::new();
-        for (_, found) in alone(&text, inlines_with_math) {
+        for (_, found) in alone(&text, inlines) {
             formulas.extend(found.into_iter().filter_map(|inline| match inline.kind {
                 InlineKind::Math { tex, signs } => Some((tex, signs)),
                 _ => None,
@@ -132,7 +132,7 @@ proptest! {
         // Read mode shows HTML as text.
         let text = text.replace('<', "");
         let mut shown = String::new();
-        for (source, found) in alone(&text, inlines_with_math) {
+        for (source, found) in alone(&text, inlines) {
             for inline in found {
                 let range = inline.range.start as usize..inline.range.end as usize;
                 match inline.kind {
@@ -143,11 +143,5 @@ proptest! {
             }
         }
         prop_assert_eq!(shown, whole(&text).text);
-    }
-
-    #[test]
-    fn without_a_dollar_nothing_changes(text in documents()) {
-        let text = text.replace('$', "");
-        prop_assert_eq!(alone(&text, inlines), alone(&text, inlines_with_math));
     }
 }

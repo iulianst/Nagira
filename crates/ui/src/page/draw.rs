@@ -14,12 +14,14 @@ use super::cells::place_of;
 use super::float::show_rows;
 use super::input::with_input;
 use super::mouse::Under;
-use super::{Page, Slot, Where, edit_of};
+use super::pictures::{Drawings, edit_of};
+use super::{Page, Slot, Where};
 use crate::State;
 use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill};
+use crate::view::formulas::Inks;
 use crate::view::items::{
-    CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, CellSlot, INDENT, cell_el, cell_font, code_card, in_grid,
-    row_el, rune_decorations, rune_spans, table_grid,
+    CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, CellSlot, INDENT, LEAST_ROOM, cell_el, cell_font,
+    code_card, in_grid, row_el, rune_decorations, rune_spans, table_grid,
 };
 use crate::view::pictures::Pictures;
 use crate::view::{ESTIMATED_ITEM_HEIGHT, ITEM_GAP, PAGE_PAD_Y};
@@ -149,7 +151,14 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
         }
         Slot::Row => {
             let depth = page.row_depth(text);
-            let field = active_el(page, text, body_font(look.scale), look).w_full();
+            let pictures = Pictures {
+                s,
+                scale: look.scale,
+                width: look.width,
+                pixels: look.pixels,
+                at: (index, None),
+            };
+            let field = active_el(page, text, body_font(look.scale), look, pictures).w_full();
             el().w_full()
                 .pb(ITEM_GAP)
                 .pl(depth as f32 * INDENT)
@@ -223,14 +232,14 @@ impl Drawn<'_> {
         let marker = self.marker();
         let block = match self.piece.kind {
             PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty | PieceKind::Cell => {
-                let field = images.unwrap_or_else(|| self.field(self.font()));
+                let field = images.unwrap_or_else(|| self.field());
                 let line = match marker {
                     Some(marker) => row().w_full().child(marker).child(field.grow(1.0).shrink()),
                     None => field,
                 };
                 return el().w_full().pl(indent).child(line);
             }
-            PieceKind::Source => el().w_full().pl(indent).child(self.field(self.font())),
+            PieceKind::Source => el().w_full().pl(indent).child(self.field()),
             _ if self.page.shows_drawing(self.text, self.index) => self.block(),
             PieceKind::Code(_) | PieceKind::Html => el().w_full().pl(indent).child(self.code()),
             PieceKind::Rule => row_el(&rule(depth), &t, link, scale),
@@ -281,7 +290,10 @@ impl Drawn<'_> {
     }
 
     pub(super) fn font(&self) -> TextStyle {
-        let scale = self.look.scale;
+        self.font_at(self.look.scale)
+    }
+
+    fn font_at(&self, scale: f32) -> TextStyle {
         match self.piece.kind {
             PieceKind::Heading(level) => font(Role::Heading(level), scale),
             PieceKind::Code(_) | PieceKind::Html | PieceKind::Source => code_font(scale),
@@ -328,15 +340,26 @@ impl Drawn<'_> {
     }
 
     /// The field of the piece: the one with the caret, or one that takes the caret when it is clicked.
-    fn field(&self, style: TextStyle) -> El {
+    fn field(&self) -> El {
+        let style = self.font();
+        let indent = self.piece.levels.len() as f32 * INDENT;
+        let pictures = self.pictures.within(self.pictures.width - indent);
         if self.page.active.place == Where::Piece(self.index) {
-            return active_el(self.page, self.text, style, self.look).w_full();
+            return active_el(self.page, self.text, style, self.look, pictures).w_full();
         }
         let field = field(self.text, self.piece, &self.page.split.definitions);
         let start = self.piece.content.start;
         let selected = self.page.selected_in(start, field.text.len());
         let target = self.page.target(self.index);
-        passive_el(&field, selected, target, style, self.look).w_full()
+        passive_el(
+            &field,
+            selected,
+            target,
+            (style, self.font_at(1.0).size),
+            self.look,
+            pictures,
+        )
+        .w_full()
     }
 
     /// The table, with a field for each cell that has text or can get some.
@@ -355,7 +378,7 @@ impl Drawn<'_> {
                 let is_field =
                     |own: &Cell| self.is_active(*own) || self.page.has_cell_text(self.text, *own);
                 match own.filter(is_field) {
-                    Some(own) => in_grid(self.cell(own, slot), slot, alignment, &t),
+                    Some(own) => in_grid(self.cell(own, slot, pictures), slot, alignment, &t),
                     None => cell_el(cell, slot, alignment, &t, link, pictures).inert(),
                 }
             },
@@ -371,7 +394,8 @@ impl Drawn<'_> {
     }
 
     /// The field of a cell.
-    fn cell(&self, cell: Cell, slot: CellSlot) -> El {
+    fn cell(&self, cell: Cell, slot: CellSlot, pictures: Pictures<'_>) -> El {
+        let pictures = pictures.within(pictures.width.max(LEAST_ROOM * pictures.scale));
         let style = cell_font(slot, self.look.scale);
         let t = &self.look.t;
         let look = &Look {
@@ -387,7 +411,7 @@ impl Drawn<'_> {
                     page.follow_cell(target, left);
                 }
             };
-            return active_el(self.page, self.text, style, look).on_layout_tx(follow);
+            return active_el(self.page, self.text, style, look, pictures).on_layout_tx(follow);
         }
         let field = self.page.field_of_cell(self.text, cell);
         let selected = self
@@ -399,8 +423,9 @@ impl Drawn<'_> {
             &field,
             selected,
             place_of(self.index, cell).target(self.id),
-            style,
+            (style, cell_font(slot, 1.0).size),
             look,
+            pictures,
         )
     }
 
@@ -409,13 +434,13 @@ impl Drawn<'_> {
         let style = self.font();
         let card = card(self.piece.place, &self.look.t);
         if self.page.active.place != Where::Language(self.index) {
-            return card.child(self.field(style));
+            return card.child(self.field());
         }
-        let line = active_el(self.page, self.text, style, self.look).w_full();
+        let line = active_el(self.page, self.text, style, self.look, self.pictures).w_full();
         if self.piece.content.is_empty() {
             return card.child(line);
         }
-        card.child(col().w_full().child(line).child(self.field(style)))
+        card.child(col().w_full().child(line).child(self.field()))
     }
 
     /// The images of a paragraph or heading that has nothing else, once one of them can be shown. They look as in Read
@@ -497,11 +522,20 @@ fn card(place: Place, t: &tok::Theme) -> El {
 }
 
 /// The field with the caret.
-pub(super) fn active_el(page: &Page, text: &str, style: TextStyle, look: &Look) -> El {
+pub(super) fn active_el(
+    page: &Page,
+    text: &str,
+    style: TextStyle,
+    look: &Look,
+    pictures: Pictures<'_>,
+) -> El {
     let active = &page.active;
+    let inks = inks(page.size_of_active(), look);
+    // It shows what was there when the field changed. The rest is asked for, and comes into the field when it arrives.
+    let (drawings, _) = Drawings::ask(&active.field, Some(&active.showing), inks, pictures);
     let id = active.id;
     let selected = page.selected_in_active(text);
-    with_input(field_el(&active.edit, &active.field, style, look))
+    with_input(drawings.on(field_el(&active.edit, &active.field, style, look)))
         .text_highlights(selected.map(|range| highlight(range, look)))
         .key(page.active_key())
         .on_edit_opt(edit_access_opt(move |s: &mut State| {
@@ -515,15 +549,23 @@ fn passive_el(
     field: &Field,
     selected: Option<std::ops::Range<usize>>,
     target: Target,
-    style: TextStyle,
+    (style, size): (TextStyle, f32),
     look: &Look,
+    pictures: Pictures<'_>,
 ) -> El {
-    field_el(&edit_of(field), field, style, look)
+    let (drawings, showing) = Drawings::ask(field, None, inks(size, look), pictures);
+    drawings
+        .on(field_el(&edit_of(field, &showing), field, style, look))
         .text_highlights(selected.map(|range| highlight(range, look)))
         .key(target.key())
         .read_only(true)
         // Without this, Rune passes over a field that is bound to no state.
         .focusable(true)
+}
+
+/// The colors and the size of the formulas in a field whose text has this `size` before the zoom.
+fn inks(size: f32, look: &Look) -> Inks {
+    Inks::new(size, &look.t, look.link)
 }
 
 fn field_el(edit: &TextEdit, field: &Field, style: TextStyle, look: &Look) -> El {

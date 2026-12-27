@@ -308,6 +308,21 @@ impl Formulas {
         Shown::Drawn(drawn.clone())
     }
 
+    /// What is there for a formula, in whatever look. Asks for nothing, and does not make it count as near.
+    pub(crate) fn there(&self, key: &Key) -> Shown {
+        if self.failed.contains(&key.tex) {
+            return Shown::Failed;
+        }
+        let entries = self.entries.borrow();
+        match entries.get(key).map(|entry| &entry.drawing) {
+            Some(Drawing::Ready(_, drawn) | Drawing::NoRoom(_, _, Some(drawn))) => {
+                Shown::Drawn(drawn.clone())
+            }
+            Some(Drawing::NoRoom(_, _, None)) => Shown::NoRoom,
+            Some(Drawing::None) | None => Shown::Waiting,
+        }
+    }
+
     fn new_worker(&self, wake: &Waker) -> Drawer {
         let cache_wake: Waker = {
             let (is_drawable, wake) = (self.is_drawable.clone(), wake.clone());

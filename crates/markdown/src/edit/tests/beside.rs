@@ -3,13 +3,13 @@
 use super::keys::Key::{Backspace, Delete};
 use super::keys::presses;
 use super::*;
-use crate::inline::{InlineKind, inlines_with_math};
+use crate::inline::{InlineKind, inlines};
 use crate::table::Grid;
 
 /// The TeX of the formulas of `text`.
 fn formulas(text: &str) -> Vec<String> {
     let split = split(text);
-    let inlines = |piece| inlines_with_math(text, piece, &split.definitions);
+    let inlines = |piece| inlines(text, piece, &split.definitions);
     let formulas = split.pieces.iter().flat_map(inlines);
     let formulas = formulas.filter_map(|inline| match inline.kind {
         InlineKind::Math { tex, .. } => Some(tex),

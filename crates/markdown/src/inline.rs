@@ -4,10 +4,10 @@
 use std::ops::Range;
 
 use nagira_core::ByteRange;
-use rune_markdown::{Event, Parser, Tag, TagEnd};
+use rune_markdown::{Event, Tag, TagEnd};
 
 use crate::pieces::{Definitions, Piece, PieceKind, line_end};
-use crate::{Part, math, options};
+use crate::{Part, math};
 
 /// An inline construct and its source, delimiters included.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -53,7 +53,7 @@ pub enum InlineKind {
         /// Its text, for when it is not shown.
         alt: String,
     },
-    /// A formula. Only [`inlines_with_math`] finds them; [`inlines`] leaves them as text.
+    /// A formula. The parser knows none: [`inlines`] finds them.
     Math {
         /// Its LaTeX, without the signs around it and the prefixes of its lines.
         tex: String,
@@ -74,24 +74,9 @@ pub enum Signs {
 }
 
 /// The inline constructs of `piece`, a paragraph, heading or cell of `text`, each before the ones inside
-/// it. Other pieces have none. The breaks in code and HTML come after it.
+/// it. Other pieces have none. The breaks in code and HTML come after it. What is inside a formula is not listed.
 #[must_use]
 pub fn inlines(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<InlineRange> {
-    if !piece.kind.has_words() {
-        return Vec::new();
-    }
-    let joined = Joined::new(text, piece);
-    let events =
-        Parser::new_inline_with_refs(&joined.text, options(), &definitions.0).into_offset_iter();
-    list(
-        &joined,
-        events.map(|(event, range)| (Part::Event(event), range)),
-    )
-}
-
-/// As [`inlines`], with the formulas of `piece`. What is inside one is not listed.
-#[must_use]
-pub fn inlines_with_math(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<InlineRange> {
     if !piece.kind.has_words() {
         return Vec::new();
     }

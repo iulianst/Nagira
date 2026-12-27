@@ -9,7 +9,7 @@ use super::super::signs::Tex;
 use super::BlockType;
 use super::draft::{Becomes, Part, Step};
 use super::items::without_marker;
-use crate::inline::{InlineKind, inlines_with_math};
+use crate::inline::{InlineKind, inlines};
 use crate::pieces::{Level, PieceKind, line_end, split, trim_break};
 
 /// The highest level that an underline can make.
@@ -152,7 +152,7 @@ fn with_marker(at: Spot<'_>, level: u8) -> Option<Vec<Part>> {
 
 /// Whether a formula in the piece has a comment on a line above its last one.
 fn has_comment_above(at: Spot<'_>) -> bool {
-    let inlines = inlines_with_math(at.text, at.piece(), &at.split.definitions);
+    let inlines = inlines(at.text, at.piece(), &at.split.definitions);
     inlines.iter().any(|inline| match &inline.kind {
         InlineKind::Math { tex, .. } => Tex::new(tex, LineEnding::Lf, "", 0).has_comment_above(),
         _ => false,

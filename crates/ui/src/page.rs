@@ -13,6 +13,7 @@ mod left;
 mod menu;
 pub(crate) mod mouse;
 mod on_block;
+mod pictures;
 mod reading;
 mod replaced;
 mod row;
@@ -31,7 +32,8 @@ use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_markdown::edit::{Kept, Spot};
 use nagira_markdown::{Piece, PieceKind, Place, Split, split};
-use nagira_render::{Field, Unit, UnitKind, field, image_text};
+use nagira_render::{Field, Unit, UnitKind, field};
+use pictures::{Showing, edit_of};
 use row::NewRow;
 use rune::TextEdit;
 use selected::Selected;
@@ -97,6 +99,8 @@ struct Active {
     /// Where in the document the text of the field starts.
     start: u32,
     field: Field,
+    /// How the formulas of the field are shown.
+    showing: Vec<Showing>,
     edit: TextEdit,
 }
 
@@ -151,6 +155,7 @@ impl Page {
                 is_backward: false,
                 start: 0,
                 field: empty_field(),
+                showing: Vec::new(),
                 edit: TextEdit::new(""),
             },
             kept: Kept::default(),
@@ -419,7 +424,7 @@ impl Page {
             }
             _ => caret,
         };
-        let mut edit = edit_of(&field);
+        let mut edit = edit_of(&field, &[]);
         if place.field_piece().is_some() {
             edit.set_caret((caret - start) as usize);
         }
@@ -434,6 +439,8 @@ impl Page {
             is_backward: false,
             start,
             field,
+            // The caller puts in the drawings, since the page does not have them.
+            showing: Vec::new(),
             edit,
         };
         let after = (self.row_index(text), id);
@@ -634,14 +641,17 @@ fn quote_signs(below: &str) -> usize {
 
 /// Whether a field shows anything but images and blanks.
 fn has_letters(field: &Field) -> bool {
+    let is_formula = |unit: &Unit| matches!(unit.kind, UnitKind::Math { .. });
     let mut shown = 0;
     let ends = field.hidden.iter().map(|range| (range.start, range.end));
     let end = field.text.len() as u32;
-    ends.chain([(end, end)]).any(|(start, end)| {
-        let text = &field.text[shown as usize..start as usize];
-        shown = end;
-        !text.bytes().all(|byte| byte.is_ascii_whitespace())
-    })
+    let mut parts = ends.chain([(end, end)]);
+    field.units.iter().any(is_formula)
+        || parts.any(|(start, end)| {
+            let text = &field.text[shown as usize..start as usize];
+            shown = end;
+            !text.bytes().all(|byte| byte.is_ascii_whitespace())
+        })
 }
 
 fn empty_field() -> Field {
@@ -651,42 +661,6 @@ fn empty_field() -> Field {
         units: Vec::new(),
         spans: Vec::new(),
     }
-}
-
-/// What is hidden in a field and shows nothing. An image shows something else.
-fn concealed(field: &Field) -> Vec<ByteRange> {
-    let is_image = |unit: &&Unit| matches!(unit.kind, UnitKind::Image { .. });
-    let images = field.units.iter().filter(is_image);
-    let mut left = images.map(|unit| unit.range).peekable();
-    let mut hidden = Vec::new();
-    for range in &field.hidden {
-        let mut start = range.start;
-        while let Some(image) = left.next_if(|image| image.start < range.end) {
-            hidden.push(ByteRange::new(start, image.start));
-            start = image.end;
-        }
-        hidden.push(ByteRange::new(start, range.end));
-    }
-    hidden.retain(|range| !range.is_empty());
-    hidden
-}
-
-/// The field as Rune holds it. An image shows as in Read mode.
-fn edit_of(field: &Field) -> TextEdit {
-    let place = |range: ByteRange| range.start as usize..range.end as usize;
-    let images = field.units.iter().filter_map(|unit| match &unit.kind {
-        UnitKind::Image { alt } => Some((unit.range, image_text(alt))),
-        _ => None,
-    });
-    let images: Vec<_> = images.collect();
-    let mut edit = TextEdit::new(field.text.as_str());
-    edit.set_concealed(concealed(field).into_iter().map(place));
-    edit.set_replacements(
-        images
-            .into_iter()
-            .map(|(range, shown)| (place(range), shown)),
-    );
-    edit
 }
 
 #[cfg(test)]

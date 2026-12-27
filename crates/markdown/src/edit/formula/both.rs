@@ -8,7 +8,7 @@ use crate::edit::beside::{Made, Plan, keep_formulas};
 use crate::edit::shown::{FORMATS, read};
 use crate::edit::signs::{Around, Choice, Form, Tex, choose, whole_forms};
 use crate::edit::{Edited, Kept, Shifted, Spot};
-use crate::inline::{InlineKind, Signs, inlines_with_math};
+use crate::inline::{InlineKind, Signs, inlines};
 
 /// Why [`write`] writes nothing.
 pub(super) enum No {
@@ -110,7 +110,7 @@ fn works_after(
 /// The addresses of the links in the text.
 fn links(around: &Around<'_>) -> Vec<String> {
     let at = around.at;
-    let inlines = inlines_with_math(at.text, at.piece(), &at.split.definitions);
+    let inlines = inlines(at.text, at.piece(), &at.split.definitions);
     let links = inlines.into_iter().filter_map(|inline| match inline.kind {
         InlineKind::Link { dest } => Some(dest),
         _ => None,

@@ -7,8 +7,9 @@ use rune::{Cursor, Drag, El, Phase, Pick, Picked, PointerEvent, PointerPress, Te
 
 use super::cells::CellPlace;
 use super::draw::{PAGE_KEY, Part, Target};
+use super::pictures::{BesideFormula, edit_of};
 use super::selected::Selected;
-use super::{Page, Where, edit_of, menu};
+use super::{Page, Where, menu};
 use crate::State;
 
 /// How far the pointer goes with the button down before it selects, in points.
@@ -207,7 +208,57 @@ fn drag(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
     }
     if is_over {
         // Also a question, so that it is answered after the ones before it.
-        find(tx, point, |s, _, tx| release(s, tx));
+        let is_click = drag.data == 0.0 && drag.clicks < 2 && !drag.press_mods().shift;
+        find(tx, point, move |s, hit, tx| {
+            release(s, tx);
+            if let Some(hit) = hit.filter(|_| is_click) {
+                find_formula(s, &hit, point, tx);
+            }
+        });
+    }
+}
+
+/// Selects the formula that a click at this point is on. Rune gives the same place for the letter beside it. So this also
+/// asks for the places half a picture to the left and to the right: from within the picture, one of them is on its other
+/// side.
+fn find_formula(s: &State, hit: &TextHit, [x, y]: [f32; 2], tx: &mut Tx) {
+    let (Some(page), Some(doc)) = (&s.page, &s.doc) else {
+        return;
+    };
+    let [_, top, room, height] = hit.rect();
+    if page.mouse.under.is_some() || y < top || top + height < y {
+        return;
+    }
+    let Some(target) = hit.key().and_then(Target::of_key) else {
+        return;
+    };
+    let caret = page.caret();
+    let beside = page.formulas_at(doc.text(), target, hit.offset(), &s.formulas);
+    for BesideFormula {
+        range,
+        is_before,
+        width,
+    } in beside
+    {
+        let half = (width * s.font_scale()).min(room) / 2.0;
+        for x in [x - half, x + half] {
+            let range = range.clone();
+            tx.text_at_in(PAGE_KEY, x, y, true, move |s: &mut State, hit, _| {
+                let Some(hit) =
+                    hit.filter(|hit| hit.key().and_then(Target::of_key) == Some(target))
+                else {
+                    return;
+                };
+                s.on_page(|page, doc| {
+                    let is_other =
+                        page.side_of(doc.text(), target, hit.offset(), &range) == Some(!is_before);
+                    // Something else can have happened since.
+                    if is_other && page.caret() == caret && !page.mouse.is_down {
+                        page.select_clicked(doc.text(), target, &range);
+                    }
+                });
+            });
+        }
     }
 }
 
@@ -419,7 +470,7 @@ impl Page {
             }
         };
         let (start, field) = self.field_at(text, place_of_field, at);
-        let mut edit = edit_of(&field);
+        let mut edit = edit_of(&field, &[]);
         if grain == Grain::Word {
             edit.set_caret(hit.offset());
             edit.apply_command(EditCmd::SelectWord, None, true, None, 0);

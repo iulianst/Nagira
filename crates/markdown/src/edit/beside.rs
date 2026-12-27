@@ -17,7 +17,7 @@ use nagira_core::{ByteRange, Replacement};
 use super::paragraph::Paragraph;
 use super::signs::above;
 use super::{Edited, Kept, Shifted, Spot, changed};
-use crate::inline::inlines_with_math;
+use crate::inline::inlines;
 use crate::pieces::{Definitions, Piece, PieceKind, Split, line_start, split};
 
 use blocks::{Found, back, can_be_blocks, inlines_of, longer, usize_range};
@@ -385,7 +385,7 @@ impl<'a> Own<'a> {
         (local.range, local.content) = (back(local.range, start), back(local.content, start));
         let source = &text[usize_range(before.range)];
         let inlines = if source.contains('$') {
-            inlines_with_math(source, &local, &split.definitions)
+            inlines(source, &local, &split.definitions)
         } else {
             Vec::new()
         };

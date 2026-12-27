@@ -150,7 +150,7 @@ fn a_lazy_line_is_part_of_the_paragraph() {
 fn check_math(text: &str, expected: &[(Range<usize>, InlineKind)]) {
     let split = split(text);
     let found: Vec<(Range<usize>, InlineKind)> =
-        inlines_with_math(text, &split.pieces[0], &split.definitions)
+        inlines(text, &split.pieces[0], &split.definitions)
             .into_iter()
             .map(|inline| {
                 let range = inline.range.start as usize..inline.range.end as usize;
@@ -188,7 +188,7 @@ fn a_formula_has_its_place() {
     check_math("> $$\n> x\n> $$", &[(2..13, math("\nx\n", Signs::Dollars))]);
     for text in ["$5-$10", "$x$s", "$ x$", "\\$x$"] {
         let split = split(text);
-        let found = inlines_with_math(text, &split.pieces[0], &split.definitions);
+        let found = inlines(text, &split.pieces[0], &split.definitions);
         let is_math = |inline: &InlineRange| matches!(inline.kind, InlineKind::Math { .. });
         assert!(!found.iter().any(is_math), "{text:?}: {found:?}");
     }

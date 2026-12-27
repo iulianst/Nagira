@@ -7,7 +7,7 @@ use super::address::{address_in, is_same, without_escapes, written};
 use crate::edit::alone::{Change, apply, is_same_block};
 use crate::edit::paragraph::Paragraph;
 use crate::edit::shown::{IMAGE, MarkKind, Marks, Reading, Shown, read};
-use crate::inline::{InlineKind, inlines_with_math};
+use crate::inline::{InlineKind, inlines};
 use crate::pieces::{Definitions, Piece, PieceKind, split};
 
 /// A paragraph or heading, and the characters of it that are a link or become one.
@@ -442,7 +442,7 @@ fn address_of(
     definitions: &Definitions,
     marks: &Marks,
 ) -> Option<String> {
-    let mut links = inlines_with_math(source, piece, definitions).into_iter();
+    let mut links = inlines(source, piece, definitions).into_iter();
     links.find_map(|inline| match inline.kind {
         InlineKind::Link { dest } if inline.range.start as usize == marks.open.start => Some(dest),
         _ => None,

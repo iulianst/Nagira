@@ -4,6 +4,7 @@ use rune::{Key, KeyEvent, Mods};
 
 use super::*;
 use crate::math::LET_GO_AFTER;
+use crate::page::tests::click_at;
 
 /// Many paragraphs, with a formula after them.
 fn formula_at_the_end() -> String {
@@ -86,19 +87,17 @@ fn a_document_changed_on_disk_keeps_its_formulas() {
 }
 
 #[test]
-fn the_other_modes_draw_no_formulas() {
+fn source_edit_draws_no_formulas() {
     const MARKDOWN: &str = "a $x^2$ b\n\n$$\ny\n$$\n\n| $z$ |\n| --- |\n";
-    for mode in [Mode::Edit, Mode::Source] {
-        let mut s = State::new(Vec::new());
-        s.mode = mode;
-        s.show_loaded(loaded(MARKDOWN));
-        let page = window(s);
-        assert_eq!(page.pictures(), NONE);
-        assert!(!page.rt.state.formulas.has_worker(), "{mode:?}");
-    }
+    let mut s = State::new(Vec::new());
+    s.mode = Mode::Source;
+    s.show_loaded(loaded(MARKDOWN));
+    let page = window(s);
+    assert_eq!(page.pictures(), NONE);
+    assert!(!page.rt.state.formulas.has_worker());
     // What still waits when the mode changes is dropped.
     let mut page = shown(MARKDOWN);
-    page.show(Mode::Edit);
+    page.show(Mode::Source);
     while page.rt.state.formulas.is_asking() {
         page.take_next();
     }
@@ -207,20 +206,16 @@ fn typing_beside_formulas_in_edit_mode_changes_one_byte() {
     s.mode = Mode::Edit;
     s.show_loaded(loaded(before));
     let mut page = window(s);
-    let (x, y) = centre(page.text("a $x^2$ b").rect);
-    let left = page.text("a $x^2$ b").rect[0];
-    page.rt.pointer_move(x, y);
-    page.rt.pointer_down(left + 0.5, y);
-    page.rt.pointer_up(left + 0.5, y);
-    settle(&mut page.rt);
+    page.wait();
+    let [left, top, width, height] = page.pictures()[0];
+    click_at(&mut page.rt, left + width - 1.0, top + height / 2.0);
     page.rt.key(KeyEvent {
-        key: Key::Text("n".into()),
+        key: Key::Text(",".into()),
         mods: Mods::default(),
     });
     settle(&mut page.rt);
     let doc = page.rt.state.doc.as_ref().expect("a document");
-    assert_eq!(doc.text(), format!("n{before}"));
-    assert!(!page.rt.state.formulas.has_worker());
+    assert_eq!(doc.text(), before.replacen("$ b", "$, b", 1));
 }
 
 #[test]

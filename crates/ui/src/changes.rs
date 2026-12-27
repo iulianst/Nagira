@@ -68,6 +68,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         | s.images.take_arrived()
         | s.formulas.take_arrived()
         | s.formulas.is_time_to_let_go(now);
+    arrived |= s.take_drawings();
     if s.diagrams.take_arrived() {
         // Else the labels of an old drawing would fade to their colors in the new one.
         tx.instant();

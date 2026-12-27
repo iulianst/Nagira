@@ -12,11 +12,11 @@ use crate::view::items::{INDENT, code_card, indented};
 use crate::view::pictures::Pictures;
 
 /// The size of the text of a formula, for the size of the text around it: that of `KaTeX`.
-const EM: f32 = 1.21;
+pub(crate) const EM: f32 = 1.21;
 
 /// How many formulas of one text are drawn. Rune's time for a text grows faster than the square of their number: 300 took
 /// 70 ms, and 3,000 12 seconds. The rest show their source.
-const MOST_IN_TEXT: usize = 200;
+pub(crate) const MOST_IN_TEXT: usize = 200;
 
 /// The space above and below a formula with a line of its own, in points.
 const PAD_Y: f32 = 4.0;
@@ -57,6 +57,28 @@ impl Inks {
             link,
             mark: t.text_secondary,
         }
+    }
+
+    /// What to show for a formula, which is asked for.
+    pub(crate) fn shown(self, math: &Math, is_link: bool, pictures: Pictures<'_>) -> Shown {
+        shown(math, self, is_link, pictures)
+    }
+
+    /// The picture of a formula in a line of text, made smaller if it is wider than there is room.
+    pub(crate) fn picture(
+        self,
+        formula: &Drawn,
+        math: &Math,
+        pictures: Pictures<'_>,
+    ) -> InlineImage {
+        let em = em(self.size, pictures);
+        let share = pictures.width.max(1.0) / (formula.size.width * em);
+        picture(formula, em * share.min(1.0), &math.tex)
+    }
+
+    /// The color of the mark on a formula that cannot be drawn.
+    pub(crate) fn mark(self) -> Color {
+        self.mark
     }
 }
 
@@ -102,9 +124,7 @@ pub(crate) fn in_text(
         match shown(math, inks, is_link, pictures) {
             Shown::Drawn(formula) => {
                 places.push(range.clone());
-                let em = em(inks.size, pictures);
-                let share = pictures.width.max(1.0) / (formula.size.width * em);
-                drawn.inline_image(range, picture(&formula, em * share.min(1.0), &math.tex))
+                drawn.inline_image(range, inks.picture(&formula, math, pictures))
             }
             Shown::Failed => drawn.text_decoration(mark(range, inks.mark)),
             Shown::NoRoom | Shown::Waiting => drawn,
@@ -236,7 +256,8 @@ fn picture(formula: &Drawn, em: f32, tex: &str) -> InlineImage {
         .label(tex)
 }
 
-fn mark(range: Range<usize>, ink: Color) -> TextDecoration {
+/// The dotted line under a formula that cannot be drawn.
+pub(crate) fn mark(range: Range<usize>, ink: Color) -> TextDecoration {
     TextDecoration::underline(range)
         .style(DecorationStyle::Dotted)
         .color(ink)

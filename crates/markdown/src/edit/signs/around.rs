@@ -8,7 +8,7 @@ use rune_markdown::{Event, Parser};
 use super::Form;
 use super::above::above;
 use crate::edit::Spot;
-use crate::inline::{InlineKind, InlineRange, inlines_with_math};
+use crate::inline::{InlineKind, InlineRange, inlines};
 use crate::math::is_escaped;
 use crate::pieces::{
     Definitions, Level, PIECE_BYTES, Piece, PieceKind, Place, Split, line_end, line_start, split,
@@ -239,7 +239,7 @@ impl Reading {
         if !pieces[own].kind.has_words() || hole.start < content.start || content.end < hole.end {
             return None;
         }
-        let inlines = inlines_with_math(&text, &pieces[own], &known.definitions);
+        let inlines = inlines(&text, &pieces[own], &known.definitions);
         // The inlines say where the text ends.
         pieces[own].content.end = pieces[own].range.end;
         for piece in &mut pieces {
