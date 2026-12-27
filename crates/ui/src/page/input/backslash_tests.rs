@@ -2,6 +2,7 @@
 
 use nagira_markdown::edit::TableEdit;
 use proptest::prelude::*;
+use rune::a11y::{Action, ActionData};
 use rune::{Ime, Key, KeyEvent, Runtime};
 
 use crate::commands::Command;
@@ -479,6 +480,37 @@ fn a_backslash_typed_over_text_that_starts_with_one_is_written() {
             settle(&mut rt);
             assert_eq!(text(&rt), before.replace('¦', "\\\\new"));
         }
+    }
+}
+
+#[test]
+fn text_an_assistive_tool_sets_over_a_selection_changes_no_other_byte() {
+    for (before, after) in [
+        ("a \\\\ b¦\n", "a \\\\ c¦\n"),
+        ("a \\* &amp; b¦\n", "a \\* &amp; c¦\n"),
+        ("> a\n> b¦\n", "> a\n> c¦\n"),
+        ("| a \\| b¦ |\n|---|\n", "| a \\| c¦ |\n|---|\n"),
+    ] {
+        let mut rt = open(before);
+        press_with(&mut rt, Key::Home, shift());
+        let shown_text = &page(&rt).active.field.text;
+        let new = shown_text.replace('b', "c");
+        let key = page(&rt).active_key();
+        let data = Some(ActionData::Value(new.into()));
+        assert!(rt.accessibility_action(&key, Action::SetValue, data));
+        settle(&mut rt);
+        assert_eq!(shown(&rt), after);
+    }
+    for new in ["\\", "\\*", "\\n"] {
+        let mut rt = open("a \\\\new¦\n");
+        for _ in 0..4 {
+            press_with(&mut rt, Key::Left, shift());
+        }
+        let key = page(&rt).active_key();
+        let data = Some(ActionData::Value(new.into()));
+        assert!(rt.accessibility_action(&key, Action::ReplaceSelectedText, data));
+        settle(&mut rt);
+        assert_eq!(shown(&rt), ["a \\", new, "¦\n"].concat());
     }
 }
 

@@ -6,11 +6,11 @@ use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::edit::{
     Edited, Kept, Spot, delete, insert, insert_on_row, insert_typed, source, source_between,
 };
-use rune::{ClipboardContent, El, Key, KeyEvent, Mods, Tx};
+use rune::{ClipboardContent, El, Key, KeyEvent, KeyPlatform, Tx};
 
 use super::keys::page_key;
 use super::menu;
-use super::reading::{edit_of, whole_units};
+use super::reading::{edit_between, whole_units};
 use super::selected::Selected;
 use super::{Active, Page, Where};
 use crate::composing::{focus_changed, window_key};
@@ -93,14 +93,16 @@ impl Page {
         if edit.is_composing() || edit.text == active.field.text {
             return;
         }
-        let made = edit_of(&active.field, active.start, &edit.text, edit.range().1);
-        let made = made.map(|made| {
-            let meant = self.typed_over().or_else(|| self.shown_deletion(&made));
-            meant.unwrap_or(made)
-        });
-        let Some(made) = made else {
+        // An assistive tool can set all of the text, with what is hidden in it, so only what it changed counts.
+        let is_set = kind == StepKind::Other;
+        let made = (!is_set).then(|| self.put_over()).flatten();
+        let made = made.or_else(|| edit_between(&active.field.text, &edit.text, edit.range().1));
+        let Some((range, text)) = made else {
             return;
         };
+        let shown = text.is_empty().then(|| self.shown_deletion(range));
+        let range = self.in_document(shown.flatten().unwrap_or(range));
+        let made = Replacement { range, text };
         // The field has none of a selection over several blocks, so it only put in text at its caret.
         // Text that an assistive tool put in place of other text goes there.
         if self.selected.is_some() && (made.range.is_empty() || made.text.is_empty()) {
@@ -115,62 +117,92 @@ impl Page {
         self.write(doc, range, &made.text, kind);
     }
 
-    /// The edit that typed a `\` over what is selected. Where that starts with two that show as one, the change of the
-    /// field alone looks like a deletion.
-    fn typed_over(&self) -> Option<Replacement> {
+    /// The range of the document for `range` of the field, with all of each character that is seen in it.
+    fn in_document(&self, range: ByteRange) -> ByteRange {
+        let Active { start, field, .. } = &self.active;
+        let range = whole_units(range, field);
+        ByteRange::new(start + range.start, start + range.end)
+    }
+
+    /// What was selected in the field and what came in its place. The change of the text alone does not say it, where the new
+    /// text starts as the selected text did.
+    fn put_over(&self) -> Option<(ByteRange, String)> {
         let Active {
             field,
             edit,
-            start,
             from,
             placed,
             ..
         } = &self.active;
-        let new = edit.text.get(*from..edit.range().1)?;
-        let is_over = from != placed
-            && new.contains('\\')
-            && edit.text[..*from] == field.text[..*from]
-            && edit.text[edit.range().1..] == field.text[*placed..];
-        is_over.then(|| {
-            let over = ByteRange::new(*from as u32, *placed as u32);
-            let range = whole_units(over, &field.units);
-            Replacement {
-                range: ByteRange::new(start + range.start, start + range.end),
-                text: new.to_owned(),
-            }
-        })
+        let rest = edit.text.strip_prefix(field.text.get(..*from)?)?;
+        let new = rest.strip_suffix(field.text.get(*placed..)?)?;
+        let over = ByteRange::new(*from as u32, *placed as u32);
+        (!over.is_empty()).then(|| (over, new.to_owned()))
     }
 
-    /// The deletion meant by `made`, if that one only took hidden text beside the caret.
-    fn shown_deletion(&self, made: &Replacement) -> Option<Replacement> {
+    /// What was meant to be deleted of the field, if `gone` is only hidden text beside the caret. The keys do not come here.
+    fn shown_deletion(&self, gone: ByteRange) -> Option<ByteRange> {
         let Active {
             field,
-            start,
             placed,
             from,
             ..
         } = &self.active;
-        // What was selected is meant as it is. Typing over it a letter that it starts with looks like this too.
+        // What was selected is meant as it is.
         if from != placed {
             return None;
         }
-        let (from, to) = (made.range.start - start, made.range.end - start);
-        let hidden = super::concealed(field)
-            .into_iter()
-            .find(|hidden| hidden.start <= from && to <= hidden.end)?;
-        if !made.text.is_empty() || from == to {
+        let mut hidden = super::concealed(field).into_iter();
+        hidden.find(|hidden| hidden.start <= gone.start && gone.end <= hidden.end)?;
+        let is_forward = gone.start as usize >= *placed;
+        let key = if is_forward {
+            Key::Delete
+        } else {
+            Key::Backspace
+        };
+        let platform = KeyPlatform::current();
+        Some(self.seen_beside(*placed as u32, &key.into(), is_forward, platform))
+    }
+
+    /// What of the document a key deletes that is seen before or after the caret. `None` if there is nothing, or if something is
+    /// selected over several blocks, which goes instead.
+    pub(super) fn next_shown(
+        &self,
+        ev: &KeyEvent,
+        forward: bool,
+        platform: KeyPlatform,
+    ) -> Option<ByteRange> {
+        if self.selected.is_some() {
             return None;
         }
-        let (caret, key) = if (from as usize) < *placed {
-            (hidden.start, Key::Backspace)
-        } else {
-            (hidden.end, Key::Delete)
-        };
+        let caret = self.caret().checked_sub(self.active.start)?;
+        let range = self.in_document(self.seen_beside(caret, ev, forward, platform));
+        (!range.is_empty()).then_some(range)
+    }
+
+    /// What the key `ev` deletes of the field before or after the caret at `at`. In hidden text, Rune can take the caret to
+    /// its other side, and would delete that text for a character.
+    fn seen_beside(
+        &self,
+        at: u32,
+        ev: &KeyEvent,
+        forward: bool,
+        platform: KeyPlatform,
+    ) -> ByteRange {
+        let field = &self.active.field;
+        let mut hidden = super::concealed(field).into_iter();
+        let around = hidden.find(|hidden| hidden.start <= at && at <= hidden.end);
+        let at = around.map_or(at, |hidden| if forward { hidden.end } else { hidden.start });
         let mut edit = super::edit_of(field);
-        edit.set_caret(caret as usize);
-        let mods = Mods::default();
-        edit.key(&KeyEvent { key, mods }, None);
-        edit_of(field, *start, &edit.text, edit.range().1)
+        edit.set_caret(at as usize);
+        edit.key_in_on(ev, None, platform);
+        let length = field.text.len().saturating_sub(edit.text.len()) as u32;
+        let start = if forward {
+            at
+        } else {
+            at.saturating_sub(length)
+        };
+        ByteRange::new(start, start + length)
     }
 
     /// Puts `new` in place of `range`, as the rules for hidden marks say. Only what is pasted is Markdown.
@@ -345,10 +377,7 @@ impl Page {
         if start == end || active.place.field_piece().is_none() {
             return ByteRange::new(self.caret(), self.caret());
         }
-        let range = whole_units(
-            ByteRange::new(start as u32, end as u32),
-            &active.field.units,
-        );
+        let range = whole_units(ByteRange::new(start as u32, end as u32), &active.field);
         ByteRange::new(active.start + range.start, active.start + range.end)
     }
 
@@ -380,5 +409,7 @@ impl Page {
 
 #[cfg(test)]
 mod backslash_tests;
+#[cfg(test)]
+mod beside_tests;
 #[cfg(test)]
 pub(super) mod tests;

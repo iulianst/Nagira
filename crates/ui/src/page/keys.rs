@@ -65,6 +65,22 @@ fn reveal(tx: &mut Tx, target: Target) {
 }
 
 impl State {
+    /// Deletes what is seen before or after the caret, for a key of that. Returns whether it did.
+    fn delete_shown(&mut self, ev: &KeyEvent, platform: KeyPlatform) -> bool {
+        let forward = match (&ev.key, ev.control_binding_on(platform)) {
+            (Key::Delete, _) | (_, Some('d')) => true,
+            (Key::Backspace, _) | (_, Some('h')) => false,
+            _ => return false,
+        };
+        let made = self.on_page(|page, doc| {
+            let range = page.next_shown(ev, forward, platform)?;
+            let kind = StepKind::Deletion;
+            page.recorded(doc, kind, |page, doc| page.write(doc, range, "", kind));
+            Some(())
+        });
+        made.flatten().is_some()
+    }
+
     /// The key of the row with the caret.
     pub(crate) fn caret_row_key(&self) -> String {
         let id = self.page.as_ref().map(|page| page.active.id);
@@ -138,6 +154,7 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ if has_selection => return false,
         Key::Backspace if page.is_at_edge(false) => Press::Backspace,
         Key::Delete if page.is_at_edge(true) => Press::Delete,
+        _ if s.delete_shown(ev, tx.key_platform()) => return true,
         _ if mods.shift => return false,
         _ if is_far => {
             let to_end = matches!(ev.key, Key::End | Key::Down);

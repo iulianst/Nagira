@@ -1,22 +1,11 @@
 //! Turns what a field holds after an edit into one replacement in the document.
 
-use nagira_core::{ByteRange, Replacement};
-use nagira_render::{Field, Unit};
+use nagira_core::ByteRange;
+use nagira_render::Field;
 
-/// The edit that made `new` of the text shown, with the caret of the field at `caret` after it. The
-/// field starts at `start` in the document. `None` if nothing changed.
-pub(super) fn edit_of(shown: &Field, start: u32, new: &str, caret: usize) -> Option<Replacement> {
-    let (range, text) = edit_between(&shown.text, new, caret)?;
-    let range = whole_units(range, &shown.units);
-    Some(Replacement {
-        range: ByteRange::new(start + range.start, start + range.end),
-        text,
-    })
-}
-
-/// The one replacement that turns `old` into `new`, given the caret after it. A plain comparison
+/// The one replacement that turns `old` into `new`, given the caret after it. `None` if they are the same. A plain comparison
 /// cannot tell which of two equal characters was typed or deleted; the caret can.
-fn edit_between(old: &str, new: &str, caret: usize) -> Option<(ByteRange, String)> {
+pub(super) fn edit_between(old: &str, new: &str, caret: usize) -> Option<(ByteRange, String)> {
     if old == new {
         return None;
     }
@@ -38,20 +27,39 @@ fn edit_between(old: &str, new: &str, caret: usize) -> Option<(ByteRange, String
     Some((range, new[start..new_end].to_owned()))
 }
 
-/// Keeps an edit from cutting apart what stands for one character: deleting any of it deletes all of
-/// it, and text typed inside it goes after it.
-pub(super) fn whole_units(range: ByteRange, units: &[Unit]) -> ByteRange {
+/// Keeps an edit from cutting apart what stands for one character. What is seen of it is at its start, and the rest is hidden:
+/// deleting what is seen deletes all of it. The hidden rest alone belongs to the character before the edit, so it stays.
+/// Text typed inside goes after it.
+pub(super) fn whole_units(range: ByteRange, field: &Field) -> ByteRange {
     let ByteRange { mut start, mut end } = range;
-    for unit in units.iter().map(|unit| unit.range) {
-        if unit.start < end.max(start + 1) && start < unit.end {
-            if start < end {
-                (start, end) = (start.min(unit.start), end.max(unit.end));
-            } else if unit.start < start {
-                (start, end) = (unit.end, unit.end);
+    for unit in field.units.iter().map(|unit| unit.range) {
+        if end.max(start + 1) <= unit.start || unit.end <= start {
+            continue;
+        }
+        if range.is_empty() {
+            if unit.start < start {
+                return ByteRange::new(unit.end, unit.end);
             }
+        } else if seen_end(unit, field) <= start {
+            start = unit.end;
+            if end <= start {
+                return ByteRange::new(start, start);
+            }
+        } else {
+            (start, end) = (start.min(unit.start), end.max(unit.end));
         }
     }
     ByteRange::new(start, end)
+}
+
+/// Where the hidden rest of a unit starts. One that is all hidden, as an image, is drawn in another way.
+fn seen_end(unit: ByteRange, field: &Field) -> u32 {
+    let next = field
+        .hidden
+        .partition_point(|hidden| hidden.end <= unit.start);
+    let rest = field.hidden.get(next).map(|hidden| hidden.start);
+    let rest = rest.filter(|rest| unit.start < *rest && *rest < unit.end);
+    rest.unwrap_or(unit.end)
 }
 
 #[cfg(test)]
@@ -67,8 +75,9 @@ mod tests {
         let field = field(text, piece, &split.definitions);
         let caret = new.find('|').expect("a caret");
         let new = new.replacen('|', "", 1);
-        let made = edit_of(&field, piece.content.start, &new, caret)?;
-        Some((made.range.start, made.range.end, made.text))
+        let (range, text) = edit_between(&field.text, &new, caret)?;
+        let (range, start) = (whole_units(range, &field), piece.content.start);
+        Some((start + range.start, start + range.end, text))
     }
 
     fn made(start: u32, end: u32, text: &str) -> (u32, u32, String) {
@@ -104,7 +113,27 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_that_starts_inside_a_unit_takes_all_of_it() {
-        assert_eq!(edit("a &amp; b", 0, "a &| b"), Some(made(2, 7, "")));
+    fn a_unit_goes_only_with_what_is_seen_of_it() {
+        let text = "a &amp;\\\\**b**";
+        let split = split(text);
+        let field = field(text, &split.pieces[0], &split.definitions);
+        let whole = |start, end| {
+            let range = whole_units(ByteRange::new(start, end), &field);
+            (range.start, range.end)
+        };
+        for (range, wanted) in [
+            ((2, 3), (2, 7)),
+            ((0, 3), (0, 7)),
+            ((2, 8), (2, 9)),
+            // The caret is before or in the hidden rest of the character that it is behind.
+            ((3, 7), (7, 7)),
+            ((3, 8), (7, 9)),
+            ((8, 12), (9, 12)),
+            ((9, 12), (9, 12)),
+            ((5, 5), (7, 7)),
+            ((7, 7), (7, 7)),
+        ] {
+            assert_eq!(whole(range.0, range.1), wanted, "{range:?}");
+        }
     }
 }
