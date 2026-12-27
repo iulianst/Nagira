@@ -2,9 +2,11 @@
 //! Only the piece with the caret is writable. The text itself is the document's.
 
 mod cells;
+mod code;
 mod commands;
 mod composed;
 pub(crate) mod draw;
+mod fence;
 pub(crate) mod float;
 mod held;
 mod input;
@@ -18,12 +20,14 @@ mod reading;
 mod replaced;
 mod row;
 mod selected;
+mod tag;
 mod vertical;
 
 use crate::document::undo::Stop;
 use cells::CellPlace;
 use commands::Known;
 use draw::{Part, Target};
+use fence::Line;
 use float::Float;
 use left::Left;
 use mouse::Mouse;
@@ -37,6 +41,7 @@ use pictures::{Showing, edit_of};
 use row::NewRow;
 use rune::TextEdit;
 use selected::Selected;
+use tag::Tag;
 use vertical::Slide;
 
 pub(crate) use held::Held;
@@ -76,11 +81,17 @@ pub(crate) struct Page {
     known: Known,
     /// Counts the changes of what the rows are, so that Rune asks for their keys again.
     revision: u64,
+    /// Counts the edits. After one, the id of a block can be the one of another block.
+    pub(crate) edits: u64,
     /// Whether the caret was put somewhere since the last edit, even if it came back.
     has_moved: bool,
     /// Backspace or Delete deleted a drawn block and is still held down. Its repeats do nothing.
     is_press_spent: bool,
     float: Float,
+    /// The line with the caret, for Enter on the line of a fence. `None` until it is looked at.
+    line: Option<Line>,
+    /// What the keys of the open tag bring back. `None` away from the line of a fence.
+    tag: Option<Tag>,
 }
 
 /// The field with the caret.
@@ -169,23 +180,36 @@ impl Page {
             slide: Slide::default(),
             known: Known::default(),
             revision: 0,
+            edits: 0,
             has_moved: false,
             is_press_spent: false,
             float: Float::default(),
+            line: None,
+            tag: None,
         };
         page.last_id = last_id;
-        page.set_caret(text, caret);
+        page.set_caret(text, page.past_fence(text, caret));
         page
     }
 
     /// Takes over an edit of the document, whose text is now `text`, and puts the caret at `caret`. The
     /// field with the caret stays the one with the caret.
     pub(crate) fn update(&mut self, text: &str, made: &Replacement, caret: u32) {
-        self.update_with(text, made, caret, Kept::default());
+        self.update_by(text, made, caret, None, Kept::default());
     }
 
-    /// Takes over an edit as [`Page::update`] does, which leaves `kept` for the text typed next.
-    fn update_with(&mut self, text: &str, made: &Replacement, caret: u32, kept: Kept) {
+    /// Takes over an edit as [`Page::update`] does, which leaves `kept` for the text typed next. `typed` is where the text
+    /// is that was typed, if it is one line.
+    fn update_by(
+        &mut self,
+        text: &str,
+        made: &Replacement,
+        caret: u32,
+        typed: Option<ByteRange>,
+        kept: Kept,
+    ) {
+        let line = self.moved_line(made, typed);
+        self.tag = self.tag.take().and_then(|tag| tag.after(made));
         self.kept = kept;
         self.selected = None;
         self.column = None;
@@ -237,18 +261,15 @@ impl Page {
             }
         }
         self.revision += 1;
+        self.edits += 1;
         self.activate(text, id, place, caret);
+        self.see_line(text, line);
+        self.see_tag(text);
     }
 
     /// Puts the caret at `caret`, or beside it where it cannot be.
     pub(crate) fn set_caret(&mut self, text: &str, caret: u32) {
-        let mut at = (caret as usize).min(text.len());
-        while !text.is_char_boundary(at) {
-            at -= 1;
-        }
-        if is_inside_crlf(text, at) {
-            at += 1;
-        }
+        let at = near(text, caret) as usize;
         let (place, caret) = match self.place_of(text, at as u32) {
             Where::After(piece) if self.is_fielded(text, piece) => {
                 (Where::Piece(piece), self.split.pieces[piece].content.end)
@@ -413,6 +434,8 @@ impl Page {
             None => fresh(&mut self.last_id),
         };
         self.activate(text, id, place, caret);
+        self.see_line(text, self.same_line());
+        self.see_tag(text);
     }
 
     fn activate(&mut self, text: &str, id: BlockId, place: Where, caret: u32) {
@@ -599,6 +622,15 @@ impl Page {
     }
 }
 
+impl Active {
+    /// Selects in the field, from `anchor` to `caret`.
+    fn select(&mut self, anchor: usize, caret: usize) {
+        self.edit.set_selection(anchor, caret);
+        (self.from, self.placed) = self.edit.range();
+        self.is_backward = anchor > caret;
+    }
+}
+
 impl Where {
     /// The piece whose field has the caret.
     fn field_piece(self) -> Option<usize> {
@@ -621,6 +653,12 @@ impl Where {
             Self::New(_) | Self::Row | Self::End => None,
         }
     }
+}
+
+/// The nearest place in `text` that the caret can be at.
+fn near(text: &str, caret: u32) -> u32 {
+    let at = text.floor_char_boundary(caret as usize);
+    (at + usize::from(is_inside_crlf(text, at))) as u32
 }
 
 /// A new id.

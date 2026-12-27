@@ -5,7 +5,7 @@ use nagira_render::Row;
 use rune::{Color, El, TextStyle, col, el, text, tok};
 
 use crate::diagrams::{Failure, Look, Picture, Shown};
-use crate::style::body_font;
+use crate::style::{body_font, is_dark_theme};
 use crate::view::items::{INDENT, code_el};
 use crate::view::pictures::Pictures;
 
@@ -30,14 +30,14 @@ const REASON_GAP: f32 = 4.0;
 /// takes the place of another.
 pub(crate) fn diagram_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> El {
     let look = Look {
-        dark: lightness(t.text) > lightness(t.bg),
+        dark: is_dark_theme(t),
         // The page and not the row, since a diagram that is on it twice has one drawing.
         narrow: pictures.width < NARROW_PAGE,
     };
     let indent = row.depth as f32 * INDENT;
     let pictures = pictures.within(pictures.width - indent);
     let drawn = col().w_full().pl(indent).gap(REASON_GAP);
-    let code = || code_el(&row.text, t, pictures.scale);
+    let code = || code_el(row, t, pictures);
     match pictures.s.diagrams.get(&row.text, look) {
         Shown::Picture(picture) => {
             drawn.child(figure_el(&row.text, picture.size, Some(&picture), pictures))
@@ -95,10 +95,6 @@ fn reason(failure: &Failure, localizer: &Localizer) -> String {
         }
         Failure::Other => localizer.text(Message::DiagramFailed),
     }
-}
-
-fn lightness(color: Color) -> f32 {
-    color.to_oklab()[0]
 }
 
 /// The scale of a drawing `width` points wide, at the zoom `scale`, with `room` points for it.

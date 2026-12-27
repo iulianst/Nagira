@@ -8,7 +8,7 @@ use rune::{Color, DecorationStyle, El, InlineImage, TextDecoration, TextStyle, e
 use crate::math::{Drawn, Key, Look, MARGIN, Shown};
 use crate::mode::Mode;
 use crate::style::{body_font, code_font, font, line_height, selection_fill};
-use crate::view::items::{INDENT, code_card, indented};
+use crate::view::items::{INDENT, code_card, in_colors, indented};
 use crate::view::pictures::Pictures;
 
 /// The size of the text of a formula, for the size of the text around it: that of `KaTeX`.
@@ -142,35 +142,52 @@ pub(crate) fn alone(row: &Row) -> Option<&Math> {
 
 /// `row`, which is the formula `math` alone: its drawing or, until there is one, its source. Edit mode has an empty room
 /// while it is being drawn, since it shows the source only of what gets no drawing. In a build without the feature `math`
-/// nothing does.
-pub(crate) fn alone_el(row: &Row, math: &Math, t: &tok::Theme, pictures: Pictures<'_>) -> El {
+/// nothing does. `with_head` puts the line with the language on the card of the source.
+pub(crate) fn alone_el(
+    row: &Row,
+    math: &Math,
+    t: &tok::Theme,
+    pictures: Pictures<'_>,
+    with_head: impl FnOnce(El) -> El,
+) -> El {
     // Such a row has no links.
     let inks = Inks::new(body_font(1.0).size, t, t.text);
     let drawn = match shown(math, inks, false, pictures) {
         Shown::Drawn(formula) => drawn_el(row, math, &formula, t, pictures),
-        Shown::Failed => source_el(row, t, pictures, Some(inks.mark)),
+        Shown::Failed => source_el(row, t, pictures, Some(inks.mark), with_head),
         Shown::Waiting if cfg!(feature = "math") && pictures.s.mode == Mode::Edit => el()
             .w_full()
             .h(line_height(body_font(pictures.scale).size) + 2.0 * PAD_Y),
-        Shown::NoRoom | Shown::Waiting => source_el(row, t, pictures, None),
+        Shown::NoRoom | Shown::Waiting => source_el(row, t, pictures, None, with_head),
     };
     indented(drawn, row)
 }
 
 /// The source of the formula that `row` is, as code if it is written as code, and with a mark if there is a color for it.
-fn source_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>, mark_ink: Option<Color>) -> El {
+fn source_el(
+    row: &Row,
+    t: &tok::Theme,
+    pictures: Pictures<'_>,
+    mark_ink: Option<Color>,
+    with_head: impl FnOnce(El) -> El,
+) -> El {
     let texts = &pictures.s.formulas.texts;
     texts.set(pictures.at, &row.text, Vec::new());
-    let (place, font) = match row.role {
-        Role::CodeBlock => (code_card(t), code_font(pictures.scale)),
-        _ => (el().w_full(), body_font(pictures.scale)),
-    };
-    let source = source(row, t, pictures).w_full().font(font).wrap();
+    let is_code = row.role == Role::CodeBlock;
+    let font = if is_code { code_font } else { body_font };
+    let source = source(row, t, pictures);
+    let source = source.w_full().font(font(pictures.scale)).wrap();
+    // Only a row of code has a language.
+    let source = in_colors(source, &row.text, row.language, t, &pictures.s.colors);
     let source = match mark_ink {
         Some(ink) => source.text_decoration(mark(0..row.text.len(), ink)),
         None => source,
     };
-    place.child(source)
+    if is_code {
+        with_head(code_card(t).child(source))
+    } else {
+        el().w_full().child(source)
+    }
 }
 
 /// The text that `row` has, also when its formula is drawn. If it were another one then, or at another place in the row,

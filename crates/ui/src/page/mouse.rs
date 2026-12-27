@@ -10,11 +10,17 @@ use super::draw::{PAGE_KEY, Part, Target};
 use super::pictures::{BesideFormula, edit_of};
 use super::reading::whole_units;
 use super::selected::Selected;
+use super::tag::open_tag;
 use super::{Page, Where, menu};
 use crate::State;
+use crate::copied::{CodeAt, copy_code};
+use crate::links::{hear_presses, is_rest_of_click};
 
 /// How far the pointer goes with the button down before it selects, in points.
 const SLOP: f32 = 3.0;
+
+/// The data of a drag that does nothing until the button is up. Otherwise it is 1 once the drag selects, and 0 before.
+const IGNORED: f32 = -1.0;
 
 /// How far the page scrolls in a frame while the pointer is outside it, as a part of how far it is outside.
 const SCROLL_PART: f32 = 0.2;
@@ -29,6 +35,12 @@ pub(super) enum Under {
     Box(BlockId),
     /// A block without text of its own: a table, a rule or a drawing.
     Block(BlockId),
+    /// The tag with the language of code.
+    Tag(BlockId),
+    /// The button that copies code.
+    Copy(BlockId),
+    /// The rest of the line at the top of code.
+    Head(BlockId),
     /// The space below the last block.
     End,
 }
@@ -39,9 +51,15 @@ pub(super) struct Mouse {
     under: Option<Under>,
     press: Option<Press>,
     is_down: bool,
+    /// Whether the first of the clicks that follow each other opened a tag. The others leave its name selected.
+    has_opened_tag: bool,
     /// Whether text was composed since the last press.
     has_composed: bool,
-    cursor: Cursor,
+    pub(super) cursor: Cursor,
+    /// Where the mouse is over the page, in points of the window.
+    at: Option<[f32; 2]>,
+    /// The block whose copy button is under the mouse.
+    pub(super) icon: Option<BlockId>,
 }
 
 /// The last press of the button.
@@ -83,8 +101,9 @@ impl Mouse {
         self.has_composed = true;
     }
 
-    /// Follows an edit of the document.
+    /// Follows an edit of the document. Another block can have the id of the one under the mouse then.
     pub(super) fn follow(&mut self, made: &Replacement) {
+        self.icon = None;
         let Some(press) = &mut self.press else {
             return;
         };
@@ -101,7 +120,8 @@ impl Mouse {
 /// The layer over the page.
 pub(crate) fn layer(page: &Page) -> El {
     let edge = Some(0.0);
-    el().key("page-mouse")
+    hear_presses(el())
+        .key("page-mouse")
         .pin(edge, edge, edge, edge)
         .cursor(page.mouse.cursor)
         .wheel_passes_below()
@@ -109,23 +129,49 @@ pub(crate) fn layer(page: &Page) -> El {
         .on_drag(drag)
         .on_secondary_press(open_menu)
         .on_pointer_move_local(hover)
+        .on_hover_change(|s: &mut State, is_inside: bool, tx: &mut Tx| {
+            let mouse = s.page.as_mut().map(|page| &mut page.mouse);
+            let icon = mouse.filter(|_| !is_inside).and_then(|mouse| {
+                mouse.at = None;
+                mouse.icon.take()
+            });
+            if icon.is_none() {
+                tx.live_only();
+            }
+        })
 }
 
-/// The pointer is a hand over the box of a task.
-fn hover(_: &mut State, at: PointerEvent, tx: &mut Tx) {
-    let (x, y) = (at.window_x, at.window_y);
+/// Remembers where the mouse is, as a scroll can bring something else there.
+fn hover(s: &mut State, at: PointerEvent, tx: &mut Tx) {
+    let at = [at.window_x, at.window_y];
+    if let Some(page) = &mut s.page {
+        page.mouse.at = Some(at);
+    }
     // A move alone changes nothing that is drawn.
     tx.live_only();
+    show_under(tx, at);
+}
+
+/// The page scrolled, so something else can be under a mouse that did not move.
+pub(crate) fn follow_scroll(s: &State, tx: &mut Tx) {
+    let mouse = s.page.as_ref().map(|page| &page.mouse);
+    if let Some(at) = mouse.filter(|mouse| !mouse.is_down).and_then(|it| it.at) {
+        show_under(tx, at);
+    }
+}
+
+/// The pointer is a hand over what can be pressed: the box of a task, and the tag and the button of code.
+fn show_under(tx: &mut Tx, [x, y]: [f32; 2]) {
     tx.element_at_in_with(PAGE_KEY, x, y, Pick::new(), |s: &mut State, hit, tx| {
-        let is_box = matches!(under(hit.as_ref()), Some(Under::Box(_)));
-        let cursor = if is_box {
-            Cursor::Pointer
-        } else {
-            Cursor::Text
+        let (cursor, icon) = match under(hit.as_ref()) {
+            Some(Under::Copy(id)) => (Cursor::Pointer, Some(id)),
+            Some(Under::Box(_) | Under::Tag(_)) => (Cursor::Pointer, None),
+            _ => (Cursor::Text, None),
         };
-        match &mut s.page {
-            Some(page) if page.mouse.cursor != cursor => page.mouse.cursor = cursor,
-            _ => tx.live_only(),
+        let mouse = s.page.as_mut().map(|page| &mut page.mouse);
+        match mouse.filter(|mouse| (mouse.cursor, mouse.icon) != (cursor, icon)) {
+            Some(mouse) => (mouse.cursor, mouse.icon) = (cursor, icon),
+            None => tx.live_only(),
         }
     });
 }
@@ -172,33 +218,24 @@ fn find_pressed(
 }
 
 fn drag(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
-    let point = drag.window_point();
-    if drag.phase == Phase::Down {
-        let grain = match drag.clicks {
-            0 | 1 => Grain::Letter,
-            2 => Grain::Word,
-            _ => Grain::Block,
+    let is_down = drag.phase == Phase::Down;
+    if is_down {
+        // The rest of a double click on a link that opened this document. It is asked now, since a press that is held
+        // longer would not look like one any more.
+        drag.data = if is_rest_of_click(s, tx) {
+            IGNORED
+        } else {
+            0.0
         };
-        let has_shift = drag.press_mods().shift;
-        drag.data = 0.0;
-        if let Some(page) = &mut s.page {
-            page.mouse.press = None;
-            page.mouse.is_down = true;
-        }
-        find_pressed(tx, point, move |s, hit, tx| {
-            let mouse = s.page.as_mut().map(|page| &mut page.mouse);
-            if mouse.is_some_and(|mouse| std::mem::take(&mut mouse.has_composed)) {
-                // The press wrote the composed text, which is not drawn yet. The answer to a question asked
-                // now comes after the next frame.
-                find_pressed(tx, point, move |s, hit, tx| {
-                    press(s, hit.as_ref(), grain, has_shift, tx);
-                });
-            } else {
-                press(s, hit.as_ref(), grain, has_shift, tx);
-            }
-        });
+    }
+    if drag.data < 0.0 {
         return;
     }
+    if is_down {
+        start_drag(s, drag, tx);
+        return;
+    }
+    let point = drag.window_point();
     let is_over = drag.phase == Phase::Up;
     if drag.dx.abs().max(drag.dy.abs()) > SLOP {
         drag.data = 1.0;
@@ -263,6 +300,37 @@ fn find_formula(s: &State, hit: &TextHit, [x, y]: [f32; 2], tx: &mut Tx) {
     }
 }
 
+fn start_drag(s: &mut State, drag: &Drag, tx: &mut Tx) {
+    let point = drag.window_point();
+    let grain = match drag.clicks {
+        0 | 1 => Grain::Letter,
+        2 => Grain::Word,
+        _ => Grain::Block,
+    };
+    let has_shift = drag.press_mods().shift;
+    if let Some(page) = &mut s.page {
+        page.mouse.press = None;
+        page.mouse.is_down = true;
+        // A key can have closed it since then.
+        page.mouse.has_opened_tag &= drag.clicks > 1 && page.tag.is_some();
+        if page.mouse.has_opened_tag {
+            return;
+        }
+    }
+    find_pressed(tx, point, move |s, hit, tx| {
+        let mouse = s.page.as_mut().map(|page| &mut page.mouse);
+        if mouse.is_some_and(|mouse| std::mem::take(&mut mouse.has_composed)) {
+            // The press wrote the composed text, which is not drawn yet. The answer to a question asked
+            // now comes after the next frame.
+            find_pressed(tx, point, move |s, hit, tx| {
+                press(s, hit.as_ref(), grain, has_shift, tx);
+            });
+        } else {
+            press(s, hit.as_ref(), grain, has_shift, tx);
+        }
+    });
+}
+
 /// The nearest point on the page. The page scrolls while the pointer is above or below it.
 fn keep_inside(drag: &Drag, is_over: bool, tx: &mut Tx) -> [f32; 2] {
     let [x, y] = drag.window_point();
@@ -279,9 +347,16 @@ fn keep_inside(drag: &Drag, is_over: bool, tx: &mut Tx) -> [f32; 2] {
 
 /// The button went down.
 fn press(s: &mut State, hit: Option<&TextHit>, grain: Grain, has_shift: bool, tx: &mut Tx) {
-    if let Some(Under::Box(id)) = s.page.as_ref().and_then(|page| page.mouse.under) {
-        press_box(s, tx, id);
-        return;
+    match s.page.as_ref().and_then(|page| page.mouse.under) {
+        Some(Under::Box(id)) => return press_box(s, tx, id),
+        Some(Under::Tag(id)) => {
+            if let Some(page) = &mut s.page {
+                page.mouse.has_opened_tag = true;
+            }
+            return open_tag(s, tx, id);
+        }
+        Some(Under::Copy(id)) => return copy_code(s, tx, CodeAt::Block(id)),
+        _ => {}
     }
     s.on_page(|page, doc| page.start_press(doc.text(), hit, grain, has_shift));
     // Text that is written first moves the place, which the press follows.
@@ -438,6 +513,11 @@ impl Page {
                 let piece = self.ids.iter().position(|other| *other == id)?;
                 let block = self.bounds(text, piece)?;
                 return Some((block, Aim::At(self.split.pieces[piece].content.start)));
+            }
+            Some(Under::Tag(id) | Under::Copy(id) | Under::Head(id)) => {
+                let piece = self.ids.iter().position(|other| *other == id)?;
+                let at = self.code_start(text, piece);
+                return Some((ByteRange::new(at, at), Aim::At(at)));
             }
             Some(Under::End) => {
                 let last = self.split.pieces.len().checked_sub(1);

@@ -46,11 +46,12 @@ pub fn run_diagrams<E: Display>(
     let started = Instant::now();
     state.diagrams.start(Arc::new(move || {
         // Nobody waits any more once the measure is over.
-        let _ = woken.send(());
+        let _ = woken.send(started.elapsed());
     }));
     let mut rt = Runtime::new(state, view, SIZE, env());
+    rt.poll = Some(poll);
     rt.frame(0.0);
-    let drawing = draw_all(&mut rt, &wakes, started);
+    let drawing = draw_all(&mut rt, &wakes);
     let back = scroll_back(&mut rt);
     let drawn = rt.state.diagrams.drawn();
     println!("diagrams: {label} ({drawn} of {count} drawn)");
@@ -90,21 +91,21 @@ fn is_diagram(item: &Item) -> bool {
 }
 
 /// Goes down to the end of the page, and waits at each stop until the diagrams there are drawn.
-fn draw_all(rt: &mut Runtime<State>, wakes: &mpsc::Receiver<()>, started: Instant) -> Drawing {
+///
+/// Any frame can take a drawing, so the time of each comes from the waker.
+fn draw_all(rt: &mut Runtime<State>, wakes: &mpsc::Receiver<Duration>) -> Drawing {
     let mut drawing = Drawing::default();
     loop {
         settle(rt, &mut drawing.frames);
-        while rt.state.diagrams.is_asking() && wakes.recv().is_ok() {
-            drawing.last = started.elapsed();
-            drawing.frames.push(elapsed(rt, |rt| {
-                rt.update(|s, tx| {
-                    poll(s, 0.0, tx);
-                });
-            }));
+        while rt.state.diagrams.is_asking()
+            && let Ok(at) = wakes.recv()
+        {
+            drawing.last = at;
             settle(rt, &mut drawing.frames);
         }
         let y = rt.state.scroll_y;
         if y >= rt.state.scroll_max_y {
+            drawing.last = wakes.try_iter().last().unwrap_or(drawing.last);
             return drawing;
         }
         drawing.frames.push(scroll_to(rt, y + STOP));

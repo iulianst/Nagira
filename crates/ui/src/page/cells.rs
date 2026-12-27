@@ -190,6 +190,13 @@ impl Page {
 
     /// Goes back to the block or cell that had the caret before an edit of what is selected over it.
     pub(super) fn go_back_to(&mut self, text: &str, place: Where) {
+        // The start of the text of code is not in its tag.
+        if let Where::Language(piece) = place
+            && let Some(info) = self.info(text, piece)
+        {
+            self.go_to(text, place, info.start);
+            return;
+        }
         match place {
             Where::Cell(cell) if self.grid(text, cell.piece).is_some() => {
                 self.go_to_cell(text, cell, true);
@@ -319,7 +326,7 @@ impl Page {
 
     /// Selects as [`Page::select`] does, with whole tables and formulas.
     pub(super) fn select_whole(&mut self, text: &str, selected: Selected) {
-        self.select(self.with_whole_tables(text, selected));
+        self.select(text, self.with_whole_tables(text, selected));
     }
 
     /// `selected`, with all of a table where it leaves a cell, and with all of a formula that it touches. It has
@@ -401,10 +408,13 @@ impl Page {
         let Some(ByteRange { start, end }) = table.or_else(|| self.own_bounds(text)) else {
             return false;
         };
-        self.select(Selected {
-            anchor: if forward { start } else { end },
-            caret: if forward { end } else { start },
-        });
+        self.select(
+            text,
+            Selected {
+                anchor: if forward { start } else { end },
+                caret: if forward { end } else { start },
+            },
+        );
         true
     }
 
@@ -439,10 +449,13 @@ impl Page {
         }
         let is_past = is_past(table);
         if is_past {
-            self.select(Selected {
-                caret: far,
-                ..selected
-            });
+            self.select(
+                text,
+                Selected {
+                    caret: far,
+                    ..selected
+                },
+            );
         }
         is_past
     }

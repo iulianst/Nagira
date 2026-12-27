@@ -286,7 +286,7 @@ fn go_to_column(s: &mut State, target: Target, offset: usize, column: Column, is
             Affinity::Downstream
         };
         if let Some(selected) = selected {
-            page.select(selected);
+            page.select(doc.text(), selected);
             page.started_in = started_in;
         }
         page.column = Some(column.x);

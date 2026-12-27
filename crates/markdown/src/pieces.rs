@@ -11,6 +11,7 @@ use std::sync::Arc;
 use nagira_core::ByteRange;
 use rune_markdown::{CodeBlockKind, Event, LinkDef, Parser, ReferenceDefinitions, Tag};
 
+use crate::fenced_text::after_fence;
 use crate::indent::{CODE_INDENT, TAB, Walk};
 use crate::{front_matter, options};
 use splitter::Splitter;
@@ -111,27 +112,15 @@ impl Piece {
     }
 
     /// What follows the opening fence of code on its line, such as `rust`. `None` for a piece without
-    /// that line, and for front matter.
+    /// that line, and for front matter. Of a `text` that is cut after the fence, it is what is left of it.
     #[must_use]
     pub fn language(&self, text: &str) -> Option<ByteRange> {
         let is_first = matches!(self.place, Place::Only | Place::First);
         if !is_first || !matches!(self.kind, PieceKind::Code(Some(_))) {
             return None;
         }
-        let content = self.content.start as usize;
-        let mut line = line_start(text, content);
-        // Without a line of its own, the content is at the end of the fence.
-        if line == content && line > self.range.start as usize {
-            line = line_start(text, trim_break(text, line));
-        }
-        let end = trim_break(text, line_end(text, line));
-        let mut walk = Walk::new(&text[line..end]);
-        walk.levels(self.levels.iter().copied(), self.has_marker());
-        let opening = &text[line + walk.bytes()..end];
-        let fence = opening.trim_start_matches([' ', '\t']);
-        let mark = fence.chars().next().filter(|mark| "`~".contains(*mark))?;
-        let info = fence.trim_start_matches(mark);
-        Some(ByteRange::new((end - info.len()) as u32, end as u32))
+        let end = text.len().min(self.content.start as usize);
+        after_fence(text, self.range.start as usize, end)
     }
 
     /// Whether the piece is a whole `math` block with a closing fence, which has a formula and no text to edit.

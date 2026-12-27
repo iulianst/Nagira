@@ -8,6 +8,7 @@ reload-from-disk = Recharger depuis le disque
 cancel = Annuler
 unsaved-question = Enregistrer les modifications apportées à { $name } ?
 changed-question = { $name } a été modifié sur le disque alors qu’il contient des modifications non enregistrées.
+changed-again-question = { $name } a de nouveau été modifié sur le disque.
 
 mode-read = Lecture
 mode-source = Édition du code source
@@ -76,6 +77,8 @@ numbering = Numérotation
 restart-numbering = Recommencer à 1
 continue-numbering = Continuer la numérotation
 code-language = Langage du code
+copy-code = Copier le code
+copied = Copié
 table = Tableau
 insert-table = Insérer un tableau
 row-above = Insérer une ligne au-dessus
@@ -110,6 +113,17 @@ save-failed = Impossible d’enregistrer le fichier.
 open-failed = Impossible d’ouvrir le fichier.
 own-files-failed = Impossible de lire ou d’enregistrer les fichiers propres à Nagira.
 ok = OK
+
+address-failed = Impossible d’ouvrir l’adresse.
+only-markdown = Nagira n’ouvre que les fichiers Markdown.
+other-computer = Nagira ne suit pas les liens vers d’autres ordinateurs ou appareils.
+address-kind = Nagira n’ouvre pas ce type d’adresse.
+site-name = Nagira n’ouvre pas les sites dont le nom contient des caractères inhabituels.
+file-not-found = Le fichier est introuvable.
+heading-not-found = Le titre est introuvable.
+no-folder = Ce document n’a pas de dossier de départ.
+open-link = Ouvrir le lien
+copy-link-address = Copier l’adresse du lien
 
 diagram = Diagramme
 diagram-type = Nagira ne sait pas dessiner ce type de diagramme : { $type }.

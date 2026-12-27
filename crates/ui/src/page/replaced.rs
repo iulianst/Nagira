@@ -55,15 +55,24 @@ pub(super) fn copy(s: &mut State, tx: &mut Tx) {
 impl Page {
     /// Deletes what is selected, in one block or over several.
     pub(super) fn delete_selected(&mut self, doc: &mut Document) {
+        if self.selected.is_none() && self.own_drawn().is_none() {
+            self.write(doc, self.selection(), "");
+            return;
+        }
         let deletion = self.deletion(doc);
         self.make(doc, deletion);
     }
 
     /// Puts `new` in place of what is selected, or at the caret.
     pub(super) fn replace_selected(&mut self, doc: &mut Document, new: &str) {
+        let is_across = self.selected.is_some();
         self.clear_selected(doc);
         // Also where there was nothing to delete, so that no text typed is lost.
-        self.write(doc, self.selection(), new);
+        if is_across {
+            self.put(doc, self.selection(), new);
+        } else {
+            self.write(doc, self.selection(), new);
+        }
     }
 
     /// Deletes what is selected over several blocks, for what comes in its place at the caret.

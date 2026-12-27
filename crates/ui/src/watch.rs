@@ -13,9 +13,31 @@ use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 /// How long the file must stay unchanged before it is reported.
 const QUIET: Duration = Duration::from_millis(150);
 
+/// How often a file that cannot be read, or that has no text, is looked at again. The wait doubles each time, so the last look comes about 10
+/// seconds after the change.
+const MORE_LOOKS: u32 = 5;
+
+/// A look at the watched file: the first after a change, or a later one since that one did not find a text.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Look(u32);
+
+impl Look {
+    /// The look after this one, unless this is the last.
+    pub fn next(self) -> Option<Self> {
+        (self.0 < MORE_LOOKS).then_some(Self(self.0 + 1))
+    }
+
+    /// How long the file is left alone before it.
+    fn wait(self) -> Duration {
+        QUIET * 2_u32.pow(self.0)
+    }
+}
+
 /// Input to the watcher thread: the file to watch from now on, or an event from the OS.
 enum Message {
     Target(Option<PathBuf>),
+    /// This look at the file, in which the one before found no text.
+    Again(PathBuf, Look),
     /// Answered once every earlier message is handled, so a test knows the watch is in place.
     #[cfg(test)]
     Sync(Sender<()>),
@@ -30,8 +52,9 @@ pub struct Watch {
 
 impl Watch {
     /// Starts the watcher thread. `on_change` runs on that thread with the watched file's path,
-    /// once the file has been quiet for [`QUIET`] after its last change.
-    pub fn spawn(on_change: impl FnMut(&Path) + Send + 'static) -> notify::Result<Self> {
+    /// once the file has been quiet for [`QUIET`] after its last change, and for each look asked for with
+    /// [`Watch::look_again`].
+    pub fn spawn(on_change: impl FnMut(&Path, Look) + Send + 'static) -> notify::Result<Self> {
         let (inbox, messages) = mpsc::channel();
         let os_inbox = inbox.clone();
         let backend = notify::recommended_watcher(move |event| {
@@ -49,6 +72,12 @@ impl Watch {
             .send(Message::Target(path.map(Path::to_path_buf)));
     }
 
+    /// Reports the file at `path` once more after a while, for `look`, if it is still watched. A change that comes first
+    /// is reported in its place.
+    pub fn look_again(&self, path: &Path, look: Look) {
+        let _ = self.inbox.send(Message::Again(path.to_path_buf(), look));
+    }
+
     /// Returns once the thread has handled every earlier call.
     #[cfg(test)]
     fn synced(&self) {
@@ -61,33 +90,41 @@ impl Watch {
 fn run(
     messages: &Receiver<Message>,
     mut backend: RecommendedWatcher,
-    mut on_change: impl FnMut(&Path),
+    mut on_change: impl FnMut(&Path, Look),
 ) {
     let mut watched: Option<PathBuf> = None;
-    let mut changed_at: Option<Instant> = None;
+    let mut waiting: Option<(Instant, Look)> = None;
+    let due = |look: Look| Some((Instant::now() + look.wait(), look));
     loop {
-        let message = match changed_at {
+        let message = match waiting {
             None => match messages.recv() {
                 Ok(message) => message,
                 Err(_) => return,
             },
-            Some(at) => match messages.recv_timeout(QUIET.saturating_sub(at.elapsed())) {
-                Ok(message) => message,
-                Err(RecvTimeoutError::Timeout) => {
-                    changed_at = None;
-                    if let Some(path) = &watched {
-                        on_change(path);
+            Some((at, look)) => {
+                match messages.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                    Ok(message) => message,
+                    Err(RecvTimeoutError::Timeout) => {
+                        waiting = None;
+                        if let Some(path) = &watched {
+                            on_change(path, look);
+                        }
+                        continue;
                     }
-                    continue;
+                    Err(RecvTimeoutError::Disconnected) => return,
                 }
-                Err(RecvTimeoutError::Disconnected) => return,
-            },
+            }
         };
         match message {
             Message::Target(path) => {
                 retarget(&mut backend, watched.as_deref(), path.as_deref());
                 watched = path;
-                changed_at = None;
+                waiting = None;
+            }
+            Message::Again(path, look) => {
+                if waiting.is_none() && watched.as_ref() == Some(&path) {
+                    waiting = due(look);
+                }
             }
             #[cfg(test)]
             Message::Sync(done) => {
@@ -98,7 +135,7 @@ fn run(
                     && is_change(&event)
                     && names(&event, file)
                 {
-                    changed_at = Some(Instant::now());
+                    waiting = due(Look::default());
                 }
             }
             Message::Os(Err(err)) => tracing::warn!("watching for changes failed: {err}"),
@@ -148,21 +185,14 @@ fn names(event: &Event, file: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::folder::test_folder;
     use std::fs;
 
     const WAIT: Duration = Duration::from_secs(10);
 
-    /// An empty folder under the system temp directory, unique to `name`.
-    fn scratch_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("nagira-watch-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("scratch folder");
-        dir
-    }
-
     fn reporting_watch() -> (Watch, Receiver<PathBuf>) {
         let (reports, received) = mpsc::channel();
-        let watch = Watch::spawn(move |path| {
+        let watch = Watch::spawn(move |path, _| {
             let _ = reports.send(path.to_path_buf());
         })
         .expect("watcher starts");
@@ -190,7 +220,7 @@ mod tests {
 
     #[test]
     fn a_changed_file_is_reported_with_its_path() {
-        let dir = scratch_dir("changed");
+        let dir = test_folder("changed");
         let file = dir.join("doc.md");
         fs::write(&file, "one").expect("write");
         let (watch, reports) = reporting_watch();
@@ -201,7 +231,7 @@ mod tests {
 
     #[test]
     fn changes_to_other_files_in_the_folder_are_not_reported() {
-        let dir = scratch_dir("other");
+        let dir = test_folder("other");
         let file = dir.join("doc.md");
         let other = dir.join("notes.md");
         fs::write(&file, "one").expect("write");
@@ -220,7 +250,7 @@ mod tests {
 
     #[test]
     fn a_file_no_longer_watched_is_not_reported() {
-        let dir = scratch_dir("retarget");
+        let dir = test_folder("retarget");
         let old = dir.join("old.md");
         let new = dir.join("new.md");
         fs::write(&old, "one").expect("write");
@@ -238,5 +268,25 @@ mod tests {
             "the previous file was reported"
         );
         assert_eq!(write_and_report(&new, &reports), new);
+    }
+
+    #[test]
+    fn a_later_look_is_reported_once_for_the_watched_file_only() {
+        let dir = test_folder("again");
+        let (file, other) = (dir.join("doc.md"), dir.join("other.md"));
+        fs::write(&file, "one").expect("write");
+        let (reports, received) = mpsc::channel();
+        let watch = Watch::spawn(move |path, look| {
+            let _ = reports.send((path.to_path_buf(), look));
+        });
+        let watch = watch.expect("watcher starts");
+        watch.target(Some(&file));
+        watch.synced();
+        while received.recv_timeout(Duration::from_millis(500)).is_ok() {}
+        let look = Look::default().next().expect("a second look");
+        watch.look_again(&other, look);
+        watch.look_again(&file, look);
+        assert_eq!(received.recv_timeout(WAIT), Ok((file, look)));
+        assert!(received.recv_timeout(Duration::from_secs(1)).is_err());
     }
 }

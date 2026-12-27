@@ -1,6 +1,7 @@
 //! How the formulas look.
 
 use super::*;
+use crate::view::code_head::tests::tags;
 use crate::view::items::INDENT;
 
 /// The width of the only formula, which other tests of the engine know the size of.
@@ -19,6 +20,15 @@ fn a_formula_takes_the_place_of_its_source() {
     let [x, y, w, h] = page.picture();
     assert!(x > text[0] && x + w < text[0] + text[2], "{x} {w} {text:?}");
     assert!(y + h * 0.5 > text[1] && y + h * 0.5 < text[1] + text[3]);
+}
+
+#[test]
+fn a_drawn_formula_has_no_line() {
+    let mut page = shown("```math\n\\frac{a}{b}\n```\n");
+    assert_eq!(tags(&page.rt), [Some("math".to_owned())]);
+    page.wait();
+    assert_eq!(page.pictures().len(), 1);
+    assert_eq!(tags(&page.rt), []);
 }
 
 #[test]
@@ -248,4 +258,19 @@ fn a_screen_reader_hears_the_source_without_its_signs() {
         );
         assert!(!heard_all.iter().any(|h| h.contains('$')), "{heard_all:?}");
     }
+}
+
+#[test]
+fn a_link_with_a_formula_can_be_clicked() {
+    let mut page = drawn("x [a $\\frac{1}{2}$ b](https://a.b)");
+    let picture = page.picture();
+    let elements = page.rt.elements();
+    let links: Vec<_> = elements.iter().filter(|e| e.role == "link").collect();
+    assert_eq!(links.len(), 1);
+    let (x, y) = centre(picture);
+    page.rt.pointer_move(x, y);
+    page.rt.pointer_down(x, y);
+    page.rt.pointer_up(x, y);
+    settle(&mut page.rt);
+    assert_eq!(page.rt.take_url_requests(), ["https://a.b"]);
 }

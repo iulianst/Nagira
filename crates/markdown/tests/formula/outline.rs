@@ -1,6 +1,6 @@
 //! What Read mode shows of a document, to compare it before and after an edit.
 
-use nagira_markdown::{Block, Inline, parse_with_math};
+use nagira_markdown::{Block, Inline, parse_for_reading};
 
 /// What Read mode shows of a document, block by block, without places. The formula `skipped` is only a mark, and so is
 /// each `math` block with that number.
@@ -17,7 +17,7 @@ impl Outline {
             formulas: Vec::new(),
             skipped,
         };
-        outline.blocks(&parse_with_math(text));
+        outline.blocks(&parse_for_reading(text));
         outline
     }
 
@@ -88,7 +88,7 @@ impl Outline {
     fn inlines(&mut self, inlines: &[Inline<'_>]) {
         for inline in inlines {
             match inline {
-                Inline::Text(text) => self.out.push_str(text),
+                Inline::Text(text) | Inline::Html(text) => self.out.push_str(text),
                 Inline::Code(code) => self.out.extend(["`", code, "`"]),
                 Inline::Image { dest, alt } => self.out.extend(["!", dest, "|", alt, "|"]),
                 Inline::Math {

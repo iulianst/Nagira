@@ -111,7 +111,17 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
     unsaved edits asks Save, Discard or Cancel. Showing the file that is already shown keeps its edits.
   - A file changed on disk while it is shown: a clean document takes the new text at once; a document with
     unsaved edits asks Overwrite, Reload from disk or Cancel. Saving over a file that changed on disk asks
-    the same question first.
+    the same question first. Overwrite writes only over the version of the file that the question was about: if
+    the file has changed again by then, Nagira asks again and says so. With a program that writes all the time it
+    asks each time; Reload from disk and Cancel are the ways out.
+  - A shown file that another program replaced by something that is no text is reported, and the page counts as
+    unsaved, also without edits: only the page still has the text. Saving asks the question above, and leaving asks
+    Save, Discard or Cancel. It ends when the file has the text again. A program can be in the middle of
+    writing, so the report waits until a second look, a moment later, finds the same. If that finds a text, a page
+    without edits takes it.
+  - A shown file that cannot be read after a change, such as one that is locked, is looked at again a few times in
+    about 10 seconds. The page takes what is found then. If the file still cannot be read, a message tells of it. The
+    page does not count as unsaved for that.
   - A discard keeps the edits until the next file has loaded. A quit, open or close that was waiting when
     the file changed on disk goes ahead after Overwrite or Reload from disk.
   - A file that cannot be opened, saved or reloaded, and settings or a file list that cannot be read or
@@ -127,9 +137,10 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
 - **Byte ranges are the shared language**: block and span boundaries are source byte ranges, never
   line numbers or re-derived strings.
 - **The UI thread only applies results**: once the window is open, files are read, parsed on load and
-  written on a worker thread, one job at a time in the order asked. At startup the settings, the file
-  list and the first document are still read before the window opens. Parsing the edited text when
-  leaving Source Edit stays on the UI thread for now.
+  written on worker threads, for each file one job at a time, so what the app learns about a file comes
+  in the order in which it was read and written. A save goes before a read that has not started. At
+  startup the settings, the file list and the first document are still read before the window opens.
+  Parsing the edited text when leaving Source Edit stays on the UI thread for now.
   - The latest file asked for wins. Text typed while another file is read is not dropped: the app asks
     again. Quitting waits for the writes under way, for at most five seconds for the app's own files.
 - HTML, block or inline, and front matter are not rendered: they show as source. Unsupported input

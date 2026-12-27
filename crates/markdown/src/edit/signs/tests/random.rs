@@ -40,7 +40,7 @@ fn whole(text: &str, place: &Range<usize>, form: &str) -> Option<(Whole, Found)>
     };
     let mut events: Vec<(String, Range<usize>)> = vec![(String::new(), 0..body)];
     let mut found = None;
-    for (part, range) in math::parts(&text[body..]) {
+    for (part, range) in math::parts_of_fields(&text[body..]) {
         let range = range.start + body..range.end + body;
         let is_apart = range.end <= hole.start || hole.end <= range.start;
         let event = match part {

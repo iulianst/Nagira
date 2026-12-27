@@ -1,14 +1,12 @@
 use super::*;
+use crate::tests::folder::test_folder;
 use nagira_core::Source;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
 fn scratch(name: &str, bytes: &[u8]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nagira-doc-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("scratch folder");
-    let path = dir.join("doc.md");
+    let path = test_folder(name).join("doc.md");
     fs::write(&path, bytes).expect("write");
     path
 }
@@ -98,9 +96,9 @@ fn undo_gives_back_the_original_bytes() {
 
 /// Saves as the worker does.
 fn save_to(doc: &mut Document, path: &Path) {
-    let write = doc.start_save();
+    let write = doc.start_save(1, false);
     nagira_core::save::write(path, write.has_bom, &write.text, crate::FILES).expect("saves");
-    doc.saved(write.text);
+    doc.saved(write.number);
 }
 
 #[test]
@@ -218,9 +216,9 @@ mod properties {
                 doc.edit.set_selection(start, end);
                 match edit {
                     Edit::Save => {
-                        let write = doc.start_save();
+                        let write = doc.start_save(1, false);
                         prop_assert_eq!(&write.text, &before);
-                        doc.saved(write.text);
+                        doc.saved(write.number);
                         prop_assert_eq!(doc.text(), before);
                         continue;
                     }
@@ -324,7 +322,7 @@ fn a_replacement_marks_the_document_unsaved() {
     };
     doc.replace(made);
     assert!(doc.is_dirty());
-    assert_eq!(doc.start_save().text, "axb");
+    assert_eq!(doc.start_save(1, false).text, "axb");
 }
 
 #[test]

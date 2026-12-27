@@ -7,6 +7,7 @@ license = "MIT"
 [dependencies]
 nagira-core = { workspace = true }
 nagira-markdown = { workspace = true }
+rune-highlights = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
@@ -14,6 +15,10 @@ proptest = { workspace = true }
 
 [[bench]]
 name = "layout"
+harness = false
+
+[[bench]]
+name = "code"
 harness = false
 
 [lints]

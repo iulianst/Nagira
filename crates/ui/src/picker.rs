@@ -9,10 +9,10 @@ use nagira_i18n::Message;
 use nagira_render::reading_items;
 use rune::{FileDialogOptions, FileHandle, Tx};
 
-use crate::State;
-use crate::files::{Loaded, supersede};
+use crate::files::Loaded;
 use crate::io::Job;
 use crate::mode::Mode;
+use crate::{State, edits};
 
 /// The largest file read: a video picked by mistake must not use up a phone's memory.
 pub(crate) const LIMIT: usize = 64 << 20;
@@ -26,7 +26,8 @@ pub(crate) fn open(s: &mut State, tx: &mut Tx) {
     };
     tx.pick_file(options, |s: &mut State, result, tx| match result {
         Ok(Some(handle)) => {
-            let number = supersede(s);
+            edits::supersede(s);
+            let number = s.request.look_up();
             s.submit(tx, Job::Pick { handle, number });
         }
         Ok(None) => {}
@@ -70,7 +71,7 @@ pub(crate) fn picked(
     name: String,
     result: Result<Loaded, CoreError>,
 ) {
-    if number != s.load_number {
+    if !s.request.is_found(number, None) {
         return;
     }
     match result {

@@ -3,9 +3,9 @@
 use nagira_core::ByteRange;
 use nagira_markdown::edit::{IMAGE, read};
 use nagira_markdown::{
-    Block, InlineKind, Piece, PieceKind, Place, Split, inlines, parse_with_math, split,
+    Block, InlineKind, Piece, PieceKind, Place, Split, inlines, parse, parse_for_reading, split,
 };
-use nagira_render::{Field, Item, Span, UnitKind, field, items};
+use nagira_render::{Field, Item, Role, Span, UnitKind, field, items};
 use proptest::prelude::*;
 
 #[path = "../../markdown/tests/common/mod.rs"]
@@ -170,7 +170,13 @@ fn code(shown: &Shown, tabs: bool) -> String {
 fn check(text: &str) -> Result<(), String> {
     let split = split(text);
     let mut blocks = Vec::new();
-    leaves(&parse_with_math(text), &mut blocks);
+    // Only Read mode has links for plain addresses.
+    let has_addresses = text.contains("://") || text.contains("www.") || text.contains('@');
+    if has_addresses && !text.contains('$') {
+        leaves(&parse(text), &mut blocks);
+    } else {
+        leaves(&parse_for_reading(text), &mut blocks);
+    }
     let mut blocks = blocks.iter();
     let mut whole = Shown::new();
     let mut skip = false;
@@ -212,7 +218,9 @@ fn check(text: &str) -> Result<(), String> {
         // Both hide the formulas. One with a line of its own cuts the text, and has no blanks beside it.
         let is_cut = rows.len() > 1;
         let read = rows.iter().flat_map(|row| {
-            let formulas: Vec<_> = row.math.iter().map(|math| math.range).collect();
+            // The field of a `math` block has its code.
+            let formulas = row.math.iter().filter(|_| row.role != Role::CodeBlock);
+            let formulas: Vec<_> = formulas.map(|math| math.range).collect();
             shown(&row.text, &formulas, &row.spans)
         });
         let read: Shown = read.collect();

@@ -23,7 +23,7 @@ impl Selected {
 impl Page {
     /// Selects, and leaves the caret in the block that has it. So no row opens or closes, and nothing
     /// moves under the pointer.
-    pub(super) fn select(&mut self, selected: Selected) {
+    pub(super) fn select(&mut self, text: &str, selected: Selected) {
         self.has_moved = true;
         self.started_in = self.start_block();
         let active = &mut self.active;
@@ -37,9 +37,7 @@ impl Page {
         let own = place(selected.anchor).zip(caret);
         let stays = caret.unwrap_or(active.edit.focus);
         let (from, to) = own.unwrap_or((stays, stays));
-        active.edit.set_selection(from, to);
-        (active.from, active.placed) = active.edit.range();
-        active.is_backward = from > to;
+        active.select(from, to);
         if own.is_some() {
             active.caret = selected.range().end;
         } else if caret.is_some() {
@@ -47,6 +45,8 @@ impl Page {
         }
         let is_empty = selected.anchor == selected.caret;
         self.selected = (own.is_none() && !is_empty).then_some(selected);
+        self.see_line(text, self.same_line());
+        self.see_tag(text);
     }
 
     /// The table or drawn block that the selection started in, or that it would start in now.
@@ -92,7 +92,7 @@ impl Page {
         let range = selected.range();
         if let Some(cell) = self.cell_of_range(text, range) {
             self.go_to(text, Where::Cell(cell), selected.caret);
-            self.select(selected);
+            self.select(text, selected);
             return;
         }
         let is_backward = selected.caret < selected.anchor;
@@ -116,7 +116,7 @@ impl Page {
         let content = self.split.pieces[piece].content;
         let caret = selected.caret.clamp(content.start, content.end);
         self.set_caret(text, self.caret_in(text, piece, caret));
-        self.select(selected);
+        self.select(text, selected);
     }
 
     /// Where the selection was started and where the caret is, which are the same without one.
@@ -142,7 +142,7 @@ impl Page {
     /// Selects all of the page. The caret stays in its block, so that the page does not scroll.
     pub(super) fn select_all(&mut self, text: &str) {
         let (anchor, caret) = (self.far_end(text, false), self.far_end(text, true));
-        self.select(Selected { anchor, caret });
+        self.select(text, Selected { anchor, caret });
     }
 
     /// Puts the caret at `caret`, and selects what the source editor has selected from `anchor` to there. A
@@ -205,13 +205,16 @@ impl Page {
     }
 
     /// Ends the selection and leaves the caret where it is. Returns whether there was one.
-    pub(super) fn unselect(&mut self) -> bool {
+    pub(super) fn unselect(&mut self, text: &str) -> bool {
         let Selected { anchor, caret } = self.ends();
         if self.selected.take().is_none() && anchor != caret {
-            self.select(Selected {
-                anchor: caret,
-                caret,
-            });
+            self.select(
+                text,
+                Selected {
+                    anchor: caret,
+                    caret,
+                },
+            );
         }
         anchor != caret
     }
@@ -302,7 +305,12 @@ impl Page {
     /// Takes the end of the selection to the end of the page, or to its start.
     pub(super) fn extend_far(&mut self, text: &str, to_end: bool) {
         let anchor = self.ends().anchor;
-        let caret = self.far_end(text, to_end);
+        let far = self.far_end(text, to_end);
+        let caret = match self.active.place {
+            // The tag of code at the top of the page is above the text of the page.
+            Where::Language(_) if !to_end => far.min(self.active.start),
+            _ => far,
+        };
         if caret == anchor {
             self.set_caret(text, caret);
             return;

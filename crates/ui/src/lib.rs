@@ -5,14 +5,17 @@
 //! aligned cells, and a Mermaid diagram is drawn. The scrolling viewport lays them out, Ctrl + mouse wheel zooms the
 //! text in small steps, and dropping a file onto the window opens it, replacing the current document. The shown file
 //! reloads when it changes on disk. The text can be selected and copied with the mouse, Ctrl+A and Ctrl+C, or the
-//! right-click menu. The document's mode, chosen in its toolbar, is Read or Source Edit; Source Edit edits the Markdown
-//! text and Ctrl+S saves it, with unsaved edits asked about before the file is left.
+//! right-click menu. A click on a link opens the browser, the mail program or another Markdown file, or goes to a
+//! heading. The document's mode, chosen in its toolbar, is Read or Source Edit; Source Edit edits the Markdown text and
+//! Ctrl+S saves it, with unsaved edits asked about before the file is left.
 
 #![forbid(unsafe_code)]
 
 mod changes;
+mod colors;
 mod commands;
 mod composing;
+mod copied;
 mod diagrams;
 mod dialog;
 mod document;
@@ -23,6 +26,7 @@ mod icons;
 mod images;
 mod io;
 mod language;
+mod links;
 mod math;
 #[cfg(feature = "measure")]
 pub mod measure;
@@ -31,6 +35,7 @@ mod page;
 mod picker;
 mod popup;
 mod preferences;
+mod request;
 mod source;
 mod style;
 mod tasks;
@@ -41,14 +46,15 @@ mod worker;
 mod zoom;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::time::SystemTime;
 
-use changes::Change;
+use colors::Colors;
+use copied::Copied;
 use diagrams::Diagrams;
 use dialog::Dialog;
 use document::Document;
-use edits::AfterSave;
-use files::{Listed, Loaded, Pending, file_name, load_file, run_next};
+use files::{Listed, Loaded, file_name, load_file, run_next};
 use images::Images;
 use io::{Inbox, Io};
 use math::Formulas;
@@ -61,6 +67,7 @@ use nagira_i18n::{Localizer, Message};
 use nagira_render::{Item, reading_items};
 use page::Page;
 use preferences::use_language;
+use request::Request;
 use rune::{KeyEvent, Live, PopupMenuRequest, Tx};
 use style::{CHOICE_GAP, choice, code_font, scrim, selection_fill};
 use watch::Watch;
@@ -112,6 +119,10 @@ pub struct State {
     formulas: Formulas,
     /// The diagrams of the shown document.
     diagrams: Diagrams,
+    /// The colors of the code on the page.
+    colors: Colors,
+    /// The code that was copied last.
+    copied: Copied,
     /// Counts the pages of Edit mode, whose rows carry it in their keys for the same reason.
     page_count: u64,
     /// The shown document's text as the editor holds it, with its unsaved edits. `None` when nothing
@@ -133,8 +144,6 @@ pub struct State {
     panel_open: bool,
     /// Watches the shown file for changes on disk. Started by [`setup`]; `None` until then.
     watch: Option<Watch>,
-    /// The latest change the watcher thread has seen, waiting for the UI thread to apply it.
-    changes: Arc<Mutex<Option<Change>>>,
     /// Text zoom in whole steps of [`FONT_ZOOM_STEP`]; 0 is the default size.
     font_steps: i32,
     /// Wheel notches not yet enough for a whole font step.
@@ -153,6 +162,18 @@ pub struct State {
     thumb_len: Arc<Live<f32>>,
     /// The scroll offset when a drag of the thumb began.
     grab_scroll: f32,
+    /// When the last click on a link was, or the one that ended a dialog, or when a question went by itself, or the last
+    /// quick click right after it, on the clock of Rune in seconds.
+    link_click: Option<f64>,
+    /// When an item was last picked from a menu or an address was opened, until a button of the mouse or a finger goes
+    /// down.
+    rest_from: Option<SystemTime>,
+    /// When a question last went by itself, on the same clock.
+    question_end: Option<f64>,
+    /// The last time a button of the mouse or a finger went down in Read mode or a dialog.
+    last_press: links::Press,
+    /// The links that the mouse and the keyboard are on.
+    pointed: links::shown::Pointed,
     /// The dialog shown over the window, if any.
     dialog: Option<Dialog>,
     /// The theme and accent the user chose.
@@ -166,16 +187,14 @@ pub struct State {
     system_tag: Option<String>,
     /// The files of the app that could not be read at startup, so they are not written over.
     unread: Vec<&'static str>,
-    /// Where file work is done. A worker thread once [`setup`] has started it.
+    /// Where file work is done. On other threads after [`setup`].
     io: Io,
     /// What the file worker has found, waiting for the UI thread to apply it.
     done: Inbox,
-    /// The document being read, if one is.
-    loading: Option<Pending>,
-    /// How many documents have been asked for, to tell the latest request apart.
-    load_number: u64,
-    /// What happens when the save under way ends.
-    after_save: AfterSave,
+    /// What the user asked for last and has not got yet.
+    request: Request,
+    /// The text when another save was asked for while one was under way, which it follows.
+    save_again: Option<String>,
     /// Set on a phone: files are opened with the system's picker, and there is no file panel.
     phone: Option<Phone>,
     /// The last pop-up menu Rune asked the window to draw, on a system without native ones.
@@ -190,6 +209,8 @@ impl Default for State {
             images: Images::default(),
             formulas: Formulas::default(),
             diagrams: Diagrams::default(),
+            colors: Colors::default(),
+            copied: Copied::default(),
             page_count: 0,
             doc: None,
             mode: Mode::default(),
@@ -200,7 +221,6 @@ impl Default for State {
             active: None,
             panel_open: true,
             watch: None,
-            changes: Arc::default(),
             font_steps: 0,
             pending_notches: 0.0,
             scroll_y: 0.0,
@@ -209,6 +229,11 @@ impl Default for State {
             thumb_top: Arc::new(Live::new(0.0)),
             thumb_len: Arc::new(Live::new(0.0)),
             grab_scroll: 0.0,
+            link_click: None,
+            rest_from: None,
+            question_end: None,
+            last_press: links::Press::default(),
+            pointed: links::shown::Pointed::default(),
             dialog: None,
             settings: Settings::default(),
             config_dir: None,
@@ -217,9 +242,8 @@ impl Default for State {
             unread: Vec::new(),
             io: Io::default(),
             done: Inbox::default(),
-            loading: None,
-            load_number: 0,
-            after_save: AfterSave::default(),
+            request: Request::default(),
+            save_again: None,
             phone: None,
             popup: None,
         }
@@ -400,8 +424,11 @@ fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
 
 /// Handles the window's shortcuts before any focused element sees the key: Ctrl+S saves the shown
 /// document, and the mode shortcuts choose a mode. A dialog or a menu open over the window takes the
-/// keys instead.
+/// keys instead. A key that was meant for a question that has just gone does nothing.
 pub fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if links::is_for_question(s, tx) {
+        return true;
+    }
     if s.dialog.is_some() || popup::open_request(s).is_some() {
         return false;
     }

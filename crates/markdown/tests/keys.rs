@@ -4,7 +4,7 @@ use nagira_core::ByteRange;
 use nagira_core::newline::dominant;
 use nagira_core::replacement::is_inside_crlf;
 use nagira_markdown::edit::{
-    Edited, Kept, Spot, backspace_at_start, backspace_on_row, delete, delete_at_end,
+    Edited, Kept, Shown, Spot, backspace_at_start, backspace_on_row, delete, delete_at_end,
     delete_between, delete_on_row, enter, enter_on_row, hard_break, indent, insert, insert_on_row,
     read, unindent,
 };
@@ -18,7 +18,16 @@ fn words(text: &str, split: &Split) -> Vec<String> {
     let piece = |piece: &Piece| -> String {
         if matches!(piece.kind, PieceKind::Paragraph | PieceKind::Heading(_)) {
             let shown = read(text, piece, &split.definitions).shown;
-            return shown.iter().flat_map(|shown| shown.text.chars()).collect();
+            // A formula can become text, so it counts with its source.
+            let of = |shown: &Shown<'_>| {
+                let source = &text[shown.range.clone()];
+                if source.starts_with('$') {
+                    source.to_owned()
+                } else {
+                    shown.text.to_string()
+                }
+            };
+            return shown.iter().map(of).collect();
         }
         if piece.kind == PieceKind::Rule {
             return String::new();
@@ -45,7 +54,8 @@ fn is_markdown(text: &str, words: &str) -> bool {
     if words.contains("~~~") || words.contains("```") {
         return true;
     }
-    ["[", "<", "&", "\\", "=", "~~~ "]
+    // A letter right behind a bare `-` makes text of the item, also of a fence in it, whose language shows then.
+    ["[", "<", "&", "\\", "=", "~~~ ", "```m"]
         .iter()
         .any(|word| text.contains(word))
 }
@@ -101,7 +111,7 @@ impl Press<'_> {
             };
         }
         // Text that comes to the start of a line there can be a marker or a fence.
-        let is_marker = |text: char| "#-*+_~`\\.".contains(text) || text.is_ascii_digit();
+        let is_marker = |text: char| "#-*+_~`\\.$".contains(text) || text.is_ascii_digit();
         let without_markers = |words: Vec<String>| words.concat().replace(is_marker, "");
         let (was, is) = (without_markers(was), without_markers(is));
         let count = |text: &str| text.matches('é').count();
@@ -420,7 +430,7 @@ fn tab_keeps_the_text_of_every_short_file() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(1_000))]
+    #![proptest_config(ProptestConfig::with_cases(2_000))]
 
     #[test]
     fn keys_keep_the_text_of_a_nested_document(text in common::nested()) {

@@ -5,14 +5,14 @@ use nagira_core::ByteRange;
 use nagira_i18n::Message;
 use nagira_render::math_row;
 use rune::tok::Theme;
-use rune::{Color, El, el};
+use rune::{Color, El, el, text};
 
 use super::draw::{Drawn, active_el};
 use super::float::owner;
 use super::selected::Selected;
 use super::{Page, Where};
 use crate::view::formulas::alone_el;
-use crate::view::items::{CARD_RADIUS, INDENT, code_el, indented};
+use crate::view::items::{CARD_RADIUS, INDENT, code_card, indented};
 
 /// How wide the line of the frame is, in points.
 const FRAME_WIDTH: f32 = 2.0;
@@ -61,7 +61,7 @@ impl Page {
     }
 
     /// The drawn block with the caret, unless something is selected.
-    pub(super) fn own_block(&self) -> Option<usize> {
+    pub(super) fn own_drawn(&self) -> Option<usize> {
         match self.active.place {
             Where::On(piece) if self.selected.is_none() => Some(piece),
             _ => None,
@@ -89,7 +89,7 @@ impl Page {
 
     /// Where the drawn block with the caret starts and ends, unless something is selected.
     pub(super) fn own_bounds(&self, text: &str) -> Option<ByteRange> {
-        self.own_block().and_then(|piece| self.bounds(text, piece))
+        self.own_drawn().and_then(|piece| self.bounds(text, piece))
     }
 
     /// Whether what is selected, or the block with the caret, has a drawn block in it.
@@ -119,7 +119,7 @@ impl Page {
         if !is_repeat {
             self.is_press_spent = false;
         }
-        deletes && is_repeat && (self.is_press_spent || self.own_block().is_some())
+        deletes && is_repeat && (self.is_press_spent || self.own_drawn().is_some())
     }
 }
 
@@ -128,13 +128,15 @@ impl Drawn<'_> {
     pub(super) fn block(&self) -> El {
         let row = math_row(self.text, self.piece);
         let t = &self.look.t;
-        let drawn = match row.math.first() {
-            Some(math) => alone_el(&row, math, t, self.pictures),
-            None => indented(code_el(&row.text, t, self.look.scale).inert(), &row),
+        let drawn = if let Some(math) = row.math.first() {
+            alone_el(&row, math, t, self.pictures, |card| self.with_head(card))
+        } else {
+            let source = text(row.text.as_str()).w_full().font(self.font()).wrap();
+            indented(self.with_head(code_card(t).child(source.inert())), &row)
         };
         let name = self.pictures.s.localizer.text(Message::Formula);
-        let place = el().w_full().child(drawn);
         if self.page.active.place != Where::On(self.index) {
+            let place = el().w_full().child(drawn);
             return place
                 .key(self.page.target(self.index).key())
                 .role("figure")
@@ -155,7 +157,8 @@ impl Drawn<'_> {
             .border(FRAME_WIDTH, frame_color(self.look.link, &self.look.t))
             .radius(CARD_RADIUS)
             .child(field);
-        owner(place.child(frame))
+        // It is below the block, whose tag and button can be clicked then.
+        owner(el().w_full().child(frame).child(drawn))
     }
 }
 

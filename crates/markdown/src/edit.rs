@@ -13,6 +13,7 @@ mod cell;
 mod code_line;
 mod copy;
 mod delete_between;
+mod end_code;
 mod enter;
 mod fences;
 mod format;
@@ -41,6 +42,7 @@ use nagira_core::{ByteRange, Replacement};
 use crate::indent::{TAB, Walk};
 use crate::pieces::{PIECE_BYTES, Piece, PieceKind, Split, line_end, line_start, trim_break};
 use beside::{Ground, Made, Plan, has_formulas, keep_formulas, longer};
+use end_code::insert_end;
 use marks::code_marks;
 use paragraph::{Paragraph, blank_lines};
 
@@ -49,6 +51,7 @@ pub use block::{BlockType, block_state, block_type, set_block, set_block_on_row}
 pub use cell::CellSpot;
 pub use copy::source;
 pub use delete_between::delete_between;
+pub use end_code::end_code;
 pub use enter::{enter, hard_break, row_above, row_below};
 pub use format::{Format, format_state, formats_at, has_word_at, set_format};
 pub use formula::{FormulaSpot, Written, write_new};
@@ -368,7 +371,8 @@ fn insert_text(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option
         return None;
     }
     if !is_in_words(piece, range) {
-        return Some(insert_plain(at, range, new, kept));
+        let ended = insert_end(at, range, new, kept);
+        return Some(ended.unwrap_or_else(|| insert_plain(at, range, new, kept)));
     }
     if piece.content.is_empty() {
         return insert_first(at, range.start, new, kept);
@@ -385,7 +389,9 @@ fn insert_text(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option
 /// `edited`, which put in text that ends with a `\`, with another one where that is within an escaped sign or a hard line
 /// break of a text. The edit can make another block of what it was in, so the document is read again.
 fn apart_from_next(at: Spot<'_>, mut edited: Edited) -> Edited {
-    if !is_in_new_escape(at, &edited) {
+    // Code has no escapes.
+    let is_code = matches!(at.piece().kind, PieceKind::Code(_));
+    if is_code || !is_in_new_escape(at, &edited) {
         return edited;
     }
     let Edited { made, caret, kept } = &mut edited;

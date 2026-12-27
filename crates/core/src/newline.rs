@@ -159,7 +159,7 @@ fn last_unit(text: &str, crlf: bool) -> &str {
 }
 
 /// Each line of `text` as its content and its ending, which the last line may lack.
-fn lines(text: &str) -> impl Iterator<Item = (&str, &str)> {
+pub fn lines(text: &str) -> impl Iterator<Item = (&str, &str)> {
     let mut rest = text;
     std::iter::from_fn(move || {
         if rest.is_empty() {

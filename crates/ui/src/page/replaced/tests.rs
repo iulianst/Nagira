@@ -25,8 +25,9 @@ pub(in crate::page) fn open_selected(text: &str) -> (Runtime<State>, MemoryClipb
 
 fn select(rt: &mut Runtime<State>, anchor: u32, caret: u32) {
     rt.update(move |s: &mut State, _| {
+        let text = s.doc.as_ref().expect("the document").text();
         let page = s.page.as_mut().expect("the page");
-        page.select(Selected { anchor, caret });
+        page.select(text, Selected { anchor, caret });
     });
     settle(rt);
 }
@@ -139,11 +140,15 @@ fn text_typed_where_nothing_can_be_deleted_is_written() {
     let mut rt = open_at(source, source.len() as u32 - 1);
     // From inside the table to the blank lines below it.
     rt.update(|s: &mut State, _| {
+        let text = s.doc.as_ref().expect("the document").text();
         let page = s.page.as_mut().expect("the page");
-        page.select(Selected {
-            anchor: 8,
-            caret: 24,
-        });
+        page.select(
+            text,
+            Selected {
+                anchor: 8,
+                caret: 24,
+            },
+        );
     });
     press(&mut rt, Key::Text("x".into()));
     assert_eq!(text(&rt), source.replace("| a |", "| ax |"));

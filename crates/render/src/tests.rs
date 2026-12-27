@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::*;
 use nagira_markdown::parse;
 
@@ -86,6 +88,53 @@ fn code_blocks_keep_their_text_and_role() {
 }
 
 #[test]
+fn a_row_has_the_tag_as_it_is_written() {
+    // The tag of the only row with one.
+    let tag = |markdown: &str| {
+        let mut tags = row_items(markdown).into_iter().filter_map(|row| row.tag);
+        let tag = tags.next();
+        assert_eq!(tags.next(), None, "{markdown:?}");
+        tag
+    };
+    let long = "a".repeat(64);
+    for (info, expected) in [
+        ("rs", "rs"),
+        (r"c\+\+", "c"),
+        ("&amp;", ""),
+        ("", ""),
+        ("  ", ""),
+        ("  js x ", "js"),
+        ("title=\"a\"", ""),
+        ("mermaid", "mermaid"),
+        (&long, &long),
+        (&format!("{long}a"), &format!("{long}…")),
+    ] {
+        for markdown in [
+            format!("~~~{info}\na\n~~~\n"),
+            format!("```{info}"),
+            format!("a\n\n> ```{info}\n> a\n> ```"),
+            format!("1. a\n\n   -   ````{info}\n       a\n"),
+        ] {
+            for markdown in [markdown.replace('\n', "\r\n"), markdown] {
+                assert_eq!(tag(&markdown).as_deref(), Some(expected), "{markdown:?}");
+            }
+        }
+    }
+    for markdown in [
+        "    a",
+        "    ```rs",
+        "<div>",
+        "<!-- ``` -->",
+        "---\na: 1\n---\n",
+        "+++\na = 1\n+++\n",
+        "a `b`",
+        "$$\na\n$$",
+    ] {
+        assert_eq!(tag(markdown), None, "{markdown:?}");
+    }
+}
+
+#[test]
 fn a_closed_mermaid_fence_is_a_diagram() {
     let code = "graph LR\nA-->B";
     for (markdown, depth) in [
@@ -123,6 +172,8 @@ fn a_diagram_in_a_list_has_its_marker_in_a_row_of_its_own() {
     assert_eq!(diagram[1].role, Role::Diagram);
     assert_eq!(code[1].role, Role::CodeBlock);
     code[1].role = Role::Diagram;
+    code[1].language = Language::of_info("mermaid");
+    code[1].tag = Some("mermaid".to_owned());
     assert_eq!(diagram, code);
 }
 
@@ -332,7 +383,7 @@ fn an_image_knows_its_place_in_the_row() {
         };
         images.iter().map(|image| {
             let shown = &text[image.range.start as usize..image.range.end as usize];
-            (shown, image.dest.as_str(), image.alt.as_str())
+            (shown, &*image.dest, image.alt.as_str())
         })
     });
     let expected = [
@@ -345,12 +396,35 @@ fn an_image_knows_its_place_in_the_row() {
 }
 
 #[test]
+fn a_row_says_its_language() {
+    let language = |markdown: &str| {
+        let rows = row_items(markdown);
+        assert_eq!(rows.len(), 1, "{markdown:?}");
+        rows[0].language
+    };
+    for (markdown, info) in [
+        ("---\na: b\n---\n", "yaml"),
+        ("+++\na = 1\n+++\n", "toml"),
+        ("<div>\n</div>\n", "html"),
+        ("```rust\na\n```\n", "rust"),
+        ("```mermaid\na\n```\n", "mermaid"),
+        ("```math\na\n```\n", "math"),
+    ] {
+        let expected = Language::of_info(info).expect("a language");
+        assert_eq!(language(markdown), Some(expected), "{markdown:?}");
+    }
+    for markdown in ["```\na\n```\n", "    a\n", "a\n"] {
+        assert_eq!(language(markdown), None, "{markdown:?}");
+    }
+}
+
+#[test]
 fn a_paragraph_is_a_row_by_itself() {
     let text = "> - ![a][b]\n>   ![c](d)\n\n[B]: e";
     let split = nagira_markdown::split(text);
     let row = row_of(text, &split.pieces[0], &split.definitions).expect("a row");
     assert_eq!(row.depth, 0);
-    let dests: Vec<_> = row.images.iter().map(|image| image.dest.as_str()).collect();
+    let dests: Vec<_> = row.images.iter().map(|image| &*image.dest).collect();
     assert_eq!(dests, ["e", "d"]);
 }
 
@@ -371,8 +445,107 @@ fn an_image_by_reference_leads_where_its_definition_does() {
             panic!("two pieces");
         };
         let row = row_of(&text, first, &split.definitions).expect("a row");
-        assert_eq!(row.images[0].dest, dest, "{written}");
+        assert_eq!(&*row.images[0].dest, dest, "{written}");
         let table = table_of(&text, table, &split.definitions).expect("a table");
-        assert_eq!(table.head[0].images[0].dest, dest, "{written}");
+        assert_eq!(&*table.head[0].images[0].dest, dest, "{written}");
     }
+}
+
+/// The links of `item`, or of its cell `cell`: the text of each, and its address.
+fn links_in(item: &Item, cell: Option<usize>) -> Vec<(&str, &str)> {
+    let text = match (item, cell) {
+        (Item::Row(row), _) => &row.text,
+        (Item::Table(table), Some(cell)) => {
+            let cells = table.head.iter().chain(table.rows.iter().flatten());
+            &cells.collect::<Vec<_>>()[cell].text
+        }
+        (Item::Table(_), None) => panic!("which cell?"),
+    };
+    let links = item.links(cell).iter();
+    let of = |link: &Link| (link.range.start as usize, link.range.end as usize);
+    links
+        .map(|link| (&text[of(link).0..of(link).1], &*link.dest))
+        .collect()
+}
+
+#[test]
+fn a_link_knows_its_place_in_the_row() {
+    let items = reading_items(
+        "x [a **b** $c$](d) y\n\n*[a](b&amp;c \"t\")* [![d](e)](f) <g@h.i> www.j.k\n\n$$l$$ [m](n)",
+    );
+    assert_eq!(links_in(&items[0], None), [("a b $c$", "d")]);
+    let expected = [
+        ("a", "b&c"),
+        ("[image: d]", "f"),
+        ("g@h.i", "mailto:g@h.i"),
+        ("www.j.k", "http://www.j.k"),
+    ];
+    assert_eq!(links_in(&items[1], None), expected);
+    assert_eq!(links_in(&items[2], None), []);
+    assert_eq!(links_in(&items[3], None), [("m", "n")]);
+}
+
+#[test]
+fn a_marker_moves_the_links() {
+    let items = items(&parse("- [a](b)\n- [x] 1. c [d](e)"));
+    assert_eq!(links_in(&items[0], None), [("a", "b")]);
+    assert_eq!(links_in(&items[1], None), [("d", "e")]);
+}
+
+#[test]
+fn cells_have_links_too() {
+    let items = items(&parse(
+        "|[a](b)|c|\n|-|-|\n|d|e [f](g)|\n|h|\n\n---\n\n```\n[a](b)\n```",
+    ));
+    let table = &items[0];
+    assert_eq!(links_in(table, Some(0)), [("a", "b")]);
+    assert_eq!(links_in(table, Some(3)), [("f", "g")]);
+    // The last cell is not written. What is not there has no links.
+    for cell in [1, 2, 4, 5] {
+        assert_eq!(links_in(table, Some(cell)), [], "{cell}");
+    }
+    assert_eq!(table.links(Some(6)), []);
+    assert_eq!(table.links(None), []);
+    assert_eq!(items[1].links(None), []);
+    assert_eq!(items[2].links(None), []);
+    assert_eq!(items[2].links(Some(0)), []);
+}
+
+#[test]
+fn a_link_without_text_or_address_is_none() {
+    let rows = row_items("[](a) [b]() [c](<>)");
+    assert_eq!(rows[0].links, []);
+    let colored = rows[0].spans.iter().filter(|s| s.style == Style::Link);
+    assert_eq!(colored.count(), 3);
+}
+
+#[test]
+fn links_after_the_limit_have_only_the_color() {
+    let text = "[a](b) ".repeat(MAX_LINKS + 1);
+    for text in [text.clone(), format!("|{text}|\n|-|")] {
+        let items = items(&parse(&text));
+        let spans = match &items[0] {
+            Item::Row(row) => &row.spans,
+            Item::Table(table) => &table.head[0].spans,
+        };
+        assert_eq!(items[0].links(Some(0)).len(), MAX_LINKS);
+        assert_eq!(spans.len(), MAX_LINKS + 1);
+    }
+}
+
+#[test]
+fn links_and_images_share_the_address_of_a_definition() {
+    // The formula has the texts read again.
+    let text = "[a][r] ![b][r] ".repeat(500);
+    let text = format!("$x$ {text}\n\n# [c][R]\n\n|[d][r]|\n|-|\n\n$$e$$ [f][r]\n\n[r]: dest");
+    let items = reading_items(&text);
+    let mut dests = Vec::new();
+    for item in &items {
+        dests.extend(item.links(Some(0)).iter().map(|link| &link.dest));
+        if let Item::Row(row) = item {
+            dests.extend(row.images.iter().map(|image| &image.dest));
+        }
+    }
+    assert_eq!(dests.len(), 1_003);
+    assert!(dests.iter().all(|dest| Arc::ptr_eq(dest, dests[0])));
 }

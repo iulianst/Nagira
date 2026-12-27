@@ -1,11 +1,11 @@
 //! Where the images of a document are: what the destination in its Markdown means, and the files it names.
 
-use std::fmt::Write;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use crate::CoreError;
+use crate::paths::{before, from_folder, is_file, is_web, own_path, scheme, with_codes};
 
 /// Where an image is.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -22,96 +22,21 @@ pub enum ImageSource {
 #[must_use]
 pub fn image_source(dest: &str, folder: Option<&Path>) -> Option<ImageSource> {
     let dest = dest.trim();
-    let scheme = dest.split_once(':').map(|(scheme, _)| scheme);
-    match scheme.filter(|scheme| is_scheme(scheme)) {
+    match scheme(dest) {
         Some(scheme) if is_web(scheme) => Some(ImageSource::Web(encoded(before(dest, &['#'])))),
-        Some(scheme) if scheme.eq_ignore_ascii_case("file") => {
-            let path = decoded(before(&dest[scheme.len() + 1..], &['?', '#']))?;
-            file(own_path(&path)?, folder)
+        Some(scheme) if !is_file(scheme) => None,
+        _ => {
+            let path = from_folder(&own_path(dest).ok()?, folder).ok()?;
+            Some(ImageSource::File(path))
         }
-        Some(_) => None,
-        None => file(&decoded(before(dest, &['?', '#']))?, folder),
     }
-}
-
-/// Whether `text`, which has a `:` after it, is the scheme of an address. One letter is a drive.
-fn is_scheme(text: &str) -> bool {
-    text.len() > 1
-        && text.starts_with(|c: char| c.is_ascii_alphabetic())
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
-}
-
-fn is_web(scheme: &str) -> bool {
-    scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
-}
-
-/// The path in what follows `file:`, if it is on this computer.
-fn own_path(rest: &str) -> Option<&str> {
-    let Some(rest) = rest.strip_prefix("//") else {
-        return Some(rest);
-    };
-    let path = rest.strip_prefix("localhost").unwrap_or(rest);
-    let after = path.strip_prefix('/')?;
-    // `/C:/a.png` is a path on a drive.
-    let is_drive = after.as_bytes().get(1) == Some(&b':');
-    Some(if is_drive { after } else { path })
-}
-
-fn file(path: &str, folder: Option<&Path>) -> Option<ImageSource> {
-    if path.is_empty() || path.contains('\0') || leaves_computer(path) {
-        return None;
-    }
-    let path = Path::new(path);
-    match folder {
-        Some(folder) => Some(ImageSource::File(folder.join(path))),
-        None => path.is_absolute().then(|| ImageSource::File(path.into())),
-    }
-}
-
-/// Whether `path` starts as one to another computer or a device of Windows does, on any system: `\\`, `//`, a mix of
-/// them, or `\??\`.
-fn leaves_computer(path: &str) -> bool {
-    let is_separator = |c: Option<char>| matches!(c, Some('/' | '\\'));
-    let mut start = path.chars();
-    let (first, second) = (start.next(), start.next());
-    is_separator(first) && (is_separator(second) || second == Some('?'))
-}
-
-fn before<'a>(text: &'a str, ends: &[char]) -> &'a str {
-    text.split(ends).next().unwrap_or_default()
-}
-
-/// `text` with each `%20` and the like decoded. `None` when that is not UTF-8.
-fn decoded(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        let code = (bytes[at] == b'%')
-            .then(|| text.get(at + 1..at + 3))
-            .flatten()
-            .filter(|code| code.bytes().all(|digit| digit.is_ascii_hexdigit()))
-            .and_then(|code| u8::from_str_radix(code, 16).ok());
-        out.push(code.unwrap_or(bytes[at]));
-        at += if code.is_some() { 3 } else { 1 };
-    }
-    String::from_utf8(out).ok()
 }
 
 /// `address` with what cannot stand in one, such as spaces and letters with accents, encoded as browsers do.
 fn encoded(address: &str) -> String {
-    let mut out = String::with_capacity(address.len());
-    for byte in address.bytes() {
-        if byte.is_ascii_graphic() && !b"\"<>\\^`{|}".contains(&byte) {
-            out.push(byte as char);
-        } else {
-            // Writing to a string does not fail.
-            let _ = write!(out, "%{byte:02X}");
-        }
-    }
-    out
+    with_codes(address, |_, c| {
+        !c.is_ascii_graphic() || "\"<>\\^`{|}".contains(c)
+    })
 }
 
 /// The bytes of the image in the file at `path`.
@@ -237,14 +162,12 @@ mod tests {
 
     #[test]
     fn a_file_is_read_up_to_the_limit() {
-        let folder = std::env::temp_dir().join(format!("nagira-images-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).expect("a folder");
+        let folder = crate::folder::test_folder("images");
         let path = folder.join("a.png");
         std::fs::write(&path, b"12345").expect("a file");
         assert_eq!(read_image(&path, 5).expect("it fits"), b"12345");
         assert!(read_image(&path, 4).is_err());
         assert!(read_image(&folder, 5).is_err());
         assert!(read_image(&folder.join("b.png"), 5).is_err());
-        std::fs::remove_dir_all(&folder).expect("the folder goes");
     }
 }

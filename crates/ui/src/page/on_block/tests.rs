@@ -107,10 +107,13 @@ fn each_key_on_the_frame() {
             other.update(|s: &mut State, _| {
                 s.on_page(|page, doc| {
                     let bounds = page.bounds(doc.text(), 1).expect("the table");
-                    page.select(Selected {
-                        anchor: bounds.start,
-                        caret: bounds.end,
-                    });
+                    page.select(
+                        doc.text(),
+                        Selected {
+                            anchor: bounds.start,
+                            caret: bounds.end,
+                        },
+                    );
                 });
             });
             settle(&mut other);
@@ -133,13 +136,13 @@ fn each_key_on_the_frame() {
     }
 }
 
-/// No line of a fence and no word `math` is drawn.
+/// No line of a fence is drawn, and the word `math` only as the tag of a block without a formula.
 fn assert_no_fence(rt: &Runtime<State>, what: &str) {
     for shown in ["```", "~~~", "math"] {
         let elements = rt.elements();
         let found = elements.iter().find(|e| {
             let text = e.text.as_deref().unwrap_or_default();
-            e.path.contains("/doc/") && text.contains(shown)
+            e.path.contains("/doc/") && !e.path.contains("/tag-") && text.contains(shown)
         });
         assert!(found.is_none(), "{shown:?} shows {what}: {found:?}");
     }
@@ -491,7 +494,7 @@ fn an_empty_block_is_empty_code() {
         (row(&rt, 1)[3] - height).abs() < 0.01,
         "the frame moves nothing"
     );
-    assert!(!has_text(&rt, "math"));
+    assert!(has_text(&rt, "math"), "its tag, as in Read mode");
 }
 
 #[test]

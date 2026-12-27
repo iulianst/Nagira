@@ -154,7 +154,8 @@ fn the_panel_stays_whole() {
 #[test]
 fn the_panel_follows_a_scroll_without_a_new_view() {
     let (source, caret) = long();
-    let mut rt = with_panel(&source, caret, (1100.0, 760.0));
+    // In a lower window the panel could go to the other side of the row.
+    let mut rt = with_panel(&source, caret, (1100.0, 1100.0));
     // That check builds the view itself, which would count.
     rt.check_live_only(false);
     let (before, gap) = (rect_of(&rt, KEY), row(&rt).expect("the row"));

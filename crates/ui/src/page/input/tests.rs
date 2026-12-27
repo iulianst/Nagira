@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rune::a11y::{Action, ActionData};
-use rune::{Ime, Key, KeyEvent, Mods, QuitResponse, Runtime};
+use rune::{Ime, Key, KeyEvent, KeyPlatform, Mods, QuitResponse, Runtime};
 
 use crate::dialog::{Dialog, Next, Prompt};
 use crate::document::Document;
@@ -13,7 +13,7 @@ use crate::page::selected::Selected;
 use crate::page::tests::{
     assert_focused, click_at, click_box, field_rect, open, open_at, page, put_caret, shown, text,
 };
-use crate::tests::helpers::{env, primary, settle};
+use crate::tests::helpers::{asked_change, env, primary, settle};
 use crate::{State, edits, io, quit_request, show_mode, startup, view};
 
 fn key(rt: &mut Runtime<State>, key: Key) {
@@ -59,7 +59,7 @@ fn select(rt: &mut Runtime<State>, from: usize, to: usize) {
 /// Selects as the mouse does, from one place in the document to another.
 fn select_in_page(rt: &mut Runtime<State>, anchor: u32, caret: u32) {
     rt.update(move |s, _| {
-        s.on_page(|page, _| page.select(Selected { anchor, caret }));
+        s.on_page(|page, doc| page.select(doc.text(), Selected { anchor, caret }));
     });
     settle(rt);
 }
@@ -92,10 +92,22 @@ fn typing_at_the_end_of_a_line_of_code_with_crlf_is_kept() {
             "- ```\r\n  a\r\n  x|\r\n  b\r\n  ```",
         ),
     ] {
-        let mut rt = open(before);
-        key(&mut rt, Key::End);
-        types(&mut rt, "x");
-        assert_eq!(shown(&rt), after);
+        // On a Mac, End goes to the end of the whole text.
+        let command = Mods {
+            cmd: true,
+            ..Mods::default()
+        };
+        for (platform, key, mods) in [
+            (KeyPlatform::Windows, Key::End, Mods::default()),
+            (KeyPlatform::Mac, Key::Right, command),
+        ] {
+            let mut rt = open(before);
+            rt.set_key_platform(platform);
+            rt.key(KeyEvent { key, mods });
+            settle(&mut rt);
+            types(&mut rt, "x");
+            assert_eq!(shown(&rt), after, "{platform:?}");
+        }
     }
     let mut rt = open("```\r\na\r\n|cd\r\n```");
     for (pressed, after) in [
@@ -351,8 +363,7 @@ fn text_set_by_an_assistive_tool_is_one_change() {
 
 /// Two files in a folder of their own, the first with these bytes.
 pub(in crate::page) fn files(name: &str, bytes: &[u8]) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("nagira-page-{}-{name}", std::process::id()));
-    fs::create_dir_all(&dir).expect("a folder");
+    let dir = crate::tests::folder::test_folder(name);
     let (a, b) = (dir.join("a.md"), dir.join("b.md"));
     fs::write(&a, bytes).expect("writes");
     fs::write(&b, "other\n").expect("writes");
@@ -437,19 +448,8 @@ fn disk(rt: &mut Runtime<State>, file: &Path, text: &str) {
         has_bom: false,
         items: Vec::new(),
     };
-    let change = crate::changes::Change::Read {
-        path: file.to_path_buf(),
-        loaded,
-    };
-    report(rt, change);
-}
-
-/// What the watcher reports, taken at the next poll.
-fn report(rt: &mut Runtime<State>, change: crate::changes::Change) {
-    *rt.state.changes.lock().expect("the changes") = Some(change);
-    rt.update(|s, tx| {
-        crate::poll(s, 0.0, tx);
-    });
+    let done = io::look_with(file, loaded);
+    rt.update(|s, tx| io::arrive(s, tx, done));
     settle(rt);
 }
 
@@ -469,7 +469,7 @@ fn a_change_on_disk_during_a_composition_loses_nothing() {
     let mut rt = composing(&file);
     disk(&mut rt, &file, "b\n");
     assert_eq!(text(&rt), "にa\n");
-    assert_eq!(rt.state.dialog, Some(Dialog::Prompt(Prompt::Changed(None))));
+    assert_eq!(asked_change(&rt.state), Ok(None));
     assert!(rt.state.doc.as_ref().is_some_and(Document::is_dirty));
 }
 
@@ -528,8 +528,9 @@ fn a_report_of_the_apps_own_save_leaves_a_composition() {
     assert!(rt.state.is_composing(), "the file has not changed");
     disk(&mut rt, &other, "c\n");
     assert!(rt.state.is_composing(), "another file has");
-    let change = crate::changes::Change::Gone(file);
-    report(&mut rt, change);
+    fs::remove_file(&file).expect("it goes");
+    rt.update(|s, tx| io::arrive(s, tx, io::look(&file)));
+    settle(&mut rt);
     assert!(
         rt.state.is_composing(),
         "a file that is gone changes no text"

@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use nagira_core::BlockId;
-use nagira_markdown::{Cell, Level, Piece, PieceKind, Place};
+use nagira_markdown::{Cell, Level, Piece, PieceKind};
 use nagira_render::{Field, Role, Row, Style, Table, field, item_marker, row_of, table_of};
 use rune::tok::{self, TextStyle};
 use rune::{
@@ -18,11 +18,12 @@ use super::mouse::Under;
 use super::pictures::{Drawings, Showing, edit_of, size_alone};
 use super::{Page, Slot, Where};
 use crate::State;
-use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill};
+use crate::colors::PageText;
+use crate::style::{body_font, code_font, font, selection_fill};
 use crate::view::formulas::{Inks, PAD_Y};
 use crate::view::items::{
-    CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, CellSlot, INDENT, LEAST_ROOM, cell_el, cell_font,
-    code_card, in_grid, row_el, rune_decorations, rune_spans, table_grid,
+    CellSlot, INDENT, LEAST_ROOM, cell_el, cell_font, in_grid, row_el, rune_decorations,
+    rune_spans, table_grid,
 };
 use crate::view::pictures::Pictures;
 use crate::view::{ESTIMATED_ITEM_HEIGHT, ITEM_GAP, PAGE_PAD_Y};
@@ -66,6 +67,10 @@ pub(crate) fn page_el(
         width,
         pixels,
     };
+    // Before any row is built, so that its colors come with the key, also while other blocks are left.
+    if let Where::Piece(at) | Where::Language(at) = page.active.place {
+        s.colors.read_piece(page_text(s, page), at);
+    }
     let count = page.row_count(text_of(s));
     let rows = col()
         .w_full()
@@ -109,6 +114,15 @@ fn text_of(s: &State) -> &str {
     s.doc.as_ref().map_or("", |doc| doc.text())
 }
 
+/// The text and pieces of `page`, for the colors of its code.
+fn page_text<'a>(s: &'a State, page: &'a Page) -> PageText<'a> {
+    PageText {
+        version: (s.page_count, page.revision),
+        text: text_of(s),
+        pieces: &page.split.pieces,
+    }
+}
+
 impl State {
     /// The key of the row of the page with this id. Another page or a zoom measures the rows again.
     pub(crate) fn page_row_key(&self, id: BlockId) -> String {
@@ -140,6 +154,7 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
                     width: look.width,
                     pixels: look.pixels,
                     at: (index, None),
+                    are_links_followed: false,
                 },
                 page,
                 text,
@@ -158,6 +173,7 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
                 width: look.width,
                 pixels: look.pixels,
                 at: (index, None),
+                are_links_followed: false,
             };
             let field = active_el(page, text, body_font(look.scale), look, pictures).w_full();
             el().w_full()
@@ -220,7 +236,7 @@ pub(super) struct Drawn<'a> {
     pub(super) text: &'a str,
     pub(super) index: usize,
     pub(super) piece: &'a Piece,
-    id: BlockId,
+    pub(super) id: BlockId,
     pub(super) look: &'a Look,
 }
 
@@ -340,17 +356,22 @@ impl Drawn<'_> {
         })
     }
 
-    /// The field of the piece: the one with the caret, or one that takes the caret when it is clicked.
-    fn field(&self) -> El {
+    /// The field of the piece: the one with the caret, or one that takes the caret when it is clicked. Code has its colors.
+    pub(super) fn field(&self) -> El {
         let style = self.font();
         let indent = self.piece.levels.len() as f32 * INDENT;
         let pictures = self.pictures.within(self.pictures.width - indent);
+        let s = self.pictures.s;
+        let paint = |field: El| {
+            let of = page_text(s, self.page);
+            s.colors.paint_piece(field, of, self.index, &self.look.t)
+        };
         if self.page.active.place == Where::Piece(self.index) {
             let active = &self.page.active;
             let is_drawn = active.showing == [Showing::Drawn];
             let size = self.size_alone(&active.field).filter(|_| is_drawn);
             return alone_in(pictures, size, |pictures| {
-                active_el(self.page, self.text, style, self.look, pictures)
+                paint(active_el(self.page, self.text, style, self.look, pictures))
             });
         }
         let field = field(self.text, self.piece, &self.page.split.definitions);
@@ -359,14 +380,14 @@ impl Drawn<'_> {
         let selected = self.page.selected_in(start, field.text.len());
         let target = self.page.target(self.index);
         alone_in(pictures, size, |pictures| {
-            passive_el(
+            paint(passive_el(
                 &field,
                 selected,
                 target,
                 (style, self.font_at(1.0).size),
                 self.look,
                 pictures,
-            )
+            ))
         })
     }
 
@@ -446,20 +467,6 @@ impl Drawn<'_> {
         )
     }
 
-    /// Code in its card. A block that was cut has one card over its pieces.
-    fn code(&self) -> El {
-        let style = self.font();
-        let card = card(self.piece.place, &self.look.t);
-        if self.page.active.place != Where::Language(self.index) {
-            return card.child(self.field());
-        }
-        let line = active_el(self.page, self.text, style, self.look, self.pictures).w_full();
-        if self.piece.content.is_empty() {
-            return card.child(line);
-        }
-        card.child(col().w_full().child(line).child(self.field()))
-    }
-
     /// The images of a paragraph or heading that has nothing else, once one of them can be shown. They look as in Read
     /// mode.
     fn images(&self) -> Option<El> {
@@ -509,33 +516,13 @@ fn rule(depth: u32) -> Row {
         spans: Vec::new(),
         images: Vec::new(),
         math: Vec::new(),
+        links: Vec::new(),
+        name: None,
         source: nagira_core::ByteRange::default(),
         boxes: Vec::new(),
+        language: None,
+        tag: None,
     }
-}
-
-/// The card of a code block, or the part of it around one piece.
-fn card(place: Place, t: &tok::Theme) -> El {
-    if place == Place::Only {
-        return code_card(t);
-    }
-    let end = |is_end: bool, size: f32| if is_end { size } else { 0.0 };
-    let (top, bottom) = (place == Place::First, place == Place::Last);
-    let (above, below) = (end(top, CARD_RADIUS), end(bottom, CARD_RADIUS));
-    let line = [
-        end(top, BORDER_WIDTH),
-        BORDER_WIDTH,
-        end(bottom, BORDER_WIDTH),
-        BORDER_WIDTH,
-    ];
-    el().role("code")
-        .w_full()
-        .fill(t.card)
-        .border_sides(line, t.card_border)
-        .corners([above, above, below, below])
-        .px(CODE_PAD_X)
-        .pt(end(top, CODE_PAD_Y))
-        .pb(end(bottom, CODE_PAD_Y))
 }
 
 /// The field that `draw` makes. If it is a formula alone, whose picture has this `size`, that is centred, in a place as high

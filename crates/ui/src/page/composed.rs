@@ -18,7 +18,7 @@ impl Page {
                     page.clear_selected(doc);
                     page.selected = None;
                 });
-            } else if let Some(block) = self.own_block() {
+            } else if let Some(block) = self.own_drawn() {
                 self.move_composition(|page| page.go_below(doc.text(), block));
             }
         } else if self.before_composing.is_some() && self.active.edit.text == self.active.field.text

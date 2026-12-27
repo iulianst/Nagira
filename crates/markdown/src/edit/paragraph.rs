@@ -317,6 +317,7 @@ impl<'a> Paragraph<'a> {
         character.code.is_none() && &self.source[character.range.clone()] == " "
     }
 
+    /// Whether it is a line break. The text of an image can have one too, which does not make it one.
     fn is_line_break(&self, character: &Shown<'_>) -> bool {
         character.text != IMAGE && self.source[character.range.clone()].contains(is_break)
     }

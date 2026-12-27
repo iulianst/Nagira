@@ -149,6 +149,24 @@ pub(super) fn keep_formulas(
     shifted.or_else(|| as_it_is().filter(|_| plan.made == Made::Always))
 }
 
+/// `made`, an edit of `text`, without the line break that it puts back at its end. What follows a fence is an edit on one
+/// line then.
+fn without_same_break(mut made: Replacement, text: &str) -> Replacement {
+    let (start, end) = (made.range.start as usize, made.range.end as usize);
+    let shorter = made.text.strip_suffix('\n');
+    let shorter = shorter.zip(text[..end].strip_suffix('\n'));
+    if let Some((new, old)) = shorter
+        && start < end
+        // Both bytes of a CRLF stay together.
+        && !old.ends_with('\r')
+        && !(if new.is_empty() { &text[..start] } else { new }).ends_with('\r')
+    {
+        made.text.truncate(new.len());
+        made.range.end -= 1;
+    }
+    made
+}
+
 /// Whether a piece can have formulas in its text.
 pub(super) fn has_formulas(kind: PieceKind) -> bool {
     kind.has_words() || kind == PieceKind::Table
@@ -275,7 +293,7 @@ impl Lines<'_> {
             return None;
         }
         let caret = moves.at(edited.caret as usize);
-        let edit = changed(old, start, &text, 0).made;
+        let edit = without_same_break(changed(old, start, &text, 0).made, self.text);
         let is_beside =
             |range: &&Range<usize>| start + range.start <= caret && caret <= start + range.end;
         let new = others.iter().find(is_beside);

@@ -111,8 +111,8 @@ fn a_closing_line_makes_the_fences_longer() {
             "\n```",
             "````math\r\nx\r\n```¦\r\n````\r\n",
         ),
-        // Code that is no formula ends there, as before.
-        ("```rs\nx\n```\n", 7, "\n```", "```rs\nx\n```¦\n```\n"),
+        // Code that is no formula ends there, with the end that it has.
+        ("```rs\nx\n```\n", 7, "\n```", "```rs\nx\n```¦\n"),
         ("```math\nx", 9, "\n```", "```math\nx\n```¦"),
     ] {
         assert_eq!(

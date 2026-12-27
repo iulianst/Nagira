@@ -4,7 +4,7 @@ use proptest::prelude::*;
 
 use super::{document, leaves};
 use crate::{
-    CellText, Grid, Inline, InlineKind, InlineRange, PieceKind, Signs, inlines, parse_with_math,
+    CellText, Grid, Inline, InlineKind, InlineRange, PieceKind, Signs, inlines, parse_for_reading,
     split,
 };
 
@@ -50,7 +50,9 @@ impl Whole {
                     let signs = signs(tex, source, *is_display);
                     self.formulas.push((tex.clone(), signs));
                 }
-                Inline::Text(text) => self.text.extend(text.split_whitespace()),
+                Inline::Text(text) | Inline::Html(text) => {
+                    self.text.extend(text.split_whitespace());
+                }
                 Inline::Emphasis { inlines }
                 | Inline::Strong { inlines }
                 | Inline::Strikethrough { inlines }
@@ -74,7 +76,7 @@ fn signs(tex: &str, source: &str, is_display: bool) -> Signs {
 
 fn whole(text: &str) -> Whole {
     let mut whole = Whole::default();
-    for inlines in leaves(&parse_with_math(text)) {
+    for inlines in leaves(&parse_for_reading(text)) {
         whole.add(inlines);
     }
     whole
@@ -99,6 +101,37 @@ fn documents() -> impl Strategy<Value = String> {
     prop_oneof![document(), within]
 }
 
+/// Documents that also have a plain web address with a `$`, which is no sign of a formula then.
+fn documents_with_addresses() -> impl Strategy<Value = String> {
+    let address = prop::sample::select(vec![
+        "https://a.b/$",
+        " www.a.b/$x$ ",
+        "$http://a.b/$x",
+        "https://a.b/`$",
+        "(https://a.b/$)",
+    ]);
+    (documents(), address, documents()).prop_map(|(above, address, below)| above + address + &below)
+}
+
+#[test]
+fn a_dollar_in_a_web_address_is_no_sign_in_the_field() {
+    let text = "https://a.b/$x$ $y$";
+    let [(_, found)] = &alone(text, inlines)[..] else {
+        panic!("one paragraph");
+    };
+    let (tex, signs) = ("y".to_owned(), Signs::Dollar);
+    assert_eq!(whole(text).formulas, [(tex.clone(), signs)]);
+    let math = found
+        .iter()
+        .filter(|inline| matches!(inline.kind, InlineKind::Math { .. }));
+    assert_eq!(math.count(), 1);
+    assert!(
+        !found
+            .iter()
+            .any(|inline| matches!(inline.kind, InlineKind::Link { .. }))
+    );
+}
+
 /// In the document the `\|` parts the text of the cell, and the one read alone has no `\|`.
 #[test]
 fn a_null_character_in_a_cell_hides_no_formula() {
@@ -115,7 +148,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(2_000))]
 
     #[test]
-    fn the_field_has_the_formulas_of_read_mode(text in documents()) {
+    fn the_field_has_the_formulas_of_read_mode(text in prop_oneof![documents(), documents_with_addresses()]) {
         let mut formulas = Vec::new();
         for (_, found) in alone(&text, inlines) {
             formulas.extend(found.into_iter().filter_map(|inline| match inline.kind {

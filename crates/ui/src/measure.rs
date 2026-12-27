@@ -5,6 +5,7 @@
 
 mod commands;
 mod diagrams;
+mod links;
 mod selection;
 
 use std::fmt::Display;
@@ -15,9 +16,10 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use crate::document::undo::Way;
 use crate::mode::Mode;
 use crate::undo::travel;
-use crate::{State, view};
+use crate::{State, poll, view};
 
 pub use diagrams::run_diagrams;
+pub use links::run_links;
 
 /// The size the document is laid out in, in points.
 const SIZE: (f32, f32) = (900.0, 700.0);
@@ -44,6 +46,7 @@ pub fn run<E: Display>(label: &str, load: impl FnOnce() -> Result<State, E>) -> 
     let items = state.items.len();
     let load_time = started.elapsed();
     let mut rt = Runtime::new(state, view, SIZE, env());
+    rt.poll = Some(poll);
     rt.frame(0.0);
     println!("document: {label} ({items} display items)");
     println!(
@@ -79,6 +82,7 @@ pub fn run_edit<E: Display>(label: &str, load: impl FnOnce() -> Result<State, E>
     state.mode = Mode::Edit;
     state.open_page();
     let mut rt = Runtime::new(state, view, SIZE, env());
+    rt.poll = Some(poll);
     rt.frame(0.0);
     println!("document in Edit mode: {label}");
     println!(
