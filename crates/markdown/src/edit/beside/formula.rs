@@ -8,10 +8,12 @@ use crate::inline::Signs;
 /// Goes on both sides of TeX that signs of backticks alone would not hold.
 const PAD: &str = ",";
 
-/// A formula as it was.
+/// A formula as it was, or the text of a link that is held as one.
 #[derive(Clone, Debug)]
 pub(super) struct Formula {
     pub range: Range<usize>,
+    /// Whether it is the text of a link that is its label too. It has no other signs, since they would be another label.
+    pub is_label: bool,
     pub open: String,
     /// The TeX as it is written, with the spaces beside backticks that are not read.
     inside: String,
@@ -37,16 +39,27 @@ impl Formula {
             Signs::Ticks(count) => 1 + count as usize,
         };
         let inside = &source[sign..source.len() - sign];
-        let is_alone = ends_with_start(inside);
         Self {
             range,
+            is_label: false,
             open: source[..sign].to_owned(),
             inside: inside.to_owned(),
             has_spaces: matches!(signs, Signs::Ticks(_))
                 && !is_blank_line(inside)
                 && has_both(inside, ' '),
-            // Three backticks at the start of a line can be a fence.
-            is_padded: inside.starts_with('`') || inside.ends_with('`') || is_alone && ticks > 2,
+            is_padded: needs_pad(inside, ticks),
+        }
+    }
+
+    /// The text of a link, which is its label too, with a formula or a dollar sign in it.
+    pub fn label(source: &str, range: Range<usize>, ticks: usize) -> Self {
+        Self {
+            range,
+            is_label: true,
+            open: String::new(),
+            inside: source.to_owned(),
+            has_spaces: false,
+            is_padded: needs_pad(source, ticks),
         }
     }
 
@@ -81,6 +94,12 @@ impl Formula {
         };
         in_ticks(count, space, inside)
     }
+}
+
+/// Whether backticks beside `inside` would not be read as signs of their own. Three at the start of a line can be a fence.
+fn needs_pad(inside: &str, ticks: usize) -> bool {
+    let is_alone = ends_with_start(inside);
+    inside.starts_with('`') || inside.ends_with('`') || is_alone && ticks > 2
 }
 
 fn in_ticks(count: usize, pad: &str, inside: &str) -> String {

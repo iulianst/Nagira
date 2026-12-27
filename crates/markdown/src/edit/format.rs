@@ -119,7 +119,7 @@ pub(super) fn set_format_like(range: ByteRange, mut near: Near<'_>) -> Option<Sh
     let turn = if state.is_on { Turn::Off } else { Turn::On };
     let mut new = Rewritten::new(text, range);
     for piece in words_in(split, target) {
-        let own = Own::new(text, split, piece);
+        let own = Own::new(text, split, piece, target);
         let restyle = restyle(&own, target, format);
         let written = restyle.turn(turn, piece, &mut near);
         let settled = written.and_then(|written| Some((own.settle(&written.source)?, written)));
@@ -232,7 +232,7 @@ fn state(
     let mut has_some = false;
     let mut lacks_some = false;
     for piece in words_in(split, range) {
-        let own = Own::new(text, split, piece);
+        let own = Own::new(text, split, piece, range);
         let restyle = restyle(&own, range, format);
         let coverage = restyle.coverage();
         has_some |= coverage.has_some;
@@ -247,7 +247,7 @@ fn state(
     let mut pieces = words_in(split, range);
     let can_apply = has_some
         && pieces.any(|piece| {
-            let own = Own::new(text, split, piece);
+            let own = Own::new(text, split, piece, range);
             restyle(&own, range, format).can_turn(Turn::Off, piece, near)
         });
     State {

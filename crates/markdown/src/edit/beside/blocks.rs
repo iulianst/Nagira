@@ -5,8 +5,8 @@ use std::ops::Range;
 use nagira_core::ByteRange;
 
 use super::search::Signed;
-use crate::inline::{InlineKind, inlines_with_math};
-use crate::pieces::{Definitions, PIECE_BYTES, Piece, PieceKind, Place};
+use crate::inline::{InlineKind, InlineRange, inlines_with_math};
+use crate::pieces::{Definitions, PIECE_BYTES, Piece, PieceKind, Place, split};
 use crate::table::{CellText, Grid};
 
 /// `piece` as the only one of lines that are `length` bytes long. What is after its text stays.
@@ -20,28 +20,70 @@ pub(super) fn longer(piece: &Piece, length: usize) -> Piece {
     own
 }
 
-/// The formulas of `piece`.
-pub(super) fn formulas_of(
-    text: &str,
-    piece: &Piece,
-    definitions: &Definitions,
-) -> Vec<Range<usize>> {
-    if let Some(grid) = Grid::of(text, piece) {
-        let formulas = grid.cells().flat_map(|cell| {
-            let cell = CellText::new(text, cell.content);
-            let own = formulas_of(&cell.text, &cell.piece(), definitions).into_iter();
-            let outer = move |at: usize| cell.outer(at as u32) as usize;
-            own.map(move |range| outer(range.start)..outer(range.end))
-        });
-        return formulas.collect();
+/// The formulas and links that the parser finds in a text, each in order.
+#[derive(Clone, Debug, Default)]
+pub(in crate::edit) struct Found {
+    pub formulas: Vec<Range<usize>>,
+    pub links: Vec<Range<usize>>,
+}
+
+impl Found {
+    /// Those of `piece`.
+    pub fn of(text: &str, piece: &Piece, definitions: &Definitions) -> Self {
+        let mut found = Self::default();
+        found.add(text, piece, definitions);
+        found
     }
-    let inlines = inlines_with_math(text, piece, definitions).into_iter();
-    let formulas = inlines.filter(|inline| matches!(inline.kind, InlineKind::Math { .. }));
-    formulas.map(|formula| usize_range(formula.range)).collect()
+
+    fn add(&mut self, text: &str, piece: &Piece, definitions: &Definitions) {
+        for inline in inlines_of(text, piece, definitions) {
+            match inline.kind {
+                InlineKind::Math { .. } => self.formulas.push(usize_range(inline.range)),
+                InlineKind::Link { .. } => self.links.push(usize_range(inline.range)),
+                _ => {}
+            }
+        }
+    }
+
+    /// Those of all blocks of `text` behind byte `before`, from there on.
+    pub fn below(before: usize, text: &str, definitions: &Definitions) -> Self {
+        let mut found = Self::default();
+        for piece in &whole_blocks(split(text).pieces) {
+            found.add(text, piece, definitions);
+        }
+        for all in [&mut found.formulas, &mut found.links] {
+            all.retain(|range| before <= range.start);
+            for range in all {
+                *range = range.start - before..range.end - before;
+            }
+        }
+        found
+    }
+}
+
+/// The inline constructs of `piece` with its formulas, also of the cells of a table.
+pub(super) fn inlines_of(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<InlineRange> {
+    let Some(grid) = Grid::of(text, piece) else {
+        return inlines_with_math(text, piece, definitions);
+    };
+    let cells = grid.cells().flat_map(|cell| {
+        let cell = CellText::new(text, cell.content);
+        let mut inlines = inlines_with_math(&cell.text, &cell.piece(), definitions);
+        let outer =
+            |range: ByteRange| ByteRange::new(cell.outer(range.start), cell.outer(range.end));
+        for inline in &mut inlines {
+            inline.range = outer(inline.range);
+            if let InlineKind::Code { content } = &mut inline.kind {
+                *content = outer(*content);
+            }
+        }
+        inlines
+    });
+    cells.collect()
 }
 
 /// `pieces` with each block in one of them. One that is too long to be edited is a paragraph with its formulas too.
-pub(super) fn whole_blocks(pieces: Vec<Piece>) -> Vec<Piece> {
+fn whole_blocks(pieces: Vec<Piece>) -> Vec<Piece> {
     let mut out: Vec<Piece> = Vec::with_capacity(pieces.len());
     for piece in pieces {
         let is_more = matches!(piece.place, Place::Middle | Place::Last);

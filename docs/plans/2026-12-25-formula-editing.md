@@ -276,12 +276,20 @@ fn have(lines: &Lines<'_>, form: &Form) -> bool;
   comma alone could be an address, as in `[a]: ,`, in which no formula is. Two with a space cannot. But they do not keep
   other signs apart: in `from $5 (, ,) to 6$` the amounts are a formula. Then `` $`x`$ `` or `$x$` stands for it. The text
   before the edit is no measure there: a typed letter is new, and a join can change the kind of the block.
-- It splits only the lines of this block, below a line with a marker for each quote and item that goes on in it, as wide
-  as the real one: a wide item gets a number, since five spaces after a `-` begin code. The underline of a heading is one
-  of the lines, and so are the start of the line below the block and definitions right above it, whose title can be on
-  the next line. A line below that is like the second row of a table is read whole, since all its columns count. If the
-  block does not read as in the document then, the whole document is read. `is_same_block` of today is not enough: it
-  takes the prefixes off, and `2. y` ends an item only on a line that has no indent.
+- It splits only the lines of this block, below what `signs/above.rs` (from [task 6](#task-6-text-beside-a-formula) on)
+  gives: the real block right above it, if no blank line is between the two, and before that what opens the quotes and
+  items that go on in it. That is a line with a marker for each, as wide as the real one, and a blank line in them.
+  Where there are none it is only a blank line, so nothing at the start is front matter. A wide item gets a number,
+  since five spaces after a `-` begin code. What a line is depends on what is right above it, as below a definition,
+  HTML or a table, so no made-up line can stand for that.
+- The block above can itself depend on the one above it. So it is read there, and if its kind, levels or length are not
+  those in the document, more blocks go before it: two, then four, twice as many each time. So a long row of such blocks
+  is read a few times, not once for each block. Of a block over 16 KiB the first two lines and the last are enough. Only
+  definitions can read otherwise then, if the last one has more than one line.
+- The underline of a heading is one of the lines, and so is the start of the line below the block. A line below that is
+  like the second row of a table is read whole, since all its columns count. If the block does not read as in the
+  document then, the whole document is read. `is_same_block` of today is not enough: it takes the prefixes off, and
+  `2. y` ends an item only on a line that has no indent.
 - A form can also make front matter of all above it, with a line that has only `---` and an odd space. The whole
   document tells.
 
@@ -443,9 +451,27 @@ guess. The result then gets the signs back that each formula had. The parser rea
 that is none with them gets one backtick, two, or the shortest free row. If that keeps not all, every formula gets the
 free row, one that is none even then is given up, and the others get their old signs back where these work.
 
-**Files:** new `crates/markdown/src/edit/beside.rs`, `edit/beside/held.rs` and tests; `edit.rs`, `edit/cell.rs`,
-`edit/join.rs`, `edit/delete_between.rs`, `edit/format.rs`, `edit/link.rs`, new `edit/formula/both.rs`. What
-`paragraph/ways.rs` has since task 5 to guess at text beside a formula goes.
+**A link with a formula in its label** is not opened by the rules, nor is one with any other `$` there, as `[$5]`: a
+sign that stands for the `$` would make another label. In the held text, `[$x$]` and `[$x$][]` are links whose whole
+text is one held formula, and the definitions have that as a label. So the rules see a link as any other: what stands
+behind it, before it or around it counts as it does for `[b]`. The text gets its bytes back whole. It has no other
+signs, and the parser has to read a link there, with blanks around its text or without. What is typed at the start or
+end of its text goes outside. In `[text][$x$]` the text is open, with its formulas held, and signs that no rule reads
+stand for the `$` and the backticks of the label. Two edits do open `[$x$]`: one of a part of its text, and the form for
+links, which sees it with its label written behind the text. For the rules, each text in brackets that is a label in the
+document is one with held formulas too, or a mark that goes could make a link of it unseen. Another TeX for a formula in
+such a label is refused.
+
+**The lines are read below the real block above them,** as for the [signs](#task-4-the-signs-around-a-formula), but
+never with the whole document. If a block with a `$` is right above or below, without a blank line, its formulas are
+held too, since the edit can make one block of the two. Below, text can also take in what is between: a definition,
+HTML, code by indent, or a table. So all blocks count up to the last one with a `$` that comes before a blank line, the
+start of the next item and the end of 16 KiB. The first one counts however long it is.
+
+**Files:** new `crates/markdown/src/edit/beside.rs`, `edit/beside/held.rs`, `edit/beside/labels.rs`,
+`edit/signs/above.rs` and tests; `edit.rs`, `edit/signs/around.rs`, `edit/cell.rs`, `edit/join.rs`,
+`edit/delete_between.rs`, `edit/format.rs`, `edit/link.rs`, new `edit/formula/both.rs`. What `paragraph/ways.rs` has
+since task 5 to guess at text beside a formula goes.
 
 ```rust
 pub struct Kept {
@@ -479,6 +505,9 @@ pub struct Kept {
 | `$5-$`, new at 0, also in a cell | `1`, then `0`, at the end | `$5-$10` |
 | `$a % c\nb$` | Heading 3 | As before |
 | `see $a$ now and $b$` | `is` at 7 | `` see $`a`$is now and $b$ ``: the second one keeps its signs |
+| `[$x$]` with its definition | `z` at 5 | `[$x$]z`: the label stays |
+| `see [$x$] $y$` with its definition | `` ` `` at 0 | `` `see [$x$] $y$ `` |
+| `[a]: u\n    see $y$` | `s` at the end | ``[a]: u\n    see $`y`$s`` |
 
 `deleting_between_two_formulas_keeps_both`, for all pairs of signs. Random keys one after the other, in text with several
 formulas, prices, cells, items and quotes: the parser reads each formula that was not deleted with its TeX, or no signs

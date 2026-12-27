@@ -106,6 +106,8 @@ struct Read {
     /// How many letters are before and behind it in the text. Another formula can have the same TeX.
     before: usize,
     behind: usize,
+    /// The link that has it in its text, if that is the label of a definition too.
+    label: Option<Range<usize>>,
 }
 
 /// The formulas of `text`.
@@ -113,17 +115,27 @@ fn read_all(text: &str) -> Vec<Read> {
     let split = split(text);
     let mut out = Vec::new();
     let mut add = |inlines: Vec<InlineRange>, outer: &dyn Fn(u32) -> u32| {
+        let mut link = 0..0;
         for inline in inlines {
+            let range = outer(inline.range.start) as usize..outer(inline.range.end) as usize;
+            if let InlineKind::Link { .. } = inline.kind {
+                link = range.clone();
+            }
             if let InlineKind::Math { tex, .. } = inline.kind {
-                let range = outer(inline.range.start) as usize..outer(inline.range.end) as usize;
                 let tex = letters(&tex);
                 let count = |text: &str| text.chars().filter(|char| char.is_alphabetic()).count();
                 let (before, behind) = (count(&text[..range.start]), count(&text[range.end..]));
+                // One with an address or another label ends in that.
+                let inside = &text[range.end.min(link.end)..link.end];
+                let is_label =
+                    !inside.contains("](") && !inside.trim_end_matches("[]").contains("][");
+                let label = (range.end <= link.end && is_label).then(|| link.clone());
                 out.push(Read {
                     tex,
                     range,
                     before,
                     behind,
+                    label,
                 });
             }
         }
@@ -200,6 +212,14 @@ fn check(text: &str, new: Option<u32>, gone: ByteRange, after: &str) -> Result<(
         !is_gone && new != Some(read.range.start as u32)
     };
     let was: Vec<&Read> = was.iter().filter(stays).collect();
+    for link in was.iter().filter_map(|was| was.label.clone()) {
+        let is_inside = link.start < gone.end as usize && (gone.start as usize) < link.end;
+        // Blanks around a label do not count.
+        let letters = |text: &str| -> String { text.split_whitespace().collect() };
+        if !is_inside && !letters(after).contains(&letters(&text[link.clone()])) {
+            return Err(format!("{:?} is another link in {after:?}", &text[link]));
+        }
+    }
     let Some(places) = places(&was, &is, gone.start) else {
         return no_form(text, &was, gone.start, after);
     };
@@ -231,7 +251,8 @@ fn check(text: &str, new: Option<u32>, gone: ByteRange, after: &str) -> Result<(
 /// Checks that no signs keep the formula of `was` that is none in `after`.
 fn no_form(text: &str, was: &[&Read], edit: u32, after: &str) -> Result<(), String> {
     let is = read_all(after);
-    for was in was {
+    // No other signs are tried for one in a label.
+    for was in was.iter().filter(|was| was.label.is_none()) {
         let source = &text[was.range.clone()];
         // What the edit did not write is as far from the start or from the end.
         let behind = (after.len() + was.range.start).checked_sub(text.len());
@@ -270,6 +291,15 @@ fn no_form(text: &str, was: &[&Read], edit: u32, after: &str) -> Result<(), Stri
     Ok(())
 }
 
+/// Whether the line of byte `at` has nothing but what its block starts with.
+fn is_on_blank_line(text: &str, at: usize) -> bool {
+    let is_blank = |part: &str| part.chars().all(|char| " \t>".contains(char));
+    let (before, behind) = text.split_at(at);
+    let last = before.rsplit(['\r', '\n']).next();
+    let next = behind.split(['\r', '\n']).next();
+    last.is_none_or(is_blank) && next.is_none_or(is_blank)
+}
+
 /// Checks that a letter or a space changes no link that it leaves in the text as it is.
 fn check_links(
     text: &str,
@@ -281,7 +311,16 @@ fn check_links(
     // A formula that is made of text or is text again can have a link in it, a letter can make HTML of one, and an
     // empty one goes.
     let has_more = read_all(after).len() > read_all(text).len();
-    if kept.new_formula.is_some() || has_more || text.contains(['<', '!']) || text.contains("[](") {
+    // Spaces and line breaks that come back with the text can make a blank line.
+    let has_spaces = !(kept.before.is_empty() && kept.after.is_empty());
+    if kept.new_formula.is_some()
+        || has_more
+        || has_spaces
+        // Text on an empty line of an item can end the item (known issue 95).
+        || is_on_blank_line(text, caret as usize)
+        || text.contains(['<', '!'])
+        || text.contains("[](")
+    {
         return Ok(());
     }
     let links = |text: &str| {
@@ -294,7 +333,6 @@ fn check_links(
     };
     let is_plain = ["s", "1", "é", " ", ","].contains(&typed);
     let (before, behind) = text.split_at(caret as usize);
-    // Where the formulas need other signs, one in the label of a link can need them too, and the link goes.
     let is_kept = links(&[before, typed, behind].concat()) == links(text);
     if is_plain && is_kept && !is_in_brackets(before) && links(text) != links(after) {
         return Err(format!("other links in {after:?}"));

@@ -92,7 +92,8 @@ pub fn set_link(
         first..last.max(first)
     };
     // Text that stays is not typed, so no formula is made of it.
-    let (gone, is_same) = gone_from(text, split, range, &label, &address).unwrap_or((range, false));
+    let linked = Linked::of(text, split, range, &label, &address);
+    let is_same = linked.as_ref().is_some_and(|linked| linked.is_same);
     let typed: &[&str] = if is_same {
         &[&address]
     } else {
@@ -100,7 +101,13 @@ pub fn set_link(
     };
     let plan = Plan {
         pieces,
-        gone,
+        gone: linked.as_ref().map_or(range, |linked| linked.gone),
+        // Without a text that is one, a link is put in beside the others.
+        linked: Some(
+            linked.map_or(ByteRange::new(range.start, range.start), |linked| {
+                linked.text
+            }),
+        ),
         typed,
         kept: &Kept::default(),
         made: Made::IfKept,
@@ -111,20 +118,29 @@ pub fn set_link(
     })
 }
 
-/// What of the text goes when a link gets the text `label`, and whether that is the one it has. The first can be in a link that only the caret is in.
-fn gone_from(
-    text: &str,
-    split: &Split,
-    range: ByteRange,
-    label: &str,
-    address: &str,
-) -> Option<(ByteRange, bool)> {
-    let Target::Text { start, block } = target(text, split, range)? else {
-        return None;
-    };
-    let gone = block.gone(own_label(&block, label, address));
-    let gone = ByteRange::new((start + gone.start) as u32, (start + gone.end) as u32);
-    Some((gone, label == block.label()))
+/// The text that becomes a link or is one. It can be in a link that only the caret is in.
+struct Linked {
+    text: ByteRange,
+    /// What of it goes when it gets the other text.
+    gone: ByteRange,
+    /// Whether that is the one it has.
+    is_same: bool,
+}
+
+impl Linked {
+    fn of(text: &str, split: &Split, range: ByteRange, label: &str, address: &str) -> Option<Self> {
+        let Target::Text { start, block } = target(text, split, range)? else {
+            return None;
+        };
+        let here = |range: Range<usize>| {
+            ByteRange::new((start + range.start) as u32, (start + range.end) as u32)
+        };
+        Some(Self {
+            text: here(block.place()),
+            gone: here(block.gone(own_label(&block, label, address))),
+            is_same: label == block.label(),
+        })
+    }
 }
 
 /// `label` as `block` gets it. The address stands for an empty one.

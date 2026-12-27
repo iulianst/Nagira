@@ -38,8 +38,8 @@ use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{ByteRange, Replacement};
 
 use crate::indent::{TAB, Walk};
-use crate::pieces::{Piece, PieceKind, Split, line_end, line_start, trim_break};
-use beside::{Ground, Made, Plan, keep_formulas};
+use crate::pieces::{PIECE_BYTES, Piece, PieceKind, Split, line_end, line_start, trim_break};
+use beside::{Ground, Made, Plan, has_formulas, keep_formulas};
 use marks::code_marks;
 use paragraph::{Paragraph, blank_lines};
 
@@ -219,6 +219,7 @@ impl<'a> Spot<'a> {
         let plan = Plan {
             pieces: self.with_beside(pieces),
             gone,
+            linked: None,
             typed: &[typed],
             kept,
             made: Made::Always,
@@ -232,26 +233,41 @@ impl<'a> Spot<'a> {
     }
 
     /// `pieces`, and the ones right above and below them that have a `$`: without a blank line between, an edit can make one
-    /// block of two.
+    /// block of two. Below, that can go on over blocks that would be text then.
     fn with_beside(self, pieces: Range<usize>) -> Range<usize> {
-        let has_dollar = |piece: &Piece| {
-            piece.kind.has_words()
-                && self.text[piece.range.start as usize..piece.range.end as usize].contains('$')
+        let all = &self.split.pieces;
+        let has_dollar = |piece: usize| {
+            let Piece { kind, range, .. } = &all[piece];
+            has_formulas(*kind) && self.text[range.start as usize..range.end as usize].contains('$')
         };
         let is_right_above = |piece: usize| {
             let above = self.at_piece(piece);
             let kind = above.piece().kind;
-            let is_text = kind.has_words()
-                || matches!(kind, PieceKind::Empty | PieceKind::Html | PieceKind::Source);
+            let can_be_text = matches!(
+                kind,
+                PieceKind::Empty | PieceKind::Html | PieceKind::Source | PieceKind::Code(None)
+            );
+            let is_text = has_formulas(kind) || can_be_text;
             is_text && above.has_text_below(above.block_end())
         };
-        let all = &self.split.pieces;
-        let is_above = |above: &usize| has_dollar(&all[*above]) && is_right_above(*above);
-        let first = pieces.start.checked_sub(1).filter(is_above);
-        let has_below = !pieces.is_empty()
-            && all.get(pieces.end).is_some_and(has_dollar)
-            && is_right_above(pieces.end - 1);
-        first.unwrap_or(pieces.start)..pieces.end + usize::from(has_below)
+        let first = pieces.start.checked_sub(1);
+        let first = first.filter(|&above| has_dollar(above) && is_right_above(above));
+        let mut end = pieces.end;
+        if !pieces.is_empty() {
+            let start = all[pieces.end - 1].range.end;
+            let is_near = |piece: &usize| all[*piece].range.end - start <= PIECE_BYTES as u32;
+            let goes_on = |piece: &usize| {
+                let can_go_on = || !self.at_piece(piece - 1).line_before_next().is_empty();
+                is_right_above(piece - 1) && (*piece == pieces.end || is_near(piece) && can_go_on())
+            };
+            let below = pieces.end..all.len();
+            let below = below.take_while(goes_on);
+            end = below
+                .filter(|piece| has_dollar(*piece))
+                .last()
+                .map_or(end, |last| last + 1);
+        }
+        first.unwrap_or(pieces.start)..end
     }
 
     /// The piece whose text or syntax the caret is in. `None` when it is in blank lines, which are in

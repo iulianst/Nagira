@@ -4,7 +4,7 @@ use nagira_markdown::edit::Reading;
 use nagira_markdown::{Piece, PieceKind};
 use proptest::prelude::*;
 
-const WORDS: [&str; 32] = [
+const WORDS: [&str; 38] = [
     "a",
     "b c",
     "*x*",
@@ -37,6 +37,12 @@ const WORDS: [&str; 32] = [
     "$`x`$",
     "**$x$**",
     "$5",
+    "[$x$]",
+    "[a $x$][]",
+    "[*c* $x$]",
+    "[b $`y`$][$x$]",
+    "[a [$x$]](u)",
+    "[[$x$]][x]",
 ];
 const GAPS: [&str; 9] = [" ", " ", " ", "", "", ".", "\n", "  \n", "\\\n"];
 const PREFIXES: [(&str, &str); 7] = [
@@ -72,7 +78,8 @@ pub fn words() -> impl Strategy<Value = String> {
                 format!("{first}{}", words.trim().replace('\n', &between))
             })
             .collect();
-        (blocks.join("\n\n") + "\n\n[x]: u\n").replace('\n', ending)
+        (blocks.join("\n\n") + "\n\n[x]: u\n[$x$]: u\n[a $x$]: u\n[*c* $x$]: u\n")
+            .replace('\n', ending)
     })
 }
 

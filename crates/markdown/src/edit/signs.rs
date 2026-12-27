@@ -1,10 +1,12 @@
 //! Chooses the signs around a formula. There is no list of what breaks one: each form is put into the lines of its block,
 //! and it works only if the parser reads the formula there and everything else as before.
 
+mod above;
 mod around;
 mod tex;
 
-pub(super) use around::{Around, above};
+pub(super) use above::above;
+pub(super) use around::Around;
 pub(super) use tex::{Line, Tex, is_blank_line};
 
 use crate::Signs;
@@ -115,30 +117,32 @@ fn forms<'a>(
     padded: Option<u32>,
 ) -> impl Iterator<Item = Form> + 'a {
     let mut tried: Vec<String> = Vec::new();
-    ORDER
+    // A space that is there now is kept, but with it a line such as `+` can begin a block.
+    let all = ORDER
         .into_iter()
-        .filter_map(move |(signs, is_short, joined)| {
-            let join = |text: &Tex| match joined {
-                Joined::No => Some(text.clone()),
-                Joined::Before => text.joined(false),
-                Joined::Around => text.joined(true),
-            };
-            let text = &texts[usize::from(is_short)];
-            let signs = match signs {
-                Try::First => first,
-                Try::OneTick => Signs::Ticks(1),
-                Try::FreeTicks => Signs::Ticks(free_ticks(lines, text)),
-            };
-            let mut form = Form::new(signs, join(text)?, padded);
-            if !matches!(joined, Joined::No) {
-                form.joined = join(&texts[0]);
-            }
-            let is_new = !tried.contains(&form.source);
-            is_new.then(|| {
-                tried.push(form.source.clone());
-                form
-            })
+        .flat_map(move |form| [(form, padded), (form, None)]);
+    all.filter_map(move |((signs, is_short, joined), padded)| {
+        let join = |text: &Tex| match joined {
+            Joined::No => Some(text.clone()),
+            Joined::Before => text.joined(false),
+            Joined::Around => text.joined(true),
+        };
+        let text = &texts[usize::from(is_short)];
+        let signs = match signs {
+            Try::First => first,
+            Try::OneTick => Signs::Ticks(1),
+            Try::FreeTicks => Signs::Ticks(free_ticks(lines, text)),
+        };
+        let mut form = Form::new(signs, join(text)?, padded);
+        if !matches!(joined, Joined::No) {
+            form.joined = join(&texts[0]);
+        }
+        let is_new = !tried.contains(&form.source);
+        is_new.then(|| {
+            tried.push(form.source.clone());
+            form
         })
+    })
 }
 
 /// The length of the shortest row of backticks that neither the lines nor `tex` have.

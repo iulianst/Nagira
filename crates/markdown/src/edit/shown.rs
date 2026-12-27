@@ -231,7 +231,8 @@ fn push_break(
     shown.splice(first..last.max(first), [(range, text.into())]);
 }
 
-fn marks(text: &str, inlines: &[InlineRange]) -> Vec<Marks> {
+/// The marks of `inlines`, which are those of `text`, outer ones before the ones inside them.
+pub(super) fn marks(text: &str, inlines: &[InlineRange]) -> Vec<Marks> {
     let mut out = Vec::new();
     for (index, inline) in inlines.iter().enumerate() {
         let whole = usize_range(inline.range);

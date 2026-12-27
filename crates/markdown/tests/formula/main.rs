@@ -9,6 +9,7 @@ use proptest::prelude::*;
 mod again;
 mod beside;
 mod document;
+mod labels;
 mod looks;
 mod outline;
 mod typing;
@@ -103,6 +104,11 @@ fn check(
 /// can read otherwise then, as it can without a letter.
 fn is_cut(text: &str, (start, end): (u32, u32), after: &str) -> bool {
     let (before, rest) = (&text[..start as usize], &text[end as usize..]);
+    // The label of a link that is empty goes with it.
+    let label = rest.strip_prefix("][").filter(|_| before.ends_with('['));
+    let rest = label
+        .and_then(|label| label.split_once(']'))
+        .map_or(rest, |(_, rest)| rest);
     // A quote mark goes with a line that is empty then, and a link that is empty goes too.
     let is_mark = |char: char| "[]*_~> \t\r\n".contains(char);
     let (first, last) = (
@@ -163,7 +169,11 @@ fn check_one(
     let (tex, signs, (start, end)) = formulas(text)[number].clone();
     let made = &edited.made;
     let is_empty = made.text.is_empty() && made.range.is_empty();
-    let is_inside = start <= made.range.start && made.range.end <= end;
+    // What is written can end like what is behind the formula. It counts by what the text is then.
+    let (before, behind) = (&text[..start as usize], &text[end as usize..]);
+    let is_inside = after.len() >= before.len() + behind.len()
+        && after.starts_with(before)
+        && after.ends_with(behind);
     // An edit of a `math` block can make its fences longer.
     let has_others = !is_empty && !is_inside && signs.is_some();
     if has_others && works_alone(text, number, &after) {

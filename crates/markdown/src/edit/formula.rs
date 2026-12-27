@@ -9,6 +9,7 @@ use std::ops::Range;
 use nagira_core::ByteRange;
 use nagira_core::newline::{LineEnding, normalize};
 
+use super::shown::{MarkKind, marks};
 use super::signs::{Around, Form, Tex};
 use super::{CellSpot, Edited, Kept, Spot, delete, insert};
 use crate::inline::{InlineKind, Signs, inlines_with_math};
@@ -166,10 +167,23 @@ impl<'a> FormulaSpot<'a> {
             let edited = Edited::moved(self.place(at) as usize);
             return Written::new(edited, tex);
         }
+        if self.is_in_label() {
+            return Written::Refused;
+        }
         match first.or(self.signs) {
             Some(first) if self.signs.is_some() => self.write_signs(first, &tex, at),
             _ => self.write_code(&tex, at),
         }
+    }
+
+    /// Whether it is in a link whose text is its label too, as `[$x$]`. Another TeX would be another label.
+    fn is_in_label(&self) -> bool {
+        let at = self.inner();
+        let inlines = inlines_with_math(at.text, at.piece(), &at.split.definitions);
+        marks(at.text, &inlines).into_iter().any(|marks| {
+            let is_label = matches!(&at.text[marks.close.clone()], "]" | "][]");
+            marks.kind == MarkKind::Link && is_label && marks.hold(&self.place)
+        })
     }
 
     fn write_signs(&self, first: Signs, tex: &str, at: usize) -> Written {

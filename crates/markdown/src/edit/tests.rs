@@ -5,6 +5,7 @@ use nagira_core::newline::{dominant, normalize};
 mod beside;
 mod keys;
 mod levels;
+mod links;
 
 const ENDINGS: [LineEnding; 3] = [LineEnding::Lf, LineEnding::Crlf, LineEnding::Cr];
 

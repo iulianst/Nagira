@@ -353,8 +353,19 @@ Each edit is one replacement. It writes in one box only, but for a part that is 
   so for a `` ` `` in the TeX, as in `` \text{`c'} ``, after a lone one in the text before it.
 - **Small limits.** An edit that would have to join a line with only `+` or `*` to the one below it is not made. A
   formula deleted between two pieces of inline code that touch it cannot be typed again there, since the two are one
-  then. A formula pasted over all of a bold text is not bold. And if the formula in the short link `[$x$]` needs other
-  signs, the link goes, since its definition has the old ones.
+  then. A formula pasted over all of a bold text is not bold.
+- **A link with a formula in its label,** as `[$x$]` or `[text][$x$]` with a definition `[$x$]: address`, keeps the signs
+  in that label. Others would make another label of it, and the link would be gone. So an edit beside such a link, or
+  elsewhere in its paragraph, never changes them. In `[text][$x$]` the text is edited as any other. In `[$x$]` or
+  `[a $x$]` the label is also the text, and then:
+  - No other signs are tried for the formula. Where the old ones do not work, as behind a lone `` ` ``, typing and
+    deleting are done and the link is text. As with any link, a `!` typed before it makes an image of it, and `(u)`
+    behind it gives it another address.
+  - Text that is typed or deleted within it makes another label of it, as of the link `[a b]`, and the formula can get
+    other signs there. A format for only a part of it is not made.
+  - Other text from the form for links leaves the old label behind it: `[new][$x$]`.
+  - The TeX is not changed, with the note, since another TeX is another label. Deleted as one character, the formula
+    goes, and the link with it if no other definition has what is left.
 - **A line of the TeX can begin a block,** which ends a formula in `$…$` or `$$…$$` over several lines: one that starts
   with `+ `, `- `, `* `, `1. `, `>`, `# `, a fence or an HTML block, or that has only `=`, `-` or the dashes of a table.
   Typing a space in `+b` is enough. There are more, such as `***`, `1) `, a `#` alone, and `2. ` in a line of an item

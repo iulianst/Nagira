@@ -117,6 +117,13 @@ fn is_below_marker(before: &str) -> bool {
     above.is_some_and(|line| ["+", "-", "1.", "#"].contains(&line))
 }
 
+/// Whether the line that ends at `at` is only a marker above another one like it. It is not told which of the two is new.
+fn is_above_twin(tex: &str, at: usize) -> bool {
+    let own = tex[..at].rsplit('\n').next().unwrap_or_default().trim();
+    let below = tex[at..].strip_prefix('\n').unwrap_or_default();
+    ["+", "-", "1.", "#"].contains(&own) && below.trim_start().starts_with(own)
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(400))]
 
@@ -153,7 +160,8 @@ proptest! {
                     let (mut new, at) = (open.tex.clone(), open.caret);
                     new.insert(at, char);
                     let is_written = open.write(&new, at + char.len_utf8()) == Some(true);
-                    if !is_written && is_below_marker(&new[..at]) {
+                    let end = at + char.len_utf8();
+                    if !is_written && (is_below_marker(&new[..at]) || is_above_twin(&new, end)) {
                         return Ok(());
                     }
                     prop_assert!(is_written, "{new:?} in {:?}", open.text);

@@ -8,7 +8,7 @@ use crate::edit::beside::{Made, Plan, keep_formulas};
 use crate::edit::shown::{FORMATS, read};
 use crate::edit::signs::{Around, Choice, Form, Tex, choose, whole_forms};
 use crate::edit::{Edited, Kept, Shifted, Spot};
-use crate::inline::Signs;
+use crate::inline::{InlineKind, Signs, inlines_with_math};
 
 /// Why [`write`] writes nothing.
 pub(super) enum No {
@@ -48,6 +48,7 @@ fn with_others(around: &Around<'_>, form: &Form) -> Option<Edited> {
     let plan = Plan {
         pieces: at.piece..at.piece + 1,
         gone,
+        linked: None,
         typed: &[&form.source],
         kept: &Kept::default(),
         made: Made::IfOneMore,
@@ -101,7 +102,20 @@ fn works_after(
         },
         place,
     };
-    Some(around.has(form) && looks(&around) == looks(before))
+    // With another formula in its label, a link goes or has the address of another definition.
+    let is_same = looks(&around) == looks(before) && links(&around) == links(before);
+    Some(is_same && around.has(form))
+}
+
+/// The addresses of the links in the text.
+fn links(around: &Around<'_>) -> Vec<String> {
+    let at = around.at;
+    let inlines = inlines_with_math(at.text, at.piece(), &at.split.definitions);
+    let links = inlines.into_iter().filter_map(|inline| match inline.kind {
+        InlineKind::Link { dest } => Some(dest),
+        _ => None,
+    });
+    links.collect()
 }
 
 /// What the text around the place shows, and its formats, code and links.

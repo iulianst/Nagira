@@ -6,6 +6,7 @@ use crate::pieces::{Definitions, Split, split};
 use crate::table::CellText;
 use nagira_core::ByteRange;
 
+mod above;
 mod document;
 mod random;
 

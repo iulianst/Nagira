@@ -20,13 +20,44 @@ const FORMULAS: [&str; 14] = [
     "$x*y$",
 ];
 /// What stands beside them.
-const WORDS: [&str; 29] = [
-    "a", "b c", "é", " ", " ", " ", " ", "\n", "(", ")", "*", "**", "**b**", "[a](u)", "[a]",
-    "`c`", "`", "$5 ", " 6$", "<b>", "\\", "\"", ": ", "&amp;", "!", "  \n", "[$x$]", "[$x$][]",
+const WORDS: [&str; 34] = [
+    "a",
+    "b c",
+    "é",
+    " ",
+    " ",
+    " ",
+    " ",
+    "\n",
+    "(",
+    ")",
+    "*",
+    "**",
+    "**b**",
+    "[a](u)",
+    "[a]",
+    "`c`",
+    "`",
+    "$5 ",
+    " 6$",
+    "<b>",
+    "\\",
+    "\"",
+    ": ",
+    "&amp;",
+    "!",
+    "  \n",
+    "[$x$]",
+    "[$x$][]",
     "[a $x$]",
+    "[b $x$][$x$]",
+    "[$x$][a $x$]",
+    "[*b* $x$](u)",
+    "[a [$x$]](u)",
+    "[[$x$]][a]",
 ];
 /// What the first line of a block starts with, and the later ones.
-const PREFIXES: [(&str, &str); 16] = [
+const PREFIXES: [(&str, &str); 22] = [
     ("", ""),
     ("", ""),
     ("", ""),
@@ -43,6 +74,12 @@ const PREFIXES: [(&str, &str); 16] = [
     ("   - ", "     "),
     ("[b]: u\n    ", ""),
     ("[b]: u\n", ""),
+    ("[b]: u\n[c]: v\n  't'\n    ", ""),
+    ("<b>\n", ""),
+    ("<!-- ` -->\n", ""),
+    ("> <b>\n> ", "> "),
+    ("- [b]: u\n      ", "  "),
+    ("```\n`\n```\n", ""),
 ];
 /// Parts of TeX, with the starts of blocks at the starts of lines.
 const TEX: [&str; 40] = [

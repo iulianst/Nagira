@@ -481,3 +481,36 @@ fn a_formula_beside_others_gives_them_other_signs() {
     );
     is("$x$ and $z$", 3, "$`x`$$`y`$ and $z$", 8);
 }
+
+#[test]
+fn a_formula_in_a_label_is_not_changed() {
+    let end = "\n\n[$x$]: u\n[a $x$]: u\n[a $y$]: v\n[a]: w";
+    let write = |text: &str, tex: &str| {
+        let made = page(&[text, end].concat()).write(None, tex)?;
+        made.text.strip_suffix(end).map(str::to_owned)
+    };
+    for text in [
+        "[a $x$]",
+        "[a $x$][]",
+        "**[$x$]**",
+        "> # [$x$]",
+        "| [$x$] |\n|---|",
+    ] {
+        for tex in ["y", "X", "x+1", ""] {
+            assert_eq!(write(text, tex), None, "{text:?} {tex:?}");
+        }
+        assert_eq!(write(text, "x").as_deref(), Some(text));
+    }
+    let is = |text: &str, wanted: &str| assert_eq!(write(text, "y").as_deref(), Some(wanted));
+    is("[$x$][a $x$]", "[$y$][a $x$]");
+    is("[$x$](v)", "[$y$](v)");
+    is("[$x$!]", "[$y$!]");
+    is("$x$[$x$]", "$y$[$x$]");
+}
+
+#[test]
+fn a_space_beside_backticks_goes_if_no_form_has_it() {
+    let text = "$`` %`a ``$\u{e9}$`x`$";
+    let made = page(text).write(None, "%`a\n+").expect("a form");
+    assert_eq!(made.text, "$``%`a\n+``$\u{e9}$`x`$");
+}

@@ -887,7 +887,7 @@ Entry format:
 
 - **Where:** `lines_of` in `crates/markdown/src/edit/join.rs`
 - **Severity:** medium: no byte of the TeX is lost but the line break, and an undo brings that back
-- **Found:** 2026-12-26
+- **Found:** 2026-12-26. Not new with the editing of formulas: also in ea3cf72
 - **Problem:** a heading has one line, so a text that is joined to one gets spaces for its line breaks. In TeX, a comment
   ends at the line break. What comes after it is in the comment then, and the formula shows less.
 - **Reproduce:** open `# h`, an empty line and `$a % c`, `b$` below each other. Press Backspace before the formula.
@@ -897,7 +897,7 @@ Entry format:
 
 - **Where:** `joined` in `crates/markdown/src/edit/join.rs`
 - **Severity:** low: only the line break goes, and an undo brings it back
-- **Found:** 2026-12-26
+- **Found:** 2026-12-26. Not new with the editing of formulas: also in ea3cf72
 - **Problem:** `!` right before a link makes an image of it.
 - **Reproduce:** open `Wow!`, an empty line and `[a](u)`. Press Backspace before the link: `Wow![a](u)`.
 - **Suggested fix:** write a backslash before the `!`, if the reading shows an image that was none.
@@ -906,7 +906,7 @@ Entry format:
 
 - **Where:** `joined` in `crates/markdown/src/edit/join.rs`
 - **Severity:** medium: two signs of the text are lost, and an undo brings them back
-- **Found:** 2026-12-26
+- **Found:** 2026-12-26. Not new with the editing of formulas: also in ea3cf72
 - **Problem:** together, the two are taken for the marks of inline code with nothing in it, and go as empty marks do.
 - **Reproduce:** open `` a ` ``, an empty line and `` ` b ``. Press Backspace before the second text: `a  b`.
 - **Suggested fix:** take away only marks that were marks before.
@@ -915,7 +915,7 @@ Entry format:
 
 - **Where:** `set_format` in `crates/markdown/src/edit/format.rs`
 - **Severity:** low: only the marks go, and an undo brings them back
-- **Found:** 2026-12-27
+- **Found:** 2026-12-27. Not new with the editing of formulas: also in ea3cf72
 - **Problem:** without the marks before it, a line of a paragraph can start with what reads as the marker of an item.
 - **Reproduce:** open `- ]` with `*1)*` in the line below. Select the `1)` and take italic off: `1)` is an item then.
 - **Suggested fix:** write a backslash before the point or the bracket of the number, or before the sign.
@@ -924,8 +924,57 @@ Entry format:
 
 - **Where:** `insert_on_row` in `crates/markdown/src/edit.rs`
 - **Severity:** low: no text is lost, and an undo takes it back
-- **Found:** 2026-12-27
+- **Found:** 2026-12-27. Not new with the editing of formulas: also in ea3cf72
 - **Problem:** the text is written without the indent of the item. It ends the item, and a paragraph below it that
   belongs to the item can be read as code. Whether the caret can get to such a line in the app was not checked.
 - **Reproduce:** put text with `insert_on_row` on the empty line of `- a`, an empty line and `    $x$`.
 - **Suggested fix:** give the line the indent of the item that goes on below it.
+
+## 150. In Edit mode, a link with another text over two lines can make a table of its paragraph
+
+- **Where:** `set_link` in `crates/markdown/src/edit/link.rs`
+- **Severity:** low: no text is lost but what the link replaces, and an undo takes it back
+- **Found:** 2026-12-27. Not new with the editing of formulas: also in ea3cf72
+- **Problem:** where a paragraph goes on with lines that look like a table, its first line has another number of columns
+  than the row of dashes, so all is text. With a line break and a `|` replaced by the text of the link, the first line
+  can have the same number, and becomes the header.
+- **Reproduce:** open the text below. Select from the last `c` to the first `|` of the next line, and make it a link with
+  the text `x`: the paragraph is a table then.
+
+      1. é b **b *c***
+      	| a | b |
+      	|---|---|
+      	| c | d |
+
+- **Suggested fix:** do not make the link if the paragraph would be another block, as for the formats.
+
+## 151. In Edit mode, the TeX of a formula in the label of a link cannot be changed
+
+- **Where:** `FormulaSpot::write` in `crates/markdown/src/edit/formula.rs`
+- **Severity:** low: nothing is changed, and a note says so
+- **Found:** 2026-12-27
+- **Problem:** in `[$x$]` with the definition `[$x$]: u`, the text of the link is its label too. With another TeX it
+  would be another label, and the link would be gone. So the edit is refused, also from `x` to `X`, which is the same
+  label.
+- **Reproduce:** write another TeX for the formula in `[$x$]`.
+- **Suggested fix:** write the old label behind the text, `[$y$][$x$]`, as the form for links does.
+
+## 152. In Edit mode, a letter typed behind a new backslash can go behind what follows it
+
+- **Where:** `Paragraph::insert` in `crates/markdown/src/edit/paragraph.rs`
+- **Severity:** medium: no text is lost, but it is in another order than typed, and an undo takes it back
+- **Found:** 2026-12-27. Not new with the editing of formulas: also in ea3cf72
+- **Problem:** a backslash is written as it is typed. Before a line break it is a hard line break then, and before a sign
+  it escapes that. So the caret is inside of one unit, and the next letter goes behind it.
+- **Reproduce:** open `a` with `b` on the line below, put the caret behind the `a` and type `\` and `x`. The `x` is before
+  the `b`. The same with the caret before the `*` of `a*b`.
+- **Suggested fix:** write a new backslash as `\\` where it would escape what follows, or make a line break.
+
+## 153. In Edit mode, a deletion between a lone CR and an LF makes one line break of them
+
+- **Where:** `delete_between` and `delete_at_end` in `crates/markdown/src/edit/`
+- **Severity:** low: only a blank line goes, in a file with mixed line endings, and an undo brings it back
+- **Found:** 2026-12-27
+- **Problem:** where all between the two goes, they are beside each other, which is one line break.
+- **Reproduce:** delete the code in a CR, `` `d` `` and an LF.
+- **Suggested fix:** write another line break between them, as for typed ones.

@@ -5,6 +5,7 @@
 mod blocks;
 mod formula;
 mod held;
+mod labels;
 mod search;
 mod ticks;
 
@@ -19,9 +20,10 @@ use super::{Edited, Kept, Shifted, Spot, changed};
 use crate::inline::inlines_with_math;
 use crate::pieces::{Definitions, Piece, PieceKind, Split, line_start, split};
 
-use blocks::{back, can_be_blocks, formulas_of, longer, usize_range, whole_blocks};
+use blocks::{Found, back, can_be_blocks, inlines_of, longer, usize_range};
 pub(super) use held::DOLLARS;
 use held::{Held, Moves, Settled};
+use labels::Touched;
 use search::Signed;
 
 /// What an edit is about to do.
@@ -30,6 +32,8 @@ pub(super) struct Plan<'a> {
     pub pieces: Range<usize>,
     /// What of the text goes.
     pub gone: ByteRange,
+    /// The text that becomes a link, or that of the link that changes. What else has a label is no concern of the rule.
+    pub linked: Option<ByteRange>,
     /// What it puts in.
     pub typed: &'a [&'a str],
     /// What the edit before it left.
@@ -99,7 +103,7 @@ pub(super) fn keep_formulas(
     };
     let pieces = &split.pieces[plan.pieces.clone()];
     let has_sign =
-        |piece: &Piece| piece.kind.has_words() && text[usize_range(piece.range)].contains('$');
+        |piece: &Piece| has_formulas(piece.kind) && text[usize_range(piece.range)].contains('$');
     let is_typed = plan.typed.iter().any(|typed| typed.contains('$'));
     let (Some(first), Some(last)) = (pieces.first(), pieces.last()) else {
         return as_it_is();
@@ -110,11 +114,10 @@ pub(super) fn keep_formulas(
     let lines = Lines {
         text,
         split,
-        first: plan.pieces.start,
         pieces,
         range: first.range.start as usize..last.range.end as usize,
     };
-    let (held, labels) = lines.hold(plan);
+    let held = lines.hold(plan);
     let with_more = |made: &Shifted| {
         let pieces = lines.reached(&held, &made.edited.made, plan.pieces.clone());
         let plan = Plan { pieces, ..*plan };
@@ -125,14 +128,14 @@ pub(super) fn keep_formulas(
         if let Some(shifted) = with_more(&made) {
             return shifted;
         }
-        lines.settle(&held, (text, &split.definitions), made, plan)
+        lines.settle(&held, (text, split), made, plan)
     } else {
         let Range { start, end } = lines.range;
         let moves = held.moves.clone().behind(start);
         let ground = Ground {
             text: &[&text[..start], &held.text, &text[end..]].concat(),
-            split: &moved(split, &moves, &labels),
-            kept: plan.kept.moved(&moves),
+            split: &moved(split, &moves, &held.labels),
+            kept: plan.kept.moved(|at| moves.at(at as usize) as u32),
             held: Some(&held),
             moves,
         };
@@ -140,27 +143,30 @@ pub(super) fn keep_formulas(
         if let Some(shifted) = with_more(&made) {
             return shifted;
         }
-        lines.settle(&held, (ground.text, &ground.split.definitions), made, plan)
+        lines.settle(&held, (ground.text, ground.split), made, plan)
     };
     shifted.or_else(|| as_it_is().filter(|_| plan.made == Made::Always))
+}
+
+/// Whether a piece can have formulas in its text.
+pub(super) fn has_formulas(kind: PieceKind) -> bool {
+    kind.has_words() || kind == PieceKind::Table
 }
 
 /// The lines of the pieces that an edit can bring together.
 struct Lines<'a> {
     text: &'a str,
     split: &'a Split,
-    /// Which piece the first one is.
-    first: usize,
     pieces: &'a [Piece],
     range: Range<usize>,
 }
 
 impl Lines<'_> {
-    /// The lines with formulas that hold, and the labels that these are in.
-    fn hold(&self, plan: &Plan<'_>) -> (Held, Vec<(String, String)>) {
+    /// The lines with formulas that hold.
+    fn hold(&self, plan: &Plan<'_>) -> Held {
         let start = self.range.start;
         let inlines = self.pieces.iter().flat_map(|piece| {
-            let mut inlines = inlines_with_math(self.text, piece, &self.split.definitions);
+            let mut inlines = inlines_of(self.text, piece, &self.split.definitions);
             for inline in &mut inlines {
                 inline.range = back(inline.range, start);
             }
@@ -170,24 +176,31 @@ impl Lines<'_> {
         let lines = &self.text[self.range.clone()];
         let new = plan.kept.new_formula.map(|at| at as usize);
         let new = new.and_then(|at| at.checked_sub(start));
-        let held = if plan.made == Made::Always {
-            Held::without_dollars(lines, &inlines, new, plan.typed)
-        } else {
-            Held::new(lines, &inlines, plan.typed)
+        let here = |range: ByteRange| {
+            let at = |at: u32| at.saturating_sub(start as u32);
+            ByteRange::new(at(range.start), at(range.end))
         };
-        let labels = held.labels(lines, &inlines);
-        (held, labels)
+        let touched = plan.linked.map_or_else(
+            || Touched::Text(here(plan.gone)),
+            |linked| Touched::Links(here(linked)),
+        );
+        if plan.made == Made::Always {
+            Held::without_dollars(lines, &inlines, touched, new, plan.typed)
+        } else {
+            Held::new(lines, &inlines, touched, plan.typed)
+        }
     }
 
     /// `pieces`, which are these, and those around them that `made`, an edit with formulas that hold, writes again, if they
-    /// have formulas or what stands for a `$` here. That can be what is below in an item.
+    /// have formulas or what stands for a sign here. That can be what is below in an item.
     fn reached(&self, held: &Held, made: &Replacement, pieces: Range<usize>) -> Range<usize> {
         let end = self.range.start + held.text.len();
         let below = (made.range.end as usize).saturating_sub(end);
         let (from, to) = (made.range.start as usize, self.range.end + below);
-        let has_dollar = |piece: &Piece| {
+        let has_sign = |piece: &Piece| {
             let text = &self.text[usize_range(piece.range)];
-            text.contains('$') || held.dollar.is_some_and(|dollar| text.contains(dollar))
+            let mut stand_ins = held.stand_ins.iter();
+            text.contains('$') || stand_ins.any(|(own, _)| text.contains(*own))
         };
         let all = &self.split.pieces;
         let above = all[..pieces.start].iter().rev();
@@ -195,14 +208,8 @@ impl Lines<'_> {
         let below = all[pieces.end..].iter();
         let below = below.take_while(|piece| (piece.range.start as usize) < to);
         // How many it takes to come to the last one.
-        let above = (1..)
-            .zip(above)
-            .filter(|(_, piece)| has_dollar(piece))
-            .last();
-        let below = (1..)
-            .zip(below)
-            .filter(|(_, piece)| has_dollar(piece))
-            .last();
+        let above = (1..).zip(above).filter(|(_, piece)| has_sign(piece)).last();
+        let below = (1..).zip(below).filter(|(_, piece)| has_sign(piece)).last();
         let (above, below) = (
             above.map_or(0, |(count, _)| count),
             below.map_or(0, |(count, _)| count),
@@ -210,41 +217,47 @@ impl Lines<'_> {
         pieces.start - above..pieces.end + below
     }
 
-    /// `made`, an edit of `ground`, as one of the document. The links of that have `held_definitions`.
+    /// `made`, an edit of the text `ground`, as one of the document.
     fn settle(
         &self,
         held: &Held,
-        (ground, held_definitions): (&str, &Definitions),
+        (ground, split): (&str, &Split),
         made: Shifted,
         plan: &Plan<'_>,
     ) -> Option<Shifted> {
-        let Shifted { edited, range } = made;
+        let Shifted { edited, range } = apart(made, ground);
         let edit = &edited.made;
         let (from, to) = (edit.range.start as usize, edit.range.end as usize);
         // The rules can write lines again that are around these.
         let start = self.range.start.min(from);
         let end = (self.range.start + held.text.len()).max(to);
-        let before = self.range.start - start;
+        let above = self.above(start);
         let after = [&ground[start..from], &edit.text, &ground[to..end]].concat();
         let gone = plan.gone.start as usize..plan.gone.end as usize;
         let gone =
             gone.start.saturating_sub(self.range.start)..gone.end.saturating_sub(self.range.start);
         let is_in_piece = self.is_in_piece(held, ground, &edited);
-        let settled = held.settle(&after, &gone, plan.made == Made::Always, |text, signs| {
-            let definitions = match signs {
-                Signed::Held => held_definitions,
-                _ => &self.split.definitions,
-            };
+        let read = |text: &str, signs, definitions: &Definitions| {
             let first = self.pieces.first();
             match first.filter(|piece| is_in_piece && !can_be_blocks(piece, text, signs)) {
-                Some(piece) => formulas_of(text, &longer(piece, text.len()), definitions),
-                None => self.formulas_in(before, text, definitions),
+                Some(piece) => Found::of(text, &longer(piece, text.len()), definitions),
+                None => found_below(&above, text, definitions),
             }
+        };
+        let settled = held.settle(&after, &gone, plan.made == Made::Always, |text, signs| {
+            read(text, signs, &self.split.definitions)
         })?;
+        // A command that takes marks away can make a label that the rule did not know.
+        let has_links = plan.made != Made::IfKept
+            || settled.has_links(&read(&after, Signed::Other, &split.definitions).links);
+        if !has_links {
+            return None;
+        }
         let Settled {
             text,
             moves,
             others,
+            ..
         } = settled;
         let old = &self.text[start..end + self.range.len() - held.text.len()];
         let moves = moves.behind(start);
@@ -281,7 +294,7 @@ impl Lines<'_> {
                 caret: caret as u32,
                 kept: Kept {
                     new_formula: new.map(|range| (start + range.start) as u32),
-                    ..edited.kept.moved(&moves)
+                    ..edited.kept.moved(|at| moves.at(at as usize) as u32)
                 },
             },
         })
@@ -311,33 +324,36 @@ impl Lines<'_> {
                 .any(|text| text.contains(['\r', '\n', '|', '\\']))
     }
 
-    /// The formulas of `lines`, which are here now. The pieces start at byte `before` of them.
-    fn formulas_in(
-        &self,
-        before: usize,
-        lines: &str,
-        definitions: &Definitions,
-    ) -> Vec<Range<usize>> {
-        let above = above_piece(self.text, self.split, self.first);
-        let text = [&lines[..before], &above, &lines[before..]].concat();
-        let pieces = whole_blocks(split(&text).pieces);
-        let formulas = pieces
-            .iter()
-            .flat_map(|piece| formulas_of(&text, piece, definitions));
-        let at = |at: usize| {
-            if at < before {
-                Some(at)
-            } else {
-                at.checked_sub(above.len())
-            }
-        };
-        formulas
-            .filter_map(|range| Some(at(range.start)?..at(range.end)?))
-            .collect()
+    /// What the parser has to read before byte `start` of the text, which can be in a block above these.
+    fn above(&self, start: usize) -> String {
+        let starts = |piece: &Piece| piece.range.start as usize <= start;
+        let pieces = &self.split.pieces;
+        let piece = pieces.partition_point(starts).saturating_sub(1);
+        let own = pieces[piece].range.start as usize;
+        above_piece(self.text, self.split, piece) + &self.text[own.min(start)..start]
     }
 }
 
-/// Lines that open what piece `piece` is in.
+/// `made`, an edit of `text`, with no line break joined to another. Later, what is written again hides that they were two.
+fn apart(made: Shifted, text: &str) -> Shifted {
+    let Shifted { edited, range } = made;
+    let at = |at| edited.made.clone().apart_at(text, at).1;
+    Shifted {
+        range: ByteRange::new(at(range.start), at(range.end)),
+        edited: Edited {
+            made: edited.made.clone().apart(text),
+            caret: at(edited.caret),
+            kept: edited.kept.moved(at),
+        },
+    }
+}
+
+/// The formulas and links of `lines`, which are right below `above`.
+fn found_below(above: &str, lines: &str, definitions: &Definitions) -> Found {
+    Found::below(above.len(), &[above, lines].concat(), definitions)
+}
+
+/// What the parser has to read before piece `piece`.
 fn above_piece(text: &str, split: &Split, piece: usize) -> String {
     above(Spot {
         text,
@@ -353,7 +369,7 @@ pub(super) struct Own<'a> {
     piece: Piece,
     before: &'a Piece,
     start: usize,
-    /// Lines that open what the paragraph is in.
+    /// What the parser has to read before the paragraph.
     above: String,
     definitions: &'a Definitions,
     /// These with the labels that the held formulas are in.
@@ -361,8 +377,8 @@ pub(super) struct Own<'a> {
 }
 
 impl<'a> Own<'a> {
-    /// Piece `index` of `text`.
-    pub fn new(text: &str, split: &'a Split, index: usize) -> Self {
+    /// Piece `index` of `text`, of which `range` is going to change.
+    pub fn new(text: &str, split: &'a Split, index: usize, range: ByteRange) -> Self {
         let before = &split.pieces[index];
         let start = before.range.start as usize;
         let mut local = before.clone();
@@ -373,11 +389,12 @@ impl<'a> Own<'a> {
         } else {
             Vec::new()
         };
-        let held = Held::new(source, &inlines, &[]);
+        let at = |at: u32| at.saturating_sub(start as u32);
+        let touched = Touched::Text(ByteRange::new(at(range.start), at(range.end)));
+        let held = Held::new(source, &inlines, touched, &[]);
         let piece = longer(&local, held.text.len());
-        let labels = held.labels(source, &inlines);
         Self {
-            held_definitions: split.definitions.with_labels(&labels),
+            held_definitions: split.definitions.with_labels(&held.labels),
             held,
             piece,
             before,
@@ -412,40 +429,34 @@ impl<'a> Own<'a> {
         if self.held.is_same() {
             return Some((written.to_owned(), Moves::default()));
         }
-        let settled = self.held.settle(written, &(0..0), false, |text, signs| {
-            let definitions = match signs {
-                Signed::Held => &self.held_definitions,
-                _ => self.definitions,
-            };
+        let read = |text: &str, signs, definitions: &Definitions| {
             if can_be_blocks(self.before, text, signs) {
-                let above = &self.above;
-                let lines = [above, text].concat();
-                let pieces = whole_blocks(split(&lines).pieces);
-                let formulas = pieces
-                    .iter()
-                    .flat_map(|piece| formulas_of(&lines, piece, definitions));
-                return formulas
-                    .map(|range| range.start - above.len()..range.end - above.len())
-                    .collect();
+                return found_below(&self.above, text, definitions);
             }
-            formulas_of(text, &longer(&self.piece, text.len()), definitions)
+            Found::of(text, &longer(&self.piece, text.len()), definitions)
+        };
+        let settled = self.held.settle(written, &(0..0), false, |text, signs| {
+            read(text, signs, self.definitions)
         })?;
-        let is_same = settled.others.is_empty();
+        let links = read(written, Signed::Other, &self.held_definitions).links;
+        let is_same = settled.others.is_empty() && settled.has_links(&links);
         is_same.then_some((settled.text, settled.moves))
     }
 }
 
 impl Kept {
-    fn moved(&self, moves: &Moves) -> Self {
+    /// The same with each place where `at` puts it.
+    fn moved(&self, at: impl Fn(u32) -> u32) -> Self {
         let mut kept = self.clone();
-        let at = |at: u32| moves.at(at as usize) as u32;
         if let Some(above) = &mut kept.above {
             above.at = at(above.at);
         }
         if let Some(gap) = &mut kept.gap {
             gap.at = at(gap.at);
         }
-        kept.blank = kept.blank.map(|blank| moves.range(blank));
+        if let Some(blank) = &mut kept.blank {
+            *blank = ByteRange::new(at(blank.start), at(blank.end));
+        }
         kept
     }
 }

@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use super::blocks::Found;
 use super::formula::{Formula, Given};
 use super::held::{Held, Settled};
 
@@ -12,7 +13,7 @@ const LONG: usize = 4096;
 const MOST_MENDED: usize = 3;
 /// How many formulas are tried in place of the first one.
 const MOST_TRIED: usize = 3;
-/// How many formulas are given up one by one, and tried again at the end. After these it is half of the ones left each time.
+/// How many formulas are given up one by one. After these it is half of the ones left each time.
 const MOST_LOST: usize = 8;
 /// How often a text is read to find which of several changed formulas can have shorter signs.
 const MOST_READINGS: usize = 60;
@@ -24,8 +25,6 @@ pub(in crate::edit) enum Signed {
     Own,
     /// Some have other ones.
     Other,
-    /// The ones that hold.
-    Held,
 }
 
 /// The search for signs that keep all formulas.
@@ -47,23 +46,11 @@ struct Look {
     missing: Vec<usize>,
 }
 
-impl<R: Fn(&str, Signed) -> Vec<Range<usize>>> Search<'_, R> {
+impl<R: Fn(&str, Signed) -> Found> Search<'_, R> {
     /// The text after the edit with the signs `given`, or with others for as few formulas as it needs. If `can_lose` is set, a
     /// formula that none keep is text. Else there is none then.
     pub fn run(mut self, mut given: Vec<Given>, can_lose: bool) -> Option<Settled> {
         let mut look = self.look(&given);
-        if !look.missing.is_empty() {
-            // A formula in the label of a link is none. It stays what the definition has.
-            let is_label = |&index: &usize| is_in_label(self.after, &self.places[index].0);
-            if look.missing.iter().any(is_label) {
-                let found = (self.read)(self.after, Signed::Held);
-                for index in look.missing.iter().filter(|index| is_label(index)) {
-                    self.is_lost[*index] = !has(&found, &self.places[*index].0);
-                }
-            }
-            look.missing.retain(|index| !self.is_lost[*index]);
-        }
-        let in_labels = self.is_lost.clone();
         let is_needy: Vec<bool> = (0..given.len())
             .map(|index| look.missing.contains(&index))
             .collect();
@@ -86,26 +73,52 @@ impl<R: Fn(&str, Signed) -> Vec<Range<usize>>> Search<'_, R> {
             // Shorter ones were tried for it.
             return Some(look.settled);
         }
-        let (given, settled) = self.with_fewer(given, look.settled);
-        Some(self.with_lost(given, settled, &in_labels))
+        let settled = self.with_lost(&mut given, look.settled);
+        let (_, settled) = self.with_fewer(given, settled);
+        Some(settled)
     }
 
-    /// `settled`, which is the text with the signs `given`, with the lost formulas that some signs keep after all. Those
-    /// `in_labels` stay lost: other signs would take the link away.
-    fn with_lost(
-        &mut self,
-        mut given: Vec<Given>,
-        mut settled: Settled,
-        in_labels: &[bool],
-    ) -> Settled {
-        let is_lost = |&index: &usize| self.is_lost[index] && !in_labels[index];
-        let lost: Vec<usize> = (0..given.len()).filter(is_lost).collect();
-        for index in lost.into_iter().take(self.at_most(MOST_LOST)) {
-            self.is_lost[index] = false;
-            let found = self.mend(&given, index);
-            match found.filter(|(_, look)| look.missing.is_empty()) {
-                Some((signs, look)) => (given[index], settled) = (signs, look.settled),
-                None => self.is_lost[index] = true,
+    /// `settled`, which is the text with the signs `given`, with the lost formulas that some signs keep after all.
+    fn with_lost(&mut self, given: &mut Vec<Given>, mut settled: Settled) -> Settled {
+        let lost = (0..given.len()).filter(|&index| self.is_lost[index]);
+        let lost: Vec<usize> = lost.collect();
+        let mut left = self.at_most(MOST_READINGS);
+        // All of a part at once, and if that does not work, each half of it.
+        let mut parts = vec![&lost[..]];
+        while let Some(part) = parts.pop().filter(|_| left > 0) {
+            for &index in part {
+                self.is_lost[index] = false;
+            }
+            let found = match part {
+                [] => continue,
+                [index] => {
+                    left = left.saturating_sub(3);
+                    self.mend(given, *index).map(|(signs, look)| {
+                        let mut given = given.clone();
+                        given[*index] = signs;
+                        (given, look)
+                    })
+                }
+                _ => {
+                    left = left.saturating_sub(1);
+                    let mut given = given.clone();
+                    for &index in part.iter().filter(|index| !self.is_label(**index)) {
+                        given[index] = Given::FreeTicks;
+                    }
+                    let look = self.look(&given);
+                    Some((given, look))
+                }
+            };
+            if let Some((better, look)) = found.filter(|(_, look)| look.missing.is_empty()) {
+                (*given, settled) = (better, look.settled);
+                continue;
+            }
+            for &index in part {
+                self.is_lost[index] = true;
+            }
+            if part.len() > 1 {
+                let (first, second) = part.split_at(part.len() / 2);
+                parts.extend([second, first]);
             }
         }
         settled
@@ -145,14 +158,14 @@ impl<R: Fn(&str, Signed) -> Vec<Range<usize>>> Search<'_, R> {
     /// The text with the last signs for the formulas `is_changed` that are not lost, or with others for those that are none
     /// with them.
     fn with_last(&self, is_changed: &[bool]) -> (Vec<Given>, Look) {
-        let last = |(is_changed, is_lost): (&bool, &bool)| {
-            if *is_changed && !is_lost {
+        let last = |index: usize| {
+            if is_changed[index] && !self.is_lost[index] && !self.is_label(index) {
                 Given::FreeTicks
             } else {
                 Given::Own
             }
         };
-        let mut given: Vec<Given> = is_changed.iter().zip(&self.is_lost).map(last).collect();
+        let mut given: Vec<Given> = (0..is_changed.len()).map(last).collect();
         let mut look = self.look(&given);
         // A long row at the start of a line is a fence.
         for signs in [Given::TwoTicks, Given::OneTick, Given::Own] {
@@ -160,7 +173,8 @@ impl<R: Fn(&str, Signed) -> Vec<Range<usize>>> Search<'_, R> {
                 break;
             }
             let mut other = given.clone();
-            for &index in &look.missing {
+            let formulas = look.missing.iter().filter(|index| !self.is_label(**index));
+            for &index in formulas {
                 other[index] = signs;
             }
             let better = self.look(&other);
@@ -173,6 +187,9 @@ impl<R: Fn(&str, Signed) -> Vec<Range<usize>>> Search<'_, R> {
 
     /// The signs for formula `index` with which the fewest others are none.
     fn mend(&self, given: &[Given], index: usize) -> Option<(Given, Look)> {
+        if self.is_label(index) {
+            return None;
+        }
         let mut best: Option<(Given, Look)> = None;
         for signs in [Given::OneTick, Given::TwoTicks, Given::FreeTicks] {
             let mut given = given.to_vec();
@@ -251,22 +268,43 @@ impl<R: Fn(&str, Signed) -> Vec<Range<usize>>> Search<'_, R> {
             Signed::Own
         };
         let found = (self.read)(&settled.text, signs);
-        let is_missing = |index: &usize| !self.is_lost[*index] && !has(&found, &own[*index]);
+        let is_there = |index: usize| {
+            if self.is_label(index) {
+                is_text_of_one(&settled.text, &own[index], &found.links)
+            } else {
+                has(&found.formulas, &own[index])
+            }
+        };
+        let is_missing = |index: &usize| !self.is_lost[*index] && !is_there(*index);
         let missing = (0..own.len()).filter(is_missing).collect();
-        settled.others = found
-            .iter()
-            .filter(|found| !has(&own, found))
-            .cloned()
-            .collect();
+        // What is in a held link was there before.
+        let is_other = |found: &&Range<usize>| {
+            let before = own.partition_point(|own| own.start <= found.start);
+            before.checked_sub(1).is_none_or(|last| {
+                let is_in_link = self.is_label(last) && found.end <= own[last].end;
+                own[last] != **found && !is_in_link
+            })
+        };
+        settled.others = found.formulas.iter().filter(is_other).cloned().collect();
+        settled.links = found.links;
         Look { settled, missing }
+    }
+
+    /// Whether formula `index` is the label of a link, which has no other signs.
+    fn is_label(&self, index: usize) -> bool {
+        self.places[index].1.is_label
     }
 }
 
-/// Whether `range` is between the second brackets of `[text][label]`, as far as the signs tell.
-pub(super) fn is_in_label(text: &str, range: &Range<usize>) -> bool {
-    let before = &text[..range.start];
-    let open = before.rfind(['[', ']']);
-    open.is_some_and(|open| before[open..].starts_with('[') && before[..open].ends_with(']'))
+/// Whether `label` is all the text of one of `links`, which are in order. A label can have blanks around it.
+fn is_text_of_one(text: &str, label: &Range<usize>, links: &[Range<usize>]) -> bool {
+    let before = links.partition_point(|link| link.start < label.start);
+    let link = before.checked_sub(1).map(|last| &links[last]);
+    link.filter(|link| label.end < link.end)
+        .is_some_and(|link| {
+            let behind = text[label.end..link.end].trim_start();
+            text[link.start..label.start].trim_end() == "[" && matches!(behind, "]" | "][]")
+        })
 }
 
 /// Whether `range` is one of `ranges`, which are in order.

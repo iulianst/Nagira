@@ -6,6 +6,7 @@ use nagira_core::ByteRange;
 use rune_markdown::{Event, Parser};
 
 use super::Form;
+use super::above::above;
 use crate::edit::Spot;
 use crate::inline::{InlineKind, InlineRange, inlines_with_math};
 use crate::math::is_escaped;
@@ -85,7 +86,6 @@ impl<'a> Around<'a> {
         if self.at.piece().kind == PieceKind::Cell {
             return None;
         }
-        let first = self.first_block();
         // The line below shows whether it still ends the block. Its start is enough, since it can be as long as the
         // document. But one like the second row of a table makes one by how many columns all of it has.
         let next = line_end(text, self.at.block_end());
@@ -93,7 +93,7 @@ impl<'a> Around<'a> {
         if is_like_second_row(&text[next..end]) {
             end = line_end(text, next);
         }
-        let before = above(first) + &text[first.block_start()..self.place.start];
+        let before = above(self.at) + &text[self.at.block_start()..self.place.start];
         let after = text[self.place.end..end].to_owned();
         self.is_as_in_the_document(&before, &after)
             .then_some((before, after))
@@ -123,17 +123,6 @@ impl<'a> Around<'a> {
             && here.levels.len() == there.levels.len()
             && here.levels.iter().zip(&there.levels).all(is_same)
     }
-
-    /// The block with the formula, or the definitions right above it: the next line can be the title of one.
-    fn first_block(&self) -> Spot<'a> {
-        let above = self.at.piece.checked_sub(1);
-        let above = above.map(|above| self.at.at_piece(above));
-        let is_source = |above: &Spot<'_>| above.piece().kind == PieceKind::Source;
-        match above.filter(is_source) {
-            Some(above) if !self.at.is_apart() => above,
-            _ => self.at,
-        }
-    }
 }
 
 /// Whether `line` has nothing but quote marks and what the second row of a table has. `- |` is one, and an item too.
@@ -142,49 +131,6 @@ fn is_like_second_row(line: &str) -> bool {
         let dashes = cell.trim_matches([' ', '\t', '>']);
         dashes.trim_matches(['-', ':']).is_empty()
     })
-}
-
-/// Lines that open the quotes and items that the piece `at` goes on in. They have the width that these have in the document.
-/// Right below a definition, a line can be text that is code or HTML elsewhere, so one is there too. That has a title, or a
-/// first line in quotes would be it.
-pub(in crate::edit) fn above(at: Spot<'_>) -> String {
-    let is_open = |level: &&Level| !matches!(level, Level::Item(item) if item.starts);
-    let (mut marks, mut blank) = (String::new(), String::new());
-    for level in at.piece().levels.iter().take_while(is_open) {
-        match level {
-            Level::Quote => {
-                marks.push_str("> ");
-                blank.push_str("> ");
-            }
-            Level::Item(item) => {
-                marks.push_str(&marker(item.width));
-                blank.push_str(&" ".repeat(item.width));
-            }
-        }
-    }
-    let start = if marks.is_empty() {
-        "\n".to_owned()
-    } else {
-        [&marks, "x\n", blank.trim_end(), "\n"].concat()
-    };
-    let before = at.piece.checked_sub(1).map(|before| at.at_piece(before));
-    let is_definition = |before: Spot<'_>| before.piece().kind == PieceKind::Source;
-    if before.is_some_and(is_definition) && !at.is_apart() {
-        start + &blank + "[x]: x \"x\"\n"
-    } else {
-        start
-    }
-}
-
-/// A marker of an item whose text starts after `width` columns. More than four spaces after it would be code, so a wide
-/// one has a long number.
-fn marker(width: usize) -> String {
-    const LONGEST: usize = "123456789. ".len();
-    match width {
-        0..=2 => "- ".to_owned(),
-        3..=LONGEST => format!("{}. ", &"123456789"[..width - 2]),
-        _ => format!("{:<width$}", "123456789."),
-    }
 }
 
 impl<'a> Lines<'a> {
