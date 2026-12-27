@@ -1348,7 +1348,7 @@ pub(super) fn left_of(…) -> Vec<CodeChange>;
   `A -->|x| B` leaves `A⏎C`. Each line that is left is needed by the others, but rarely another choice would be a line
   shorter.
 - **A `class` or `click` line** counts for Mermaid only if its box is named before it. So a box that would be named only
-  behind it gets a line of its own too.
+  behind it gets a line of its own too. A `style` makes the box itself, so it needs no name before it.
 - **`@{ }`** changes only what is in it for Mermaid, so the marks that a box has before it stay too. In
   `A@{ } & B & A[One]`, B cannot be deleted: with the two side by side, Mermaid reads the `@{ }` last.
 - **What is said of a subgraph** stays, also if the arrow or the box that goes has the same name. Mermaid makes a box for a

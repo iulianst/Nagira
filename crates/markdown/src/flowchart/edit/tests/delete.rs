@@ -336,7 +336,10 @@ fn what_stays_for_mermaid() {
         // A `style` makes a box too, so C would come before D.
         ("D --> X\nstyle C x\nD\nC", "X", "D\nstyle C x\nD\nC"),
         ("D --> X\nstyle X x\nD\nC", "X", "D\nC"),
-        ("D --> X\nstyle D x\nD\nC", "X", "D\nstyle D x\nD\nC"),
+        // It needs no name before it.
+        ("D --> X\nstyle D x\nD\nC", "X", "style D x\nD\nC"),
+        ("B --> D\nstyle B x\nB --> C", "D", "style B x\nB --> C"),
+        ("B --> D\nclass B x\nB --> C", "D", "B\nclass B x\nB --> C"),
         // The line below has a `;` that Mermaid takes away, before and after.
         (
             "B\nA[\"my style a:#35;1 b\"]",

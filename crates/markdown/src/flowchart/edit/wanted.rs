@@ -7,6 +7,7 @@ use nagira_core::ByteRange;
 use super::numbers::number_at;
 use super::{link_items, slice};
 use crate::flowchart::label::is_markdown;
+use crate::flowchart::lines::keyword;
 use crate::flowchart::statement::Kind;
 use crate::flowchart::{
     ArrowKind, Chart, ChartBox, ChartPart, Direction, End, Head, Line, Shape, Subgraph,
@@ -113,12 +114,13 @@ impl<'a> Meaning<'a> {
                 }
                 Kind::Names(names) => {
                     let rest = without(code, statement.range, names);
+                    let is_style = keyword(own) == "style";
                     for &name in names {
                         let name = slice(code, name);
                         let number = numbers.get(name);
                         let first = number.and_then(|own| chart.boxes[*own].mentions.first());
-                        // Mermaid leaves a class or a link out if the box comes later.
-                        if first.is_some_and(|first| first.statement > at) {
+                        // Mermaid leaves a class or a link out if the box comes later. A `style` makes the box.
+                        if !is_style && first.is_some_and(|first| first.statement > at) {
                             self.add_style(both, name, &format!("{rest} too early"));
                         } else {
                             self.add_style(both, name, &rest);

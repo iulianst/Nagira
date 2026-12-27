@@ -12,7 +12,7 @@ struct Home<'a> {
     /// Its box. `None` for a subgraph.
     own: Option<&'a ChartBox>,
     /// The statements where these places end: the first one that names the box in another subgraph than its own, and the
-    /// first `class`, `style` or `click` that Mermaid takes for it. That needs a name that is there already.
+    /// first `class` or `click` that Mermaid takes for it. That needs a name that is there already.
     ends: [u32; 2],
     left: [isize; 2],
     /// Where a subgraph with this name ends. From there on, Mermaid knows it without a chain.
@@ -91,13 +91,13 @@ fn homes<'a>(code: &'a str, chart: &'a Chart, stays: &Stays<'_>) -> HashMap<&'a 
                 }
             }
             Kind::Names(names) => {
-                // It makes the name of a subgraph itself.
+                // It makes the name itself.
                 let is_style = keyword(slice(code, statement.range)) == "style";
                 for name in names.iter().map(|name| slice(code, *name)) {
                     if let Some(home) = homes.get_mut(name)
                         && seen.contains(name)
                         && number < home.ends[1]
-                        && !(is_style && home.own.is_none())
+                        && !is_style
                     {
                         home.ends[1] = number;
                         if number < home.known_from {
