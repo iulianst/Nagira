@@ -242,6 +242,8 @@ Within `\text`, where TeX takes no parts, the buttons are greyed, and a name aft
 - The right-click menu has row above and below, column left and right, delete row, delete column, as in tables. `cases`
   and `aligned` have the same.
 - The spaces and line breaks between other cells stay. A new row is written like the row beside it.
+- Backspace and Delete in an empty cell do nothing while another cell has something in it: rows and columns are deleted
+  with the menu. Once all cells are empty, they delete the whole grid.
 
 ### Chemistry
 
@@ -571,7 +573,8 @@ tests; the stages of tables had 1,000 to 1,800.
 - A click in the middle of each sign puts the caret beside this sign, and a click in an empty box puts it there.
 - The example with `x=-b/2a` and the tables above are tests, key by key.
 - A key in the quadratic formula is on screen within 16 ms at p95, and for a 10 × 10 matrix too. The UI thread takes at
-  most 1 ms of it for a formula of 16 KiB, and 2 ms if that has more than 1,000 lines.
+  most 1 ms of it for a formula of 16 KiB, and 2 ms if that has more than 1,000 lines. `/`, `^`, `_` and a template may
+  take 4 ms there.
 - A `math` block that is deleted with the frame on it goes whole, in quotes, in items and at the end of the document
   too, and Undo gives the first bytes. The keys at the ends of a formula, a TeX line and a reaction do what is said
   above.

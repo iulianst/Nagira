@@ -16,6 +16,7 @@ mod mail;
 mod math;
 mod pieces;
 mod table;
+pub mod tex;
 mod web;
 
 use std::borrow::Cow;

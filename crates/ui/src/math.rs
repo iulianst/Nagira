@@ -56,6 +56,31 @@ pub(super) struct Bitmap {
     size: Size,
 }
 
+/// A rectangle in a drawn formula, in em from its left and its baseline, y down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    not(all(test, feature = "math")),
+    expect(dead_code, reason = "the caret in a formula asks for it")
+)]
+pub(crate) struct Rect {
+    pub(crate) left: f32,
+    pub(crate) top: f32,
+    pub(crate) right: f32,
+    pub(crate) bottom: f32,
+}
+
+/// Where the parts and boxes of a drawn formula are, by their numbers. A part has no place if nothing is drawn for it,
+/// such as a space, or if it cannot be told from others.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    not(all(test, feature = "math")),
+    expect(dead_code, reason = "the caret in a formula asks for it")
+)]
+pub(crate) struct Places {
+    pub(crate) parts: Vec<Option<Rect>>,
+    pub(crate) boxes: Vec<Rect>,
+}
+
 /// The formulas of these display items, each with whether it is a display formula.
 pub(crate) fn of_items(items: &[Item]) -> impl Iterator<Item = (&str, bool)> {
     let formulas = items.iter().flat_map(|item| {

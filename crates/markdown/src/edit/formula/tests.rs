@@ -514,3 +514,35 @@ fn a_space_beside_backticks_goes_if_no_form_has_it() {
     let made = page(text).write(None, "%`a\n+").expect("a form");
     assert_eq!(made.text, "$``%`a\n+``$\u{e9}$`x`$");
 }
+
+/// The parts of the TeX only take the sign, and the line that is empty then would end the formula.
+#[test]
+fn the_only_sign_of_a_line_takes_its_line_along() {
+    use crate::tex::{Deletion, Tex, delete};
+
+    for (text, sign, after) in [
+        ("$$\na\nb\nc\n$$", 'b', "$$\na\nc\n$$"),
+        ("$$\na\nb\nc\n$$", 'a', "$$\nb\nc\n$$"),
+        ("$$\na\nb\nc\n$$", 'c', "$$\na\nb\n$$"),
+        (
+            "> $$\r\n> a\r\n> b\r\n> c\r\n> $$",
+            'b',
+            "> $$\r\n> a\r\n> c\r\n> $$",
+        ),
+        ("- $a\n  b\n  c$", 'b', "- $a\n  c$"),
+        ("```math\na\nb\nc\n```", 'b', "```math\na\n\nc\n```"),
+    ] {
+        let tex = page(text).with(|spot| spot.tex().to_owned());
+        let read = Tex::read(&tex).expect("plain TeX");
+        let behind = tex.find(sign).expect("the sign") as u32 + 1;
+        let mut places = read.places();
+        let place = places.find(|place| place.at == behind).expect("a place");
+        let Deletion::Edited(edited) = delete(&tex, &read, place, false) else {
+            panic!("{sign} stays in {text:?}");
+        };
+        let tex = edited.made.apply(&tex).expect("the range fits");
+        let first = page(text).with(|spot| spot.signs());
+        let made = page(text).write(first, &tex).expect("the signs hold it");
+        assert_eq!(made.text, after, "{sign} of {text:?}");
+    }
+}

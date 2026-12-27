@@ -1,6 +1,7 @@
 # Plan: formulas and chemistry in Edit mode
 
-Date: 2026-12-25. Spec: [formulas in Edit mode](../specs/2026-12-25-formula-editing.md). Status: **in work**, tasks 1 to 10 are built.
+Date: 2026-12-25. Spec: [formulas in Edit mode](../specs/2026-12-25-formula-editing.md). Status: **in work**, tasks 1 to 10, 20 to 23
+and 32 are built.
 
 **Goal:** Edit mode shows formulas as Read mode does, and one changes them there: at first in a line with the TeX, then
 in the drawing itself. "Insert formula" and "Insert chemistry" make new ones. Read mode and Source Edit do not change.
@@ -981,8 +982,6 @@ name "Formula" was not noted, but the test of the trial checks that. Reading a f
 
 ## Task 20: read TeX into parts
 
-**Built already,** on the branch `math-tex`. It is joined after task 13.
-
 **Files:** new `crates/markdown/src/tex.rs`, `tex/commands.rs`, `tex/tests.rs`; `lib.rs`.
 
 ```rust
@@ -1050,8 +1049,6 @@ box. 49 formulas of the corpus are read. 16 KiB in under 1 ms (a bench).
 
 ## Task 21: type and delete in the parts
 
-**Built already,** on the branch `math-tex`. It is joined after task 13.
-
 **Files:** new `crates/markdown/src/tex/edit.rs`, `tex/edit/tests.rs`, `tests/tex.rs`.
 
 ```rust
@@ -1097,9 +1094,8 @@ for the corpus, random parts and random texts.
 
 ## Task 22: fractions, powers and templates
 
-**Built already,** on the branch `math-tex`. It is joined after task 13.
-
-**Files:** new `crates/markdown/src/tex/build.rs`, tests.
+**Files:** new `crates/markdown/src/tex/edit/build.rs`, since it is made of what `edit` has, `build/operand.rs`,
+`tex/commands/signs.rs`, tests.
 
 ```rust
 /// `None` where the edit cannot be read again, as in task 21.
@@ -1110,39 +1106,72 @@ pub fn script(tex: &str, read: &Tex, place: Place, script: Script) -> Option<Tex
 pub fn insert(tex: &str, read: &Tex, place: Place, selected: Option<ByteRange>, template: &str) -> Option<TexEdited>;
 ```
 
+- **What goes into the numerator** is only what is surely an operand. A comma, a wide space such as `\quad` and a switch
+  end it, as an operator does, and so do `\sum`, `\int`, `\lim` and all that has `\limits`. `\sin` and its like go in.
+  `|a+b|` counts as closed brackets, and so does `|a⟩`. Signs such as `＋`, `，` and `（`, of East Asian keyboards, count
+  as `+`, `,` and `(`. Which line goes with which is told only by what is before it, so in rare cases, such as
+  `\ln|\ln|x||`, the numerator is empty or too long. A selection says it then.
+- **A sign that only looks otherwise is what it was:** `\hat{=}`, `\dot{\cup}`, `\mathrm{=}`, `\cancel{=}` and
+  `\textcolor{red}{=}` end the numerator too, and `\textcolor{red}{(}` is a bracket. Of the signs that the engine does not
+  know, letters, digits, money, units and pictures go in, and no others: a `・` or a `➕` ends it.
+- **All that belongs to it comes along:** the scripts behind the caret or the selection, and a `\not` before it. What is
+  put in goes behind the scripts of what is before the caret.
+- **What cannot come along stops the edit:** a power behind `\mod{…}`, which is of the last sign in that box, and a color
+  or a style in the selection that is for more than the selection. So does a selection that would be a second power. The
+  key then does nothing.
+- With a selection the caret is in the first empty box, or else behind the content. The cells of a grid are no boxes, so
+  there the caret is behind it, and tasks 16 and 27 find the first cell themselves.
+
 **Tests:** `/` after `x=-b` gives `x=-\frac{b}{¦}`; after `(a+b)` `\frac{(a+b)}{¦}`; after `2\pi r` `\frac{2\pi r}{¦}`;
 after `a+` `a+\frac{¦}{}`; after `x^2` `\frac{x^2}{¦}`. `^` after `x` gives `x^{¦}`, after `x^2` goes into the power and
 changes nothing, after `x_1` gives `x_1^{¦}`, at the start `^{¦}`. In `\text` all are signs, as in task 21. Each
-template of task 16 in `a¦b` and at `\alpha¦`. The random tests of task 21 with these.
+template of task 16 in `a¦b` and at `\alpha¦`. The random tests of task 21 with these. In `nagira-ui`, the engine
+reads the same as before but for what is built: the corpus and random formulas.
 
 **Commit:** `feat(markdown): build fractions and powers in a formula`
 
 ## Task 23: the drawing with marks
 
-**Built already,** on the branch `math-tex`. It is joined after task 13.
-
-**Files:** new `crates/ui/src/math/engine/marks.rs`, `marks/copies.rs`, tests; `math/engine.rs`, `math/no_engine.rs`,
-`math.rs`.
+**Files:** new `crates/ui/src/math/engine/marks.rs`, `marks/copies.rs`, `marks/same.rs`, tests; `math/engine.rs`,
+`engine/svg.rs`, `engine/weight.rs`, `math/no_engine.rs`, `math.rs`.
 
 ```rust
 // math.rs, so that a build without `math` has it too
 /// Where the parts and boxes of a drawn formula are, in em from its left and its baseline, y down.
 pub(crate) struct Places { parts: Vec<Option<Rect>>, boxes: Vec<Rect> }
+pub(crate) struct Rect { left: f32, top: f32, right: f32, bottom: f32 }
 // math/engine/marks.rs
 /// Draws `tex` with squares in its empty boxes. No places if the drawing with marks differs or fails.
 pub(super) fn draw_open(tex: &str, read: Option<&Tex>, is_display: bool, look: Look)
     -> Result<(Bitmap, Option<Places>), String>;
-/// Two copies of the TeX: the one that is drawn, and the one with a mark around each part.
-fn copies(tex: &str, read: &Tex) -> (String, String);
+/// Two copies of the TeX: the one that is drawn, and the one with a mark around each part. With it comes which parts
+/// share a mark.
+fn copies(tex: &str, read: &Tex) -> Copies;
 /// Whether both have the same shapes at the same places, to a millionth of an em, whatever their colors.
 fn are_same(drawn: &DisplayList, marked: &DisplayList) -> bool;
 ```
 
 - A mark is `\htmlStyle{color:#00002a}{…}`, with the number of the part from 1 on. It goes **around the scripts** that
   follow the part too. The color of the part itself is then that of the base and of its `'`, and the boxes have theirs.
-- None inside `\mathbf` and its like, `\operatorname`, the base of `\overset`: the letters there are matched in order.
+- None inside `\mathbf`, `\textbf` and their like, behind a `\bf`, for single signs in `\operatorname`, and for the
+  first sign in the base of `\overset`, in `\pmb`, `\slashed` and `\cancel`: the letters there are matched in order. If
+  their number does not fit, no part of the formula has a place, since a caret would stand at the wrong letter.
+- A name such as `\max`, a bracket such as `\big|` and a letter with an accent, such as `é`, are not one letter each, and
+  the same in any font. So they get a mark there too, without their scripts, as does `\hat{x}` in `\mathbf{\hat{x}_i}`.
+  Else a formula could have as many letters as signs by chance, and a letter the place of another one.
+- A font inside another one, such as the `\mathcal` of `\bm{\mathcal{F}_t}`, gets no mark: the place of the index
+  depends on the letter before it, which a mark hides.
+- What is behind a `\rm` and its like has the mark of its box around it, and so has all that is in a box with a `\colon`.
+  Else the letters of `T_{\rm eff}` would share the mark of the `T`.
 - `\dots`, `\cdots`, `\dotso`, `\dotsc` get what the engine makes of them before the next sign, `\limits` stays with its
-  sign, `\colon` has no mark, own colors get the number of the part. All as in the spec.
+  sign, `\colon` has no mark, own colors get the number of the part. All as in the spec. Nor has a `\color{red}` without
+  braces behind it, which is like a switch.
+- An empty box of a text gets a `\rule` without a size in the copy with marks, so that its place is known too. A box
+  that has only space, as in `\frac{\,}{x}` or `\frac{{\,}}{x}`, gets one at each end. Each box is at least as high as a
+  caret for its letters.
+- **Without places, and so opened as TeX:** a hat over a hat, an operator at the end of a `\mod{…}`, a `\pmod` right
+  behind a `+`. The engine looks through these to the sign next to them, which a mark hides. So are a word with
+  limits, a `\bmod` or a `\slashed` in another font, such as `{\bf \max_x f}`.
 - The rectangle of a letter is its advance, its height and its depth, from the metrics of the font or the borrowed
   letter.
 - The limit of 16 KiB is for `tex`, not for the copies.
@@ -1345,26 +1374,44 @@ empty one. The random test of task 28 with selections, names and words. Then the
 
 ## Task 32: rows and columns in the TeX
 
-**Built already,** on the branch `math-tex`. It is joined after task 13.
+**Files:** `crates/markdown/src/tex.rs`; new `tex/read/environment.rs`, `tex/edit/grid.rs` and `tex/edit/grid/cells.rs`,
+since it is an edit like the others there, tests; the tests of the engine and of the marks in `crates/ui`.
 
-**Files:** `crates/markdown/src/tex.rs`; new `tex/grid.rs`, tests; `crates/ui/src/page/formula/drawing.rs` and the
-catalogs, since the names of the boxes are matched there: "row 2, column 1".
+**Still to do, with [task 25](#task-25-open-the-drawing),** which makes the file: the names of the cells in
+`crates/ui/src/page/formula/drawing.rs` and in the catalogs, "row 2, column 1".
 
-`BoxName::Cell { row: u32, column: u32 }` for the matrices, `cases`, `aligned` and `array` without lines. Others stay
-one piece, and so does one with a `\cr`. `Whole` stays for them. TeX with `\hline` is not read, as before.
+`BoxName::Cell { row: u32, column: u32 }`, from 0 on, for the matrices without a star, `smallmatrix`, `cases`, `aligned`
+and `array` without lines. The part is `Built` then. Others stay one piece, and so does one with a `\cr`, with a
+`\notag` or `\nonumber`, behind which nothing can be in a row, or with a `\ce` or `\pu` that is not plain. A plain one
+begins with a letter or digit and has no command, `&` or comment in it. What rows and cells the engine makes of others is
+not known to the reader. `Whole` stays for them. TeX with `\hline` is not read, as before.
 
 ```rust
 pub enum GridEdit { RowAbove, RowBelow, ColumnLeft, ColumnRight, DeleteRow, DeleteColumn }
 pub fn change_grid(tex: &str, read: &Tex, place: Place, edit: GridEdit) -> Option<TexEdited>;
 ```
 
-In an empty cell the caret is behind its blanks. A new row is written like the row beside it, with its blanks and
-breaks. The last row or column that goes takes the grid along.
+- In an empty cell the caret is behind its blanks, but before the line break in front of the `\end`. Those blanks are not
+  of the cell, and those behind what is in a cell are.
+- The cells are those that the engine draws. It leaves out what is behind a last `\\` if nothing comes there, but not in a
+  `smallmatrix`. So a row that has only one empty cell needs a `\\` behind it at the end, and gets one.
+- `[2pt]` behind a `\\` is of the row above it.
+- A new row is written like the row beside it, with its blanks and breaks, and has as many cells as the longest row. A new
+  column goes only into rows that have the column beside it. An `array` gets and loses a letter with it.
+- A row that goes takes its own comments along, and so does a cell that is the only one of the last row. When a column
+  goes, a comment behind its cell can stay. Those of other cells stay, and no edit makes a blank line, which would
+  end a formula in Markdown. With a `\r` by itself and a `\n` in one formula there is no edit: a line can end there for
+  Markdown and not for a comment.
+- The last row or column that goes takes the grid along.
+- Backspace and Delete in an empty cell do nothing, unless all cells are empty: then the grid goes. An empty cell gets a
+  square like each empty box. In a cell where nothing is drawn, such as `\color{red}`, the caret is in its row and
+  column.
 
 **Tests:** in `\begin{pmatrix} a & b \\ c & d \end{pmatrix}`, a row below the first gives
 `\begin{pmatrix} a & b \\ & \\ c & d \end{pmatrix}`, a column right of the first
 `\begin{pmatrix} a & & b \\ c & & d \end{pmatrix}`, without the first row `\begin{pmatrix} c & d \end{pmatrix}`. The
-same with each row on its own line, and with a comment. Random edits: the other cells have their bytes.
+same with each row on its own line, and with a comment. Random edits: the other cells have their bytes, and the engine
+has the same rows and cells as the reader, before and after.
 
 **Commit:** `feat(markdown): change the rows and columns of a matrix`
 
@@ -1395,6 +1442,7 @@ with grids. Then the end of the stage.
 |---|---|
 | A key in the quadratic formula, and in a 10 × 10 matrix, up to the picture on screen | 16 ms at p95 |
 | The UI thread at a key in 16 KiB of TeX, and with over 1,000 lines | 1 ms, 2 ms |
+| The same for `/`, `^`, `_` and a template | 4 ms |
 | A key in a paragraph with 200 formulas | 16 ms at p95 |
 | Memory after 1,000 keys that cannot be drawn | That after 100 |
 | Memory with one formula of 5,000 items open, and after it is closed | Under 1 MB more, then as before |

@@ -1385,3 +1385,30 @@ Entry format:
   enough.
 - **Reproduce:** in an item, start the list of `123.` again at 1, with a line of five spaces and a `>` below its quote.
 - **Suggested fix:** keep the width of the marker, or refuse the change, if a line below would come into the item.
+
+## 185. In a root such as `\sqrt[{a}^2]{x}`, no key works in the small 2
+
+- **Where:** `in_braces` in `crates/markdown/src/tex/edit/attempt.rs`
+- **Severity:** low: only where what is in the `[..]` starts with a `{` and ends with a power, an index or a fraction
+  without braces
+- **Found:** 2026-12-26
+- **Problem:** a second sign in the power needs braces around it. Then the `[..]` starts with a `{` and ends with the `}`
+  of another pair. The engine takes both off as if they were one pair, so the edit is refused. The same holds for a
+  sign that stands between two such pairs and is deleted.
+- **Reproduce:** put the caret behind the 2 in `\sqrt[{a}^2]{x}` and type `c`, or press Backspace.
+- **Suggested fix:** when an edit in a `[..]` is refused, try it again with braces around all that is in it:
+  `\sqrt[{{a}^{2c}}]{x}`. All boxes in it get another number then, and the edit is no longer only in the box of the caret.
+
+## 186. In Edit mode, Up and Down can skip a line beside an image whose text wraps
+
+- **Where:** `go_vertically` and `past_image` in `crates/ui/src/page/vertical.rs`
+- **Severity:** low: only while an image shows its text and not its picture, and that text takes more than one line. No
+  text changes
+- **Found:** 2026-12-26
+- **Problem:** the caret has no place in an image. Where the next line begins with words and goes on with the start of the
+  image, a point in the image gives its nearer end, which can be on the line after that. The words of the line between
+  are passed over.
+- **Reproduce:** a paragraph of nine times `text `, then `![alt alt alt alt](u) `, then twelve times `word `, in a window
+  420 wide. Put the caret at the end of the first line and press Down: it goes to the end of the image on the third line.
+- **Suggested fix:** don't ask what is at a point. Go through the places that the caret can have, with the line of each,
+  and take the one on the next line that is nearest to the column.

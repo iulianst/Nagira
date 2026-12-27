@@ -3,7 +3,7 @@
 use nagira_core::BlockId;
 use nagira_core::history::StepKind;
 use nagira_markdown::edit::{BlockType, Format, TableEdit};
-use rune::{Key, Runtime, WheelEvent};
+use rune::{Key, Mods, Runtime, WheelEvent};
 
 use super::tests::{cell_rect, goes_back, open, shown, types};
 use crate::State;
@@ -350,6 +350,77 @@ fn up_goes_to_the_last_line_of_a_wrapped_cell() {
     press(&mut rt, Key::Up);
     assert_eq!(page(&rt).active.place, place, "a line above");
     assert!(page(&rt).caret() < caret);
+}
+
+/// The caret at the end of such a line is at the same byte as one at the start of the next line.
+#[test]
+fn up_and_down_from_the_end_of_a_line_that_wraps() {
+    let long = "word and some more of it, ".repeat(30);
+    let middle = long.len() / 2;
+    let long = format!("{}¦{}", &long[..middle], &long[middle..]);
+    for source in [format!("| a |\n|---|\n| {long}|"), long] {
+        for (key, lines) in [(Key::Up, -1.0), (Key::Down, 1.0)] {
+            for mods in [Mods::default(), shift()] {
+                let mut rt = open(&source);
+                press(&mut rt, Key::End);
+                let caret = |rt: &Runtime<State>| {
+                    let caret = rt.input_caret(&page(rt).active_key());
+                    caret.expect("a caret")
+                };
+                let [x, y, _, height] = caret(&rt);
+                press_with(&mut rt, key.clone(), mods);
+                let [new_x, new_y, ..] = caret(&rt);
+                let moved = (new_y - y) / height;
+                assert!((moved - lines).abs() < 0.2, "{key:?} {mods:?}: {moved}");
+                assert!((new_x - x).abs() < 60.0, "{key:?} {mods:?}: {x} {new_x}");
+            }
+        }
+    }
+}
+
+fn caret_rect(rt: &Runtime<State>) -> [f32; 4] {
+    let caret = rt.input_caret(&page(rt).active_key());
+    caret.expect("a caret")
+}
+
+/// A line of such text ends on the left.
+#[test]
+fn up_and_down_from_the_end_of_a_line_of_right_to_left_text() {
+    let mut rt = open_at(
+        "שלום עולם זה טקסט ארוך מאוד בעברית ".repeat(12).trim_end(),
+        0,
+    );
+    press(&mut rt, Key::End);
+    let [x, y, _, height] = caret_rect(&rt);
+    for (key, line) in [
+        (Key::Down, 1.0),
+        (Key::Down, 2.0),
+        (Key::Up, 1.0),
+        (Key::Up, 0.0),
+    ] {
+        press(&mut rt, key.clone());
+        let [new_x, new_y, ..] = caret_rect(&rt);
+        let lines = (new_y - y) / height;
+        assert!((lines - line).abs() < 0.2, "{key:?}: {lines}, not {line}");
+        assert!((new_x - x).abs() < 60.0, "{key:?}: {x} {new_x}");
+    }
+}
+
+/// The start of a line is at the same byte as the end of the line above.
+#[test]
+fn a_page_down_keeps_the_caret_at_the_start_of_a_line() {
+    let mut rt = open_at("word and some more of it, ".repeat(900).trim_end(), 0);
+    press(&mut rt, Key::Home);
+    let [x, ..] = caret_rect(&rt);
+    let mut last = 0;
+    for _ in 0..2 {
+        press_with(&mut rt, Key::PageDown, shift());
+        let [new_x, ..] = caret_rect(&rt);
+        assert!((new_x - x).abs() < 1.0, "{x} {new_x}");
+        let caret = page(&rt).ends().caret;
+        assert!(caret > last, "{last} {caret}");
+        last = caret;
+    }
 }
 
 #[test]

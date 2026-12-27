@@ -151,7 +151,7 @@ pub(super) fn shows(field: &Field, range: &Range<usize>) -> bool {
 }
 
 /// Whether something else is shown in place of a unit, which is all hidden.
-fn is_drawn(unit: &Unit) -> bool {
+pub(super) fn is_drawn(unit: &Unit) -> bool {
     matches!(unit.kind, UnitKind::Image { .. } | UnitKind::Math { .. })
 }
 

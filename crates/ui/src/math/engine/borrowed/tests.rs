@@ -43,6 +43,21 @@ fn each_letter_gets_the_room_that_it_takes() {
     assert!(drawn(r"\text{ș}").size.descent > drawn(r"\text{s}").size.descent + 0.1);
 }
 
+/// The space of Japanese and Chinese text, `\u{3000}`, is as wide as their letters.
+#[test]
+fn a_wide_space_is_one_em_wide() {
+    for (with, without) in [
+        ("a\u{3000}b", "ab"),
+        ("\\text{a\u{3000}b}", r"\text{ab}"),
+        ("\\operatorname{a\u{3000}b}", r"\operatorname{ab}"),
+        ("\\verb|a\u{3000}b|", r"\verb|ab|"),
+        ("\\text{日\u{3000}本}", r"\text{日本}"),
+    ] {
+        let room = width(with) - width(without);
+        assert!((room - 1.0).abs() < 0.01, "{with}: {room}");
+    }
+}
+
 #[test]
 fn letters_get_their_room_in_operators_and_as_code_too() {
     if !has_serif() {

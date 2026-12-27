@@ -68,12 +68,13 @@ impl<'a> Outlines<'a> {
     }
 }
 
-/// The formula as an SVG, and its width without the margin. What has no color of its own gets that of the ink.
+/// The formula as an SVG, and where it starts and ends from left to right, without the margin. What has no color of its
+/// own gets that of the ink.
 pub(super) fn write(
     list: &DisplayList,
     ink: [u8; 3],
     borrowed: &Borrowed,
-) -> Result<(String, f64), String> {
+) -> Result<(String, (f64, f64)), String> {
     let margin = f64::from(MARGIN);
     let mut svg = Limited(String::new());
     let mut outlines = Outlines {
@@ -104,7 +105,7 @@ pub(super) fn write(
         write_item(&mut svg, item, ink, &mut outlines)?;
     }
     svg.write_str("</svg>").map_err(too_long)?;
-    Ok((svg.0, width))
+    Ok((svg.0, (left, right)))
 }
 
 /// How many times the letters, lines and shapes cover a picture of this size, each taken for a rectangle. `outlines` has
@@ -184,7 +185,7 @@ fn reach<'a>(list: &'a DisplayList, outlines: &mut Outlines<'a>) -> Result<(f64,
 }
 
 /// The bounds of a path, with the points that only bend it.
-fn bounds(commands: &[PathCommand]) -> Bounds {
+pub(super) fn bounds(commands: &[PathCommand]) -> Bounds {
     let empty = (f64::INFINITY, f64::NEG_INFINITY);
     let mut bounds = Bounds { x: empty, y: empty };
     for command in commands {

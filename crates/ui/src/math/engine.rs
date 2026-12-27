@@ -4,6 +4,7 @@
 //! The TeX is from a document that can be from anywhere. So each step has a limit, and what goes over it is an error.
 
 mod borrowed;
+mod marks;
 mod svg;
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,12 @@ use ratex_types::{DisplayList, MathStyle};
 use rune::{SvgRasterOptions, svg_rgba_with_options};
 
 use self::borrowed::Borrowed;
+#[cfg_attr(
+    not(test),
+    expect(unused_imports, reason = "an open formula asks for it")
+)]
+pub(super) use self::marks::draw_open;
+use self::weight::Count;
 use super::{Bitmap, Look, MARGIN, Size};
 
 /// How long a formula can be, in bytes.
@@ -54,17 +61,22 @@ static SIGNS_OF_SMALL_ONES: LazyLock<Vec<&str>> = LazyLock::new(|| {
 
 /// Draws `tex` in the large style or in that of a line of text. An error says why it cannot be drawn.
 pub(super) fn draw(tex: &str, is_display: bool, look: Look) -> Result<Bitmap, String> {
+    check_length(tex)?;
+    let (list, borrowed) = laid_out(tex, is_display)?;
+    Ok(painted(&list, &borrowed, look)?.0)
+}
+
+fn check_length(tex: &str) -> Result<(), String> {
     if tex.len() > MAX_TEX {
         return Err("the formula is too long".to_owned());
     }
+    Ok(())
+}
+
+/// Says where each letter and line of `tex` goes, with the letters that are not in the `KaTeX` fonts.
+fn laid_out(tex: &str, is_display: bool) -> Result<(DisplayList, Borrowed), String> {
     let mut nodes = read(tex, is_display)?;
-    let count = weight::count_and_adapt(&mut nodes);
-    if count.is_too_much() {
-        return Err("the formula has too many pieces".to_owned());
-    }
-    if count.loses_mark {
-        return Err("a letter has a mark that cannot be drawn".to_owned());
-    }
+    check_weight(weight::count_and_adapt(&mut nodes))?;
     let mut borrowed = Borrowed::default();
     let mut list = lay_out(&nodes, is_display, &borrowed)?;
     borrowed = Borrowed::find(&list)?;
@@ -72,18 +84,34 @@ pub(super) fn draw(tex: &str, is_display: bool, look: Look) -> Result<Bitmap, St
         // Now with the room that these letters take.
         list = lay_out(&nodes, is_display, &borrowed)?;
     }
-    let (svg, width) = svg::write(&list, look.ink, &borrowed)?;
+    Ok((list, borrowed))
+}
+
+fn check_weight(count: Count) -> Result<(), String> {
+    if count.is_too_much() {
+        return Err("the formula has too many pieces".to_owned());
+    }
+    if count.loses_mark {
+        return Err("a letter has a mark that cannot be drawn".to_owned());
+    }
+    Ok(())
+}
+
+/// Draws what is laid out. Also says where the picture begins without its margin, which can be left of the formula.
+fn painted(list: &DisplayList, borrowed: &Borrowed, look: Look) -> Result<(Bitmap, f64), String> {
+    let (svg, (left, right)) = svg::write(list, look.ink, borrowed)?;
     let size = Size {
-        width: width as f32,
+        width: (right - left) as f32,
         ascent: list.height as f32,
         descent: list.depth as f32,
     };
-    rasterise(&svg, size, f32::from_bits(look.em))
+    let bitmap = rasterise(&svg, size, f32::from_bits(look.em))?;
+    Ok((bitmap, left))
 }
 
 /// Parses `tex` after the `DEFINITIONS`, with the environments that `environment` makes of those in it.
 fn parse(tex: &str) -> Result<Vec<ParseNode>, String> {
-    let tex = format!("{DEFINITIONS}{tex}");
+    let tex = format!("{DEFINITIONS}{}", fill_last_cells(tex));
     let mut parser = Parser::new(&tex);
     // As macros, they also get what other macros make, and nothing within a `\verb` or a comment.
     let handlers: [(&str, FnMacroHandler); 7] = [
@@ -115,6 +143,85 @@ fn parse(tex: &str) -> Result<Vec<ParseNode>, String> {
         parser.gullet.set_macro(command.to_owned(), handler);
     }
     parser.parse().map_err(|err| err.to_string())
+}
+
+/// Puts a `{}` in each empty cell before an `\end`. `RaTeX` leaves out a last row that ends with an empty cell, with all
+/// that is in the row. Not as a macro for the `&`, as `RaTeX` runs no more than 1000 macros.
+fn fill_last_cells(tex: &str) -> String {
+    let mut filled = String::with_capacity(tex.len());
+    let mut rest = tex;
+    let mut is_cell_empty = false;
+    while let Some(sign) = rest.chars().next() {
+        if is_cell_empty && after_command(rest, r"\end").is_some() {
+            filled.push_str("{}");
+        }
+        let (length, is_blank) = match sign {
+            '\\' => command_length(rest),
+            '%' => (rest.find('\n').unwrap_or(rest.len()), true),
+            _ => (sign.len_utf8(), sign.is_ascii_whitespace()),
+        };
+        is_cell_empty = sign == '&' || is_cell_empty && is_blank;
+        let (piece, after) = rest.split_at(length);
+        filled.push_str(piece);
+        rest = after;
+    }
+    filled
+}
+
+/// How long the command at the start of `tex` is, and whether it leaves a cell empty. What is in a `\verb`, a label or the
+/// address of a link is no TeX, so it goes with the command.
+fn command_length(tex: &str) -> (usize, bool) {
+    if let Some(after) = after_command(tex, r"\verb") {
+        let mut signs = after.strip_prefix('*').unwrap_or(after).chars();
+        let end = signs.next().and_then(|quote| {
+            let text = signs.as_str();
+            Some(&text[text.find(quote)? + quote.len_utf8()..])
+        });
+        return (tex.len() - end.map_or(0, str::len), false);
+    }
+    for (command, is_blank) in [(r"\label", true), (r"\href", false), (r"\url", false)] {
+        if let Some(after) = after_command(tex, command) {
+            let end = end_of_braces(after).unwrap_or(after.len());
+            return (command.len() + end, is_blank);
+        }
+    }
+    if after_command(tex, r"\relax").is_some() {
+        return (r"\relax".len(), true);
+    }
+    // Chemistry of nothing makes nothing. No more than that is looked at, as a formula can have thousands of these.
+    if let Some(after) = after_command(tex, r"\ce").or_else(|| after_command(tex, r"\pu")) {
+        let is_something = |sign: char| !sign.is_ascii_whitespace() && !"{}".contains(sign);
+        let nothing = &after[..after.find(is_something).unwrap_or(after.len())];
+        if let Some(end) = end_of_braces(nothing) {
+            return (r"\ce".len() + end, true);
+        }
+    }
+    let sign = tex[1..].chars().next();
+    (1 + sign.map_or(0, char::len_utf8), false)
+}
+
+/// Where the braces end that are next in `tex`, with those in them. `None` if they have no end.
+fn end_of_braces(tex: &str) -> Option<usize> {
+    let mut depth = 0;
+    let mut is_escaped = false;
+    for (at, sign) in tex.char_indices() {
+        match sign {
+            _ if is_escaped => {}
+            '{' => depth += 1,
+            '}' if depth <= 1 => return Some(at + 1),
+            '}' => depth -= 1,
+            _ => {}
+        }
+        is_escaped = sign == '\\' && !is_escaped;
+    }
+    None
+}
+
+/// What is after `command`, if `tex` starts with it.
+fn after_command<'a>(tex: &'a str, command: &str) -> Option<&'a str> {
+    let is_letter = |sign: char| sign.is_ascii_alphabetic() || sign == '@';
+    let after = tex.strip_prefix(command)?;
+    (!after.starts_with(is_letter)).then_some(after)
 }
 
 /// Reads what is after a `\begin` or `\end` and puts it back with the command. The environments that `RaTeX` would
