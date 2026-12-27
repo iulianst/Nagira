@@ -146,7 +146,8 @@ fn check(text: &str, edited: &Edited, wanted: &[Character], name: &str) -> Resul
             }
         }
     }
-    if after.matches('\\').count() > text.matches('\\').count() {
+    let is_backslash = name.starts_with("backslash");
+    if !is_backslash && after.matches('\\').count() > text.matches('\\').count() {
         return problem("a new backslash");
     }
     Ok(after)
@@ -195,6 +196,45 @@ fn check_space(text: &str, reading: &Reading<'_>, at: usize) -> Result<(), Strin
     if restarts(&after) > restarts(text) {
         return Err(format!("marks start again: {text:?} -> {after:?}"));
     }
+    Ok(())
+}
+
+/// Types a `\` and a letter or sign, which show in this order. Then deletes the `\` again.
+fn check_backslash(
+    edit: &Edit<'_>,
+    characters: &[Character],
+    at: usize,
+    start: usize,
+) -> Result<(), String> {
+    let place = ByteRange::new(start as u32, start as u32);
+    let first = edit.insert(place, "\\").ok_or("no backslash")?;
+    let mut wanted = characters.to_vec();
+    wanted.insert(at, ("\\".to_owned(), NO_MARKS));
+    let text = check(edit.text, &first, &wanted, &format!("backslash at {at}"))?;
+    let second = Edit {
+        text: &text,
+        kept: first.kept.clone(),
+    };
+    let place = ByteRange::new(first.caret, first.caret);
+    let letter = second.insert(place, "x").ok_or("no letter")?;
+    wanted.insert(at + 1, ("x".to_owned(), NO_MARKS));
+    check(&text, &letter, &wanted, &format!("backslash and x at {at}"))?;
+    let written = with_reading(&text, |reading| {
+        let is_it = |shown: &&Shown<'_>| shown.range.end == first.caret as usize;
+        reading
+            .shown
+            .iter()
+            .find(is_it)
+            .map(|shown| shown.range.clone())
+    });
+    let Some(Some(range)) = written else {
+        return Err(format!(
+            "the caret is wrong: {:?} -> {text:?} {first:?}",
+            edit.text
+        ));
+    };
+    let gone = second.delete(ByteRange::new(range.start as u32, range.end as u32));
+    check(&text, &gone, characters, &format!("backslash gone at {at}"))?;
     Ok(())
 }
 
@@ -268,6 +308,7 @@ fn check_all(text: &str) -> Result<(), String> {
                     ));
                 }
             }
+            check_backslash(&edit, &characters, at, start)?;
             check_removals(&edit, reading, &characters, at)?;
             check_space(text, reading, at)?;
         }

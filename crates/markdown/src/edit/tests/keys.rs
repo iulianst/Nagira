@@ -305,6 +305,23 @@ fn backspace_joins_blocks() {
     presses(Backspace, "a\n\n|b", "a|b");
     presses(Backspace, "\n\n|b", "|b");
     presses(Backspace, "# a\n\n|b\nc", "# a|b c");
+    presses(Backspace, "# a\n\n|b\\\nc", "# a|b c");
+    presses(Backspace, "# a\n\n|b\\\\\nc", "# a|b\\\\ c");
+    // Before a space, and in code, one is text too.
+    presses(Backspace, "# a\n\n|b\\ \nc", "# a|b\\ c");
+    presses(Backspace, "# a\n\n|`b\\\nc`", "# a|`b\\ c`");
+    presses(Backspace, "# a\n\n|![b\\\nc](u)", "# a|![b c](u)");
+    presses(
+        Delete,
+        "# a|\n\n> ![b\\\n> c][d]\n\n[d]: u",
+        "# a|![b c][d]\n\n[d]: u",
+    );
+    presses(Backspace, "# a\n\n|![`b\\\nc`](u)", "# a|![`b\\ c`](u)");
+    presses(
+        Backspace,
+        "# a\n\n|![b](u \"b\\\nc\")",
+        "# a|![b](u \"b\\ c\")",
+    );
     presses(Backspace, "a\n===\n\n|b\nc", "a|b\nc\n===");
     presses(Backspace, "# a #\n\n|b", "# a|b #");
     presses(Backspace, "**a**\n\n**|b**", "**a|b**");

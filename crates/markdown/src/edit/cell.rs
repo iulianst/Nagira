@@ -1,5 +1,5 @@
 //! Edits of the text of one cell of a table. They are made as in a paragraph, in the text as its formats are read,
-//! and then written in the table. A `|` gets the backslash that it needs there: it is the only one an edit adds.
+//! and then written in the table. A `|` gets the backslash that it needs there.
 
 use nagira_core::newline::is_break;
 use nagira_core::{ByteRange, Replacement};

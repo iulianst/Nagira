@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 145
+Next number: 161
 
 Entry format:
 
@@ -1036,3 +1036,57 @@ Entry format:
   text. Draw until nothing moves, click in another block, and draw until `frame` returns `false`. The caret is where it
   was. Not tried in the app itself.
 - **Suggested fix:** ask again only if the press wrote text, or ask for a frame with the second question.
+
+## 154. In Edit mode, a backslash at the end of a block hides the sign that a join puts behind it
+
+- **Where:** `join` in `crates/markdown/src/edit/join.rs`
+- **Severity:** low: a format goes and a backslash is not seen any more, and an undo takes it back
+- **Found:** 2026-12-27
+- **Problem:** a backslash that ends a block is text. When the next block is joined to it and starts with a sign, it escapes
+  that.
+- **Reproduce:** open `# a\` with `*b*` as the next paragraph, and press Delete at the end of the heading.
+- **Suggested fix:** write the backslash twice then, as for a typed one.
+
+## 155. In Edit mode, the form for links refuses a text that ends with a backslash
+
+- **Where:** `set_link` in `crates/markdown/src/edit/link.rs`
+- **Severity:** low: nothing is written
+- **Found:** 2026-12-27
+- **Problem:** the text goes between the brackets as it is, so the backslash escapes the closing one. In the middle of the
+  text, one before a sign is not seen.
+- **Reproduce:** make a link with the text `b\`.
+- **Suggested fix:** write the backslash twice, as for a typed one.
+
+## 156. In Edit mode, a backslash typed over formatted text behind `[a]: ` shows twice
+
+- **Where:** `Paragraph::best` in `crates/markdown/src/edit/paragraph/ways.rs`
+- **Severity:** low: one backslash too many, and an undo takes it back
+- **Found:** 2026-12-27
+- **Problem:** the backslash is written twice, so that it does not escape the mark after it. But without the text that was
+  there, the line is a link definition, which shows as source.
+- **Reproduce:** in `[d]: [l *m*](u)`, select the text of the link and type a backslash.
+- **Suggested fix:** decide from the blocks that the document has after the edit, as for the others.
+
+## 157. In Edit mode, a backslash typed over the indent and the first sign of code in an item hides the next sign
+
+- **Where:** `apart_from_next` in `crates/markdown/src/edit.rs`
+- **Severity:** low: the backslash is not seen, and an undo takes it back
+- **Found:** 2026-12-27
+- **Problem:** code has no escapes, so a backslash typed there is written once. But without its indent the code is a
+  paragraph, and there the backslash escapes the sign after it.
+- **Reproduce:** in an item that starts with indented code, `- `, two tabs and `**d e****`, replace the tabs and the first
+  `*` with a backslash.
+- **Suggested fix:** decide from the blocks that the document has after the edit, also for code.
+
+## 160. In Edit mode, a sign typed behind a backslash hides the backslash
+
+- **Where:** where typed text is written, `apart_from_next` in `crates/markdown/src/edit.rs` looks only at what follows
+- **Severity:** medium: easy to reach, but no other text changes, and an undo takes it back
+- **Found:** 2026-12-27
+- **Problem:** a backslash typed before a sign that is already there is written twice, so that it is seen. When the sign is
+  typed after the backslash, it is escaped by it, and the backslash is not seen any more.
+- **Reproduce:** in Edit mode type a backslash and then `*`: only `*` is seen. Two backslashes and `server` show one
+  backslash before `server`.
+- **Suggested fix:** when a sign is typed or pasted behind a backslash that is seen, put one more backslash there and change
+  nothing else, also when that backslash was in the file before. An escape that is not seen stays as it is. Then `\*` typed
+  in Edit mode shows both signs, which was agreed on; Source Edit stays as it is.
