@@ -1,5 +1,6 @@
 //! Headless tests of a `\` that is typed, composed or pasted.
 
+use nagira_core::history::StepKind;
 use nagira_markdown::edit::TableEdit;
 use proptest::prelude::*;
 use rune::a11y::{Action, ActionData};
@@ -514,6 +515,86 @@ fn text_an_assistive_tool_sets_over_a_selection_changes_no_other_byte() {
     }
 }
 
+/// Sets the text of the field with the caret as an assistive tool does.
+fn set(rt: &mut Runtime<State>, new: String) {
+    let key = page(rt).active_key();
+    let data = Some(ActionData::Value(new.into()));
+    assert!(rt.accessibility_action(&key, Action::SetValue, data));
+    settle(rt);
+}
+
+#[test]
+fn text_an_assistive_tool_sets_changes_only_what_is_new_in_it() {
+    for before in [
+        "a $\\\\ b¦\n",
+        "| a $\\\\ b¦ |\n|---|\n",
+        "a \\* &amp; **b**¦\n",
+        "- a\r\n  b¦\r\n",
+        "> a\n> b¦\n",
+    ] {
+        let mut rt = open(before);
+        let new = page(&rt).active.field.text.replacen('a', "c", 1);
+        set(&mut rt, new);
+        put_caret(&mut rt, before.find('¦').expect("a caret") as u32);
+        assert_eq!(shown(&rt), before.replacen('a', "c", 1));
+        types(&mut rt, "$");
+        let after = before.replacen('a', "c", 1).replace('¦', "$");
+        assert_eq!(text(&rt), after.replace("**b**$", "**b$**"));
+    }
+}
+
+#[test]
+fn only_backslashes_that_a_key_or_an_input_method_typed_are_known() {
+    // What is set is seen, and stays so in a formula.
+    let mut rt = open("a $¦\n");
+    set(&mut rt, "a $\\pi".to_owned());
+    types(&mut rt, "$");
+    assert_eq!(text(&rt), "a $\\\\pi$\n");
+    // An input method takes back a word of the file and writes it again.
+    for (before, range, new, after) in [
+        ("$x\\\\y¦\n", 1..5, "z\\w", "$z\\\\w$\n"),
+        ("$x\\\\y¦\n", 1..5, "x\\yz", "$x\\\\yz$\n"),
+        (
+            "| $x\\\\y¦ |\n|---|\n",
+            1..5,
+            "z\\w",
+            "| $z\\\\w$ |\n|---|\n",
+        ),
+        ("# $x\\\\y¦\r\n", 1..5, "z\\w", "# $z\\\\w$\r\n"),
+        // A word without one of the file is typed.
+        ("$x\\\\ y¦\n", 5..6, "\\w", "$x\\\\ \\w$\n"),
+    ] {
+        for is_composed in [false, true] {
+            let mut rt = open(before);
+            rt.ime(Ime::Select(range.clone()));
+            settle(&mut rt);
+            if is_composed {
+                rt.ime(Ime::Preedit(new.into(), None, Vec::new()));
+                settle(&mut rt);
+            }
+            rt.ime(Ime::Commit(new.into()));
+            settle(&mut rt);
+            types(&mut rt, "$");
+            assert_eq!(text(&rt), after, "{before:?}");
+        }
+    }
+    // It can also change the field without selecting.
+    let mut rt = open("a $x\\\\y¦\n");
+    rt.update(|s, _| {
+        s.on_page(|page, doc| {
+            let new = page.active.field.text.replace('x', "z").replace('y', "w");
+            page.active.edit.text = new;
+            page.recorded(doc, StepKind::Typing, |page, doc| {
+                page.take_edit(doc, StepKind::Typing);
+            });
+        });
+    });
+    settle(&mut rt);
+    let written = text(&rt).replace('$', "");
+    types(&mut rt, "$");
+    assert_eq!(text(&rt).replace('$', ""), written);
+}
+
 /// Presses `keys` in `start` and in a plain text, where a key takes one character. Both show the same.
 fn check_keys(start: &str, keys: &[&str]) -> Result<(), String> {
     let mut rt = open(start);
@@ -585,6 +666,13 @@ fn check_keys(start: &str, keys: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether there are two backslashes between each `é` and `ü`.
+fn has_own(rt: &Runtime<State>) -> bool {
+    let parts = text(rt).split('é').skip(1);
+    let mut own = parts.map(|part| part.split('ü').next().unwrap_or_default().replace('*', ""));
+    own.all(|own| own == "\\\\")
+}
+
 /// Presses `keys` in `start`, where the backslashes of the file are between `é` and `ü`. They stay two for each.
 fn check_file(start: &str, keys: &[(&str, usize)]) -> Result<(), String> {
     let mut rt = open(start);
@@ -611,6 +699,13 @@ fn check_file(start: &str, keys: &[(&str, usize)]) -> Result<(), String> {
                 settle(&mut rt);
             }
             "box" => check_box(&mut rt),
+            // What is selected can have the marks of the file.
+            "set" | "again" if is_selected => {}
+            "set" => {
+                // A letter comes at the start, and the rest is set again as it was.
+                let new = ["b", &page(&rt).active.field.text].concat();
+                set(&mut rt, new);
+            }
             "bold" => {
                 rt.key(primary('b'));
                 settle(&mut rt);
@@ -625,12 +720,50 @@ fn check_file(start: &str, keys: &[(&str, usize)]) -> Result<(), String> {
                 types(&mut rt, "\\");
                 press(&mut rt, Key::Backspace);
             }
+            "say" => {
+                let key = page(&rt).active_key();
+                let data = Some(ActionData::Value("\\".into()));
+                rt.accessibility_action(&key, Action::ReplaceSelectedText, data);
+                settle(&mut rt);
+            }
+            "again" => {
+                // An input method takes back what is from `é` to `ü`, and writes it with a letter before it.
+                let field = page(&rt).active.field.clone();
+                let start = field.text.find('é');
+                let end = field.text.find('ü').map(|at| at + 'ü'.len_utf8());
+                if let (Some(start), Some(end)) = (start, end)
+                    && start < end
+                {
+                    let is_hidden = |at: usize| {
+                        let mut hidden = field.hidden.iter();
+                        hidden.any(|hidden| hidden.contains(at as u32))
+                    };
+                    let own = field.text[start..end].char_indices();
+                    let own = own.filter(|(at, _)| !is_hidden(start + at));
+                    let word: String = own.map(|(_, sign)| sign).collect();
+                    rt.ime(Ime::Select(start..end));
+                    settle(&mut rt);
+                    rt.ime(Ime::Commit(["b", &word].concat()));
+                    settle(&mut rt);
+                    // In a formula, what it wrote can have one backslash less (known issue 167). That goes back.
+                    if !has_own(&rt) {
+                        rt.update(|s, tx| travel(s, tx, Way::Undo, 1));
+                        settle(&mut rt);
+                        // A redo does not bring it back.
+                        press(&mut rt, Key::Left);
+                        types(&mut rt, "b");
+                    }
+                }
+            }
+            "compose" => {
+                rt.ime(Ime::Preedit("\\".into(), None, Vec::new()));
+                rt.ime(Ime::Commit("\\".into()));
+                settle(&mut rt);
+            }
             "enter" => press(&mut rt, Key::Enter),
             typed => types(&mut rt, typed),
         }
-        let parts = text(&rt).split('é').skip(1);
-        let mut own = parts.map(|part| part.split('ü').next().unwrap_or_default().replace('*', ""));
-        if !own.all(|own| own == "\\\\") {
+        if !has_own(&rt) {
             return Err(format!(
                 "{keys:?} at {key:?}: {before:?} gives {:?}",
                 shown(&rt)
@@ -668,7 +801,7 @@ proptest! {
                 prop::sample::select(vec![
                     "\\", "\\", "\\", "$", "$", "b", "left", "left", "right", "right", "end", "up", "down", "select", "undo",
                     "undo",
-                    "redo", "box", "bold", "paste", "gone", "gone", "enter",
+                    "redo", "box", "bold", "set", "say", "again", "compose", "paste", "gone", "gone", "enter",
                 ]),
                 1_usize..4,
             ),

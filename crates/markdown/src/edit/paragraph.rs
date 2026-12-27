@@ -300,7 +300,9 @@ impl<'a> Paragraph<'a> {
         let Some(before) = at.checked_sub(1).map(|at| &shown[at]) else {
             return false;
         };
-        let ends_line = shown.get(at).is_some_and(|after| self.is_line_break(after));
+        // More spaces than a hard break needs are before it, and not seen.
+        let mut below = shown[at..].iter().skip_while(|after| after.text.is_empty());
+        let ends_line = below.next().is_some_and(|after| self.is_line_break(after));
         let is_second = ends_line && self.is_space(before);
         !self.is_line_break(before) && !is_second
     }

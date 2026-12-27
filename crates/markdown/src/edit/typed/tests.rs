@@ -304,6 +304,8 @@ fn check_places(start: &str, steps: &[(usize, &str)]) -> Result<(), String> {
         let places: Vec<_> = (0..=text.len()).filter(can_be).collect();
         page.go_to(places[place % places.len()]);
         match *key {
+            // A document without a block has nothing to delete.
+            "delete" if crate::split(&text).pieces.is_empty() => {}
             "delete" => {
                 let typed = text[page.caret as usize..].chars().next();
                 if let Some(sign) = typed.filter(|c| "$`ab ".contains(*c)) {
@@ -316,12 +318,10 @@ fn check_places(start: &str, steps: &[(usize, &str)]) -> Result<(), String> {
                 let caret = page.caret as usize;
                 let written = page.text.len().saturating_sub(text.len());
                 let own = "\\".repeat(written);
-                // The edit can do more, such as end a line.
+                // The edit can do more, such as end a line or write an earlier backslash twice.
                 let (above, below) = page.text.split_at(caret);
-                let own_start = above.strip_suffix(&own).map(str::len);
-                let is_all = written > 0
-                    && own_start.is_some()
-                    && own_start == text.strip_suffix(below).map(str::len);
+                let rest = above.strip_suffix(&own);
+                let is_all = written > 0 && rest.is_some() && rest == text.strip_suffix(below);
                 if is_all && *key == "gone" {
                     page.remove(&own);
                 } else if is_all {

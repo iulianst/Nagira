@@ -547,6 +547,9 @@ fn a_space_that_markdown_cannot_hold_is_not_written() {
         assert_eq!(page.shown(), before);
     }
     types("foo|\nbar", " x", "foo x|\nbar");
+    let mut page = Page::new("foo|    \nbar");
+    assert!(page.put(" ") && !page.put(" ") && page.put("x"));
+    assert_eq!(page.shown(), "foo x|    \nbar");
 }
 
 #[test]

@@ -18,6 +18,10 @@ const MOST: usize = 64;
 
 /// The backslashes typed in the paragraph, heading or cell with the caret, so that none that was in the file is changed.
 /// Only text typed, pasted or deleted there moves them. All else forgets them, and then they stay as they are.
+///
+/// **Invariant:** a backslash of the file is never one of these. An edit adds only what is in text typed right then, and nothing
+/// where that took the place of a backslash that is not one of these: an input method can write a word of the file again.
+/// What an edit pastes or deletes adds none.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Backslashes(Vec<Backslash>);
 
@@ -84,6 +88,22 @@ impl Backslashes {
         });
     }
 
+    /// Whether all backslashes in `range` of `text` are among these.
+    fn has_all(&self, text: &str, range: ByteRange) -> bool {
+        let (start, end) = (range.start as usize, range.end as usize);
+        let mut signs = text[start..end].match_indices('\\');
+        let is_known = |at: usize| self.0.iter().any(|one| one.at <= at && at < one.end());
+        signs.all(|(at, _)| is_known(start + at))
+    }
+
+    /// Whether all but those in `known` are in `place` of the document, where `new` was typed, and are no more than it has.
+    fn adds_only(&self, known: &Self, place: Range<usize>, new: &str) -> bool {
+        let mut added = self.0.iter().filter(|one| !known.0.contains(one));
+        let count = added.clone().count();
+        count <= new.matches('\\').count()
+            && added.all(|one| place.start <= one.at && one.end() <= place.end)
+    }
+
     /// Adds those of `written`, which ends at byte `end` of the document.
     fn add(&mut self, written: &str, end: usize, is_double: bool) {
         let mut at = end - written.len();
@@ -137,8 +157,10 @@ pub fn insert_typed(
     let Some(made) = made else {
         return Some(edited);
     };
-    let mut typed = typed.clone();
-    typed.update(&made);
+    let can_add = typed.has_all(text, range);
+    let mut known = typed.clone();
+    known.update(&made);
+    let mut typed = known.clone();
     let end = edited.caret as usize;
     if last_double.is_some() {
         typed.add(&written[..written.len() - 1], end - 2, false);
@@ -146,6 +168,10 @@ pub fn insert_typed(
     } else {
         typed.add(written, end, is_double);
     }
+    if !can_add {
+        typed.clone_from(&known);
+    }
+    debug_assert!(typed.adds_only(&known, range.start as usize..end, new));
     let mut edited = follow(text, split, edited, &mut typed);
     edited.kept.backslashes = typed;
     Some(edited)

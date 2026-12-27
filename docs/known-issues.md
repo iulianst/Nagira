@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 167
+Next number: 171
 
 Entry format:
 
@@ -1096,8 +1096,8 @@ Entry format:
   - A `$` right behind it: in `$a\$b$` the second `$` ends the formula, and written once the backslash would escape it.
   - Nagira no longer knows that it was typed, and takes it for one of the file, which stay as they are. It knows this only while
     the caret stays in the paragraph or cell, and only text typed, pasted or deleted there goes on with it. It is forgotten when
-    the caret goes to another block or cell, or with an undo or redo, a command such as bold, Enter, a click on a task box, a
-    change of the mode, or a change of the file from outside. So `$\pi$`, an undo and a `$` give a formula with two
+    the caret goes to another block or cell, or with an undo or redo, a command such as bold, Enter, a cut, a click on a task
+    box, text set by an assistive tool, a change of the mode, or a change of the file from outside. So `$\pi$`, an undo and a `$` give a formula with two
     backslashes. The same goes when more than 64 were typed, and for a backslash typed or deleted where the marks of a format
     move with it.
   - It is the other way round when a formula or code is broken after its backslashes were forgotten, or by Enter, a deletion
@@ -1144,3 +1144,49 @@ Entry format:
 - **Reproduce:** open `a &amp; b` and set the text of its field with `a` and `b` both changed: the entity becomes `&` and
   four spaces.
 - **Suggested fix:** compare the texts word by word, and write each change by itself.
+
+## 167. A word that an input method takes back can get another backslash or space
+
+- **Where:** `take_edit` in `crates/ui/src/page/input.rs`
+- **Severity:** low
+- **Found:** 2026-12-27
+- **Problem:** in Edit mode an input method can take back a word that is written already and write it again with other letters.
+  Then all of the word counts as typed: a `\` of the file in it is written twice, and in a formula `\\` is written as the one
+  sign that is seen. The input method also gets the text of the
+  field, where an escape is one sign with a space behind it, and that space comes into the document.
+- **Reproduce:** open `$x\y`, let an input method take back `x\y` and write `z\w`: the file has `$z\\w`. With `$x\\y` it has
+  `$z\\ w`.
+- **Suggested fix:** compare the new word with the old one, and write only what is different.
+
+## 168. In Edit mode, a space typed before an unseen one makes a hard break
+
+- **Where:** `can_hold_space` in `crates/markdown/src/edit/paragraph.rs`
+- **Severity:** low
+- **Found:** 2026-12-27
+- **Problem:** a line of the file can end with a space, which is not seen. A space typed before it makes two, and that is a hard
+  break. The letter typed next comes to the start of the next line.
+- **Reproduce:** open `a ` and `b` on two lines of one paragraph, put the caret behind `a`, and type a space and an `x`: `xb` is
+  on the second line. In the same way, Backspace behind the `x` of `a x ` leaves a hard break.
+- **Suggested fix:** put the caret behind the space that is there and write none, as for a second typed one.
+
+## 169. In Edit mode, Backspace in an item deletes an empty item inside it too
+
+- **Where:** `settle` or the rules for items in `crates/markdown/src/edit`
+- **Severity:** low: an undo brings it back
+- **Found:** 2026-12-27
+- **Problem:** Backspace on the only letter of an item also deletes an item without text that is the first one inside it.
+- **Reproduce:** open `1. a`, `   -   ` and `     q` on three lines, put the caret behind `a` and press Backspace: `1. ` and
+  `     q` are left.
+- **Suggested fix:** delete only the letter.
+
+## 170. In Edit mode, Backspace can take a letter for a space of a text composed as a whole
+
+- **Where:** `add_spaces` in `crates/ui/src/page/left.rs`
+- **Severity:** low: an undo brings it back
+- **Found:** 2026-12-27
+- **Problem:** Backspace takes an unseen space before a shown line break only if it was typed. A text of several words that an
+  input method writes at once into formatted text is compared with what the document got. Where a sign in it looks like a mark,
+  its last space is not found, and Backspace takes the last letter.
+- **Reproduce:** open `**one**` and `two` on two lines of one paragraph, compose `y * x ` behind `one` at once, and press
+  Backspace.
+- **Suggested fix:** let the edit itself say where each typed character went.

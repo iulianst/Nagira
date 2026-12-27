@@ -146,8 +146,9 @@ What is hidden is still in the document, so each edit has a rule for it:
   not bold in Markdown. When a letter follows, the space moves inside with it.
 - **Spaces that Markdown cannot hold** are not written: at the start of a block, after a shown line break, and a second
   one before a shown line break, which would make it a hard break. The space that completes a marker, as in `# ` and
-  `- `, is written. One space before a shown line break is written but not seen, as in Read mode. Backspace and Delete take
-  it as a character of its own, so that they never take a letter for it.
+  `- `, is written. One space before a shown line break is written but not seen, as in Read mode. Delete takes it as a
+  character of its own, and so does Backspace if it was typed since the page was opened. Backspace goes past one that was
+  in the file, to the last letter.
 - **Deleting** removes the characters that can be seen, and keeps the marks in pairs. Marks with nothing left
   between them go too, and so does a space or line break left where it could not be typed. Text typed in the same
   place gets the format of the first character deleted, and that space or line break back.

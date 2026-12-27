@@ -5,6 +5,9 @@ use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::edit::{Backslashes, Gap, Kept};
 use nagira_markdown::{Level, PieceKind, Split};
 
+/// How many typed spaces are remembered. The oldest go first.
+const MOST_SPACES: usize = 64;
+
 /// The places are in the document as it is now, so each edit moves them.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Left {
@@ -14,6 +17,8 @@ pub(super) struct Left {
     pub gap: Option<Gap>,
     /// The backslashes typed in the block or cell with the caret.
     pub backslashes: Backslashes,
+    /// Where the spaces are that were typed. Before a line break they are not seen.
+    spaces: Vec<u32>,
 }
 
 impl Left {
@@ -27,6 +32,13 @@ impl Left {
                 *blank = ByteRange::new(made.moved(blank.start), made.moved(blank.end));
             }
             is_below || blank.end <= made.range.start
+        });
+        self.spaces.retain_mut(|space| {
+            let is_below = made.range.end <= *space;
+            if is_below {
+                *space = made.moved(*space);
+            }
+            is_below || *space < made.range.start
         });
         self.gap = self.gap.take().and_then(|mut gap| {
             // Text put in right at the place belongs to the text below.
@@ -48,6 +60,29 @@ impl Left {
         }
         self.backslashes = std::mem::take(&mut kept.backslashes);
         kept
+    }
+
+    /// Remembers the spaces of `new`, which was typed right before the end of `above`. Between its signs can be marks and the `\`
+    /// of escapes.
+    pub fn add_spaces(&mut self, above: &str, new: &str) {
+        let mut written = above.bytes().enumerate().rev();
+        for typed in new.bytes().rev() {
+            let next = written.find(|(_, sign)| *sign == typed || !sign.is_ascii_punctuation());
+            let Some((at, _)) = next.filter(|(_, sign)| *sign == typed) else {
+                break;
+            };
+            let at = at as u32;
+            if typed == b' ' && !self.spaces.contains(&at) {
+                self.spaces.push(at);
+            }
+        }
+        let count = self.spaces.len();
+        self.spaces.drain(..count.saturating_sub(MOST_SPACES));
+    }
+
+    /// Whether the space before `caret` was typed.
+    pub fn is_typed_space(&self, caret: u32) -> bool {
+        self.spaces.iter().any(|space| space + 1 == caret)
     }
 
     /// What an undo gives back. It forgets the typed backslashes, so that none of the file is taken for one.

@@ -1,13 +1,14 @@
 //! Headless tests of what the keys delete beside hidden marks: what is seen there.
 
 use proptest::prelude::*;
-use rune::{Key, KeyEvent, KeyPlatform, Mods, Runtime, TextEdit};
+use rune::{Ime, Key, KeyEvent, KeyPlatform, Mods, Runtime, TextEdit};
 
 use super::backslash_tests::seen;
 use crate::State;
 use crate::page::cells::tests::{open, shown, types};
 use crate::page::keys::tests::{press, press_with, shift};
 use crate::page::tests::text;
+use crate::tests::helpers::settle;
 
 /// What stands for one character.
 const UNITS: [&str; 5] = ["\\\\", "\\*", "&amp;", "&ouml;", "a"];
@@ -130,6 +131,7 @@ fn backspace_takes_a_space_that_was_typed_before_a_line_break() {
         "a \\*¦\ntwo\n",
         "one¦\\\ntwo\n",
         "one¦  \ntwo\n",
+        "one¦     \ntwo\n",
         "one¦\n",
         "# one¦\n",
         "| one¦ |\n|---|\n",
@@ -160,6 +162,50 @@ fn backspace_takes_a_space_that_was_typed_before_a_line_break() {
 }
 
 #[test]
+fn backspace_takes_each_space_that_was_typed() {
+    for before in ["one¦\ntwo\n", "**one¦**\r\ntwo\r\n", "> one¦  \n> two\n"] {
+        for typed in [" x ", " x y ", " \\ x ", "y * "] {
+            for is_whole in [false, true] {
+                let mut rt = open(before);
+                if is_whole {
+                    rt.ime(Ime::Commit(typed.into()));
+                    settle(&mut rt);
+                } else {
+                    types(&mut rt, typed);
+                }
+                for _ in typed.chars() {
+                    press(&mut rt, Key::Backspace);
+                }
+                assert_eq!(text(&rt), before.replace('¦', ""), "{typed:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn backspace_goes_past_an_unseen_space_of_the_file() {
+    for (before, after) in [
+        ("one¦ \ntwo\n", "on¦ \ntwo\n"),
+        ("one ¦\ntwo\n", "on¦ \ntwo\n"),
+        ("> one ¦\r\n> two\r\n", "> on¦ \r\n> two\r\n"),
+        ("one¦    \ntwo\n", "on¦    \ntwo\n"),
+    ] {
+        let mut rt = open(before);
+        press(&mut rt, Key::Backspace);
+        assert_eq!(shown(&rt), after);
+    }
+    // One typed in another line does not count, and one that is not written neither.
+    let mut rt = open("a¦\nbc \nd\n");
+    types(&mut rt, " ");
+    for _ in 0..3 {
+        press(&mut rt, Key::Right);
+    }
+    types(&mut rt, " ");
+    press(&mut rt, Key::Backspace);
+    assert_eq!(shown(&rt), "a \nb¦ \nd\n");
+}
+
+#[test]
 fn delete_before_a_space_at_the_end_of_a_line_takes_no_letter_for_it() {
     for (before, first, second) in [
         ("on¦e \ntwo\n", "on¦ \ntwo\n", "on¦\ntwo\n"),
@@ -183,6 +229,23 @@ fn delete_before_a_space_at_the_end_of_a_line_takes_no_letter_for_it() {
     let mut rt = open("a one ¦\ntwo\n");
     press_with(&mut rt, Key::Backspace, by_words());
     assert_eq!(text(&rt), "a \ntwo\n");
+}
+
+#[test]
+fn backspace_on_an_empty_line_of_code_in_a_block_takes_the_line() {
+    for (before, after) in [
+        ("- ```\n  a\n  ¦\n  b\n  ```\n", "- ```\n  a¦\n  b\n  ```\n"),
+        (
+            "- ```\r\n  a\r\n  ¦\r\n  b\r\n  ```\r\n",
+            "- ```\r\n  a¦\r\n  b\r\n  ```\r\n",
+        ),
+        ("> ```\n> a\n> ¦\n> b\n> ```\n", "> ```\n> a¦\n> b\n> ```\n"),
+        ("    a\n    ¦\n    b\n", "    a¦\n    b\n"),
+    ] {
+        let mut rt = open(before);
+        press(&mut rt, Key::Backspace);
+        assert_eq!(shown(&rt), after);
+    }
 }
 
 /// The ways to delete, or to type over, what is on one side of the caret.

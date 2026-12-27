@@ -15,6 +15,7 @@ use rune::{Chord, Key, KeyEvent, KeyPlatform, Tx};
 
 use super::cells::CellPlace;
 use super::draw::Target;
+use super::input::Input;
 use super::replaced::edit_selection;
 use super::vertical::{extend_by_page, find_caret, go_vertically};
 use super::{Page, Where};
@@ -76,7 +77,9 @@ impl State {
         let made = self.on_page(|page, doc| {
             let range = page.next_shown(ev, forward, platform)?;
             let kind = StepKind::Deletion;
-            page.recorded(doc, kind, |page, doc| page.write(doc, range, "", kind));
+            page.recorded(doc, kind, |page, doc| {
+                page.write(doc, range, "", Input::Deleted);
+            });
             Some(())
         });
         let is_made = made.flatten().is_some();

@@ -3,8 +3,10 @@
 use nagira_core::history::StepKind;
 use nagira_core::newline::{LineEnding, normalize};
 use nagira_core::{ByteRange, Replacement};
+use nagira_markdown::PieceKind;
 use nagira_markdown::edit::{
-    Edited, Kept, Spot, delete, insert, insert_on_row, insert_typed, source, source_between,
+    Backslashes, Edited, Kept, Spot, delete, insert, insert_on_row, insert_typed, source,
+    source_between,
 };
 use nagira_render::{Field, UnitKind};
 use rune::{ClipboardContent, El, Key, KeyEvent, KeyPlatform, Tx};
@@ -63,6 +65,20 @@ pub(super) fn with_input(field: El) -> El {
         .on_secondary_press(menu::open)
 }
 
+/// How text comes into the document. The backslashes that were typed are known only until something else than typed text, a paste
+/// or a deletion comes, so a new way in is [`Input::Set`] unless a key or an input method typed the text.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Input {
+    /// It was typed or composed, at the caret or over what was selected.
+    Typed,
+    /// It is Markdown from the clipboard.
+    Pasted,
+    /// There is none: a key deleted something.
+    Deleted,
+    /// All else, such as what an assistive tool sets. It can have text of the file in it.
+    Set,
+}
+
 /// Pasted text takes the document's line ending.
 fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bool {
     if s.is_composing() || !content.has_plain() {
@@ -70,7 +86,7 @@ fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bool {
     }
     let written = s.on_page(|page, doc| {
         page.recorded(doc, StepKind::Paste, |page, doc| {
-            page.replace_selected(doc, content.text(), StepKind::Paste);
+            page.replace_selected(doc, content.text(), Input::Pasted);
         });
     });
     written.is_some()
@@ -96,10 +112,18 @@ impl Page {
         }
         // An assistive tool can set all of the text, with what is hidden in it, so only what it changed counts.
         let is_set = kind == StepKind::Other;
-        let made = (!is_set).then(|| self.put_over()).flatten();
-        let made = made.or_else(|| edit_between(&active.field.text, &edit.text, edit.range().1));
+        let over = (!is_set).then(|| self.put_over()).flatten();
+        let is_over = over.is_some();
+        let made = over.or_else(|| edit_between(&active.field.text, &edit.text, edit.range().1));
         let Some((range, text)) = made else {
             return;
+        };
+        let input = match kind {
+            // An input method can write a word of the file again.
+            StepKind::Typing if is_over || range.is_empty() => Input::Typed,
+            StepKind::Paste => Input::Pasted,
+            StepKind::Deletion if text.is_empty() => Input::Deleted,
+            _ => Input::Set,
         };
         let shown = text.is_empty().then(|| self.shown_deletion(range));
         let range = self.in_document(shown.flatten().unwrap_or(range));
@@ -107,7 +131,7 @@ impl Page {
         // The field has none of a selection over several blocks, so it only put in text at its caret.
         // Text that an assistive tool put in place of other text goes there.
         if self.selected.is_some() && (made.range.is_empty() || made.text.is_empty()) {
-            self.replace_selected(doc, &made.text, kind);
+            self.replace_selected(doc, &made.text, input);
             return;
         }
         let mut range = made.range;
@@ -115,7 +139,7 @@ impl Page {
         if range.is_empty() && range.start == active.start + active.placed as u32 {
             range = ByteRange::new(active.caret, active.caret);
         }
-        self.write(doc, range, &made.text, kind);
+        self.write(doc, range, &made.text, input);
     }
 
     /// The range of the document for `range` of the field, with all of each character that is seen in it.
@@ -190,7 +214,16 @@ impl Page {
         forward: bool,
         platform: KeyPlatform,
     ) -> ByteRange {
-        let field = &with_line_ends(&self.active.field);
+        let piece = self.active.place.field_piece();
+        let kind = piece.map(|piece| self.split.pieces[piece].kind);
+        // All other blocks hide only what is before a line, which no key takes.
+        let has_ends = matches!(kind, Some(PieceKind::Paragraph | PieceKind::Heading(_)));
+        // Backspace goes past a space of the file that is not seen, but not past one that was typed. With a whole word it goes too.
+        let is_typed = self.left.is_typed_space(self.active.start + at);
+        let is_word = ev.key == Key::Backspace && (ev.mods.cmd || ev.mods.ctrl || ev.mods.alt);
+        let takes_end = has_ends && (forward || is_typed || is_word);
+        let with_ends = takes_end.then(|| with_line_ends(&self.active.field));
+        let field = with_ends.as_ref().unwrap_or(&self.active.field);
         let mut hidden = super::concealed(field).into_iter();
         let around = hidden.find(|hidden| hidden.start <= at && at <= hidden.end);
         let at = around.map_or(at, |hidden| if forward { hidden.end } else { hidden.start });
@@ -207,15 +240,9 @@ impl Page {
     }
 
     /// Puts `new` in place of `range`, as the rules for hidden marks say. Only what is pasted is Markdown.
-    pub(super) fn write(
-        &mut self,
-        doc: &mut Document,
-        range: ByteRange,
-        new: &str,
-        kind: StepKind,
-    ) {
+    pub(super) fn write(&mut self, doc: &mut Document, range: ByteRange, new: &str, input: Input) {
         match self.fits_tag(doc.text(), range, new) {
-            Some(new) => self.put(doc, range, new, kind),
+            Some(new) => self.put(doc, range, new, input),
             None => self.show_again(doc.text()),
         }
     }
@@ -241,19 +268,23 @@ impl Page {
     }
 
     /// As [`Page::write`], whatever that makes of the block.
-    pub(super) fn put(&mut self, doc: &mut Document, range: ByteRange, new: &str, kind: StepKind) {
+    pub(super) fn put(&mut self, doc: &mut Document, range: ByteRange, new: &str, input: Input) {
         let new = normalize(new, doc.ending());
         let text = doc.text();
         let insert = |new: &str| self.edited(text, doc.ending(), range, new);
         let typed = &self.left.backslashes;
-        let edited = if kind == StepKind::Paste {
-            insert(&new).map(|mut edited| {
+        let as_typed = |typed| insert_typed(text, &self.split, range, &new, typed, insert);
+        let edited = match input {
+            Input::Typed | Input::Deleted => as_typed(typed),
+            Input::Pasted => insert(&new).map(|mut edited| {
                 edited.kept.backslashes =
                     typed.after_paste(text, &self.split, &edited, range, &new);
                 edited
-            })
-        } else {
-            insert_typed(text, &self.split, range, &new, typed, insert)
+            }),
+            Input::Set => as_typed(&Backslashes::default()).map(|mut edited| {
+                edited.kept.backslashes = Backslashes::default();
+                edited
+            }),
         };
         let takes_text = |edited: &Edited| range.is_empty() && !edited.made.range.is_empty();
         if self.is_in_code() && edited.as_ref().is_some_and(takes_text) {
@@ -261,7 +292,15 @@ impl Page {
             doc.end_run();
         }
         let is_typed = !new.is_empty() && !new.contains(['\r', '\n']);
+        let spaces = match input {
+            Input::Typed if edited.is_some() => new.as_ref(),
+            // The space before what goes can move out of the marks of a format.
+            Input::Deleted if self.left.is_typed_space(range.start) => " ",
+            _ => "",
+        };
         self.make_by(doc, edited, is_typed);
+        let above = &doc.text()[..self.active.caret as usize];
+        self.left.add_spaces(above, spaces);
     }
 
     /// The edit that puts `new` in place of `range`, as the rules for hidden marks say.
@@ -408,8 +447,8 @@ impl Page {
     }
 }
 
-/// `field` with the spaces before its line breaks, which are hidden as in Read mode. A key takes one of them as any other space, or
-/// it would take a letter for a space that was just typed.
+/// `field` with the spaces before its line breaks, which are hidden as in Read mode, for a key that takes one of them as any other
+/// space.
 fn with_line_ends(field: &Field) -> Field {
     let mut field = field.clone();
     let mut last = 0;
