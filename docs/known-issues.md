@@ -215,7 +215,8 @@ Entry format:
 - **Problem:** code in an item without a closing fence can have a line outside of the item right below. When all
   the text of that line is deleted, the empty line is part of the code, and so is what is typed there.
 - **Reproduce:** open the lines `` - ``` ``, `  a` and `b` in Edit mode, delete the `b` and type `c`: the `c` is
-  in the code.
+  in the code. The same with `> b` in place of `b`, after Enter twice before the `b`: the row above the quote is in the
+  code too.
 - **Suggested fix:** remember that the line was outside of the code until the caret moves, as `Kept` does for
   the first text of an item, and put a blank line without the indent before the text.
 
