@@ -944,3 +944,14 @@ Entry format:
   twice.
 - **Reproduce:** delete B in a chart with the lines `e1[One]` and `A e1@--> B`.
 - **Suggested fix:** refuse only what has to do with the name, if such charts turn out to be written.
+
+## 134. A text cannot mend an arrow with empty bars and two blanks
+
+- **Where:** `at_arrow` in `crates/markdown/src/flowchart/edit.rs`
+- **Severity:** low: Mermaid refuses such a chart before the edit too, and Nagira draws it before and after
+- **Found:** 2026-12-27
+- **Problem:** Mermaid refuses empty bars, and up to version 11 also more than one blank behind bars. A new text goes between
+  the bars, but the blanks behind them stay, since they are no part of it. Mermaid 12.2.0 reads the chart then, and 10.9.8,
+  11.12.2 and 11.17.2 do not.
+- **Reproduce:** give the arrow in `A -->||  B` the text `x`. The code is `A -->|x|  B`.
+- **Suggested fix:** take the blanks but the last one along where the bars were empty, as for an arrow without bars.
