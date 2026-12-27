@@ -12,7 +12,8 @@ use std::borrow::Cow;
 use crate::dialog::Dialog;
 use crate::document::Document;
 use crate::files::drop_open;
-use crate::links::{expect_rest, hear_presses, shown};
+use crate::links::menu::{copy_item, pick_of_text};
+use crate::links::{hear_presses, shown};
 use crate::mode::Mode;
 use crate::preferences::{accent_color, is_dark};
 use crate::style::{ICON_BUTTON, PANEL_PAD_X, PANEL_PAD_Y, icon_button, theme, toolbar_font};
@@ -303,18 +304,21 @@ pub(crate) fn rendered_items(
 /// The pick id of the context menu's Select All item.
 pub(crate) const SELECT_ALL: &str = "select-all";
 
-/// Adds Select All below Rune's Copy item in the menu it opens on the document's text.
-pub(crate) fn doc_menu(_s: &State, _ctx: &SelectionMenuContext, menu: PopupMenu) -> PopupMenu {
+/// The menu on the text of Read mode: Copy and Select All. A phone shows it as a bar of its own system, which knows
+/// Rune's Copy item only.
+pub(crate) fn doc_menu(s: &State, _ctx: &SelectionMenuContext, menu: PopupMenu) -> PopupMenu {
+    let menu = if s.phone.is_some() {
+        menu
+    } else {
+        let has_selection = menu.find("copy").is_some_and(PopupItem::is_enabled);
+        PopupMenu::new().item(copy_item(has_selection))
+    };
     menu.separator().item(select_all_item())
 }
 
-/// Selects the whole document when Select All is picked. Copy is Rune's own item.
+/// Does what was picked in the menu on the text.
 pub(crate) fn doc_menu_pick(s: &mut State, id: &str, _ctx: &SelectionMenuContext, tx: &mut Tx) {
-    if id == SELECT_ALL {
-        // The rest of a double click in the menu would press the link below it.
-        expect_rest(s, tx);
-        tx.select_all_text("doc");
-    }
+    pick_of_text(s, id, tx);
 }
 
 /// The Select All item, with its keyboard shortcut shown beside it.

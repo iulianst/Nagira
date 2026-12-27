@@ -1,6 +1,6 @@
 //! The links of Read mode.
 
-mod menu;
+pub(crate) mod menu;
 pub(crate) mod open;
 pub(crate) mod shown;
 

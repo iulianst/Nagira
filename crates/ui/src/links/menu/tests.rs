@@ -422,22 +422,57 @@ fn a_double_click_on_open_presses_nothing_below_when_the_browser_is_slow() {
 }
 
 #[test]
-fn a_double_click_on_select_all_in_the_menu_of_a_text_presses_nothing_below() {
-    let (mut rt, _board) = page("text\n\n[below](https://a.b/below)", false);
-    let elements = rt.elements();
-    let text = elements.iter().find(|e| e.text.as_deref() == Some("text"));
-    right_click(&mut rt, centre(text.expect("the text").rect));
-    assert!(ids(&rt).contains(&SELECT_ALL.to_owned()));
-    let (x, y) = place_of(&rt, "below");
-    rt.advance_wall_time(Duration::from_millis(1500));
-    rt.resolve_popup(Some(SELECT_ALL))
-        .expect("it is in the menu");
-    rt.frame(0.1);
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    settle(&mut rt);
-    assert_eq!(rt.take_url_requests(), NO_ADDRESS);
+fn a_double_click_in_the_menu_of_a_text_presses_nothing_below() {
+    for (id, is_drawn) in [
+        (SELECT_ALL, false),
+        (SELECT_ALL, true),
+        (COPY, false),
+        (COPY, true),
+    ] {
+        let below = format!("[{}](https://a.b/below)\n\n", "w".repeat(60)).repeat(10);
+        let (mut rt, board) = page(&format!("text\n\n{below}"), is_drawn);
+        press(&mut rt, Key::Command('a'), primary('a').mods);
+        let elements = rt.elements();
+        let text = elements.iter().find(|e| e.text.as_deref() == Some("text"));
+        right_click(&mut rt, centre(text.expect("the text").rect));
+        assert_eq!(ids(&rt), [COPY, SELECT_ALL]);
+        let (x, y) = if is_drawn {
+            let item = item_rect(&rt, id);
+            let links = elements.iter().filter(|e| e.role == "link");
+            let mut shared = links.filter_map(|link| shared(item, link.rect));
+            centre(shared.next().expect("a link is below"))
+        } else {
+            let link = elements.iter().find(|e| e.role == "link");
+            centre(link.expect("a link").rect)
+        };
+        rt.pointer_move(x, y);
+        if is_drawn {
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+        } else {
+            rt.advance_wall_time(Duration::from_millis(1500));
+            rt.resolve_popup(Some(id)).expect("it is in the menu");
+        }
+        // What a drawn menu picks is heard a frame later, and its keys come after that.
+        for _ in 0..4 {
+            rt.frame(0.03);
+        }
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(&mut rt);
+        assert_eq!(rt.take_url_requests(), NO_ADDRESS, "{id} {is_drawn}");
+        if id == COPY {
+            assert!(copied(&board).text().starts_with("text\n"), "{is_drawn}");
+        }
+
+        rt.advance_wall_time(Duration::from_secs(1));
+        rt.frame(1.0);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(&mut rt);
+        let opened = rt.take_url_requests();
+        assert_eq!(opened, ["https://a.b/below"], "{id} {is_drawn}: later");
+    }
 }
 
 #[test]

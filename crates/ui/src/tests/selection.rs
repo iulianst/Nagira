@@ -1,4 +1,5 @@
 use super::helpers::*;
+use crate::links::menu::COPY;
 use crate::style::*;
 use crate::view::panel::*;
 use crate::view::*;
@@ -72,7 +73,7 @@ fn right_click_offers_copy_and_select_all() {
             _ => None,
         })
         .collect();
-    assert!(ids.contains(&"copy"), "menu items: {ids:?}");
+    assert!(ids.contains(&COPY), "menu items: {ids:?}");
     assert!(ids.contains(&SELECT_ALL), "menu items: {ids:?}");
 }
 
@@ -107,7 +108,7 @@ fn copy_from_the_menu_copies_the_selection() {
     rt.frame(0.0);
     rt.secondary_up(x, y);
     rt.frame(0.0);
-    rt.resolve_popup(Some("copy")).expect("copy is in the menu");
+    rt.resolve_popup(Some(COPY)).expect("copy is in the menu");
     rt.frame(0.1);
     let copied = board.content().expect("the menu's copy copied something");
     assert_eq!(copied.text(), "Title\nFirst paragraph.\nSecond paragraph.");
