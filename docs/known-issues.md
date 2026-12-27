@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 75
+Next number: 129
 
 Entry format:
 
@@ -885,3 +885,13 @@ Entry format:
   the lock goes. With the edits undone the page then counts as unsaved although the file has its text.
 - **Reproduce:** type, lock the file with another program, press Ctrl+S, answer Cancel, undo and end the lock.
 - **Suggested fix:** look at the file again a few times after such a save, as after a change.
+
+## 128. A page stays unsaved when another program writes the same text as the page has
+
+- **Where:** `found_own` in `crates/ui/src/document.rs`
+- **Severity:** low: no text is lost, and a save or a reload ends it
+- **Found:** 2026-12-27
+- **Problem:** the app asks about a change of the file although the page has the same text by then. After Cancel the page
+  counts as unsaved, although the file has its text.
+- **Reproduce:** type a letter, write exactly the text of the page into the file with another program, and answer Cancel.
+- **Suggested fix:** let the text of the page count as one of the document's own when a look at the file finds it.

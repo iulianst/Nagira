@@ -67,6 +67,8 @@ show as code.
 
 Code has colors in Read and Edit mode since 2026-12-25 ([spec](../specs/2026-12-25-code-highlighting.md)).
 
+Links can be followed in Read mode since 2026-12-27 ([spec](../specs/2026-12-25-links.md)). In Edit mode they cannot.
+
 ## M5: Editor features
 
 Find/replace, spellcheck, accessibility, keyboard shortcuts, touch selection on mobile.
