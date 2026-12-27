@@ -1,6 +1,7 @@
 //! Documents that are read on the file worker: asking for one, and taking it when it arrives.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use nagira_i18n::Message;
 use rune::Tx;
@@ -18,15 +19,45 @@ use crate::{State, edits};
 #[derive(Clone, Debug)]
 pub(crate) struct LoadRequest {
     pub(crate) path: PathBuf,
-    /// The number that the record of requests knows it by.
-    number: u64,
+    /// The number that the record of requests knows it by, if the user waits for it.
+    number: Option<u64>,
+    /// Whether it is a look at a file that has changed.
+    is_look: bool,
+}
+
+impl LoadRequest {
+    pub(crate) fn asked(path: PathBuf, number: u64) -> Self {
+        Self {
+            path,
+            number: Some(number),
+            is_look: false,
+        }
+    }
+
+    /// A look at the file at `path`, which has changed.
+    pub(crate) fn look(path: PathBuf) -> Self {
+        Self {
+            path,
+            number: None,
+            is_look: true,
+        }
+    }
+
+    /// One read for this one and a `later` one of the same file. The record has one reading only, the newest.
+    pub(crate) fn joined(self, later: &Self) -> Self {
+        Self {
+            path: self.path,
+            number: self.number.max(later.number),
+            is_look: self.is_look || later.is_look,
+        }
+    }
 }
 
 /// Has the worker read the file of `next`, to show it. The unsaved edits of the text at revision `let_go` may go for it.
 pub(super) fn read(s: &mut State, tx: &mut Tx, next: Next, let_go: Option<u64>) {
     if let Some(path) = next.file().map(Path::to_path_buf) {
         let number = s.request.read(Some(next), let_go);
-        s.submit(tx, Job::Load(LoadRequest { path, number }));
+        s.submit(tx, Job::Load(LoadRequest::asked(path, number)));
     }
 }
 
@@ -34,43 +65,83 @@ pub(super) fn read(s: &mut State, tx: &mut Tx, next: Next, let_go: Option<u64>) 
 /// and that is still looked up takes its place.
 pub(super) fn show_stand_in(s: &mut State, tx: &mut Tx, path: PathBuf) {
     let number = s.request.read_stand_in(Next::Show(path.clone()));
-    s.submit(tx, Job::Load(LoadRequest { path, number }));
+    s.submit(tx, Job::Load(LoadRequest::asked(path, number)));
 }
 
 /// Has the worker read the shown file again. The unsaved edits of the text at revision `let_go` may go for it.
 pub(crate) fn read_again(s: &mut State, tx: &mut Tx, let_go: Option<u64>) {
     if let Some(path) = s.shown_path().map(Path::to_path_buf) {
         let number = s.request.read(None, let_go);
-        s.submit(tx, Job::Load(LoadRequest { path, number }));
+        s.submit(tx, Job::Load(LoadRequest::asked(path, number)));
     }
 }
 
-/// Takes a document that was read, if it is the one that is waited for. It replaces no edits but those that the user let
-/// go for it, and asks about others.
+/// Whether what was read can change the page, ask or show a message. Text that is being composed has to be written
+/// before that.
+pub(crate) fn changes_page(
+    s: &State,
+    request: &LoadRequest,
+    result: &Result<Loaded, LoadFailure>,
+) -> bool {
+    let is_asked = request
+        .number
+        .is_some_and(|number| s.request.is_reading(number));
+    let is_shown = s.shown_path() == Some(request.path.as_path());
+    let is_news = match result {
+        Ok(loaded) => !s
+            .doc
+            .as_ref()
+            .is_some_and(|doc| doc.holds(&loaded.text, loaded.has_bom)),
+        Err(failure) => !failure.is_missing,
+    };
+    is_asked || request.is_look && is_shown && is_news
+}
+
+/// Takes a document that was read. If it is the one that is waited for, it replaces no edits but those that the user let
+/// go for it, and asks about others. Else it can still be a look at the shown file. Both set or end the mark of a file
+/// that is gone.
 pub(crate) fn loaded(
     s: &mut State,
     tx: &mut Tx,
-    request: &LoadRequest,
+    request: LoadRequest,
     result: Result<Loaded, LoadFailure>,
 ) {
-    let LoadRequest { path, number } = request.clone();
-    s.when_written(tx, move |s, tx| {
-        let Some(reading) = s.request.take_reading(number) else {
-            return;
-        };
-        let is_free = is_free(s, &reading);
-        match reading.next {
-            Some(next) => {
-                let is_failed = result.is_err();
-                opened(s, tx, next, is_free, result);
-                if is_failed && !reading.is_stand_in {
-                    fill_page(s, tx, &path);
+    let LoadRequest {
+        path,
+        number,
+        is_look,
+    } = request;
+    if is_look {
+        let is_missing = result.as_ref().is_err_and(|failure| failure.is_missing);
+        set_missing(s, &path, is_missing);
+    }
+    match number.and_then(|number| s.request.take_reading(number)) {
+        Some(reading) => {
+            let is_free = is_free(s, &reading);
+            match reading.next {
+                Some(next) => {
+                    let is_failed = result.is_err();
+                    opened(s, tx, next, is_free, result);
+                    if is_failed && !reading.is_stand_in {
+                        fill_page(s, tx, &path);
+                    }
                 }
+                None => read_once_more(s, tx, is_free, result),
             }
-            None => read_once_more(s, is_free, result),
         }
-        edits::go_on(s, tx);
-    });
+        None if is_look && s.shown_path() == Some(path.as_path()) => looked(s, result),
+        None => {}
+    }
+    edits::go_on(s, tx);
+}
+
+/// Takes what the shown file was found to have when nobody asked for it.
+fn looked(s: &mut State, result: Result<Loaded, LoadFailure>) {
+    match result {
+        Ok(loaded) => edits::apply_disk(s, loaded),
+        Err(failure) if failure.is_missing => {}
+        Err(failure) => s.report(Message::OpenFailed, &failure.error),
+    }
 }
 
 /// Whether what was read can take the place of the shown document: that has no unsaved edits, or the user let them go
@@ -131,35 +202,19 @@ fn fill_page(s: &mut State, tx: &mut Tx, failed: &Path) {
 }
 
 /// Takes the shown file, which the worker has read again. If that failed, the edits stay.
-fn read_once_more(s: &mut State, is_free: bool, result: Result<Loaded, LoadFailure>) {
+fn read_once_more(s: &mut State, tx: &Tx, is_free: bool, result: Result<Loaded, LoadFailure>) {
     match result {
-        Ok(loaded) if is_free => take_again(s, loaded),
-        Ok(loaded) => {
-            edits::apply_disk(s, loaded);
+        Ok(loaded) if is_free => {
+            s.reload_shown(loaded);
+            // There are no edits left to ask about.
+            edits::end_question(s, tx);
         }
+        Ok(loaded) => edits::apply_disk(s, loaded),
         Err(failure) => {
             s.report(Message::OpenFailed, &failure.error);
             if s.doc.as_ref().is_some_and(Document::is_dirty) {
-                edits::ask_about_change(s, Seen::Other(failure.bytes));
+                edits::ask_about_change(s, Arc::new(Seen::Other(failure.bytes)));
             }
         }
-    }
-}
-
-/// Puts what the file has in place of the shown document. There are no edits left to ask about.
-fn take_again(s: &mut State, loaded: Loaded) {
-    s.reload_shown(loaded);
-    edits::end_question(s);
-}
-
-/// Takes what the watcher has read of the shown file as what the worker is reading again, since it is as new. Gives it
-/// back if nothing is read again, or the edits are not to go.
-pub(crate) fn take_early(s: &mut State, loaded: Loaded) -> Option<Loaded> {
-    match s.request.take_reading_again() {
-        Some(reading) if is_free(s, &reading) => {
-            take_again(s, loaded);
-            None
-        }
-        _ => Some(loaded),
     }
 }

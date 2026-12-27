@@ -2,13 +2,13 @@
 //! programs, while reads, saves and what the watcher tells are on their way. Known issue 120 is left out: a save that is
 //! forgotten after Discard.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use proptest::prelude::*;
 
 use super::*;
-use crate::changes::Change;
-use crate::io::{Done, Io, Job, Saved};
+use crate::files::LoadRequest;
+use crate::io::{Done, Job, Saved};
 use crate::links::open::follow;
 
 const BOM: &str = "\u{feff}";
@@ -28,14 +28,18 @@ enum Event {
     Close,
     Quit,
     Answer(usize),
-    /// Another program writes the shown file, also what it had at the start, or deletes it.
+    /// Another program writes the shown file, also what it had at the start or what is no text, or deletes it.
     Outside(usize),
-    /// The watcher reads the shown file, if it changed.
+    /// The watcher asks for a look at the shown file.
     Look,
-    /// The app takes what the worker and the watcher found.
+    /// The watcher misses that the file has changed.
+    Miss,
+    /// The app takes what the worker found.
     Poll,
-    /// The worker does one job.
-    Work,
+    /// The worker does the first job of a line.
+    Work(usize),
+    /// The same, but a save fails.
+    Fail(usize),
 }
 
 fn event() -> impl Strategy<Value = Event> {
@@ -51,16 +55,18 @@ fn event() -> impl Strategy<Value = Event> {
         1 => Just(Event::Close),
         1 => Just(Event::Quit),
         5 => (0..3usize).prop_map(Event::Answer),
-        3 => (0..7usize).prop_map(Event::Outside),
-        3 => Just(Event::Look),
+        3 => (0..8usize).prop_map(Event::Outside),
+        4 => Just(Event::Look),
+        1 => Just(Event::Miss),
         5 => Just(Event::Poll),
-        5 => Just(Event::Work),
+        6 => (0..4usize).prop_map(Event::Work),
+        1 => (0..4usize).prop_map(Event::Fail),
     ]
 }
 
-/// The text in `bytes`, and whether a BOM is before it.
+/// The text in `bytes`, and whether a BOM is before it. What is no text becomes one that no page has.
 fn decode(bytes: &[u8]) -> (String, bool) {
-    let text = String::from_utf8(bytes.to_vec()).expect("it is text");
+    let text = String::from_utf8_lossy(bytes).into_owned();
     match text.strip_prefix(BOM) {
         Some(rest) => (rest.to_owned(), true),
         None => (text, false),
@@ -75,20 +81,46 @@ fn is_insertion(old: &str, new: &str, puts: &[&str]) -> bool {
     })
 }
 
+/// What the end of a job tells the app.
+#[derive(Default)]
+struct Arrival {
+    /// The number of a save.
+    save: Option<u64>,
+    /// What the file has.
+    seen: Option<(PathBuf, Vec<u8>)>,
+}
+
+/// A save that was asked for.
+struct Asked {
+    number: u64,
+    path: PathBuf,
+    text: String,
+    /// What it may write over: what the app knew of the file then.
+    over: Vec<Vec<u8>>,
+}
+
 struct Model {
     files: Vec<PathBuf>,
-    /// What each file had when the app read it, and what the app wrote.
-    known: HashSet<(PathBuf, Vec<u8>)>,
-    /// What was read and may not be on the page yet.
-    read: Vec<(PathBuf, Vec<u8>)>,
+    /// What each file had at the start.
+    first: HashMap<PathBuf, Vec<u8>>,
+    /// What was found and written, in the order of the inbox, until the app takes it.
+    arriving: VecDeque<Arrival>,
+    /// What each file was last seen to have.
+    last: HashMap<PathBuf, Vec<u8>>,
+    /// The last of these that was a text of the document's own.
+    own: HashMap<PathBuf, Vec<u8>>,
+    /// The saves whose end the app does not know yet.
+    asked: Vec<Asked>,
     /// What the question was about when the user last chose Overwrite.
     agreed: Option<(PathBuf, Vec<u8>)>,
     /// Every text that was on the page of each file.
     pages: HashSet<(PathBuf, String)>,
     /// The file of a save that was asked for, until it is written or the user is told.
     owed: Option<PathBuf>,
-    /// The shown file changed since the watcher looked.
+    /// The shown file changed since the watcher asked for a look.
     is_news: bool,
+    /// The watcher missed the latest change.
+    has_missed: bool,
     has_ended: bool,
     texts: usize,
 }
@@ -112,46 +144,57 @@ impl Model {
         Some((s.shown_path()?.to_path_buf(), text))
     }
 
-    fn work(&mut self, s: &mut State) -> Result<(), String> {
-        let Io::Held(held) = &s.io else {
+    fn work(&mut self, s: &State, line: usize, is_failing: bool) -> Result<(), String> {
+        let Some(work) = io::take_held(s, line) else {
             return Ok(());
         };
-        let job = match held.lock().expect("held jobs").first() {
-            Some(Job::Save {
-                path, overwrite, ..
-            }) => Some((path.clone(), *overwrite)),
-            Some(Job::Load(request)) => Some((request.path.clone(), false)),
-            _ => None,
+        let (job, save) = match &work {
+            Job::Save {
+                path,
+                overwrite,
+                write,
+            } => (Some((path.clone(), *overwrite)), Some(write.number)),
+            Job::Load(request) => (Some((request.path.clone(), false)), None),
+            _ => (None, None),
         };
         let before = job.as_ref().and_then(|(path, _)| fs::read(path).ok());
-        let done = io::end_one_held(s);
+        let is_failing = is_failing && save.is_some();
+        let done = if is_failing {
+            // The user is told.
+            self.owed = None;
+            work.failed()
+        } else {
+            io::run_here(work)
+        };
         let is_written = matches!(
             &done,
-            Some(Done::Saved {
+            Done::Saved {
                 outcome: Saved::Written,
                 ..
-            })
+            }
         );
-        s.done.lock().expect("the inbox").extend(done);
+        s.done.lock().expect("the inbox").push_back(done);
+        self.arriving.push_back(Arrival { save, seen: None });
         let Some((path, is_overwrite)) = job else {
             return Ok(());
         };
-        if let Some(before) = &before {
-            self.read.push((path.clone(), before.clone()));
+        let after = fs::read(&path).ok();
+        if !is_failing && let Some(arrival) = self.arriving.back_mut() {
+            arrival.seen = after.clone().map(|bytes| (path.clone(), bytes));
         }
         if !is_written {
-            return if fs::read(&path).ok() == before {
+            return if after == before {
                 Ok(())
             } else {
                 Err(format!("{path:?} was written by no save"))
             };
         }
-        let after = fs::read(&path).map_err(|err| err.to_string())?;
+        let after = after.ok_or("what was written is gone")?;
         let (text, has_bom) = decode(&after);
         if let Some(before) = before {
-            let seen = (path.clone(), before.clone());
-            let is_agreed = is_overwrite && self.agreed.as_ref() == Some(&seen);
-            if !is_agreed && !self.known.contains(&seen) {
+            let mut asked = self.asked.iter();
+            let asked = asked.find(|asked| Some(asked.number) == save);
+            if !asked.is_some_and(|asked| asked.over.contains(&before)) {
                 return Err(format!("{:?} was written over", decode(&before)));
             }
             if !is_overwrite && decode(&before).1 != has_bom {
@@ -161,26 +204,97 @@ impl Model {
         if !self.pages.contains(&(path.clone(), text)) {
             return Err(format!("{after:?} was never on the page"));
         }
-        self.known.insert((path.clone(), after));
         self.owed = self.owed.take().filter(|owed| *owed != path);
         self.is_news |= s.shown_path() == Some(path.as_path());
         Ok(())
     }
 
-    fn look(&mut self, s: &State) {
-        let Some(path) = s.shown_path().filter(|_| std::mem::take(&mut self.is_news)) else {
+    /// Notes what the app has taken since the last event, and the saves that it asked for.
+    fn learn(&mut self, s: &State, before: Option<(PathBuf, String)>) {
+        let taken = self.arriving.len() - s.done.lock().expect("the inbox").len();
+        let arrived: Vec<Arrival> = self.arriving.drain(..taken).collect();
+        let shown = s.shown_path();
+        let mut seen: Vec<_> = self.last.clone().into_iter().collect();
+        let mut own: Vec<_> = self.own.clone().into_iter().collect();
+        let saves = self.asked.iter();
+        let saves: Vec<_> = saves
+            .map(|save| (save.path.clone(), save.text.clone()))
+            .collect();
+        for arrival in arrived {
+            self.asked
+                .retain(|asked| Some(asked.number) != arrival.save);
+            let Some((path, bytes)) = arrival.seen else {
+                continue;
+            };
+            let (text, has_bom) = decode(&bytes);
+            // The document says what is its own. That is right only for what was, for what a save writes, and for what
+            // the page has now.
+            let is_known = |doc: &Document| {
+                own.contains(&(path.clone(), bytes.clone()))
+                    || saves.contains(&(path.clone(), text.clone()))
+                    || doc.text() == text
+            };
+            let is_own = |doc: &Document| doc.holds(&text, has_bom) && is_known(doc);
+            if shown == Some(path.as_path()) && s.doc.as_ref().is_some_and(is_own) {
+                self.own.insert(path.clone(), bytes.clone());
+                own.push((path.clone(), bytes.clone()));
+            }
+            self.last.insert(path.clone(), bytes.clone());
+            seen.push((path, bytes));
+        }
+        // An undone edit needs no save when its page is left: the page has what the file was found to have. The question
+        // in between can come and go in one poll.
+        if let Some((path, text)) = before
+            && shown != Some(path.as_path())
+            && seen
+                .iter()
+                .any(|(file, bytes)| *file == path && decode(bytes).0 == text)
+        {
+            self.owed.take_if(|owed| *owed == path);
+        }
+        let Io::Held(waiting) = &s.io else {
             return;
         };
-        let path = path.to_path_buf();
-        let change = match load_file(&path) {
-            Ok(loaded) => {
-                let bytes = fs::read(&path).expect("it reads");
-                self.read.push((path.clone(), bytes));
-                Change::Read { path, loaded }
+        for job in waiting.lock().expect("the lines").jobs() {
+            let Job::Save {
+                path,
+                overwrite,
+                write,
+            } = job
+            else {
+                continue;
+            };
+            if self.asked.iter().any(|asked| asked.number == write.number) {
+                continue;
             }
-            Err(_) => Change::Gone(path),
-        };
-        *s.changes.lock().expect("the change") = Some(change);
+            let is_here = |(file, _): &&(PathBuf, Vec<u8>)| file == path;
+            let agreed = self.agreed.as_ref().filter(|_| *overwrite);
+            let known = own.iter().chain(agreed).filter(is_here);
+            let mut over: Vec<Vec<u8>> = known.map(|(_, bytes)| bytes.clone()).collect();
+            // Another save can write first.
+            let others = self.asked.iter().filter(|asked| asked.path == *path);
+            for bom in ["", BOM] {
+                over.extend(
+                    others
+                        .clone()
+                        .map(|asked| [bom, &asked.text].concat().into()),
+                );
+            }
+            self.asked.push(Asked {
+                number: write.number,
+                path: path.clone(),
+                text: write.text.clone(),
+                over,
+            });
+        }
+    }
+
+    fn look(&mut self, s: &mut State, tx: &mut Tx) {
+        if let Some(path) = s.shown_path().map(Path::to_path_buf) {
+            self.is_news = false;
+            self.has_missed = false;
+            s.submit(tx, Job::Load(LoadRequest::look(path)));
+        }
     }
 
     fn edit(&mut self, s: &mut State, at: usize, is_break: bool) -> Result<(), String> {
@@ -216,9 +330,12 @@ impl Model {
 
     fn happens(&mut self, s: &mut State, tx: &mut Tx, event: Event) -> Result<(), String> {
         let is_free = s.dialog.is_none() && s.doc.is_some();
+        let before = Self::page(s);
         match event {
-            Event::Work => self.work(s)?,
-            Event::Look => self.look(s),
+            Event::Work(line) => self.work(s, line, false)?,
+            Event::Fail(line) => self.work(s, line, true)?,
+            Event::Look => self.look(s, tx),
+            Event::Miss => self.has_missed |= std::mem::take(&mut self.is_news),
             Event::Poll => {
                 crate::poll(s, 0.0, tx);
             }
@@ -229,8 +346,9 @@ impl Model {
                 if kind == 5 {
                     let _ = fs::remove_file(path);
                 } else if kind == 6 {
-                    let first = self.read.iter().find(|(read, _)| read == path);
-                    let (_, bytes) = first.expect("it was read at the start");
+                    fs::write(path, &self.first[path]).expect("it writes");
+                } else if kind == 7 {
+                    let bytes = [&[0xff], self.content(0).as_slice()].concat();
                     fs::write(path, bytes).expect("it writes");
                 } else {
                     fs::write(path, self.content(kind)).expect("it writes");
@@ -276,11 +394,15 @@ impl Model {
                 self.owed = None;
                 if answers[which] == Answer::Overwrite
                     && let Some(Dialog::Prompt(Prompt::Changed(asked))) = &s.dialog
-                    && let Seen::Text { text, has_bom } = &*asked.version
                 {
-                    let bytes = [if *has_bom { BOM } else { "" }, text].concat();
+                    let bytes = match &*asked.version {
+                        Seen::Text { text, has_bom } => [if *has_bom { BOM } else { "" }, text]
+                            .concat()
+                            .into_bytes(),
+                        Seen::Other(bytes) => bytes.clone().unwrap_or_default(),
+                    };
                     let path = s.shown_path().expect("a path").to_path_buf();
-                    self.agreed = Some((path, bytes.into_bytes()));
+                    self.agreed = Some((path, bytes));
                 }
                 edits::answer(s, tx, answers[which]);
             }
@@ -291,30 +413,28 @@ impl Model {
         if s.dialog.is_some() || s.request.has_quit && is_saved {
             self.owed = None;
         }
+        self.learn(s, before);
         self.pages.extend(Self::page(s));
-        if let (Some(doc), Some(path)) = (&s.doc, s.shown_path()) {
-            // What the document says that it saw last is what a save may write over.
-            let is_seen = |(file, bytes): &(PathBuf, Vec<u8>)| {
-                let (text, has_bom) = decode(bytes);
-                file == path && doc.holds(&text, has_bom)
-            };
-            let seen = self.read.iter().filter(|read| is_seen(read)).cloned();
-            self.known.extend(seen);
-        }
         Ok(())
     }
 
     /// Does all that waits, and then compares the page with the file.
     fn end(&mut self, s: &mut State, tx: &mut Tx) -> Result<(), String> {
         for _ in 0..40 {
-            for event in [Event::Work, Event::Look, Event::Poll] {
-                self.happens(s, tx, event)?;
+            self.happens(s, tx, Event::Work(0))?;
+            if self.is_news {
+                self.look(s, tx);
             }
+            self.happens(s, tx, Event::Poll)?;
         }
         if s.dialog.is_none() && !s.request.has_quit && !s.request.is_empty() {
             return Err(format!("something waits for ever: {:?}", s.request));
         }
-        if let Some(path) = &self.owed {
+        // What was undone while it was saved needs no save any more.
+        let is_undone = |path: &Path| {
+            s.shown_path() == Some(path) && s.doc.as_ref().is_some_and(|doc| !doc.is_dirty())
+        };
+        if let Some(path) = self.owed.as_deref().filter(|path| !is_undone(path)) {
             return Err(format!("the save of {path:?} was not made"));
         }
         if s.request.has_quit {
@@ -327,6 +447,9 @@ impl Model {
         let Ok(bytes) = fs::read(path) else {
             return Ok(());
         };
+        if self.has_missed || String::from_utf8(bytes.clone()).is_err() {
+            return Ok(());
+        }
         let (text, has_bom) = decode(&bytes);
         let is_shown = doc.text() == text && doc.holds(&text, has_bom);
         if s.dialog.is_none() && !doc.is_dirty() && !is_shown {
@@ -341,12 +464,16 @@ fn run(start: usize, events: &[Event]) -> Result<(), String> {
     fs::create_dir_all(&dir).expect("a folder");
     let mut model = Model {
         files: Vec::new(),
-        known: HashSet::new(),
-        read: Vec::new(),
+        first: HashMap::new(),
+        arriving: VecDeque::new(),
+        last: HashMap::new(),
+        own: HashMap::new(),
+        asked: Vec::new(),
         agreed: None,
         pages: HashSet::new(),
         owed: None,
         is_news: false,
+        has_missed: false,
         has_ended: false,
         texts: 0,
     };
@@ -354,10 +481,13 @@ fn run(start: usize, events: &[Event]) -> Result<(), String> {
         let bytes = model.content((start + index) % 5);
         fs::write(dir.join(name), &bytes).expect("it writes");
         let path = open_files::resolve(&dir.join(name));
-        model.read.push((path.clone(), bytes));
+        model.first.insert(path.clone(), bytes);
         model.files.push(path);
     }
-    let mut rt = Runtime::new(opened(&model.files[0]), view, (900.0, 700.0), env());
+    let shown = model.files[0].clone();
+    model.own.insert(shown.clone(), model.first[&shown].clone());
+    model.last = model.own.clone();
+    let mut rt = Runtime::new(opened(&shown), view, (900.0, 700.0), env());
     io::hold(&mut rt.state);
     let mut result = Ok(());
     rt.update(|s, tx| {

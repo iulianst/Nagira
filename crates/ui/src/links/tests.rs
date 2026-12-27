@@ -177,7 +177,7 @@ fn what_is_refused_has_a_message_and_opens_nothing() {
             let Io::Held(jobs) = &rt.state.io else {
                 panic!("the jobs wait");
             };
-            assert!(jobs.lock().expect("the jobs").is_empty(), "{dest}");
+            assert_eq!(jobs.lock().expect("the jobs").jobs().count(), 0, "{dest}");
         }
     }
 }

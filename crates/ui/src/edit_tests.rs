@@ -3,7 +3,6 @@
 
 use super::tests::helpers::{asked_change, click, env, opened, primary, settle};
 use super::*;
-use crate::changes::*;
 use crate::dialog::Next;
 use crate::dialog::{Answer, Prompt};
 use crate::document::undo::Way;
@@ -93,21 +92,11 @@ fn shows_text(rt: &Runtime<State>, content: &str) -> bool {
         .any(|e| e.text.as_deref() == Some(content))
 }
 
-/// The change the watcher would report for `path` as it is now.
-fn disk_change(path: &Path) -> Change {
-    Change::Read {
-        path: path.to_path_buf(),
-        loaded: load_file(path).expect("loads"),
-    }
+/// The watcher has the file at `path` looked at, and the app takes what was found.
+fn is_told(rt: &mut Runtime<State>, path: &Path) {
+    rt.update(|s, tx| io::arrive(s, tx, io::look(path)));
 }
 
-/// Applies the watcher's pending change through the runtime, as the app's poll does, and reports
-/// whether the view must be redrawn.
-fn poll_changes(rt: &mut Runtime<State>) -> bool {
-    let mut redraw = false;
-    rt.update(|s, _| redraw = apply_pending(s));
-    redraw
-}
 #[test]
 fn the_mode_shortcuts_choose_a_mode() {
     let file = scratch_file("shortcuts", b"# Title\n");
@@ -272,8 +261,7 @@ fn a_file_changed_on_disk_while_edited_asks_and_reload_takes_the_disk_text() {
     rt.key(typed("x"));
     rt.frame(0.0);
     fs::write(&file, "# Other\n").expect("write");
-    *rt.state.changes.lock().expect("not poisoned") = Some(disk_change(&file));
-    assert!(poll_changes(&mut rt));
+    is_told(&mut rt, &file);
     assert_eq!(
         asked_change(&rt.state),
         Ok(None),
@@ -308,8 +296,7 @@ fn a_clean_file_changed_on_disk_is_shown_without_a_prompt() {
     let file = scratch_file("clean-change", b"# A\n");
     let mut rt = editing(&file, None);
     fs::write(&file, "# Other\n").expect("write");
-    *rt.state.changes.lock().expect("not poisoned") = Some(disk_change(&file));
-    assert!(poll_changes(&mut rt));
+    is_told(&mut rt, &file);
     assert_eq!(rt.state.dialog, None);
     assert_eq!(text_of(&rt), "# Other\n");
 }
@@ -321,8 +308,9 @@ fn the_echo_of_a_save_changes_nothing() {
     rt.key(typed("x"));
     press(&mut rt, primary('s'));
     rt.frame(0.0);
-    *rt.state.changes.lock().expect("not poisoned") = Some(disk_change(&file));
-    assert!(!poll_changes(&mut rt));
+    let shown = rt.state.items_revision;
+    is_told(&mut rt, &file);
+    assert_eq!(rt.state.items_revision, shown);
     assert_eq!(rt.state.dialog, None);
     assert_eq!(text_of(&rt), "# A\nx");
 }
@@ -395,12 +383,7 @@ fn source_edit_opens_at_the_top_and_a_reload_keeps_the_caret() {
     assert_eq!(doc(&rt).edit.range(), (0, 0));
     doc_mut(&mut rt).set_caret(5);
     fs::write(&path, "one\ntwo\nthree\n").expect("write");
-    rt.state
-        .changes
-        .lock()
-        .expect("lock")
-        .replace(disk_change(&path));
-    assert!(poll_changes(&mut rt));
+    is_told(&mut rt, &path);
     assert_eq!(doc(&rt).edit.range(), (5, 5));
 }
 
@@ -456,12 +439,7 @@ fn undoing_every_edit_does_not_hide_that_the_file_changed() {
     let mut rt = editing(&path, Some(4));
     rt.update(|s, _| s.doc.as_mut().expect("a document").paste("!"));
     fs::write(&path, "theirs").expect("write");
-    rt.state
-        .changes
-        .lock()
-        .expect("lock")
-        .replace(disk_change(&path));
-    poll_changes(&mut rt);
+    is_told(&mut rt, &path);
     rt.update(|s, tx| {
         edits::answer(s, tx, Answer::Cancel);
         s.doc.as_mut().expect("a document").undo();

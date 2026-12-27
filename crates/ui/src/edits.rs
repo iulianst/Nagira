@@ -9,8 +9,9 @@ use rune::{Chord, KeyEvent, QuitResponse, Tx};
 
 use crate::dialog::{Answer, Changed, Dialog, Next, Prompt};
 use crate::document::{Document, Seen};
-use crate::files::{read_again, take_early};
+use crate::files::read_again;
 use crate::io::{Job, Saved};
+use crate::links::ignore_presses;
 use crate::{Loaded, State, run_next};
 
 /// The key that saves the shown document.
@@ -67,8 +68,6 @@ fn write(s: &mut State, tx: &mut Tx, path: PathBuf, overwrite: bool) {
 #[derive(Debug)]
 pub(crate) struct SaveEnd {
     pub(crate) path: PathBuf,
-    /// The text it was to write.
-    pub(crate) text: String,
     pub(crate) number: u64,
     pub(crate) overwrite: bool,
     pub(crate) outcome: Saved,
@@ -81,44 +80,40 @@ pub(crate) fn saved(s: &mut State, tx: &mut Tx, end: SaveEnd) {
     let Some(doc) = s
         .doc
         .as_mut()
-        .filter(|doc| shown && doc.is_latest_save(end.number))
+        .filter(|doc| shown && doc.has_save(end.number))
     else {
-        // The document was left while it was written, or a later save supersedes this one.
+        // The document was left while it was written.
         if let Saved::Failed(err) = end.outcome {
             s.report(Message::SaveFailed, &err);
         }
         return;
     };
-    // A reload that was asked for since the save stands, and asks itself if it has to.
-    let is_reading_again = s.request.is_reading_again();
-    match end.outcome {
-        Saved::Written => {
-            doc.saved(end.text);
-            if s.save_again.take().is_some() {
-                save(s, tx);
-            } else {
-                go_on(s, tx);
-            }
-        }
+    let mut is_asking = false;
+    match &end.outcome {
+        Saved::Written => doc.saved(end.number),
         Saved::Changed(seen) => {
-            doc.not_saved();
-            s.save_again = None;
-            if is_reading_again {
-                doc.mark_stale();
-            } else {
-                ask_about_change(s, seen);
-            }
+            doc.not_saved(end.number);
+            doc.found(Arc::clone(seen));
+            is_asking = true;
         }
-        Saved::Failed(err) => {
-            doc.not_saved();
-            let version = doc.told_version().filter(|_| doc.is_stale()).cloned();
-            s.save_again = None;
-            s.report(Message::SaveFailed, &err);
-            match version.filter(|_| end.overwrite && !is_reading_again) {
-                Some(version) => raise_changed(s, version, false),
-                None => go_on(s, tx),
-            }
+        Saved::Failed(_) => {
+            doc.not_saved(end.number);
+            is_asking = end.overwrite;
         }
+    }
+    let is_last = !doc.is_saving();
+    // A reload that was asked for since the save stands, and asks itself if it has to.
+    is_asking &= is_last && !s.request.is_reading_again();
+    let other = doc.other().filter(|_| is_asking).cloned();
+    let again = s.save_again.take_if(|_| is_last);
+    match end.outcome {
+        Saved::Written if again.is_some() => return save(s, tx),
+        Saved::Failed(err) => s.report(Message::SaveFailed, &err),
+        Saved::Written | Saved::Changed(_) => {}
+    }
+    match other {
+        Some(version) => ask_about_change(s, version),
+        None => go_on(s, tx),
     }
 }
 
@@ -133,27 +128,23 @@ fn raise(s: &mut State, prompt: Prompt) {
     place_under(&mut s.dialog, Dialog::Prompt(prompt));
 }
 
-/// Notes that the file has something else than the document last saw, and asks what to do about the edits.
-pub(crate) fn ask_about_change(s: &mut State, seen: Seen) {
-    if let Some(doc) = &s.doc {
-        let version = Arc::new(seen);
-        let is_again = doc.told_version().is_some_and(|told| *told != version);
-        raise_changed(s, version, is_again);
-    }
-}
-
-/// Asks what to do about the edits to a file that changed to `version`. What waited, also for another answer, waits for
-/// this one. A question that is up already stays with its version, since the user may be answering it: Overwrite finds
-/// the newer one and asks again. The document keeps the version that the question tells of.
-fn raise_changed(s: &mut State, version: Arc<Seen>, is_again: bool) {
-    s.request.take_reading_again();
-    let (version, is_again) = match question(s.dialog.as_ref()) {
-        Some(Prompt::Changed(asked)) => (asked.version.clone(), asked.is_again),
-        _ => (version, is_again),
+/// Notes that the file has `version`, which is no text of the document's own, and asks what to do about the edits. What
+/// waited, also for another answer, waits for this one. A question that is up already stays with its version, since the
+/// user may be answering it: Overwrite finds the newer one and asks again. The document keeps the version that the
+/// question tells of.
+pub(crate) fn ask_about_change(s: &mut State, version: Arc<Seen>) {
+    let Some(doc) = &mut s.doc else {
+        return;
     };
-    if let Some(doc) = &mut s.doc {
-        doc.tell_stale(version.clone());
-    }
+    doc.found(version.clone());
+    let (version, is_again) = if let Some(Prompt::Changed(asked)) = question(s.dialog.as_ref()) {
+        (asked.version.clone(), asked.is_again)
+    } else {
+        let is_again = doc.told_version().is_some_and(|told| *told != version);
+        (version, is_again)
+    };
+    doc.tell(version.clone());
+    s.request.take_reading_again();
     if let Some(next) = question(s.dialog.as_ref()).and_then(Prompt::next).cloned() {
         s.request.put(next);
     }
@@ -223,13 +214,11 @@ pub fn leave_or_run(s: &mut State, tx: &mut Tx, next: Next) {
     });
 }
 
-/// Goes on with what waits, if nothing holds it up any more. Every event that can end a wait ends with this.
+/// Goes on with what waits, if nothing holds it up any more. Every event that can end a wait ends with this. A question
+/// goes once there are no edits left to ask about.
 pub(crate) fn go_on(s: &mut State, tx: &mut Tx) {
-    // Edits that are gone or written need no answer.
-    let is_answered = matches!(question(s.dialog.as_ref()), Some(Prompt::Unsaved(_)))
-        && !s.doc.as_ref().is_some_and(Document::is_dirty);
-    if is_answered {
-        end_question(s);
+    if !s.doc.as_ref().is_some_and(Document::is_dirty) {
+        end_question(s, tx);
     }
     if is_held_up(s) || !s.request.is_waiting() {
         return;
@@ -313,7 +302,7 @@ pub fn answer(s: &mut State, tx: &mut Tx, answer: Answer) {
                 read_again(s, tx, let_go);
             } else if let Some(path) = s.shown_path().map(Path::to_path_buf) {
                 if let Some(doc) = &mut s.doc {
-                    doc.tell_stale(asked.version);
+                    doc.tell(asked.version);
                 }
                 write(s, tx, path, true);
             }
@@ -338,9 +327,14 @@ fn take_question(s: &mut State) -> Option<Prompt> {
     Some(prompt)
 }
 
-/// Takes the question away, which has nothing to ask about any more. What waited for its answer waits on.
-pub(crate) fn end_question(s: &mut State) {
-    if let Some(next) = take_question(s).as_ref().and_then(Prompt::next) {
+/// Takes the question away, if one is up, which has nothing to ask about any more. What waited for its answer waits on,
+/// and what the user presses in this moment was meant for the question.
+pub(crate) fn end_question(s: &mut State, tx: &Tx) {
+    let Some(prompt) = take_question(s) else {
+        return;
+    };
+    ignore_presses(s, tx);
+    if let Some(next) = prompt.next() {
         s.request.put(next.clone());
     }
 }
@@ -388,26 +382,25 @@ fn place_under(slot: &mut Option<Dialog>, dialog: Dialog) {
     }
 }
 
-/// Applies a file that was read while it is shown. What the user asked to be read again is taken from it. A file that
-/// holds what the document last saw changes nothing, which includes the write of a save. A question about a change stays
-/// then, since what was read can be older than the change. Unsaved edits are kept, and the Changed prompt asks what to
-/// do. Otherwise the document takes the file's text, with its scroll and caret
-/// kept. Returns whether the view must be redrawn. What waited can go on then.
-pub fn apply_disk(s: &mut State, loaded: Loaded) -> bool {
-    let Some(loaded) = take_early(s, loaded) else {
-        return true;
-    };
+/// Applies what the shown file was found to have. A text of the document's own, such as the one that a save wrote,
+/// changes nothing on the page. Unsaved edits are kept, and the Changed prompt asks what to do, unless the file is being
+/// read again: that asks if it has to. Without edits the document takes the file's text, with its scroll and caret kept.
+pub(crate) fn apply_disk(s: &mut State, loaded: Loaded) {
+    let is_reading_again = s.request.is_reading_again();
     match s.doc.as_mut() {
-        Some(doc) if doc.holds(&loaded.text, loaded.has_bom) => doc.clear_stale(),
+        Some(doc) if doc.holds(&loaded.text, loaded.has_bom) => {
+            doc.found_own(&loaded.text, loaded.has_bom);
+        }
         Some(doc) if doc.is_dirty() => {
             let Loaded { text, has_bom, .. } = loaded;
-            ask_about_change(s, Seen::Text { text, has_bom });
-            true
+            let version = Arc::new(Seen::Text { text, has_bom });
+            if is_reading_again {
+                doc.found(version);
+            } else {
+                ask_about_change(s, version);
+            }
         }
-        _ => {
-            s.reload_shown(loaded);
-            true
-        }
+        _ => s.reload_shown(loaded),
     }
 }
 

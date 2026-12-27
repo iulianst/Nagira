@@ -1,6 +1,5 @@
 //! What the view's tests share.
 
-use crate::changes::*;
 use crate::dialog::{Next, Prompt};
 use crate::view::panel::*;
 use crate::*;
@@ -135,11 +134,18 @@ pub(crate) fn scratch_copy(name: &str) -> PathBuf {
 
 /// Saves `file` with new content until the watcher's reload of it is shown. The watch starts
 /// asynchronously, so each save is repeated a second later in case it landed before the watch.
-pub(crate) fn save_until_shown(s: &mut State, file: &Path) {
+pub(crate) fn save_until_shown(rt: &mut Runtime<State>, file: &Path) {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut next_save = Instant::now();
     let mut n = 0;
-    while !apply_pending(s) {
+    let has_come = |rt: &mut Runtime<State>| {
+        let before = rt.state.items_revision;
+        rt.update(|s, tx| {
+            io::apply_arrived(s, tx);
+        });
+        rt.state.items_revision != before
+    };
+    while !has_come(rt) {
         assert!(Instant::now() < deadline, "the saved file was not shown");
         if Instant::now() >= next_save {
             n += 1;

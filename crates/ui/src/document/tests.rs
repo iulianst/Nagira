@@ -100,7 +100,7 @@ fn undo_gives_back_the_original_bytes() {
 fn save_to(doc: &mut Document, path: &Path) {
     let write = doc.start_save(1, false);
     nagira_core::save::write(path, write.has_bom, &write.text, crate::FILES).expect("saves");
-    doc.saved(write.text);
+    doc.saved(write.number);
 }
 
 #[test]
@@ -220,7 +220,7 @@ mod properties {
                     Edit::Save => {
                         let write = doc.start_save(1, false);
                         prop_assert_eq!(&write.text, &before);
-                        doc.saved(write.text);
+                        doc.saved(write.number);
                         prop_assert_eq!(doc.text(), before);
                         continue;
                     }

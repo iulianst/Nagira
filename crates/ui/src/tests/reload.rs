@@ -1,6 +1,4 @@
 use super::helpers::*;
-use crate::changes::*;
-use crate::files::*;
 use crate::*;
 use nagira_core::open_files::OpenFile;
 use rune::Runtime;
@@ -12,13 +10,14 @@ use std::time::Duration;
 #[test]
 fn a_saved_file_is_shown_again() {
     let file = scratch_copy("saved");
-    let mut s = opened(&file);
-    let before = s.items.len();
+    let mut rt = Runtime::new(opened(&file), view, (900.0, 600.0), env());
+    let before = rt.state.items.len();
     let wake: Waker = Arc::new(|| {});
-    setup(&mut s, wake);
-    save_until_shown(&mut s, &file);
-    assert_ne!(s.items.len(), before);
-    assert_eq!(s.items.len(), load_file(&file).expect("loads").items.len());
+    setup(&mut rt.state, wake);
+    save_until_shown(&mut rt, &file);
+    let shown = rt.state.items.len();
+    assert_ne!(shown, before);
+    assert_eq!(shown, load_file(&file).expect("loads").items.len());
 }
 
 #[test]
@@ -45,7 +44,7 @@ fn the_watch_follows_the_shown_file() {
         });
     }
     settle(&mut rt);
-    save_until_shown(&mut rt.state, &second_file);
+    save_until_shown(&mut rt, &second_file);
     assert_eq!(
         rt.state.items.len(),
         load_file(&second_file).expect("loads").items.len()
@@ -54,19 +53,10 @@ fn the_watch_follows_the_shown_file() {
 
 #[test]
 fn a_reload_of_a_file_no_longer_shown_is_dropped() {
-    let mut s = opened(&fixture());
-    let before = s.items.len();
-    *s.changes.lock().expect("not poisoned") = Some(Change::Read {
-        path: second(),
-        loaded: Loaded {
-            text: String::new(),
-            has_bom: false,
-            items: Vec::new(),
-        },
-    });
-    assert!(!apply_pending(&mut s));
-    assert_eq!(s.items.len(), before);
-    assert!(s.changes.lock().expect("not poisoned").is_none());
+    let mut rt = Runtime::new(opened(&fixture()), view, (900.0, 600.0), env());
+    let before = rt.state.items_revision;
+    rt.update(|s, tx| io::arrive(s, tx, io::look(&second())));
+    assert_eq!(rt.state.items_revision, before);
 }
 
 #[test]
@@ -109,19 +99,15 @@ fn saved_files_reopen_at_start_newest_present_one_shown_and_missing_ones_stay_li
 #[test]
 fn a_shown_file_that_is_gone_is_struck_and_back_when_it_returns() {
     let file = scratch_copy("struck-then-back");
-    let mut s = opened(&file);
+    let mut rt = Runtime::new(opened(&file), view, (900.0, 600.0), env());
     fs::remove_file(&file).expect("remove");
-    *s.changes.lock().expect("not poisoned") = Some(Change::Gone(file.clone()));
-    assert!(apply_pending(&mut s), "the list must redraw");
-    assert!(s.files[0].missing);
-    assert!(!s.items.is_empty(), "the document stays on screen");
+    rt.update(|s, tx| io::arrive(s, tx, io::look(&file)));
+    assert!(rt.state.files[0].missing);
+    assert!(!rt.state.items.is_empty(), "the document stays on screen");
+    assert_eq!(rt.state.dialog, None);
     fs::write(&file, "# Back\n").expect("write");
-    *s.changes.lock().expect("not poisoned") = Some(Change::Read {
-        path: file.clone(),
-        loaded: load_file(&file).expect("loads"),
-    });
-    assert!(apply_pending(&mut s));
-    assert!(!s.files[0].missing);
+    rt.update(|s, tx| io::arrive(s, tx, io::look(&file)));
+    assert!(!rt.state.files[0].missing);
 }
 
 #[test]

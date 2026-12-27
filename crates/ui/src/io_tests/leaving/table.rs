@@ -50,6 +50,7 @@ pub(super) struct Failure {
     is_gone: bool,
     /// A link to a file that is gone has a message of its own.
     by_link: bool,
+    is_save: bool,
 }
 
 /// The document on the page.
@@ -62,12 +63,12 @@ pub(super) struct Page {
     /// How often the text changed.
     changes: usize,
     saved: String,
-    /// The file has something else than `saved`.
-    is_other: bool,
-    /// What the user was told last that the file has in place of `saved`, and whether that was during the save that is
-    /// under way.
-    told: Option<(Disk, bool)>,
-    saving: Option<(usize, String)>,
+    /// What the file was last found to have in place of a text of the page's own.
+    other: Option<Disk>,
+    /// What the user was asked about last, and the job of the newest save that was under way then, or 0.
+    told: Option<(Disk, usize)>,
+    /// The saves under way, oldest first.
+    saves: Vec<(usize, String)>,
     /// Another save was asked for, with this text.
     again: Option<String>,
 }
@@ -80,9 +81,9 @@ impl Page {
             at: 0,
             changes: 0,
             saved: text,
-            is_other: false,
+            other: None,
             told: None,
-            saving: None,
+            saves: Vec::new(),
             again: None,
         }
     }
@@ -92,25 +93,34 @@ impl Page {
     }
 
     pub(super) fn is_edited(&self) -> bool {
-        let is_other = |(_, text): &(usize, String)| text != self.text();
-        self.is_other || self.saved != self.text() || self.saving.as_ref().is_some_and(is_other)
+        self.other.is_some() || !self.saves.is_empty() || self.saved != self.text()
     }
 
-    /// Whether a file with `text` has what the document last saw there or is writing.
-    fn holds(&self, text: &str) -> bool {
-        self.saved == text
-            || self
-                .saving
-                .as_ref()
-                .is_some_and(|(_, saving)| saving == text)
+    /// The texts of the page's own.
+    fn own_texts(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.saved).chain(self.saves.iter().map(|(_, text)| text))
+    }
+
+    /// Whether a file with `text` has a text of the page's own. If so, that is noted.
+    fn finds_own(&mut self, text: &str) -> bool {
+        let is_own = self.own_texts().any(|own| own == text);
+        if is_own {
+            text.clone_into(&mut self.saved);
+            self.other = None;
+        }
+        is_own
+    }
+
+    fn newest_save(&self) -> usize {
+        self.saves.last().map_or(0, |(job, _)| *job)
     }
 
     /// Whether all edits are written once the saves that were asked for have ended.
     fn is_saving_all(&self) -> bool {
-        let Some((_, saving)) = &self.saving else {
+        let Some((_, last)) = self.saves.last() else {
             return false;
         };
-        !self.is_other && self.again.as_ref().unwrap_or(saving) == self.text()
+        self.other.is_none() && self.again.as_ref().unwrap_or(last) == self.text()
     }
 }
 
@@ -135,33 +145,52 @@ struct Reading {
 #[derive(Debug)]
 enum Work {
     LookUp {
+        job: usize,
         file: usize,
         by_link: bool,
     },
-    Read(usize),
+    Read(Read),
     Save {
+        job: usize,
         file: usize,
         text: String,
         expected: Vec<Disk>,
+        is_overwrite: bool,
     },
+}
+
+/// A read for the user, a look since the file has changed, or both.
+#[derive(Debug)]
+struct Read {
+    file: usize,
+    job: Option<usize>,
+    is_look: bool,
+}
+
+/// How a save ended.
+#[derive(Debug)]
+enum End {
+    Written,
+    /// The file has something else than was expected.
+    Other(Disk),
+    Failed,
 }
 
 #[derive(Debug)]
 enum Found {
     /// And whether it is there.
     LookedUp {
+        job: usize,
         file: usize,
         by_link: bool,
         is_there: bool,
     },
-    Read {
-        file: usize,
-        disk: Disk,
-    },
-    /// And what the file has, if that is not what was expected.
+    Read(Read, Disk),
     Saved {
-        text: String,
-        other: Option<Disk>,
+        job: usize,
+        file: usize,
+        end: End,
+        is_overwrite: bool,
     },
 }
 
@@ -179,8 +208,9 @@ pub(super) struct Table {
     leave: Option<Next>,
     reading: Option<Reading>,
     jobs: usize,
-    work: VecDeque<(usize, Work)>,
-    found: VecDeque<(usize, Found)>,
+    /// The lines of jobs, each with its file. That for looking up has none.
+    lines: Vec<(Option<usize>, VecDeque<Work>)>,
+    found: VecDeque<Found>,
 }
 
 impl Table {
@@ -198,14 +228,17 @@ impl Table {
             leave: None,
             reading: None,
             jobs: 0,
-            work: VecDeque::new(),
+            lines: Vec::new(),
             found: VecDeque::new(),
         }
     }
 
     /// Whether nothing is under way or waits.
     pub(super) fn is_at_rest(&self) -> bool {
-        let is_saving = self.page.as_ref().is_some_and(|page| page.saving.is_some());
+        let is_saving = self
+            .page
+            .as_ref()
+            .is_some_and(|page| !page.saves.is_empty());
         self.file.is_none() && self.leave.is_none() && self.reading.is_none() && !is_saving
     }
 
@@ -228,19 +261,44 @@ impl Table {
         self.leave == Some(Next::Quit) || self.asked() == Some(Next::Quit)
     }
 
-    fn submit(&mut self, work: Work) -> usize {
+    fn next_job(&mut self) -> usize {
         self.jobs += 1;
-        self.work.push_back((self.jobs, work));
         self.jobs
+    }
+
+    /// Puts `work` into its line. A save goes before the read that waits, and two reads become one.
+    fn submit(&mut self, work: Work) {
+        let file = match &work {
+            Work::LookUp { .. } => None,
+            Work::Read(read) => Some(read.file),
+            Work::Save { file, .. } => Some(*file),
+        };
+        if !self.lines.iter().any(|(own, _)| *own == file) {
+            self.lines.push((file, VecDeque::new()));
+        }
+        let line = self.lines.iter_mut().find(|(own, _)| *own == file);
+        let (_, line) = line.expect("it was put there");
+        match (line.back_mut(), work) {
+            (Some(Work::Read(waits)), Work::Read(read)) => {
+                waits.job = waits.job.max(read.job);
+                waits.is_look |= read.is_look;
+            }
+            (Some(Work::Read(_)), save) => line.insert(line.len() - 1, save),
+            (_, work) => line.push_back(work),
+        }
     }
 
     /// Shows a message, unless it is shown already.
     fn fail(&mut self, file: usize, disk: &Disk, by_link: bool) {
-        let failure = Failure {
+        self.shows(Failure {
             file,
             is_gone: *disk == Disk::Gone,
             by_link,
-        };
+            is_save: false,
+        });
+    }
+
+    fn shows(&mut self, failure: Failure) {
         if self.failures.last() != Some(&failure) {
             self.failures.push(failure);
         }
@@ -279,7 +337,7 @@ impl Table {
         let Some(page) = &mut self.page else {
             return;
         };
-        if page.saving.is_some() {
+        if !page.saves.is_empty() {
             page.again = Some(page.text().to_owned());
         } else if is_edited {
             self.write(None);
@@ -305,7 +363,8 @@ impl Table {
             return;
         }
         self.supersede();
-        let job = self.submit(Work::LookUp { file, by_link });
+        let job = self.next_job();
+        self.submit(Work::LookUp { job, file, by_link });
         let closed = Vec::new();
         self.file = Some(File::LookedUp { job, closed });
     }
@@ -360,82 +419,96 @@ impl Table {
 
     // What the system does.
 
-    /// Another program has written the shown file, and the watcher tells so.
-    pub(super) fn is_told(&mut self) {
-        let Some(file) = self.shown() else {
-            return;
-        };
-        let disk = self.disk[file].clone();
-        let Disk::Text(text) = &disk else {
-            return;
-        };
-        let again = self.reading.take_if(|reading| reading.next.is_none());
-        let Some(page) = &mut self.page else {
-            return;
-        };
-        let is_free = |again: Reading| !page.is_edited() || again.let_go == Some(page.changes);
-        if again.is_some_and(is_free) || !page.is_edited() && !page.holds(text) {
-            self.replace(file, text.clone());
-        } else if page.holds(text) {
-            page.is_other = false;
-        } else {
-            self.finds(disk);
+    /// The watcher tells that the shown file has changed.
+    pub(super) fn looks(&mut self) {
+        if let Some(file) = self.shown() {
+            self.submit(Work::Read(Read {
+                file,
+                job: None,
+                is_look: true,
+            }));
         }
-        self.go_on();
     }
 
-    /// The worker does the job that waits longest.
-    pub(super) fn works(&mut self) {
-        let Some((job, work)) = self.work.pop_front() else {
+    /// The worker does the first job of one of the lines, which are counted around. A save may fail.
+    pub(super) fn works(&mut self, line: usize, is_failing: bool) {
+        let Some(at) = line.checked_rem(self.lines.len()) else {
             return;
         };
-        let found = match work {
-            Work::LookUp { file, by_link } => Found::LookedUp {
+        let work = self.lines[at].1.pop_front();
+        if self.lines[at].1.is_empty() {
+            self.lines.remove(at);
+        }
+        self.found.push_back(match work.expect("no line is empty") {
+            Work::LookUp { job, file, by_link } => Found::LookedUp {
+                job,
                 file,
                 by_link,
                 is_there: self.disk[file] != Disk::Gone,
             },
-            Work::Read(file) => Found::Read {
-                file,
-                disk: self.disk[file].clone(),
-            },
+            Work::Read(read) => {
+                let disk = self.disk[read.file].clone();
+                Found::Read(read, disk)
+            }
             Work::Save {
+                job,
                 file,
                 text,
                 expected,
+                is_overwrite,
             } => {
                 let disk = self.disk[file].clone();
-                let is_expected = expected.contains(&disk) || disk == Disk::Gone;
-                if is_expected {
-                    self.disk[file] = Disk::Text(text.clone());
-                }
+                let end = if is_failing {
+                    End::Failed
+                } else if expected.contains(&disk) || disk == Disk::Gone {
+                    self.disk[file] = Disk::Text(text);
+                    End::Written
+                } else {
+                    End::Other(disk)
+                };
                 Found::Saved {
-                    text,
-                    other: (!is_expected).then_some(disk),
+                    job,
+                    file,
+                    end,
+                    is_overwrite,
                 }
             }
-        };
-        self.found.push_back((job, found));
+        });
     }
 
     /// The oldest answer of the worker reaches the app.
     pub(super) fn hears(&mut self) {
-        let Some((job, found)) = self.found.pop_front() else {
-            return;
-        };
-        match found {
-            Found::LookedUp {
+        match self.found.pop_front() {
+            None => {}
+            Some(Found::LookedUp {
+                job,
                 file,
                 by_link,
                 is_there,
-            } => self.is_looked_up(
+            }) => {
+                let next = Next::Show { file, by_link };
+                self.is_looked_up(job, next, file, is_there || !by_link);
+            }
+            Some(Found::Read(read, disk)) => {
+                if read.is_look {
+                    self.strike(read.file, disk == Disk::Gone);
+                }
+                let is_it = |reading: &mut Reading| Some(reading.job) == read.job;
+                match self.reading.take_if(is_it) {
+                    Some(reading) => self.is_read(&reading, read.file, disk),
+                    None if read.is_look && self.shown() == Some(read.file) => {
+                        self.is_seen(read.file, disk);
+                    }
+                    None => {}
+                }
+                self.go_on();
+            }
+            Some(Found::Saved {
                 job,
-                Next::Show { file, by_link },
                 file,
-                is_there || !by_link,
-            ),
-            Found::Read { file, disk } => self.is_read(job, file, disk),
-            Found::Saved { text, other } => self.is_saved(job, text, other),
+                end,
+                is_overwrite,
+            }) => self.is_saved(job, file, end, is_overwrite),
         }
     }
 
@@ -451,16 +524,14 @@ impl Table {
         if is_there || self.shown() == Some(file) {
             self.file = Some(File::Waits(next));
         } else {
-            self.strike(file);
+            self.strike(file, true);
             self.fail(file, &Disk::Gone, true);
         }
         self.go_on();
     }
 
-    fn is_read(&mut self, job: usize, file: usize, disk: Disk) {
-        let Some(reading) = self.reading.take_if(|reading| reading.job == job) else {
-            return;
-        };
+    /// What the user waited for was read.
+    fn is_read(&mut self, reading: &Reading, file: usize, disk: Disk) {
         let is_let_go = |page: &Page| reading.let_go == Some(page.changes);
         let page = self.page.as_ref();
         let is_free = page.is_none_or(|page| !page.is_edited() || is_let_go(page));
@@ -477,7 +548,7 @@ impl Table {
                 let by_link = matches!(next, Next::Show { by_link: true, .. });
                 let is_listed = self.listed.iter().any(|(listed, _)| *listed == file);
                 if disk == Disk::Gone && (by_link || is_listed) {
-                    self.strike(file);
+                    self.strike(file, true);
                 }
                 if disk != Disk::Gone || by_link || !is_listed {
                     self.fail(file, &disk, by_link && disk == Disk::Gone);
@@ -494,9 +565,7 @@ impl Table {
             (None, Disk::Text(text)) if is_free => self.replace(file, text),
             (None, Disk::Text(text)) => {
                 let page = self.page.as_mut().expect("it has edits");
-                if page.holds(&text) {
-                    page.is_other = false;
-                } else {
+                if !page.finds_own(&text) {
                     self.finds(Disk::Text(text));
                 }
             }
@@ -507,32 +576,67 @@ impl Table {
                 }
             }
         }
-        self.go_on();
     }
 
-    fn is_saved(&mut self, job: usize, text: String, other: Option<Disk>) {
-        let is_it = |page: &&mut Page| page.saving.as_ref().is_some_and(|(own, _)| *own == job);
+    /// The shown file was looked at, and nobody waited for that.
+    fn is_seen(&mut self, file: usize, disk: Disk) {
+        let is_edited = self.is_edited();
+        let is_reading_again = matches!(&self.reading, Some(Reading { next: None, .. }));
+        let page = self.page.as_mut().expect("the file is shown");
+        match &disk {
+            Disk::Gone => {}
+            Disk::Garbled(_) => self.fail(file, &disk, false),
+            Disk::Text(text) if page.finds_own(text) => {}
+            Disk::Text(_) if is_edited && is_reading_again => page.other = Some(disk),
+            Disk::Text(_) if is_edited => self.finds(disk),
+            Disk::Text(text) => self.replace(file, text.clone()),
+        }
+    }
+
+    fn is_saved(&mut self, job: usize, file: usize, end: End, is_overwrite: bool) {
+        if matches!(end, End::Failed) {
+            self.shows(Failure {
+                file,
+                is_gone: false,
+                by_link: false,
+                is_save: true,
+            });
+        }
+        let is_it = |page: &&mut Page| page.saves.iter().any(|(own, _)| *own == job);
         let Some(page) = self.page.as_mut().filter(is_it) else {
             return;
         };
-        page.saving = None;
-        let again = page.again.take();
-        if let Some(other) = other {
-            if matches!(&self.reading, Some(Reading { next: None, .. })) {
-                page.is_other = true;
-            } else {
-                self.finds(other);
+        let (ended, rest) = page.saves.drain(..).partition(|(own, _)| *own == job);
+        let (ended, rest): (Vec<_>, Vec<_>) = (ended, rest);
+        page.saves = rest;
+        let is_last = page.saves.is_empty();
+        let again = page.again.take_if(|_| is_last);
+        let is_asking = match end {
+            End::Written => {
+                page.saved = ended.into_iter().map(|(_, text)| text).collect();
+                page.other = None;
+                page.told.take_if(|(_, newest)| *newest < job);
+                if again.is_some() {
+                    self.saves();
+                    return;
+                }
+                false
             }
-            return;
+            End::Other(disk) => {
+                page.other = Some(disk);
+                true
+            }
+            End::Failed => is_overwrite,
+        };
+        let is_reading_again = matches!(&self.reading, Some(Reading { next: None, .. }));
+        if let Some(other) = page.other.clone()
+            && is_asking
+            && is_last
+            && !is_reading_again
+        {
+            self.finds(other);
         }
-        page.saved = text;
-        page.told.take_if(|(_, is_during_save)| !*is_during_save);
-        page.is_other = page.is_other && page.told.is_some();
-        if again.is_some() {
-            self.saves();
-        } else {
-            self.go_on();
-        }
+        self.go_on();
     }
 }
 

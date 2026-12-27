@@ -437,19 +437,8 @@ fn disk(rt: &mut Runtime<State>, file: &Path, text: &str) {
         has_bom: false,
         items: Vec::new(),
     };
-    let change = crate::changes::Change::Read {
-        path: file.to_path_buf(),
-        loaded,
-    };
-    report(rt, change);
-}
-
-/// What the watcher reports, taken at the next poll.
-fn report(rt: &mut Runtime<State>, change: crate::changes::Change) {
-    *rt.state.changes.lock().expect("the changes") = Some(change);
-    rt.update(|s, tx| {
-        crate::poll(s, 0.0, tx);
-    });
+    let done = io::look_with(file, loaded);
+    rt.update(|s, tx| io::arrive(s, tx, done));
     settle(rt);
 }
 
@@ -528,8 +517,9 @@ fn a_report_of_the_apps_own_save_leaves_a_composition() {
     assert!(rt.state.is_composing(), "the file has not changed");
     disk(&mut rt, &other, "c\n");
     assert!(rt.state.is_composing(), "another file has");
-    let change = crate::changes::Change::Gone(file);
-    report(&mut rt, change);
+    fs::remove_file(&file).expect("it goes");
+    rt.update(|s, tx| io::arrive(s, tx, io::look(&file)));
+    settle(&mut rt);
     assert!(
         rt.state.is_composing(),
         "a file that is gone changes no text"

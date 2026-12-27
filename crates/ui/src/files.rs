@@ -18,7 +18,7 @@ use nagira_i18n::Message;
 use nagira_render::{Item, reading_items};
 use rune::{FileDialogOptions, Tx};
 
-pub(crate) use loads::{LoadRequest, loaded, read_again, take_early};
+pub(crate) use loads::{LoadRequest, changes_page, loaded, read_again};
 
 /// A file in the list: what it is, and whether it was last found missing. A missing file stays in
 /// the list, struck through, until it is found again or closed.
@@ -216,14 +216,18 @@ pub(crate) struct Loaded {
 
 /// Reads `path` as a Markdown document. Loading never writes the file.
 pub(crate) fn load_file(path: &Path) -> Result<Loaded, CoreError> {
-    let source = Source::load(path)?;
+    Ok(parsed(&Source::load(path)?))
+}
+
+/// `source`, ready to show.
+pub(crate) fn parsed(source: &Source) -> Loaded {
     let text = source.text().to_owned();
     let items = reading_items(&text);
-    Ok(Loaded {
+    Loaded {
         text,
         has_bom: source.has_bom(),
         items,
-    })
+    }
 }
 
 /// Asks for the one name that the file at `path` is listed by, and shows it. If a link is `followed`, it also asks what
@@ -300,7 +304,7 @@ pub(crate) fn show_opened(s: &mut State, tx: &mut Tx, path: PathBuf, loaded: Loa
     let index = s.join(path);
     s.files[index].missing = false;
     // A prompt about the replaced document would now name this one.
-    edits::end_question(s);
+    edits::end_question(s, tx);
     edits::drop_form(s);
     s.images.clear();
     s.formulas.clear();
@@ -341,7 +345,7 @@ pub(crate) fn close_file(s: &mut State, tx: &mut Tx, index: usize) {
         s.formulas.clear();
         s.diagrams.clear();
         s.request.take_reading_again();
-        edits::end_question(s);
+        edits::end_question(s, tx);
         watch_shown(s);
         tx.set_title(window_title(s));
         tx.scroll_to_y("doc", 0.0);

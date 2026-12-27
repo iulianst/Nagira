@@ -1,5 +1,7 @@
 //! Edit mode as a whole: random keys and clicks, and files that are opened and saved.
 
+use std::sync::Arc;
+
 use nagira_core::ByteRange;
 use nagira_markdown::PieceKind;
 use proptest::prelude::*;
@@ -7,6 +9,7 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::Where;
 use super::tests::{assert_focused, click_at, open_at, page, text};
+use crate::document::Seen;
 use crate::document::undo::Way;
 use crate::documents::{files, nested};
 use crate::mode::Mode;
@@ -339,7 +342,7 @@ fn every_file_opened_and_written_is_the_same() {
         // Without an edit nothing is written, and the test would pass whatever the page did.
         let doc = rt.state.doc.as_mut().expect("the document");
         assert!(!doc.is_dirty(), "{name} was edited");
-        doc.mark_stale();
+        doc.found(Arc::new(Seen::Other(None)));
         std::fs::File::options()
             .write(true)
             .open(&path)

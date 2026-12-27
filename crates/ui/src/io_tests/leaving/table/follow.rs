@@ -46,10 +46,13 @@ impl Table {
     }
 
     pub(super) fn go_on(&mut self) {
-        if let Some(Question::Unsaved(next)) = self.question
-            && !self.is_edited()
+        if !self.is_edited()
+            && let Some(question) = self.question.take()
+            && let Question::Unsaved(next)
+            | Question::Changed {
+                next: Some(next), ..
+            } = question
         {
-            self.question = None;
             self.wait(next);
         }
         let is_reading_again = matches!(&self.reading, Some(Reading { next: None, .. }));
@@ -138,7 +141,12 @@ impl Table {
             Some(Next::Show { file, .. }) => file,
             _ => self.shown().expect("a file is shown"),
         };
-        let job = self.submit(Work::Read(file));
+        let job = self.next_job();
+        self.submit(Work::Read(Read {
+            file,
+            job: Some(job),
+            is_look: false,
+        }));
         let reading = Reading {
             job,
             next,
@@ -159,31 +167,30 @@ impl Table {
         let Some(page) = &mut self.page else {
             return;
         };
-        let mut expected = vec![Disk::Text(page.saved.clone())];
-        // An earlier save ends first.
-        expected.extend(page.saving.take().map(|(_, text)| Disk::Text(text)));
+        let mut expected: Vec<_> = page.own_texts().cloned().map(Disk::Text).collect();
+        let is_overwrite = version.is_some();
         if let Some(version) = version {
             expected.push(version.clone());
-            page.is_other = true;
-            page.told = Some((version, false));
-        } else if let Some((_, is_during_save)) = &mut page.told {
-            *is_during_save = false;
+            page.told = Some((version, page.newest_save()));
         }
-        let (file, text) = (page.file, page.text().to_owned());
-        let work = Work::Save {
+        self.jobs += 1;
+        let (job, file, text) = (self.jobs, page.file, page.text().to_owned());
+        page.saves.push((job, text.clone()));
+        self.submit(Work::Save {
+            job,
             file,
-            text: text.clone(),
+            text,
             expected,
-        };
-        let job = self.submit(work);
-        if let Some(page) = &mut self.page {
-            page.saving = Some((job, text));
-        }
+            is_overwrite,
+        });
     }
 
     /// The file has something else than the document saw, which has edits. A question about an earlier change stays.
     pub(super) fn finds(&mut self, disk: Disk) {
         self.reading.take_if(|reading| reading.next.is_none());
+        if let Some(page) = &mut self.page {
+            page.other = Some(disk.clone());
+        }
         let (version, is_again) = if let Some(Question::Changed {
             version, is_again, ..
         }) = &self.question
@@ -195,8 +202,7 @@ impl Table {
             (disk, is_again)
         };
         if let Some(page) = &mut self.page {
-            page.is_other = true;
-            page.told = Some((version.clone(), page.saving.is_some()));
+            page.told = Some((version.clone(), page.newest_save()));
         }
         // A close that waits goes before the file that the question was about.
         if let Some(asked) = self.asked() {
@@ -223,9 +229,9 @@ impl Table {
         }
     }
 
-    pub(super) fn strike(&mut self, file: usize) {
+    pub(super) fn strike(&mut self, file: usize, is_gone: bool) {
         if let Some((_, is_struck)) = self.listed.iter_mut().find(|(listed, _)| *listed == file) {
-            *is_struck = true;
+            *is_struck = is_gone;
         }
     }
 }

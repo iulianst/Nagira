@@ -125,11 +125,11 @@ fn a_permission_to_drop_edits_ends_with_the_file_it_was_for() {
 fn a_file_read_again_leaves_no_question_about_edits() {
     for is_read_before in [false, true] {
         let (mut rt, a, _) = dropping("asked-again", true);
-        let mut read = is_read_before.then(|| io::end_one_held(&mut rt.state));
-        changed_outside(&mut rt, &a, "theirs too");
+        let mut read = is_read_before.then(|| io::end_one_held(&rt.state));
         if let Some(done) = read.take().flatten() {
             rt.update(|s, tx| io::apply(s, tx, done));
         }
+        changed_outside(&mut rt, &a, "theirs too");
         run_all_jobs(&mut rt);
         assert_eq!(rt.state.dialog, None, "{is_read_before}");
         assert_eq!(text_of(&rt), "theirs too");
@@ -162,22 +162,22 @@ fn arrive(rt: &mut Runtime<State>, read: Option<io::Done>) {
 #[test]
 fn a_change_told_behind_a_failure_is_read_too() {
     let (mut rt, a, _) = dropping("behind", true);
-    let older = io::end_one_held(&mut rt.state);
+    let read = io::end_one_held(&rt.state);
     rt.update(|s, _| s.report(Message::OwnFilesFailed, &"full"));
+    arrive(&mut rt, read);
     changed_outside(&mut rt, &a, "theirs too");
-    arrive(&mut rt, older);
-    run_all_jobs(&mut rt);
     assert_eq!(text_of(&rt), "theirs too");
     rt.update(|s, _| close_dialog(s));
     assert_eq!(rt.state.dialog, None);
 }
 
 #[test]
-fn an_older_reading_does_not_replace_a_change_that_is_shown() {
+fn a_change_after_the_file_was_read_again_is_shown() {
     let (mut rt, a, _) = dropping("older", true);
-    let read = io::end_one_held(&mut rt.state);
-    changed_outside(&mut rt, &a, "theirs too");
+    let read = io::end_one_held(&rt.state);
     arrive(&mut rt, read);
+    assert_eq!(text_of(&rt), "theirs");
+    changed_outside(&mut rt, &a, "theirs too");
     assert_eq!(text_of(&rt), "theirs too");
     changed_outside(&mut rt, &a, "the last");
     run_all_jobs(&mut rt);
@@ -261,7 +261,7 @@ fn edits_to_what_the_file_has_are_not_called_a_conflict_after_a_reload() {
         }
         // The watcher tells late of the change that is being read.
         changed_outside(&mut rt, &a, "theirs");
-        let read = io::end_one_held(&mut rt.state);
+        let read = io::end_one_held(&rt.state);
         arrive(&mut rt, read);
         assert_eq!(text_of(&rt), "theirs");
         append(&mut rt, "2");
@@ -279,7 +279,7 @@ fn a_quit_does_not_wait_for_a_file_that_keeps_changing() {
     reply(&mut rt, Answer::Save);
     run_all_jobs(&mut rt);
     reply(&mut rt, Answer::Reload);
-    let read = io::end_one_held(&mut rt.state);
+    let read = io::end_one_held(&rt.state);
     changed_outside(&mut rt, &a, "theirs too");
     arrive(&mut rt, read);
     assert!(rt.state.request.is_empty(), "it is not read once more");
@@ -300,7 +300,7 @@ fn a_link_that_is_looked_up_still_opens_when_the_shown_file_is_closed() {
         rt.state.join(open_files::resolve(&c));
         if is_reload {
             // The text is read, and the file is being read once more.
-            let read = io::end_one_held(&mut rt.state);
+            let read = io::end_one_held(&rt.state);
             changed_outside(&mut rt, &a, "theirs too");
             arrive(&mut rt, read);
         }
@@ -330,7 +330,7 @@ fn a_dropped_file_still_opens_when_the_shown_file_is_closed() {
 fn a_neighbour_is_shown_when_the_closed_file_was_being_read_again() {
     let (mut rt, a, c) = dropping("neighbour", true);
     rt.state.join(c.clone());
-    let read = io::end_one_held(&mut rt.state);
+    let read = io::end_one_held(&rt.state);
     changed_outside(&mut rt, &a, "theirs too");
     arrive(&mut rt, read);
     leave(&mut rt, Next::Close(a));
@@ -366,26 +366,22 @@ fn a_leave_that_is_asked_about_stands_when_the_file_read_again_keeps_the_edits()
 }
 
 #[test]
-fn no_older_text_is_shown_as_the_file_when_another_is_chosen_during_a_reload() {
+fn no_older_text_is_shown_as_the_file_when_another_is_chosen_after_a_reload() {
     for is_gone in [false, true] {
-        for is_read_before in [false, true] {
-            let (mut rt, a, c) = dropping("no-older", true);
-            let read = is_read_before.then(|| io::end_one_held(&mut rt.state));
-            changed_outside(&mut rt, &a, "theirs too");
-            if let Some(read) = read {
-                arrive(&mut rt, read);
-            }
-            if is_gone {
-                fs::remove_file(&c).expect("it goes");
-            }
-            leave(&mut rt, Next::Open(c));
-            if !is_gone {
-                leave(&mut rt, Next::Open(a.clone()));
-            }
-            run_all_jobs(&mut rt);
-            assert_eq!(rt.state.shown_path(), Some(a.as_path()));
-            assert_eq!(text_of(&rt), "theirs too");
+        let (mut rt, a, c) = dropping("no-older", true);
+        let read = io::end_one_held(&rt.state);
+        arrive(&mut rt, read);
+        changed_outside(&mut rt, &a, "theirs too");
+        if is_gone {
+            fs::remove_file(&c).expect("it goes");
         }
+        leave(&mut rt, Next::Open(c));
+        if !is_gone {
+            leave(&mut rt, Next::Open(a.clone()));
+        }
+        run_all_jobs(&mut rt);
+        assert_eq!(rt.state.shown_path(), Some(a.as_path()));
+        assert_eq!(text_of(&rt), "theirs too");
     }
 }
 
@@ -519,7 +515,7 @@ fn a_save_that_ends_during_a_reload_does_not_hide_that_the_change_is_a_newer_one
     save(&mut rt);
     changed_outside(&mut rt, &a, "theirs");
     fs::write(&a, "newer").expect("write");
-    let found = io::end_one_held(&mut rt.state);
+    let found = io::end_one_held(&rt.state);
     reply(&mut rt, Answer::Reload);
     arrive(&mut rt, found);
     append(&mut rt, "2");
@@ -570,7 +566,7 @@ fn overwrite_does_not_ask_about_what_an_earlier_save_wrote() {
     changed_outside(&mut rt, &a, "theirs");
     // Back before the save that is under way gets to it.
     fs::write(&a, "a").expect("write");
-    let written = io::end_one_held(&mut rt.state);
+    let written = io::end_one_held(&rt.state);
     append(&mut rt, "2");
     reply(&mut rt, Answer::Overwrite);
     arrive(&mut rt, written);
@@ -633,16 +629,15 @@ fn a_file_dropped_on_a_question_takes_the_place_of_what_it_asks_about() {
 }
 
 #[test]
-fn an_older_reading_does_not_take_a_question_about_a_change_away() {
-    let (a, _) = two_files("older-told");
+fn a_question_about_a_change_stays_with_edits_when_the_file_is_back() {
+    let (a, _) = two_files("asked-back");
     let mut rt = held(&a);
-    let older = load_file(&a).expect("loads");
     append(&mut rt, "1");
     save(&mut rt);
     fs::write(&a, "theirs").expect("write");
     run_jobs(&mut rt);
     let changed = Ok(None);
     assert_eq!(asked_change(&rt.state), changed.clone());
-    rt.update(|s, tx| tell(s, tx, &a, older));
+    changed_outside(&mut rt, &a, "a");
     assert_eq!(asked_change(&rt.state), changed);
 }

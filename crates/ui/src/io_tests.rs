@@ -2,6 +2,7 @@
 
 mod bytes;
 mod leaving;
+mod order;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -94,13 +95,13 @@ fn the_watcher_seeing_the_save_in_flight_asks_nothing() {
     save(&mut rt);
     append(&mut rt, "2");
     // The worker has written; its answer has not arrived yet.
-    rt.update(|s, _| {
+    rt.update(|s, tx| {
         let loaded = Loaded {
             text: "a1".to_owned(),
             has_bom: false,
             items: Vec::new(),
         };
-        edits::apply_disk(s, loaded);
+        io::arrive(s, tx, io::look_with(&a, loaded));
     });
     assert_eq!(rt.state.dialog, None);
 }
@@ -191,23 +192,15 @@ fn unsaved(next: Next) -> Dialog {
     Dialog::Prompt(Prompt::Unsaved(next))
 }
 
-/// Has the watcher report that another program wrote `text` to the shown file.
+/// Another program writes `text` to the shown file, and a look at it ends at once.
 fn changed_outside(rt: &mut Runtime<State>, path: &Path, text: &str) {
     fs::write(path, text).expect("write");
     rt.update(|s, tx| is_told(s, tx, path));
 }
 
-/// The watcher tells what `path` has, and the app takes it at its next poll.
+/// A look at `path` ends before the jobs that wait, and the app takes what it found at its next poll.
 fn is_told(s: &mut State, tx: &mut Tx, path: &Path) {
-    let loaded = load_file(path).expect("loads");
-    tell(s, tx, path, loaded);
-}
-
-/// The watcher tells that `path` has `loaded`, which can be older than what is there now.
-fn tell(s: &mut State, tx: &mut Tx, path: &Path, loaded: Loaded) {
-    let path = path.to_path_buf();
-    *s.changes.lock().expect("the change") = Some(Change::Read { path, loaded });
-    crate::poll(s, 0.0, tx);
+    io::arrive(s, tx, io::look(path));
 }
 
 #[test]

@@ -31,6 +31,7 @@ fn text_being_composed_stays_when_the_watcher_tells_of_the_older_text_during_a_r
     rt.update(|s, tx| is_told(s, tx, &a));
     settle(&mut rt);
     run_all_jobs(&mut rt);
+    settle(&mut rt);
     assert_eq!(text_of(&rt), "a1日");
 }
 
@@ -167,10 +168,9 @@ fn an_overwrite_that_fails_does_not_take_back_a_later_reload() {
     let changed = Ok(None);
     assert_eq!(asked_change(&rt.state), changed);
     reply(&mut rt, Answer::Reload);
-    let written = io::end_one_held(&mut rt.state);
+    let written = io::end_one_held(&rt.state);
     let Some(io::Done::Saved {
         path,
-        text,
         number,
         overwrite,
         ..
@@ -186,7 +186,6 @@ fn an_overwrite_that_fails_does_not_take_back_a_later_reload() {
     let outcome = io::Saved::Failed(failed);
     let end = io::Done::Saved {
         path,
-        text,
         number,
         overwrite,
         outcome,
@@ -204,7 +203,7 @@ fn a_save_that_finds_another_text_does_not_take_back_a_later_reload() {
     append(&mut rt, "1");
     save(&mut rt);
     changed_outside(&mut rt, &a, "theirs");
-    let found = io::end_one_held(&mut rt.state);
+    let found = io::end_one_held(&rt.state);
     reply(&mut rt, Answer::Reload);
     arrive(&mut rt, found);
     assert_eq!(rt.state.dialog, None);
@@ -217,26 +216,44 @@ fn a_save_that_finds_another_text_does_not_take_back_a_later_reload() {
 fn a_file_that_waits_opens_when_the_shown_one_is_closed_twice() {
     let (a, b) = two_files("closed-twice");
     let mut rt = held(&a);
-    let undo = |rt: &mut Runtime<State>| {
-        rt.update(|s, _| s.doc.as_mut().expect("a document").undo());
-    };
     append(&mut rt, "1");
     changed_outside(&mut rt, &a, "theirs");
-    reply(&mut rt, Answer::Cancel);
-    undo(&mut rt);
-    leave(&mut rt, Next::Open(b.clone()));
-    reply(&mut rt, Answer::Discard);
-    append(&mut rt, "2");
-    undo(&mut rt);
-    leave(&mut rt, Next::Close(a.clone()));
+    let dropped = b.clone();
+    rt.update(move |s, tx| drop_open(s, &[dropped], tx));
     run_jobs(&mut rt);
-    // The file is back at what the page has, so nothing is unsaved any more.
-    changed_outside(&mut rt, &a, "newer");
-    changed_outside(&mut rt, &a, "a");
+    leave(&mut rt, Next::Close(a.clone()));
+    reply(&mut rt, Answer::Save);
+    run_jobs(&mut rt);
     assert_eq!(asked_change(&rt.state), Ok(Some(Next::Close(a.clone()))));
     reply(&mut rt, Answer::Reload);
+    // The file is back at what the page has, so nothing is unsaved any more.
+    rt.update(|s, _| s.doc.as_mut().expect("a document").undo());
+    changed_outside(&mut rt, &a, "a");
+    assert_eq!(rt.state.shown_path(), Some(a.as_path()), "it is read again");
     leave(&mut rt, Next::Close(a));
     run_all_jobs(&mut rt);
     assert_eq!(rt.state.shown_path(), Some(b.as_path()));
     assert!(rt.state.request.is_empty());
+}
+
+#[test]
+fn what_arrives_behind_a_change_waits_with_it_for_composed_text() {
+    let (a, _) = two_files("composed-behind");
+    let mut rt = typing(&a);
+    let looks = ["theirs", "a"].map(|text| {
+        fs::write(&a, text).expect("write");
+        io::look(&a)
+    });
+    compose(&mut rt);
+    rt.state.done.lock().expect("the inbox").extend(looks);
+    rt.update(|s, tx| {
+        crate::poll(s, 0.0, tx);
+        assert_eq!(s.done.lock().expect("the inbox").len(), 2);
+        assert_eq!(s.dialog, None);
+    });
+    settle(&mut rt);
+    assert_eq!(text_of(&rt), "a1日");
+    assert_eq!(asked_change(&rt.state), Ok(None));
+    let doc = rt.state.doc.as_ref().expect("a document");
+    assert_eq!(doc.other(), None, "the file was back at last");
 }

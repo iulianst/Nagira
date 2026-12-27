@@ -1,6 +1,5 @@
 //! The same in random orders, compared after each event with the table of the plan, and with what the user allowed.
-//! Left out are text that is being composed, other dialogs than questions and messages, saves that fail, and a watcher
-//! that tells of a file that is gone or cannot be read.
+//! Left out are text that is being composed and other dialogs than questions and messages.
 
 use std::collections::{HashSet, VecDeque};
 
@@ -8,7 +7,8 @@ use proptest::prelude::*;
 
 use super::table::{self, Disk, Question, Reply, Table};
 use super::*;
-use crate::io::Done;
+use crate::files::LoadRequest;
+use crate::io::{Done, Job};
 use crate::links::open::follow;
 
 /// The files, each with its name as its text at the start.
@@ -31,14 +31,16 @@ enum Event {
     CloseListed(usize),
     Quit,
     Answer(usize),
-    /// Another program writes the shown file, and the watcher may tell so.
-    Outside(What, bool),
-    /// Another program makes the shown file one that cannot be read, and the watcher does not tell.
-    Garble,
+    /// Another program writes or deletes the shown file.
+    Outside(What),
+    /// The watcher tells that the shown file has changed. That can come late, twice or never, or for nothing.
+    Look,
     /// Another program deletes a file that is not shown.
     Vanish(usize),
-    /// The file worker ends one job.
-    Work,
+    /// The file worker ends the first job of a line.
+    Work(usize),
+    /// The same, but a save fails.
+    Fail(usize),
     /// What it found reaches the app.
     Arrive,
 }
@@ -51,6 +53,9 @@ enum What {
     First,
     /// What it has.
     Same,
+    /// What cannot be read.
+    Garbled,
+    Nothing,
 }
 
 fn event() -> impl Strategy<Value = Event> {
@@ -66,17 +71,24 @@ fn event() -> impl Strategy<Value = Event> {
         1 => (0..3usize).prop_map(Event::CloseListed),
         1 => Just(Event::Quit),
         5 => (0..3usize).prop_map(Event::Answer),
-        3 => outside(),
-        1 => Just(Event::Garble),
+        4 => outside(),
+        4 => Just(Event::Look),
         1 => (0..3usize).prop_map(Event::Vanish),
-        5 => Just(Event::Work),
+        6 => (0..4usize).prop_map(Event::Work),
+        1 => (0..4usize).prop_map(Event::Fail),
         5 => Just(Event::Arrive),
     ]
 }
 
 fn outside() -> impl Strategy<Value = Event> {
-    let what = prop_oneof![2 => Just(What::New), 1 => Just(What::First), 1 => Just(What::Same)];
-    (what, any::<bool>()).prop_map(|(what, is_told)| Event::Outside(what, is_told))
+    let what = prop_oneof![
+        4 => Just(What::New),
+        3 => Just(What::First),
+        1 => Just(What::Same),
+        1 => Just(What::Garbled),
+        1 => Just(What::Nothing),
+    ];
+    what.prop_map(Event::Outside)
 }
 
 /// What the app has to respect, whatever the table says.
@@ -223,15 +235,12 @@ impl Pair {
                 self.table.closes_the_window();
             }
             Event::Answer(which) => self.answers(s, tx, *which),
-            Event::Outside(what, is_told) => self.is_written(s, tx, *what, *is_told),
-            Event::Garble => {
-                if let Some(path) = s.shown_path() {
-                    self.texts += 1;
-                    let bytes = [&[0xff], self.texts.to_string().as_bytes()].concat();
-                    fs::write(path, &bytes).expect("it writes");
-                    let file = self.number_of(path);
-                    self.table.disk[file] = Disk::Garbled(bytes);
+            Event::Outside(what) => self.is_written(s, *what),
+            Event::Look => {
+                if let Some(path) = s.shown_path().map(Path::to_path_buf) {
+                    s.submit(tx, Job::Load(LoadRequest::look(path)));
                 }
+                self.table.looks();
             }
             Event::Vanish(file) => {
                 let path = &self.files[*file];
@@ -240,9 +249,17 @@ impl Pair {
                     self.table.disk[*file] = Disk::Gone;
                 }
             }
-            Event::Work => {
-                self.found.extend(io::end_one_held(s));
-                self.table.works();
+            Event::Work(line) => {
+                self.found.extend(io::take_held(s, *line).map(io::run_here));
+                self.table.works(*line, false);
+            }
+            Event::Fail(line) => {
+                self.found
+                    .extend(io::take_held(s, *line).map(|job| match job {
+                        Job::Save { .. } => job.failed(),
+                        _ => io::run_here(job),
+                    }));
+                self.table.works(*line, true);
             }
             Event::Arrive => {
                 if let Some(done) = self.found.pop_front() {
@@ -271,23 +288,27 @@ impl Pair {
         });
     }
 
-    /// Another program writes the shown file.
-    fn is_written(&mut self, s: &mut State, tx: &mut Tx, what: What, is_told: bool) {
+    /// Another program writes or deletes the shown file.
+    fn is_written(&mut self, s: &State, what: What) {
         let Some(path) = s.shown_path().map(Path::to_path_buf) else {
             return;
         };
         let file = self.number_of(&path);
-        let text = match (what, &self.table.disk[file]) {
-            (What::Same, Disk::Text(text)) => text.clone(),
-            (What::First, _) => NAMES[file].to_owned(),
-            _ => self.next_text(),
+        let disk = match (what, &self.table.disk[file]) {
+            (What::Same, disk) => disk.clone(),
+            (What::First, _) => Disk::Text(NAMES[file].to_owned()),
+            (What::New, _) => Disk::Text(self.next_text()),
+            (What::Garbled, _) => Disk::Garbled([&[0xff], self.next_text().as_bytes()].concat()),
+            (What::Nothing, _) => Disk::Gone,
         };
-        fs::write(&path, &text).expect("it writes");
-        self.table.disk[file] = Disk::Text(text);
-        if is_told {
-            super::is_told(s, tx, &path);
-            self.table.is_told();
+        match &disk {
+            Disk::Text(text) => fs::write(&path, text).expect("it writes"),
+            Disk::Garbled(bytes) => fs::write(&path, bytes).expect("it writes"),
+            Disk::Gone => {
+                let _ = fs::remove_file(&path);
+            }
         }
+        self.table.disk[file] = disk;
     }
 
     fn number_of(&self, path: &Path) -> usize {
@@ -397,8 +418,8 @@ fn run(name: &str, events: &[Event]) -> Result<(), String> {
     let mut result = Ok(());
     rt.update(|s, tx| {
         // In the end all work is done, and then nothing waits any more.
-        let rest = [Event::Work, Event::Arrive];
-        for event in events.iter().chain(rest.iter().cycle().take(60)) {
+        let rest = [Event::Work(0), Event::Arrive];
+        for event in events.iter().chain(rest.iter().cycle().take(80)) {
             let is_edit = matches!(event, Event::Type | Event::Undo | Event::Redo);
             let text = |s: &State| s.doc.as_ref().map(|doc| doc.text().to_owned());
             let (old, before) = (text(s), unsaved_text(s).filter(|_| !is_edit));

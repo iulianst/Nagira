@@ -10,6 +10,7 @@ use rune::Runtime;
 
 mod clicks;
 mod leaving;
+mod question;
 
 use super::open::Followed;
 use super::tests::{below_the_top, click, failure, links_of, long, place_of, press_enter, window};
@@ -319,7 +320,7 @@ fn assert_no_jobs(rt: &Runtime<State>) {
         panic!("the jobs wait");
     };
     let jobs = jobs.lock().expect("the jobs");
-    assert!(!jobs.iter().any(|job| matches!(job, Job::Load(_))));
+    assert!(!jobs.jobs().any(|job| matches!(job, Job::Load(_))));
 }
 
 #[cfg(unix)]

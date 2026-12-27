@@ -3,7 +3,6 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 use super::*;
 use crate::dialog::{Next, Prompt};
 use crate::edit_tests::{enter, hit, typed};
-use crate::edits::apply_disk;
 use crate::files::Loaded;
 use crate::page::tests::{assert_focused, open, open_at, shown, text};
 use crate::tests::helpers::{click, has_text, primary, settle};
@@ -206,9 +205,7 @@ fn a_reload_closes_the_form() {
     ] {
         let mut rt = open_form(before, command);
         write(&mut rt, "a.b");
-        rt.update(move |s: &mut State, _| {
-            apply_disk(s, loaded(after));
-        });
+        rt.update(|s, _| s.reload_shown(loaded(after)));
         settle(&mut rt);
         assert_eq!(rt.state.dialog, None);
         assert_focused(&rt, "after the reload");

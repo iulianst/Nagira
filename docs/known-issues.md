@@ -93,8 +93,7 @@ Entry format:
 - **Problem:** documents are read, parsed and written on a worker thread, but these are not: the reads at
   startup, which happen before the window opens and so delay it; parsing the text when leaving Source
   Edit, about 30 ms for 20,000 lines in a release build; and the first Read frame, about 250 ms at that
-  size, which virtualized scrolling (M2) is meant to remove. One worker does the jobs in order, so a
-  network folder that stops answering holds back the saves and loads behind it.
+  size, which virtualized scrolling (M2) is meant to remove.
 - **Reproduce:** open a file of 20,000 lines or more and leave Source Edit, or start with the file list on
   a slow network folder.
 - **Suggested fix:** parse on the worker when leaving Source Edit, and open the window before reading the
@@ -836,7 +835,8 @@ Entry format:
 
 ## 121. A change to a file between reading and watching it is not shown
 
-- **Where:** `show_opened` in `crates/ui/src/files.rs`, which starts the watch after the file was read
+- **Where:** `show_opened` in `crates/ui/src/files.rs`, which starts the watch after the file was read. A change that
+  the watch sees comes in its order with the reads and saves of the file.
 - **Severity:** low: a window of milliseconds, and a save still asks before it writes over the change
 - **Found:** 2026-12-26
 - **Problem:** the page shows the text that was read, until the file changes once more.
@@ -852,3 +852,17 @@ Entry format:
   can be above or below what is seen. Enter opens it.
 - **Reproduce:** open a paragraph of 200 lines with links in Read mode and press Tab several times.
 - **Suggested fix:** scroll to the rectangle that `on_link_focus` gives.
+
+## 123. A page counts as saved after its file became unreadable
+
+- **Where:** `looked` in `crates/ui/src/files/loads.rs`
+- **Severity:** low: a message tells of it, and a save of new edits still asks before it writes
+- **Found:** 2026-12-27
+- **Problem:** another program writes something that is no text into the shown file. The message comes, but a page
+  without edits, or with every edit undone, does not count as unsaved. Ctrl+S does nothing then, and quitting asks
+  nothing, although only the page still has the text. It is the same if a program locks the file while the app looks at
+  it after a change. The app does not look again when the lock goes, so the page keeps the old text until the next
+  change.
+- **Reproduce:** open a file, write the bytes `FF 71` into it with another program, close the message, press Ctrl+S.
+- **Suggested fix:** note what the file has as for a changed file, so that a save asks. Look again after a moment if
+  the file is locked.

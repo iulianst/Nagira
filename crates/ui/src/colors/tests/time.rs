@@ -1,12 +1,12 @@
 //! Headless tests of the time that a frame has to read code. Without any, each frame reads one block.
 
-use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rune::Tx;
 
 use super::*;
-use crate::changes::{Change, setup};
+use crate::changes::setup;
+use crate::io;
 
 /// How many frames a page may take to get its colors.
 const MOST_FRAMES: usize = 100;
@@ -193,11 +193,9 @@ fn what_was_left_does_not_matter_later() {
     slow.rest();
 
     let mut slow = left();
-    let path = slow.rt.state.shown_path().map(Path::to_path_buf);
-    *slow.rt.state.changes.lock().expect("not poisoned") = Some(Change::Read {
-        path: path.expect("a file is shown"),
-        loaded: loaded(&other),
-    });
+    let path = slow.rt.state.shown_path().expect("a file is shown");
+    let done = io::look_with(path, loaded(&other));
+    slow.rt.update(|s, tx| io::arrive(s, tx, done));
     slow.rt.frame(FRAME);
     slow.rest();
     assert!(

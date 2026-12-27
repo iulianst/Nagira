@@ -129,9 +129,10 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
 - **Byte ranges are the shared language**: block and span boundaries are source byte ranges, never
   line numbers or re-derived strings.
 - **The UI thread only applies results**: once the window is open, files are read, parsed on load and
-  written on a worker thread, one job at a time in the order asked. At startup the settings, the file
-  list and the first document are still read before the window opens. Parsing the edited text when
-  leaving Source Edit stays on the UI thread for now.
+  written on worker threads, for each file one job at a time, so what the app learns about a file comes
+  in the order in which it was read and written. A save goes before a read that has not started. At
+  startup the settings, the file list and the first document are still read before the window opens.
+  Parsing the edited text when leaving Source Edit stays on the UI thread for now.
   - The latest file asked for wins. Text typed while another file is read is not dropped: the app asks
     again. Quitting waits for the writes under way, for at most five seconds for the app's own files.
 - HTML, block or inline, and front matter are not rendered: they show as source. Unsupported input

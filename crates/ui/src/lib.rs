@@ -45,9 +45,8 @@ mod worker;
 mod zoom;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use changes::Change;
 use colors::Colors;
 use diagrams::Diagrams;
 use dialog::Dialog;
@@ -140,8 +139,6 @@ pub struct State {
     panel_open: bool,
     /// Watches the shown file for changes on disk. Started by [`setup`]; `None` until then.
     watch: Option<Watch>,
-    /// The latest change the watcher thread has seen, waiting for the UI thread to apply it.
-    changes: Arc<Mutex<Option<Change>>>,
     /// Text zoom in whole steps of [`FONT_ZOOM_STEP`]; 0 is the default size.
     font_steps: i32,
     /// Wheel notches not yet enough for a whole font step.
@@ -160,9 +157,11 @@ pub struct State {
     thumb_len: Arc<Live<f32>>,
     /// The scroll offset when a drag of the thumb began.
     grab_scroll: f32,
-    /// When the last click on a link was, or the one that ended a dialog, or the last quick click right after it, on the
-    /// clock of Rune in seconds.
+    /// When the last click on a link was, or the one that ended a dialog, or when a question went by itself, or the last
+    /// quick click right after it, on the clock of Rune in seconds.
     link_click: Option<f64>,
+    /// When a question last went by itself, on the same clock.
+    question_end: Option<f64>,
     /// When a button of the mouse or a finger last went down in Read mode or a dialog, on the same clock.
     last_press: f64,
     /// The links that the mouse and the keyboard are on.
@@ -180,7 +179,7 @@ pub struct State {
     system_tag: Option<String>,
     /// The files of the app that could not be read at startup, so they are not written over.
     unread: Vec<&'static str>,
-    /// Where file work is done. A worker thread once [`setup`] has started it.
+    /// Where file work is done. On other threads after [`setup`].
     io: Io,
     /// What the file worker has found, waiting for the UI thread to apply it.
     done: Inbox,
@@ -213,7 +212,6 @@ impl Default for State {
             active: None,
             panel_open: true,
             watch: None,
-            changes: Arc::default(),
             font_steps: 0,
             pending_notches: 0.0,
             scroll_y: 0.0,
@@ -223,6 +221,7 @@ impl Default for State {
             thumb_len: Arc::new(Live::new(0.0)),
             grab_scroll: 0.0,
             link_click: None,
+            question_end: None,
             last_press: 0.0,
             pointed: links::shown::Pointed::default(),
             dialog: None,
@@ -414,8 +413,11 @@ fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
 
 /// Handles the window's shortcuts before any focused element sees the key: Ctrl+S saves the shown
 /// document, and the mode shortcuts choose a mode. A dialog or a menu open over the window takes the
-/// keys instead.
+/// keys instead. A key that was meant for a question that has just gone does nothing.
 pub fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if links::is_for_question(s, tx) {
+        return true;
+    }
     if s.dialog.is_some() || popup::open_request(s).is_some() {
         return false;
     }

@@ -107,6 +107,18 @@ pub(crate) fn remember_click(s: &mut State, tx: &Tx) {
     s.link_click = (!tx.by_keys()).then(|| tx.clock());
 }
 
+/// Remembers that a question goes by itself now, since a click or a key that is on its way was meant for it.
+pub(crate) fn ignore_presses(s: &mut State, tx: &Tx) {
+    s.link_click = Some(tx.clock());
+    s.question_end = s.link_click;
+}
+
+/// Whether a key that is pressed now was meant for a question that has just gone.
+pub(crate) fn is_for_question(s: &State, tx: &Tx) -> bool {
+    s.question_end
+        .is_some_and(|end| is_soon(end, tx.clock(), tx))
+}
+
 /// Whether what is handled now is the rest of a double click that began on a link, or ended a dialog. As for the system,
 /// the time until the button goes down again counts, not until it is up. The place does not count, since the mouse moves.
 /// While another button is held, or its release got lost, Rune tells of no press, and a click counts.

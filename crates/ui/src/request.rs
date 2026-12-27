@@ -1,5 +1,5 @@
-//! What the user asked for last and has not got yet, in one record. Each answer of the file worker, of the watcher and
-//! to a question is checked against it, and one that does not belong to it changes nothing.
+//! What the user asked for last and has not got yet, in one record. Each answer of the file worker and to a question is
+//! checked against it, and one that does not belong to it changes nothing.
 //!
 //! A leave that has to ask about unsaved edits is in the question, and nowhere else, until that is answered. The table
 //! in `docs/plans/2026-12-26-links.md` says what each event does.
@@ -145,6 +145,12 @@ impl Request {
             reading.is_stand_in = true;
         }
         number
+    }
+
+    /// Whether the job `number` reads what is waited for.
+    pub(crate) fn is_reading(&self, number: u64) -> bool {
+        let is_it = |reading: &Reading| reading.number == number;
+        self.reading.as_ref().is_some_and(is_it)
     }
 
     /// Takes the reading that the job `number` was for.
