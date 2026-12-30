@@ -10,7 +10,8 @@ use nagira_markdown::tex::{self, Part, PartKind, Tex};
 use nagira_markdown::{PIECE_BYTES, Place, split};
 
 use super::super::Page;
-use super::{Gone, Open, on_formula};
+use super::drawing::Drawing;
+use super::{Gone, Line, Open, on_formula};
 use crate::document::Document;
 
 impl Page {
@@ -277,6 +278,8 @@ impl Page {
             // What opened the TeX can be the edit that is undone.
             if was.drawing().is_some() || drawn.is_none() {
                 open.line = was.line;
+            } else if let Some(drawing) = Drawing::new(spot.tex(), selected.1) {
+                open.line = Line::Drawing(Box::new(drawing));
             }
             open.show(spot.tex(), selected);
             open.go_back(drawn);

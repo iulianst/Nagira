@@ -15,8 +15,8 @@ use nagira_core::ByteRange;
 
 pub use commands::commands;
 pub use edit::{
-    Deletion, GridEdit, Script, TexEdited, change_grid, delete, delete_part, fraction, insert,
-    script, type_sign,
+    Deletion, GridEdit, Script, TexEdited, begin_name, change_grid, delete, delete_part, fraction,
+    insert, script, type_sign,
 };
 
 use read::Reader;

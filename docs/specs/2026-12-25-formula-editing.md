@@ -1,6 +1,6 @@
 # Formulas and chemistry in Edit mode
 
-Date: 2026-12-25. Status: **decided, not built yet**. Milestone M4 of
+Date: 2026-12-25. Status: **[the first version](#the-first-version) is built**, the rest comes later. Milestone M4 of
 [the roadmap](../plans/2026-12-19-development-roadmap.md). It builds on [math](2026-12-24-math.md) in Read mode, which
 has to be done first, on [Edit mode](2026-12-22-live-preview-editing.md) and on tables in Edit mode.
 
@@ -26,6 +26,26 @@ letters that the app cannot draw in a formula.
 
 **Anti-goals:** a second copy of the formula in a format of our own. Writing the TeX again from such a copy. Tidying
 TeX: `x^2` does not become `x^{2}` because someone looked at it. Hiding that a formula cannot be edited in the drawing.
+
+## The first version
+
+A click on a formula in Edit mode opens it, and it is changed in its drawing. This document describes the whole editor.
+The first version has these parts of it, and differs where this says so:
+
+- **It has:** the pictures in Edit mode, passing, selecting and deleting a formula whole, the caret in the drawing with
+  its keys, letters and signs, `/`, `^` and `_`, deleting, pasting, input methods, undo, the names of the boxes for
+  screen readers, and the line with the TeX.
+- **To open a formula,** one clicks it, or selects it with Backspace, Delete or Shift with an arrow and presses Enter.
+  The arrows go past it, and stop only on a `math` block.
+- **A new formula** is typed with its dollars. There is no "Insert formula" and no "Insert chemistry" yet, and no
+  buttons for parts.
+- **`\` opens the line with the TeX,** with the `\` in it and the caret behind that. There `\alpha` or `\sqrt{x}` is
+  typed as TeX. Something behind the caret must not become a part of the name, so a space is put between them. The next
+  time the formula is opened, it is edited in the drawing. Within `\text` the `\` is refused with a note.
+- **Matrices, cases, aligned lines and chemistry** open the line with the TeX, and so does a formula that has them.
+- **Later:** the small field with names, Space for `sin` and `pi`, selecting within the drawing, "Edit as TeX",
+  scrolling a wide formula to its caret, the TeX line opened by an arrow, and a step of its own in the history for each
+  fraction or power.
 
 ## What was tried
 
@@ -197,7 +217,8 @@ Within `\text`, where TeX takes no parts, the buttons are greyed, and a name aft
   one would take all that follows with it. A `%` can also be a sign of an address, so if the reader does not know all of
   the TeX, nothing is pasted, and a note says so. In the TeX line both stay where Enter can
   [write a line break](#tables-quotes-lists-line-endings). If the drawing could not be edited any more, nothing is
-  pasted there, and a note says so.
+  pasted there, and a note says so. A paste comes in whole or not at all: one with a comment that would hide what is
+  behind the caret in the TeX line is refused too.
 
 ### Undo
 

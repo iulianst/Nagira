@@ -59,8 +59,11 @@ with other text still show their alt text.
 Tables are edited on the page in Edit mode, cell by cell, since 2026-12-24 ([spec](../specs/2026-12-24-tables.md)). The
 alignment of a column is not changed there yet.
 
-Formulas and chemistry are drawn in Read mode since 2026-12-25 ([spec](../specs/2026-12-24-math.md)). In Edit mode
-those in a text are drawn too, and are selected and deleted whole. They can't be changed there yet.
+Formulas and chemistry are drawn in Read mode since 2026-12-25 ([spec](../specs/2026-12-24-math.md)). In Edit
+mode they are drawn too since 2026-12-30, and a click opens one to change it in its drawing
+([spec](../specs/2026-12-25-formula-editing.md)). Matrices and chemistry open a line with their TeX. Still to come:
+inserting a formula from the toolbar, buttons for its parts, names such as `\alpha` in the drawing, selecting in it, and
+the cells of a matrix.
 
 Mermaid diagrams are drawn in Read mode since 2026-12-25 ([spec](../specs/2026-12-24-diagrams.md)). In Edit mode they
 show as code.

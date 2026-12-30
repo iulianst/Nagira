@@ -1,7 +1,7 @@
 # Plan: formulas and chemistry in Edit mode
 
-Date: 2026-12-25. Spec: [formulas in Edit mode](../specs/2026-12-25-formula-editing.md). Status: **in work**, tasks 1 to 13, 20 to
-23 and 32 are built.
+Date: 2026-12-25. Spec: [formulas in Edit mode](../specs/2026-12-25-formula-editing.md). Status: **the first version is
+built**: tasks 1 to 14, 20 to 28, 32 and the short 34. The others come later.
 
 **Goal:** Edit mode shows formulas as Read mode does, and one changes them there: at first in a line with the TeX, then
 in the drawing itself. "Insert formula" and "Insert chemistry" make new ones. Read mode and Source Edit do not change.
@@ -1267,6 +1267,8 @@ caret is behind each. `a_letter_of_another_script`: `ж` is written, `ا` is not
 
 ## Task 27: build in the drawing
 
+**In the first version** only `/`, `^` and `_`, which are one step with the typing around them.
+
 **Files:** `crates/ui/src/page/formula/bar.rs`, `page/formula/draw_keys.rs`, tests.
 
 `/`, `^`, `_` and the buttons use `build.rs`, each as a step `FormulaPart`. With nothing selected, the buttons for power
@@ -1319,7 +1321,7 @@ line breaks.
 
 ## Task 30: names after a backslash
 
-**Not in the first version.** Names after a backslash come later.
+**Not in the first version.** Until then a `\` in the drawing opens the TeX line, with the `\` in it.
 
 **Files:** new `crates/ui/src/page/formula/name.rs`, tests; `crates/markdown/src/tex/commands.rs`.
 

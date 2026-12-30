@@ -68,6 +68,8 @@ pub(super) struct Open {
 enum Line {
     /// In the TeX, until it is known whether it can be in the drawing.
     Undecided,
+    /// All that was in the drawing is deleted. What is typed goes into a drawing again.
+    Emptied,
     /// In the TeX, in the panel. It stays there until the formula is closed.
     Tex,
     Drawing(Box<Drawing>),
@@ -184,7 +186,7 @@ impl Page {
         };
         self.float.inner = match open.line {
             Line::Drawing(_) => open.note.map(|_| line::note as fn(&State, &Theme) -> El),
-            Line::Undecided | Line::Tex => Some(line::tex_line),
+            Line::Undecided | Line::Emptied | Line::Tex => Some(line::tex_line),
         };
     }
 

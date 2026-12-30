@@ -1,4 +1,4 @@
-use super::{Deletion, TexEdited, delete, delete_part, type_sign};
+use super::{Deletion, TexEdited, begin_name, delete, delete_part, type_sign};
 use crate::tex::BoxName::{
     All, Brackets, Denominator, Group, Index, Letters, Numerator, Power, Root, RootIndex, Text,
 };
@@ -537,4 +537,29 @@ fn a_sign_stays_where_the_rest_would_mean_something_else() {
     for before in [r"\color{red}x¦{b}c", r"\color{red}\not x¦{b}c"] {
         assert_eq!(press(before, All, Backspace), Some(Deletion::Nothing));
     }
+}
+
+#[test]
+fn a_name_begins_apart_from_what_is_behind_it() {
+    for (before, within, after) in [
+        ("¦", All, r"\¦"),
+        ("x¦", All, r"x\¦"),
+        ("x¦ ", All, r"x\¦ "),
+        ("¦alpha", All, r"\¦ alpha"),
+        ("a¦ b", All, r"a\¦  b"),
+        ("a¦% c\nb", All, "a\\¦ % c\nb"),
+        (r"\frac{a}{¦}", Denominator, r"\frac{a}{\¦ }"),
+        (r"\frac{a¦}{b}", Numerator, r"\frac{a\¦ }{b}"),
+        ("x^2¦", Power, r"x^{2\¦ }"),
+        ("x^¦2", Power, r"x^{\¦ 2}"),
+        (r"\sqrt{¦x}", Root, r"\sqrt{\¦ x}"),
+    ] {
+        let (tex, read, place) = at_caret(before, within);
+        let (made, at) = begin_name(&tex, &read, place).expect(before);
+        let mut shown = made.apply(&tex).expect("the edit fits");
+        shown.insert(at as usize, '¦');
+        assert_eq!(shown, after);
+    }
+    let (tex, read, place) = at_caret(r"\text{a¦}", Text);
+    assert_eq!(begin_name(&tex, &read, place), None);
 }

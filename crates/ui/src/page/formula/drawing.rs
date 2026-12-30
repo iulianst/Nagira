@@ -69,7 +69,7 @@ pub(in crate::page) struct Drawing {
 impl Drawing {
     /// The caret at byte `at` of `tex`. `None` if that is not for the drawing: the reader does not know it, or it has a
     /// grid or chemistry in it, which are changed as TeX for now.
-    fn new(tex: &str, at: usize) -> Option<Self> {
+    pub(super) fn new(tex: &str, at: usize) -> Option<Self> {
         let read = Tex::read(tex)?;
         let has_grid = |name| matches!(name, BoxName::Cell { .. });
         if read.boxes().iter().any(|own| has_grid(own.name)) {
@@ -301,9 +301,8 @@ impl Open {
             return;
         };
         let (tex, at) = (&self.edit.text, self.edit.focus);
-        // Without TeX there is no drawing. The next text can have one again.
         self.line = match drawing.next(tex, at) {
-            _ if self.gone.is_some() || tex.trim().is_empty() => Line::Undecided,
+            _ if self.gone.is_some() || tex.trim().is_empty() => Line::Emptied,
             Some(next) => Line::Drawing(Box::new(next)),
             None => Line::Tex,
         };
@@ -329,7 +328,8 @@ impl Page {
         // Without TeX nothing is drawn where the field could be, nor behind the most formulas that a text shows.
         let has_tex = open.gone.is_none() && !open.edit.text.trim().is_empty();
         let can_draw = can_draw && open.place.index < MOST_IN_TEXT;
-        if can_draw && has_tex && open.is_written() && matches!(open.line, Line::Undecided) {
+        let is_open = matches!(open.line, Line::Undecided | Line::Emptied);
+        if can_draw && has_tex && open.is_written() && is_open {
             let drawing = Drawing::new(&open.edit.text, open.edit.focus);
             let clicked = open.clicked.take().map(Click::Window);
             let drawing = drawing.map(|drawing| Drawing { clicked, ..drawing });

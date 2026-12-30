@@ -1311,9 +1311,6 @@ fn typing_in_the_drawing() {
     press(&mut page, Key::Backspace);
     types_formula(&mut page, "n%");
     assert_eq!(text(&page.rt), r"a $x=-\frac{b}{2a}^{n\%}$ b");
-    // A name is not taken yet, with a note.
-    types_formula(&mut page, "\\");
-    page.text("These signs cannot be written in this place.");
     types_formula(&mut page, "  ");
     assert_eq!(place(&page), None);
     assert_eq!(text(&page.rt), r"a $x=-\frac{b}{2a}^{n\%}$  b");
@@ -1333,6 +1330,123 @@ fn a_built_part_is_deleted_with_the_second_press() {
     page.rest();
     assert_eq!(text(&page.rt), "a $y$ b");
     assert_eq!(place(&page), Some((1, 0)));
+}
+
+#[test]
+fn the_first_sign_of_an_emptied_formula_is_typed_as_in_the_drawing() {
+    for (typed, tex, own) in [
+        ("%", r"\%", Some((2, 0))),
+        ("/", r"\frac{}{}", Some((6, 1))),
+        ("^", "^{}", Some((2, 1))),
+        ("{", r"\{", Some((2, 0))),
+        ("%a", r"\%a", Some((3, 0))),
+        ("~", r"\sim", Some((4, 0))),
+        // The names are for the TeX. The drawing would take `\in`.
+        (r"\int", r"\int", None),
+    ] {
+        for (before, behind) in [
+            ("a $", "$ b"),
+            ("| $", "$ | b |\n|---|---|\n"),
+            ("$$\n", "\n$$\n"),
+            ("a\n\n```math\n", "\n```\n"),
+        ] {
+            let source = format!("{before}x{behind}");
+            let mut page = open_drawing_at(&source, before.len() + 1);
+            press(&mut page, Key::End);
+            press(&mut page, Key::Backspace);
+            page.rest();
+            let gone = text(&page.rt).to_owned();
+            // A blank alone is nothing.
+            press(&mut page, Key::Text(" ".to_owned()));
+            assert_eq!(text(&page.rt), gone);
+            for sign in typed.chars() {
+                press(&mut page, Key::Text(sign.to_string()));
+                page.rest();
+            }
+            let after = format!("{before}{tex}{behind}");
+            assert_eq!(text(&page.rt), after, "{typed}");
+            assert_eq!(place(&page), own, "{after}");
+            for _ in 0..typed.len() + 2 {
+                undo(&mut page);
+            }
+            assert_eq!(text(&page.rt), source);
+        }
+    }
+}
+
+#[test]
+fn a_backslash_in_the_drawing_opens_the_tex() {
+    for (source, first, after) in [
+        // It waits: the `$` behind it would be a sign.
+        ("a $x|$ b", "a $x$ b", r"a $x\alpha$ b"),
+        ("a $|alpha$ b", r"a $\ alpha$ b", r"a $\alpha alpha$ b"),
+        (r"$\frac{a}{|}$", r"$\frac{a}{\ }$", r"$\frac{a}{\alpha }$"),
+        ("- $x^2|$", r"- $x^{2\ }$", r"- $x^{2\alpha }$"),
+        (
+            "| $|a$ |\n|---|\n",
+            "| $\\ a$ |\n|---|\n",
+            "| $\\alpha a$ |\n|---|\n",
+        ),
+        (
+            "```math\nx|\n```",
+            "```math\nx\\\n```",
+            "```math\nx\\alpha\n```",
+        ),
+    ] {
+        // A table has a `|` of its own.
+        let caret = source.find("|a").or(source.find('|')).expect("a caret");
+        let source = [&source[..caret], &source[caret + 1..]].concat();
+        let mut page = open_drawing_at(&source, caret);
+        if source.starts_with("```") {
+            // On a block, the caret is at its start.
+            press(&mut page, Key::End);
+        }
+        if source.contains("^2") {
+            // The caret is behind the power, and not in it.
+            press(&mut page, Key::Left);
+        }
+        let own = place(&page);
+        press(&mut page, Key::Text("\\".to_owned()));
+        page.rest();
+        assert_eq!(text(&page.rt), first);
+        assert_eq!(place(&page), None);
+        assert!(edit_page(&page.rt).is_in_open());
+        undo(&mut page);
+        page.rest();
+        assert_eq!(text(&page.rt), source);
+        if first != source {
+            assert_eq!(place(&page), own, "{source}");
+        }
+        for sign in r"\alpha".chars() {
+            press(&mut page, Key::Text(sign.to_string()));
+            page.rest();
+        }
+        assert_eq!(text(&page.rt), after);
+        press(&mut page, Key::Escape);
+        assert_eq!(text(&page.rt), after);
+        press(&mut page, Key::Left);
+        open_formula(&mut page);
+        page.rest();
+        undo(&mut page);
+        undo(&mut page);
+        assert_eq!(text(&page.rt), source);
+    }
+    // What follows a root goes into its braces.
+    let mut page = open_drawing("a $x|$ b");
+    for sign in r"\sqrt{y}".chars() {
+        press(&mut page, Key::Text(sign.to_string()));
+        page.rest();
+    }
+    assert_eq!(text(&page.rt), r"a $x\sqrt{y}$ b");
+    press(&mut page, Key::Escape);
+    assert_eq!(caret(&page), 13);
+    // Within a text there are no names, and the caret stays in the drawing.
+    let mut page = open_drawing(r"$\text{a}|$");
+    press(&mut page, Key::Left);
+    let own = place(&page);
+    press(&mut page, Key::Text("\\".to_owned()));
+    page.text("These signs cannot be written in this place.");
+    assert_eq!((text(&page.rt), place(&page)), (r"$\text{a}$", own));
 }
 
 #[test]
@@ -1593,7 +1707,7 @@ fn a_refused_sign_and_an_undo_leave_the_caret_in_its_box() {
     let mut page = open_drawing("a $x^2|+y$ b");
     assert_eq!(place(&page), Some((3, 1)));
     press(&mut page, Key::Right);
-    types_formula(&mut page, "\\");
+    types_formula(&mut page, "²");
     assert_eq!(place(&page), Some((3, 0)));
     types_formula(&mut page, "z");
     assert_eq!(text(&page.rt), "a $x^2z+y$ b");
@@ -1602,7 +1716,7 @@ fn a_refused_sign_and_an_undo_leave_the_caret_in_its_box() {
     assert_eq!(place(&page), Some((3, 0)));
     let mut page = open_drawing("a $x^2|$ b");
     press(&mut page, Key::Left);
-    types_formula(&mut page, "\\3");
+    types_formula(&mut page, "²3");
     assert_eq!(text(&page.rt), "a $x^{23}$ b");
     page.rt.key(crate::tests::helpers::primary('z'));
     settle(&mut page.rt);
@@ -1733,7 +1847,7 @@ fn the_panel_goes_with_its_note() {
             .iter()
             .any(|e| e.key.as_deref() == Some("page-float"))
     };
-    types_formula(&mut page, "\\");
+    types_formula(&mut page, "²");
     assert!(has_panel(&page));
     press(&mut page, Key::Left);
     page.rest();

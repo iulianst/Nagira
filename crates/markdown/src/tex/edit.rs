@@ -19,7 +19,7 @@ pub use self::grid::{GridEdit, change_grid};
 use self::attempt::{Attempt, in_braces, needs_blank, with_blanks};
 use self::take::{power_sign, prime_before, take_away, take_prime, take_prime_before, take_sign};
 use super::scan::{is_blank, is_mark};
-use super::{Part, PartId, PartKind, Place, Tex};
+use super::{BoxId, Part, PartId, PartKind, Place, Tex};
 
 /// An edit of the TeX, and where the caret is then, in the TeX as it is read again.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -78,6 +78,38 @@ pub fn type_sign(tex: &str, read: &Tex, place: Place, sign: char) -> Option<TexE
         }
         type_written(tex, read, place, &format!("{{{written}}}"), 3)
     })
+}
+
+/// Puts a `\` at `place`, which begins the name of a command that is typed as TeX. Gives the edit, and the byte behind the
+/// `\`.
+///
+/// What is behind it must not become the name, so a blank is between them. At the end of the TeX there is none, and the
+/// `\` cannot be read until something follows. `None` in a text, where TeX takes no names of signs.
+#[must_use]
+pub fn begin_name(tex: &str, read: &Tex, place: Place) -> Option<(Replacement, u32)> {
+    read.position(place)?;
+    let within = &read.boxes[place.within.index()];
+    if within.is_text {
+        return None;
+    }
+    let at = place.at as usize;
+    if place.within == BoxId::ALL && tex[at..].trim().is_empty() {
+        let made = Replacement {
+            range: ByteRange::new(place.at, place.at),
+            text: "\\".to_owned(),
+        };
+        return Some((made, place.at + 1));
+    }
+    let blank = |tex: &str, read: &Tex, place| type_written(tex, read, place, r"\ ", 1);
+    let TexEdited { made, place } = if within.is_bare {
+        in_braces(tex, read, place.within, |tex, read| {
+            let at = place.at + 1;
+            blank(tex, read, Place { at, ..place })
+        })
+    } else {
+        blank(tex, read, place)
+    }?;
+    Some((made, place.at - 1))
 }
 
 /// How `sign` is written so that it shows.

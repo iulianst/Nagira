@@ -1,16 +1,19 @@
 //! The keys and the text for the caret in a drawn formula.
 
+use std::mem::replace;
+
 use nagira_core::Replacement;
 use nagira_core::history::StepKind;
 use nagira_markdown::tex::{
-    BoxId, Deletion, Place, Script, Tex, TexEdited, delete, delete_part, fraction, insert, script,
-    type_sign,
+    BoxId, Deletion, Place, Script, Tex, TexEdited, begin_name, delete, delete_part, fraction,
+    insert, script, type_sign,
 };
 use rune::{Key, KeyEvent, LiveRegion, Tx};
 
 use super::super::Page;
 use super::super::input::Input;
 use super::super::vertical::find_caret;
+use super::Line;
 use super::drawing::box_name;
 use super::keys::close;
 use super::places::beside;
@@ -179,6 +182,9 @@ impl Page {
         let Some(open) = &self.open else {
             return false;
         };
+        if matches!(open.line, Line::Emptied) {
+            return self.take_first(doc);
+        }
         let Some(drawing) = open.drawing() else {
             return false;
         };
@@ -198,8 +204,58 @@ impl Page {
         let Some(drawing) = self.drawing() else {
             return false;
         };
+        if new == "\\"
+            && let Some((made, at)) = begin_name(&tex, drawing.read(), drawing.place)
+        {
+            self.write_name(doc, &tex, &made, at as usize);
+            return true;
+        }
         match typed(&tex, drawing.read(), drawing.place, &new) {
             Some(edited) => self.write_drawn(doc, &tex, &edited),
+            None => self.refuse_tex(),
+        }
+        true
+    }
+
+    /// Makes the edit of `tex` that puts a `\` before byte `at`. The drawing takes no names yet, so the caret goes on in
+    /// the TeX.
+    fn write_name(&mut self, doc: &mut Document, tex: &str, made: &Replacement, at: usize) {
+        let Some((new, open)) = made.apply(tex).zip(self.open.as_mut()) else {
+            return;
+        };
+        let line = replace(&mut open.line, Line::Tex);
+        doc.end_run();
+        self.write_tex(doc, &new, at);
+        if let Some(open) = self.open.as_mut().filter(|open| open.note.is_some()) {
+            // It was refused.
+            open.line = line;
+        }
+        self.show_panel();
+    }
+
+    /// Types what Rune put into the field of a formula that was emptied in its drawing, as it is typed in the drawing.
+    /// Returns whether it was typed.
+    fn take_first(&mut self, doc: &mut Document) -> bool {
+        let Some(open) = &mut self.open else {
+            return false;
+        };
+        let (tex, new) = (&open.seen, &open.edit.text);
+        if open.edit.is_composing() {
+            return false;
+        }
+        if !tex.is_empty() || new.contains('\\') {
+            // The drawing takes no line break and no name yet.
+            open.line = Line::Tex;
+            return false;
+        }
+        if new.trim().is_empty() {
+            open.show("", (0, 0));
+            return true;
+        }
+        let read = Tex::read(tex);
+        let edited = read.and_then(|read| typed(tex, &read, read.places().next()?, new));
+        match edited {
+            Some(edited) => self.write_drawn(doc, "", &edited),
             None => self.refuse_tex(),
         }
         true
