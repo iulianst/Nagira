@@ -436,9 +436,14 @@ fn a_paste_leaves_the_signs() {
         ("\\text{a%\nb}", "$\\text{ab}x$"),
         ("\\alpha% c\n  b", "$\\alpha bx$"),
         ("\\alpha %c\nb", "$\\alpha bx$"),
+        ("\\alpha% c\n@b", "$\\alpha @bx$"),
         // What has no end takes all.
         ("\\verb|a% b", "$\\verb|a% bx$"),
         ("\\path{a%20b}", "$\\path{a%20b}x$"),
+        (
+            "\\includegraphics[height=1em]{a%20b}% c",
+            "$\\includegraphics[height=1em]{a%20b}x$",
+        ),
     ] {
         let mut rt = opened("$x|$");
         press(&mut rt, Key::Home);

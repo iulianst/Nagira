@@ -321,19 +321,21 @@ fn without_comments(tex: &str) -> String {
             // Its line break and the blanks behind that belong to it.
             let end = rest.find('\n').unwrap_or(rest.len());
             rest = rest[end..].trim_start();
-            if name_end == Some(out.len()) && rest.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            if name_end == Some(out.len()) && rest.starts_with(is_in_name) {
                 out.push(' ');
             }
             continue;
         }
-        let name = rest[1..].trim_start_matches(|c: char| c.is_ascii_alphabetic());
+        let name = rest[1..].trim_start_matches(is_in_name);
         let name = &rest[1..rest.len() - name.len()];
         let end = 1 + name.len();
         let end = end
             + match name {
                 "" => rest[1..].chars().next().map_or(0, char::len_utf8),
-                "href" | "url" | "nolinkurl" | "path" | "includegraphics" => {
-                    length_of_group(&rest[end..])
+                "href" | "url" | "nolinkurl" | "path" => length_of_group(&rest[end..]),
+                "includegraphics" => {
+                    let options = length_of_options(&rest[end..]);
+                    options + length_of_group(&rest[end + options..])
                 }
                 "verb" => length_of_verb(&rest[end..]),
                 _ => 0,
@@ -350,6 +352,20 @@ fn without_comments(tex: &str) -> String {
         rest = &rest[end..];
     }
     out + rest
+}
+
+/// Whether the name of a command can have `sign`. The engine takes an `@` for a letter there.
+fn is_in_name(sign: char) -> bool {
+    sign.is_ascii_alphabetic() || sign == '@'
+}
+
+/// How long the options in brackets are that `rest` begins with, with the blanks before them. They are in one line.
+fn length_of_options(rest: &str) -> usize {
+    let start = rest.len() - rest.trim_start().len();
+    let options = &rest[start..];
+    let end = options.find([']', '%', '\\', '\n']);
+    let end = end.filter(|end| options.starts_with('[') && options[*end..].starts_with(']'));
+    end.map_or(0, |end| start + end + 1)
 }
 
 /// How long the group in braces is that `rest` begins with, with the blanks before it. One without an end takes all of
