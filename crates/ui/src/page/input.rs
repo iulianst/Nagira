@@ -4,13 +4,14 @@ use nagira_core::ByteRange;
 use nagira_core::history::StepKind;
 use nagira_core::newline::{LineEnding, normalize};
 use nagira_markdown::edit::{
-    Edited, Kept, Spot, delete, insert, insert_on_row, source, source_between,
+    Backslashes, Edited, Kept, Spot, delete, insert, insert_on_row, insert_typed, source,
+    source_between,
 };
-use rune::{ClipboardContent, El, InputCause, Key, KeyEvent, LiveRegion, Mods, TextEdit, Tx};
+use rune::{ClipboardContent, El, InputCause, LiveRegion, Tx};
 
 use super::keys::page_key;
 use super::menu;
-use super::pictures::{Showing, concealed};
+use super::pictures::Showing;
 use super::reading::{edit_of, put_in, read_by_tools, set_text, whole_units};
 use super::selected::Selected;
 use super::{Active, Page, Where};
@@ -18,6 +19,8 @@ use crate::composing::{focus_changed, window_key};
 use crate::document::Document;
 use crate::source::step_of;
 use crate::{State, commands, undo};
+
+mod beside;
 
 impl State {
     /// Changes the page and the document together, if both are there.
@@ -55,12 +58,17 @@ pub(super) fn with_input(field: El) -> El {
         .accepts_text_drop(false)
         .on_input_change(|s: &mut State, tx: &mut Tx| {
             let cause = tx.input_cause();
-            let take = if cause == Some(InputCause::Replace) {
-                Page::take_set
-            } else {
-                Page::take_edit
-            };
-            s.on_page(|page, doc| page.recorded(doc, step_of(cause), take));
+            let kind = step_of(cause);
+            let is_set = cause == Some(InputCause::Replace);
+            s.on_page(|page, doc| {
+                page.recorded(doc, kind, |page, doc| {
+                    if is_set {
+                        page.take_set(doc);
+                    } else {
+                        page.take_edit(doc, kind);
+                    }
+                });
+            });
             tell_note(s, tx);
         })
         .on_input_selection(|s: &mut State, _: &mut Tx| {
@@ -80,6 +88,20 @@ pub(super) fn with_input(field: El) -> El {
         .on_secondary_press(menu::open)
 }
 
+/// How text comes into the document. The backslashes that were typed are known only until something else than typed text, a paste
+/// or a deletion comes, so a new way in is [`Input::Set`] unless a key or an input method typed the text.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Input {
+    /// It was typed or composed, at the caret or over what was selected.
+    Typed,
+    /// It is Markdown from the clipboard.
+    Pasted,
+    /// There is none: a key deleted something.
+    Deleted,
+    /// All else, such as what an assistive tool sets. It can have text of the file in it.
+    Set,
+}
+
 /// Pasted text takes the document's line ending.
 fn paste(s: &mut State, content: &ClipboardContent, tx: &mut Tx) -> bool {
     if s.is_composing() || !content.has_plain() {
@@ -90,7 +112,7 @@ fn paste(s: &mut State, content: &ClipboardContent, tx: &mut Tx) -> bool {
             if page.is_formula_open() {
                 page.paste_tex(doc, content.text());
             } else {
-                page.replace_selected(doc, content.text());
+                page.replace_selected(doc, content.text(), Input::Pasted);
             }
         });
     });
@@ -117,8 +139,8 @@ impl Page {
         self.own_edit().finish_composition();
     }
 
-    /// Takes what was edited in the field into the document. Text being composed is not edited yet.
-    pub(crate) fn take_edit(&mut self, doc: &mut Document) {
+    /// Takes what was edited in the field into the document, as the step `kind`. Text being composed is not edited yet.
+    pub(crate) fn take_edit(&mut self, doc: &mut Document, kind: StepKind) {
         if self.is_formula_open() {
             self.take_tex(doc);
             return;
@@ -129,24 +151,36 @@ impl Page {
             return;
         }
         let was = active.from.min(active.placed)..active.from.max(active.placed);
+        let is_over = !was.is_empty() && put_in(&active.field.text, &was, &edit.text).is_some();
         let (new, caret) = (&edit.text, edit.range().1);
-        let Some((range, new)) = edit_of(&active.field, active.has_drawn(), was, new, caret) else {
+        let made = edit_of(&active.field, active.has_drawn(), was, new, caret);
+        let Some((range, new)) = made else {
             return;
         };
-        let is_deletion = new.is_empty();
-        let shown = is_deletion.then(|| self.shown_deletion(range)).flatten();
-        let range = whole_units(shown.unwrap_or(range), &active.field.units);
+        let input = match kind {
+            // An input method can write a word of the file again.
+            StepKind::Typing if is_over || range.is_empty() => Input::Typed,
+            StepKind::Paste => Input::Pasted,
+            StepKind::Deletion if new.is_empty() => Input::Deleted,
+            _ => Input::Set,
+        };
+        let is_key = new.is_empty() && active.from == active.placed;
+        let range = if is_key {
+            self.taken_by_rune(range)
+        } else {
+            whole_units(range, &active.field)
+        };
         // The field has none of a selection over several blocks, so it only put in text at its caret.
         // Text that an assistive tool put in place of other text goes there.
         if self.selected.is_some() && (range.is_empty() || new.is_empty()) {
-            self.replace_selected(doc, &new);
+            self.replace_selected(doc, &new, input);
             return;
         }
         // The field cannot say on which side of hidden text its caret is.
         let is_at_caret = range.is_empty() && range.start as usize == active.placed;
         let place = active.origin.range(range).filter(|_| !is_at_caret);
         let place = place.unwrap_or(ByteRange::new(active.caret, active.caret));
-        self.write(doc, place, &new);
+        self.write(doc, place, &new, input);
     }
 
     /// Takes text into the document that an assistive tool or a correction put into the field: in place of a part of it, or
@@ -189,10 +223,10 @@ impl Page {
         };
         if self.selected.is_some() && !is_all && range.is_empty() {
             // The field has none of a selection over several blocks, so what replaces it comes in at the caret.
-            self.replace_selected(doc, &new);
+            self.replace_selected(doc, &new, Input::Set);
             return;
         }
-        let range = whole_units(range, &field.units);
+        let range = whole_units(range, field);
         let caret = self.active.caret;
         // The field cannot say on which side of hidden text its caret is.
         let is_at_caret = !is_all && range.is_empty() && from == self.active.placed;
@@ -202,60 +236,13 @@ impl Page {
             // What is kept is for text at the caret.
             self.kept = Kept::default();
         }
-        self.write(doc, range, &new);
+        self.write(doc, range, &new, Input::Set);
     }
 
-    /// What was meant to be deleted of the field, if `gone` is only hidden text beside the caret.
-    fn shown_deletion(&self, gone: ByteRange) -> Option<ByteRange> {
-        let Active {
-            field,
-            placed,
-            from,
-            ..
-        } = &self.active;
-        // What was selected is meant as it is. Typing over it a letter that it starts with looks like this too.
-        if from != placed {
-            return None;
-        }
-        let (from, to) = (gone.start, gone.end);
-        let hidden = concealed(field)
-            .into_iter()
-            .find(|hidden| hidden.start <= from && to <= hidden.end)?;
-        Some(if (from as usize) < *placed {
-            beside(&field.text, hidden.start, false)
-        } else {
-            beside(&field.text, hidden.end, true)
-        })
-    }
-
-    /// The character before or after the caret in the document, if the field has a drawn formula. There, Rune moves the
-    /// caret within hidden text, and what it deletes can be another one.
-    pub(super) fn next_shown(&self, forward: bool) -> Option<ByteRange> {
-        let active = &self.active;
-        if !active.has_drawn() {
-            return None;
-        }
-        let mut at = active.origin.byte(self.caret(), active.field.text.len())? as u32;
-        let hidden = concealed(&active.field);
-        let around = |hidden: &&ByteRange| {
-            if forward {
-                hidden.start <= at && at < hidden.end
-            } else {
-                hidden.start < at && at <= hidden.end
-            }
-        };
-        if let Some(hidden) = hidden.iter().find(around) {
-            at = if forward { hidden.end } else { hidden.start };
-        }
-        let gone = beside(&active.field.text, at, forward);
-        let gone = whole_units(gone, &active.field.units);
-        active.origin.range(gone).filter(|gone| !gone.is_empty())
-    }
-
-    /// Puts `new` in place of `range`, as the rules for hidden marks say.
-    pub(super) fn write(&mut self, doc: &mut Document, range: ByteRange, new: &str) {
+    /// Puts `new` in place of `range`, as the rules for hidden marks say. Only what is pasted is Markdown.
+    pub(super) fn write(&mut self, doc: &mut Document, range: ByteRange, new: &str, input: Input) {
         match self.fits_tag(doc.text(), range, new) {
-            Some(new) => self.put(doc, range, new),
+            Some(new) => self.put(doc, range, new, input),
             None => self.show_again(doc.text()),
         }
     }
@@ -280,17 +267,40 @@ impl Page {
         self.active.select(anchor, caret);
     }
 
-    /// Puts `new` in place of `range`, whatever that makes of the block.
-    pub(super) fn put(&mut self, doc: &mut Document, range: ByteRange, new: &str) {
+    /// As [`Page::write`], whatever that makes of the block.
+    pub(super) fn put(&mut self, doc: &mut Document, range: ByteRange, new: &str, input: Input) {
         let new = normalize(new, doc.ending());
-        let edited = self.edited(doc.text(), doc.ending(), range, &new);
+        let text = doc.text();
+        let insert = |new: &str| self.edited(text, doc.ending(), range, new);
+        let typed = &self.left.backslashes;
+        let as_typed = |typed| insert_typed(text, &self.split, range, &new, typed, insert);
+        let edited = match input {
+            Input::Typed | Input::Deleted => as_typed(typed),
+            Input::Pasted => insert(&new).map(|mut edited| {
+                edited.kept.backslashes =
+                    typed.after_paste(text, &self.split, &edited, range, &new);
+                edited
+            }),
+            Input::Set => as_typed(&Backslashes::default()).map(|mut edited| {
+                edited.kept.backslashes = Backslashes::default();
+                edited
+            }),
+        };
         let takes_text = |edited: &Edited| range.is_empty() && !edited.made.range.is_empty();
         if self.is_in_code() && edited.as_ref().is_some_and(takes_text) {
             // The end of the code took the place of the line of a typed one. An undo brings back just that line.
             doc.end_run();
         }
         let is_typed = !new.is_empty() && !new.contains(['\r', '\n']);
+        let spaces = match input {
+            Input::Typed if edited.is_some() => new.as_ref(),
+            // The space before what goes can move out of the marks of a format.
+            Input::Deleted if self.left.is_typed_space(range.start) => " ",
+            _ => "",
+        };
         self.make_by(doc, edited, is_typed);
+        let above = &doc.text()[..self.active.caret as usize];
+        self.left.add_spaces(above, spaces);
     }
 
     /// The edit that puts `new` in place of `range`, as the rules for hidden marks say.
@@ -348,10 +358,12 @@ impl Page {
             let (made, caret) = doc.replace_at(edited.made, edited.caret)?;
             Some((made, caret, edited.kept))
         });
-        if let Some((made, caret, _)) = &made
+        if let Some((made, caret, kept)) = &made
             && made.range.is_empty()
             && made.text.is_empty()
         {
+            // What was typed over the same text is typed now.
+            self.left.backslashes.clone_from(&kept.backslashes);
             self.set_caret(doc.text(), *caret);
             return;
         }
@@ -406,7 +418,7 @@ impl Page {
         let active = &self.active;
         let (start, end) = active.edit.range();
         let shown = ByteRange::new(start as u32, end as u32);
-        let shown = whole_units(shown, &active.field.units);
+        let shown = whole_units(shown, &active.field);
         let range = active.origin.range(shown).filter(|_| start != end);
         range.unwrap_or_else(|| ByteRange::new(self.caret(), self.caret()))
     }
@@ -452,6 +464,10 @@ impl Page {
 }
 
 #[cfg(test)]
+mod backslash_tests;
+#[cfg(test)]
+mod beside_tests;
+#[cfg(test)]
 pub(super) mod tests;
 
 impl Active {
@@ -459,16 +475,4 @@ impl Active {
     fn has_drawn(&self) -> bool {
         self.showing.contains(&Showing::Drawn)
     }
-}
-
-/// The character of `text` before or after byte `at`, as Rune deletes it in a text without marks.
-fn beside(text: &str, at: u32, forward: bool) -> ByteRange {
-    let mut edit = TextEdit::new(text);
-    edit.set_caret(at as usize);
-    let key = if forward { Key::Delete } else { Key::Backspace };
-    let mods = Mods::default();
-    edit.key(&KeyEvent { key, mods }, None);
-    let length = (text.len() - edit.text.len()) as u32;
-    let start = if forward { at } else { at - length };
-    ByteRange::new(start, start + length)
 }

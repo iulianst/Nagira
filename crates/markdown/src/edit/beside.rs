@@ -476,6 +476,7 @@ impl Kept {
         if let Some(blank) = &mut kept.blank {
             *blank = ByteRange::new(at(blank.start), at(blank.end));
         }
+        kept.new_formula = kept.new_formula.map(at);
         kept
     }
 }

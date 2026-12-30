@@ -100,6 +100,42 @@ pub(crate) fn find<'a>(text: &'a str, definitions: &Definitions) -> Vec<Placed<'
     parts
 }
 
+/// Where the formulas and web addresses are in `text`, the text of one paragraph, heading or cell without what is before
+/// its lines. They have no Markdown.
+pub(crate) fn literals(text: &str, definitions: &Definitions) -> Vec<Range<usize>> {
+    if !text.contains('$') && !may_have_address(text) {
+        return Vec::new();
+    }
+    let events = Parser::new_inline_with_refs(text, options(), &definitions.0).into_offset_iter();
+    let leaf = Leaf {
+        events: events.collect(),
+        containers: Vec::new(),
+        is_cell: false,
+    };
+    let Some((source, formulas, addresses)) = found(text, &leaf) else {
+        return Vec::new();
+    };
+    let Some(parts) = again::read_again(&source, &leaf, &formulas, &addresses) else {
+        return Vec::new();
+    };
+    let has = |is_it: &dyn Fn(&Part<'_>) -> bool| parts.iter().any(|(part, _)| is_it(part));
+    let mut literals = Vec::new();
+    if has(&|part| matches!(part, Part::Formula { .. })) {
+        literals.extend(formulas.into_iter().map(|formula| formula.range));
+    }
+    let formulas = literals.len();
+    for address in addresses {
+        let is_link = |part: &Part<'_>| match part {
+            Part::Event(Event::Start(Tag::Link { dest_url, .. })) => **dest_url == *address.dest,
+            _ => false,
+        };
+        if has(&is_link) && !overlaps(&literals[..formulas], &address.range) {
+            literals.push(address.range);
+        }
+    }
+    literals
+}
+
 /// Whether `event` belongs to a leaf when it is not in a code or HTML block.
 fn is_inline(event: &Event<'_>) -> bool {
     match event {

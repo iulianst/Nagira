@@ -60,7 +60,7 @@ impl Page {
                 selected: directed(active.from, active.placed),
                 across: self.selected,
                 kept: self.kept.clone(),
-                left: self.left.clone(),
+                left: self.left.undone(),
                 row: self.row.clone(),
                 fence: self.fence_undone(),
                 tag: self.tag.clone(),

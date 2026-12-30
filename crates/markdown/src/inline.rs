@@ -27,7 +27,7 @@ pub enum InlineKind {
     Character(String),
     /// A line break that shows as a space, with the prefix of the next line.
     SoftBreak,
-    /// A line break that shows as one, with the spaces or backslash that make it and the prefix of
+    /// A line break that shows as one, with the two spaces or the backslash that make it and the prefix of
     /// the next line.
     HardBreak,
     /// Raw HTML.
@@ -133,6 +133,13 @@ fn list<'a>(
         }
     }
     found.out
+}
+
+/// Where the formulas, with their signs, and the plain web addresses are in `piece`, a paragraph, heading or cell of `text`.
+pub(crate) fn literals(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<Range<usize>> {
+    let joined = Joined::new(text, piece);
+    let ranges = math::literals(&joined.text, definitions);
+    ranges.iter().map(|range| joined.range(range)).collect()
 }
 
 /// The content of `piece` with the prefix of every line removed.
@@ -257,6 +264,10 @@ impl Found<'_> {
 
     fn line_break(&mut self, range: &Range<usize>, kind: InlineKind) {
         self.covered = range.end;
+        let own = &self.joined.text[range.clone()];
+        let spaces = own.len() - own.trim_start_matches(' ').len();
+        // Two spaces make a hard break. More of them are no part of it, as one before a soft break.
+        let range = range.start + spaces.saturating_sub(2)..range.end;
         let place = self.joined.start(range.start)..self.joined.start(range.end);
         self.add(&place, kind);
     }

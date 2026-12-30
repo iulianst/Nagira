@@ -8,6 +8,7 @@ use nagira_markdown::edit::{
 use rune::{Chord, Key, KeyEvent, Tx};
 
 use super::Page;
+use super::input::Input;
 use super::keys::Press;
 use super::selected::Selected;
 use crate::State;
@@ -60,22 +61,22 @@ impl Page {
             return;
         }
         if self.selected.is_none() && self.own_drawn().is_none() {
-            self.write(doc, self.selection(), "");
+            self.write(doc, self.selection(), "", Input::Set);
             return;
         }
         let deletion = self.deletion(doc);
         self.make(doc, deletion);
     }
 
-    /// Puts `new` in place of what is selected, or at the caret.
-    pub(super) fn replace_selected(&mut self, doc: &mut Document, new: &str) {
+    /// Puts `new` in place of what is selected, or at the caret, as [`Page::write`] does.
+    pub(super) fn replace_selected(&mut self, doc: &mut Document, new: &str, input: Input) {
         let is_across = self.selected.is_some();
         self.clear_selected(doc);
         // Also where there was nothing to delete, so that no text typed is lost.
         if is_across {
-            self.put(doc, self.selection(), new);
+            self.put(doc, self.selection(), new, input);
         } else {
-            self.write(doc, self.selection(), new);
+            self.write(doc, self.selection(), new, input);
         }
     }
 

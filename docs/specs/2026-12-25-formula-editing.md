@@ -203,8 +203,8 @@ Within `\text`, where TeX takes no parts, the buttons are greyed, and a name aft
 - There is the one history of the document. Undo puts back exact bytes, and the caret where it was.
 - Typed signs in one box are one step. A button, `/`, a finished name, a paste and a deleted part are steps of their
   own. So Undo right after `sin` and Space gives the three letters again. Opening and closing end a run of typing.
-- Undo in an open formula leaves it open. Undo never opens one: the caret is then behind the changed formula, or on the
-  `math` block.
+- Undo in an open formula leaves it open, but one that comes to where the formula was emptied closes it.
+  Undo never opens one: the caret is then behind the changed formula, or on the `math` block.
 - An empty box of which nothing is written is closed by the first Undo, as an empty row is.
 
 ### An empty formula
@@ -415,8 +415,8 @@ If none works, the edit is not made, and a note says why. If 1 or 2 leaves nothi
 - **Closing** the formula drops what waits, and so does a change of mode or of the file on disk, and the end of the app.
   In the trial that was never more than a `\` and a `$` with some spaces and empty lines.
 - **Saving** writes the document without it, and it stays on the page. It does not count as a change that is not saved.
-- **Undo** takes what waits back with the typing before it. If nothing was written since the last step, as after Enter,
-  it takes back only this. After Undo and Redo the open formula has the TeX of the document, and nothing waits.
+- **Undo** takes back what waits, and only the next one the typing before it. After Undo and Redo the open formula has the
+  TeX of the document, and nothing waits.
 
 ### Tables, quotes, lists, line endings
 

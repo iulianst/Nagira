@@ -37,7 +37,7 @@ use mouse::Mouse;
 use nagira_core::newline::LineEnding;
 use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{BlockId, ByteRange, Replacement};
-use nagira_markdown::edit::{Kept, Spot};
+use nagira_markdown::edit::{Backslashes, Kept, Spot};
 use nagira_markdown::{Piece, PieceKind, Place, Split, split};
 use nagira_render::{Field, Unit, UnitKind, field};
 use origin::Origin;
@@ -211,17 +211,18 @@ impl Page {
         made: &Replacement,
         caret: u32,
         typed: Option<ByteRange>,
-        kept: Kept,
+        mut kept: Kept,
     ) {
         self.drop_formula();
+        let backslashes = std::mem::take(&mut kept.backslashes);
         let line = self.moved_line(made, typed);
         self.tag = self.tag.take().and_then(|tag| tag.after(made));
-        self.kept = kept;
         self.selected = None;
         self.column = None;
         self.mouse.follow(made);
         self.left.update(made);
-        self.left.add(&self.kept);
+        self.left.add(&kept);
+        self.kept = kept;
         self.row = None;
         let change = self.split.update(text, made);
         let mut gone = self.ids[change.removed.clone()].to_vec();
@@ -269,6 +270,7 @@ impl Page {
         self.revision += 1;
         self.edits += 1;
         self.activate(text, id, place, caret);
+        self.left.backslashes = backslashes;
         self.see_line(text, line);
         self.see_tag(text);
     }
@@ -463,6 +465,9 @@ impl Page {
         };
         edit.focused = focused;
         let before = (row, self.active.id);
+        if (self.active.id, self.active.place) != (id, place) {
+            self.left.backslashes = Backslashes::default();
+        }
         self.active = Active {
             id,
             place,

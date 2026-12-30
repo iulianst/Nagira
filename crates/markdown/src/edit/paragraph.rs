@@ -8,7 +8,7 @@ use nagira_core::ByteRange;
 use nagira_core::newline::is_break;
 
 use super::shown::{FORMATS, IMAGE, MarkKind, Marks, Reading, Shown, read};
-use super::{Edited, Formats, Kept, Spot, apart_from_sign, changed, typed};
+use super::{Edited, Formats, Kept, Spot, apart_from_mark, changed, typed};
 use crate::pieces::{Definitions, Piece, Split, line_end, trim_break};
 
 mod ways;
@@ -137,7 +137,8 @@ impl<'a> Paragraph<'a> {
         let mut wanted: Vec<_> = self.wanted(0..gone.start).collect();
         wanted.extend(gap(&kept.before));
         let first = wanted.len();
-        wanted.extend(new.chars().map(|c| character(c.into(), c.into(), true)));
+        let units = units(new, code.is_some());
+        wanted.extend(units.map(|(source, text)| character(source.into(), text.into(), true)));
         let last = wanted.len();
         wanted.extend(gap(&kept.after));
         let rest = wanted.len();
@@ -213,7 +214,7 @@ impl<'a> Paragraph<'a> {
         let mut rest = new;
         while let Some(blank) = blank_lines(rest) {
             let (before, after) = (&rest[..blank.start], &rest[blank.end..]);
-            text.push_str(&apart_from_sign(before, &close));
+            text.push_str(&apart_from_mark(before, &close));
             text.push_str(&close);
             text.push_str(&rest[blank]);
             text.push_str(&open);
@@ -223,7 +224,7 @@ impl<'a> Paragraph<'a> {
         let caret = text.len();
         text.push_str(&kept.after);
         let place = self.places(&gone)[0];
-        let written = self.put(&gone, place, true, &text, caret);
+        let written = self.plain(&gone, place, true, &text, caret);
         self.edited(&written, Kept::default())
     }
 
@@ -279,15 +280,6 @@ impl<'a> Paragraph<'a> {
         breaks
     }
 
-    /// Whether byte `at` of the document is right behind the `\` of an escaped sign or a line break.
-    pub fn has_inside(&self, at: usize) -> bool {
-        let mut shown = self.reading.shown.iter();
-        shown.any(|is| {
-            let (start, end) = (self.start + is.range.start, self.start + is.range.end);
-            start + 1 == at && at < end
-        })
-    }
-
     /// Which characters `range` touches. An empty range is after the characters before it.
     pub fn characters(&self, range: ByteRange) -> Range<usize> {
         let shown = &self.reading.shown;
@@ -308,7 +300,9 @@ impl<'a> Paragraph<'a> {
         let Some(before) = at.checked_sub(1).map(|at| &shown[at]) else {
             return false;
         };
-        let ends_line = shown.get(at).is_some_and(|after| self.is_line_break(after));
+        // More spaces than a hard break needs are before it, and not seen.
+        let mut below = shown[at..].iter().skip_while(|after| after.text.is_empty());
+        let ends_line = below.next().is_some_and(|after| self.is_line_break(after));
         let is_second = ends_line && self.is_space(before);
         !self.is_line_break(before) && !is_second
     }
@@ -537,6 +531,19 @@ impl<'a> Paragraph<'a> {
             Kept::default(),
         )
     }
+}
+
+/// The characters of `new`, each with what it shows. Two backslashes show one, but not in code.
+fn units(new: &str, is_code: bool) -> impl Iterator<Item = (&str, &str)> {
+    let mut rest = new;
+    std::iter::from_fn(move || {
+        let first = rest.chars().next()?;
+        let is_pair = !is_code && rest.starts_with("\\\\");
+        let length = first.len_utf8() * if is_pair { 2 } else { 1 };
+        let (unit, after) = rest.split_at(length);
+        rest = after;
+        Some((unit, &unit[..first.len_utf8()]))
+    })
 }
 
 /// The spaces and line breaks of `source`, each with what it shows.

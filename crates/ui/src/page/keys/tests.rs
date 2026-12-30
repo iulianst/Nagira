@@ -908,3 +908,31 @@ fn a_blank_line_that_the_item_needs_stays() {
     press_all(&mut rt, "y");
     assert_eq!(shown(&rt), "- a\n\n  - xy|");
 }
+
+#[test]
+fn what_a_deletion_makes_of_a_block_is_there_at_once() {
+    for (source, key) in [
+        ("x|```\none\n\n# two\n\n- three\n", Key::Backspace),
+        ("|x# one\n\ntwo\n", Key::Delete),
+        ("one\nx|===\n\ntwo\n", Key::Backspace),
+    ] {
+        let mut rt = open(source);
+        // The title bar has a button that comes with the first edit.
+        press(&mut rt, Key::Text("y".to_owned()));
+        press(&mut rt, Key::Backspace);
+        let places = |rt: &Runtime<State>| {
+            let elements = rt.elements().into_iter();
+            elements.map(|e| e.rect).collect::<Vec<_>>()
+        };
+        let before = places(&rt);
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 120.0);
+        let first = places(&rt);
+        settle(&mut rt);
+        assert_ne!(before, first, "{source:?}");
+        assert_eq!(first, places(&rt), "{source:?}");
+    }
+}

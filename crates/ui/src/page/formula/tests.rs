@@ -87,6 +87,32 @@ fn opening_and_leaving_changes_nothing() {
 }
 
 #[test]
+fn a_backslash_is_doubled_in_text_and_not_in_a_formula() {
+    let mut rt = open("a |\n");
+    types(&mut rt, "\\$\\pi");
+    assert_eq!(text(&rt), "a \\\\$\\\\pi\n");
+    types(&mut rt, "$");
+    assert_eq!(shown(&rt), "a \\\\$\\pi$|\n");
+    types(&mut rt, "\\");
+    assert_eq!(shown(&rt), "a \\\\$\\pi$\\\\|\n");
+    for (before, after) in [
+        ("\\\\ $x|$ b", "\\\\ $x\\alpha$ b"),
+        ("$$x|$$", "$$x\\alpha$$"),
+        ("> $`x|`$\r\n", "> $`x\\alpha`$\r\n"),
+        ("| $x|$ |\n|---|\n", "| $x\\alpha$ |\n|---|\n"),
+        ("```math\nx|\n```\n", "```math\nx\\alpha\n```\n"),
+    ] {
+        let at = before.find("x|").expect("a formula") + 1;
+        let mut rt = open_at(&before.replacen("x|", "x", 1), at as u32);
+        open_here(&mut rt);
+        types(&mut rt, "\\alpha");
+        assert_eq!(text(&rt), after);
+        press(&mut rt, Key::Escape);
+        assert_eq!(text(&rt), after);
+    }
+}
+
+#[test]
 fn a_math_block_opens_and_gets_its_frame_again() {
     for (key, forward) in [(Key::Enter, true), (Key::Escape, false)] {
         let source = "a\n\n```math\nx\n```\n\nb\n";

@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 190
+Next number: 193
 
 Entry format:
 
@@ -1172,8 +1172,11 @@ Entry format:
 - **Where:** `join` in `crates/markdown/src/edit/join.rs`
 - **Severity:** low: a format goes and a backslash is not seen any more, and an undo takes it back
 - **Found:** 2026-12-27
-- **Problem:** a backslash that ends a block is text. When the next block is joined to it and starts with a sign, it escapes
-  that.
+- **Problem:** a single backslash that ends a block is text. When the next block is joined to it and starts with a sign, it
+  escapes that. One typed in Edit mode is written twice and stays, so this is only for those that were in the file or were
+  pasted.
+  A deletion inside a paragraph does the same: of `\`, a space and `\\*x`, Backspace on the space leaves `\\\*x`, where only
+  one backslash is seen before the `*`, and the next Backspace takes a half of each pair.
 - **Reproduce:** open `# a\` with `*b*` as the next paragraph, and press Delete at the end of the heading.
 - **Suggested fix:** write the backslash twice then, as for a typed one.
 
@@ -1187,28 +1190,19 @@ Entry format:
 - **Reproduce:** make a link with the text `b\`.
 - **Suggested fix:** write the backslash twice, as for a typed one.
 
-## 156. In Edit mode, a backslash typed over formatted text behind `[a]: ` shows twice
+## 160. In Edit mode, a sign typed behind a backslash of the file hides the backslash
 
-- **Where:** `Paragraph::best` in `crates/markdown/src/edit/paragraph/ways.rs`
-- **Severity:** low: one backslash too many, and an undo takes it back
+- **Where:** `insert_typed` in `crates/markdown/src/edit/typed.rs` changes only what is typed
+- **Severity:** low: no other text changes, and an undo takes it back
 - **Found:** 2026-12-27
-- **Problem:** the backslash is written twice, so that it does not escape the mark after it. But without the text that was
-  there, the line is a link definition, which shows as source.
-- **Reproduce:** in `[d]: [l *m*](u)`, select the text of the link and type a backslash.
-- **Suggested fix:** decide from the blocks that the document has after the edit, as for the others.
-
-## 160. In Edit mode, a sign typed behind a backslash hides the backslash
-
-- **Where:** where typed text is written, `apart_from_next` in `crates/markdown/src/edit.rs` looks only at what follows
-- **Severity:** medium: easy to reach, but no other text changes, and an undo takes it back
-- **Found:** 2026-12-27
-- **Problem:** a backslash typed before a sign that is already there is written twice, so that it is seen. When the sign is
-  typed after the backslash, it is escaped by it, and the backslash is not seen any more.
-- **Reproduce:** in Edit mode type a backslash and then `*`: only `*` is seen. Two backslashes and `server` show one
-  backslash before `server`.
-- **Suggested fix:** when a sign is typed or pasted behind a backslash that is seen, put one more backslash there and change
-  nothing else, also when that backslash was in the file before. An escape that is not seen stays as it is. Then `\*` typed
-  in Edit mode shows both signs, which was agreed on; Source Edit stays as it is.
+- **Problem:** a backslash typed in Edit mode is written twice, so it is always seen. One that was in the file before, or came
+  with pasted text, can be single. When a sign is typed right behind it, the backslash escapes that and is not seen any more.
+  This was decided so: the backslashes of the file stay as they are.
+- **Reproduce:** open a file with `a\`, go to the end of the line in Edit mode and type `*`: only `a*` is seen.
+  The same goes when a backslash is selected and typed again over itself: that changes nothing, so it stays single.
+  A backslash typed behind it and deleted again leaves two: in `C:\new`, Markdown reads the one of the file and the first
+  typed one as a pair, and Backspace takes the other. What is seen stays right, and an undo brings the bytes back.
+- **Suggested fix:** none for now. The backslash can be deleted and typed again.
 
 ## 161. Copy in the menu can put a tab between two lines of a selection far beyond the view
 
@@ -1222,43 +1216,119 @@ Entry format:
   wheel by 2,000 points, right-click a paragraph and choose Copy. One of the 299 line breaks is a tab.
 - **Suggested fix:** find out in Rune which row has no place. Sending the keys one frame later does not help.
 
-## 170. In Edit mode, a link with another text over two lines can make a table of its paragraph
+## 162. In Edit mode, a typed backslash does not always follow when its text becomes a formula or code
 
-- **Where:** `set_link` in `crates/markdown/src/edit/link.rs`
-- **Severity:** low: no text is lost but what the link replaces, and an undo takes it back
-- **Found:** 2026-12-27. Not new with the editing of formulas: also in ea3cf72
-- **Problem:** where a paragraph goes on with lines that look like a table, its first line has another number of columns
-  than the row of dashes, so all is text. With a line break and a `|` replaced by the text of the link, the first line
-  can have the same number, and becomes the header.
-- **Reproduce:** open the text below. Select from the last `c` to the first `|` of the next line, and make it a link with
-  the text `x`: the paragraph is a table then.
-
-      1. é b **b *c***
-      	| a | b |
-      	|---|---|
-      	| c | d |
-
-- **Suggested fix:** do not make the link if the paragraph would be another block, as for the formats.
-
-## 171. In Edit mode, the TeX of a formula in the label of a link cannot be changed
-
-- **Where:** `FormulaSpot::write` in `crates/markdown/src/edit/formula.rs`
-- **Severity:** low: nothing is changed, and a note says so
+- **Where:** `follow` in `crates/markdown/src/edit/typed.rs`
+- **Severity:** low: a formula or code shows one backslash too many, no text is lost, and Source Edit puts it right
 - **Found:** 2026-12-27
-- **Problem:** in `[$x$]` with the definition `[$x$]: u`, the text of the link is its label too. With another TeX it
-  would be another label, and the link would be gone. So the edit is refused, also from `x` to `X`, which is the same
-  label.
-- **Reproduce:** write another TeX for the formula in `[$x$]`.
-- **Suggested fix:** write the old label behind the text, `[$y$][$x$]`, as the form for links does.
+- **Problem:** a typed backslash is written twice in text and once in a formula or code, and changes when a sign makes one of
+  the other. It stays as it was in these cases:
+  - A `$` right behind it: in `$a\$b$` the second `$` ends the formula, and written once the backslash would escape it.
+  - Nagira no longer knows that it was typed, and takes it for one of the file, which stay as they are. It knows this only while
+    the caret stays in the paragraph or cell, and only text typed, pasted or deleted there goes on with it. It is forgotten when
+    the caret goes to another block or cell, or with an undo or redo, a command such as bold, Enter, a cut, a click on a task
+    box, text set by an assistive tool, a change of the mode, or a change of the file from outside. So `$\pi$`, an undo and a `$` give a formula with two
+    backslashes. The same goes when more than 64 were typed, and for a backslash typed or deleted where the marks of a format
+    move with it.
+  - It is the other way round when a formula or code is broken after its backslashes were forgotten, or by Enter, a deletion
+    over several blocks or a paste: a typed backslash that became single stays so, and a sign behind it hides it, as in
+    issue 160.
+  - Runs of two and more ticks right beside each other, such as `` `\``\`` ``.
+  - The text becomes a link definition or a block of HTML, as when `[a\b]` gets a `:` behind it.
+- **Reproduce:** type `$a\$b$` in Edit mode and look at it in Read mode.
+- **Suggested fix:** none for the `$`, for which Markdown with formulas has no other form. The editor for formulas on their
+  drawing will not have it.
 
-## 172. In Edit mode, a deletion between a lone CR and an LF makes one line break of them
+## 163. In Edit mode, the backslash before a sign in a plain web address is not seen
 
-- **Where:** `delete_between` and `delete_at_end` in `crates/markdown/src/edit/`
-- **Severity:** low: only a blank line goes, in a file with mixed line endings, and an undo brings it back
+- **Where:** `read` in `crates/markdown/src/edit/shown.rs`, which knows nothing of web addresses
+- **Severity:** low: the file and Read mode are right
 - **Found:** 2026-12-27
-- **Problem:** where all between the two goes, they are beside each other, which is one line break.
-- **Reproduce:** delete the code in a CR, `` `d` `` and an LF.
-- **Suggested fix:** write another line break between them, as for typed ones.
+- **Problem:** Edit mode shows a plain web address as text, where a backslash before a sign is an escape. So `https://a.b/\{c`
+  shows without its backslash. While it is typed, two are written, and one of them goes when the address goes on.
+- **Reproduce:** type `https://a.b/\{c` in Edit mode.
+- **Suggested fix:** show the address as it is written, as code is.
+
+## 164. The task list command does nothing on many copies of an item with code by indent
+
+- **Where:** `set_block` in `crates/markdown/src/edit/block.rs`
+- **Severity:** low: nothing is written
+- **Found:** 2026-12-27
+- **Problem:** the command changes one such item, but not a selection over 50 of them. The random test
+  `a_block_above_many_others_changes` in `crates/markdown/tests/block/random.rs` fails on it now and then.
+- **Reproduce:** select all of a `# first` heading and 50 copies of `123.`, a line break, two tabs, `#` and a blank line, and
+  make a task list of it. With one copy it works.
+- **Suggested fix:** 47 copies work and 48 do not, which is `ROUNDS` in `crates/markdown/src/edit/block/draft.rs`: each
+  item seems to need a round of its own. Let one round mend all that are alike.
+
+## 167. A word that an input method takes back can get another backslash or space
+
+- **Where:** `take_edit` in `crates/ui/src/page/input.rs`
+- **Severity:** low
+- **Found:** 2026-12-27
+- **Problem:** in Edit mode an input method can take back a word that is written already and write it again with other letters.
+  Then all of the word counts as typed: a `\` of the file in it is written twice. The input method also gets the text of the
+  field, where an escape is one sign with a space behind it, and that space comes into the document.
+- **Reproduce:** open `x\y`, let an input method take back all of it and write `z\w`: the file has `z\\w`. With `x\\y` it has
+  `z\\ w`.
+- **Suggested fix:** compare the new word with the old one, and write only what is different.
+
+## 168. In Edit mode, a space typed before an unseen one makes a hard break
+
+- **Where:** `can_hold_space` in `crates/markdown/src/edit/paragraph.rs`
+- **Severity:** low
+- **Found:** 2026-12-27
+- **Problem:** a line of the file can end with a space, which is not seen. A space typed before it makes two, and that is a hard
+  break. The letter typed next comes to the start of the next line.
+- **Reproduce:** open `a ` and `b` on two lines of one paragraph, put the caret behind `a`, and type a space and an `x`: `xb` is
+  on the second line. In the same way, Backspace behind the `x` of `a x ` leaves a hard break.
+- **Suggested fix:** put the caret behind the space that is there and write none, as for a second typed one.
+
+## 169. In Edit mode, Backspace in an item deletes an empty item inside it too
+
+- **Where:** `settle` or the rules for items in `crates/markdown/src/edit`
+- **Severity:** low: an undo brings it back
+- **Found:** 2026-12-27
+- **Problem:** Backspace on the only letter of an item also deletes an item without text that is the first one inside it.
+- **Reproduce:** open `1. a`, `   -   ` and `     q` on three lines, put the caret behind `a` and press Backspace: `1. ` and
+  `     q` are left.
+- **Suggested fix:** delete only the letter.
+
+## 170. In Edit mode, Backspace can take a letter for a space of a text composed as a whole
+
+- **Where:** `add_spaces` in `crates/ui/src/page/left.rs`
+- **Severity:** low: an undo brings it back
+- **Found:** 2026-12-27
+- **Problem:** Backspace takes an unseen space before a shown line break only if it was typed. A text of several words that an
+  input method writes at once into formatted text is compared with what the document got. Where a sign in it looks like a mark,
+  its last space is not found, and Backspace takes the last letter. The same goes for a text with more than 64 spaces, since
+  the last ones are forgotten then and not the first.
+- **Reproduce:** open `**one**` and `two` on two lines of one paragraph, compose `y * x ` behind `one` at once, and press
+  Backspace.
+- **Suggested fix:** let the edit itself say where each typed character went. For the number of spaces, add them in the order of
+  the text.
+
+## 171. In Edit mode, Ctrl+Delete between the spaces of a hard break also joins the lines
+
+- **Where:** `taken_by_rune` in `crates/ui/src/page/input/beside.rs`
+- **Severity:** low: an undo brings it back
+- **Found:** 2026-12-30
+- **Problem:** the caret can be between the spaces that make a hard break, after a switch from Source Edit or after a space typed
+  before one that was there. It is drawn at the start of the next line. Ctrl+Delete takes the next word, and the break too.
+- **Reproduce:** in Source Edit put the caret behind the three spaces of `a   `, with `b c` on the next line, switch to Edit and
+  press Ctrl+Delete.
+- **Suggested fix:** put the caret behind the break when it comes there.
+
+## 172. On a Mac, Ctrl+Backspace in Edit mode can take an unseen space and seem to do nothing
+
+- **Where:** `is_word` in `crates/ui/src/page/input/beside.rs`
+- **Severity:** low: nothing that is seen goes
+- **Found:** 2026-12-30
+- **Problem:** Backspace with a whole word takes the unseen space before a line break too. On a Mac only Option deletes a word, but
+  Ctrl counts as well, so Ctrl+Backspace takes the space alone, and not the last letter.
+- **Reproduce:** on a Mac open `one ` and `two` on two lines of one paragraph, put the caret behind the space and press
+  Ctrl+Backspace.
+- **Suggested fix:** ask for the keys of the platform, as Rune does.
 
 ## 173. In Edit mode, the caret before a formula in right-to-left text is too far to the left
 
@@ -1450,3 +1520,41 @@ Entry format:
 - **Reproduce:** `a $x$ b` and, in another paragraph, `c $x\foo$ d`. Open the first formula and type `\foo`: the second one
   shows a picture of `x`.
 - **Suggested fix:** let the row say which formula it asks for, by its block and its number in that.
+
+## 190. In Edit mode, a link with another text over two lines can make a table of its paragraph
+
+- **Where:** `set_link` in `crates/markdown/src/edit/link.rs`
+- **Severity:** low: no text is lost but what the link replaces, and an undo takes it back
+- **Found:** 2026-12-27. Not new with the editing of formulas: also in ea3cf72
+- **Problem:** where a paragraph goes on with lines that look like a table, its first line has another number of columns
+  than the row of dashes, so all is text. With a line break and a `|` replaced by the text of the link, the first line
+  can have the same number, and becomes the header.
+- **Reproduce:** open the text below. Select from the last `c` to the first `|` of the next line, and make it a link with
+  the text `x`: the paragraph is a table then.
+
+      1. é b **b *c***
+      	| a | b |
+      	|---|---|
+      	| c | d |
+
+- **Suggested fix:** do not make the link if the paragraph would be another block, as for the formats.
+
+## 191. In Edit mode, the TeX of a formula in the label of a link cannot be changed
+
+- **Where:** `FormulaSpot::write` in `crates/markdown/src/edit/formula.rs`
+- **Severity:** low: nothing is changed, and a note says so
+- **Found:** 2026-12-27
+- **Problem:** in `[$x$]` with the definition `[$x$]: u`, the text of the link is its label too. With another TeX it
+  would be another label, and the link would be gone. So the edit is refused, also from `x` to `X`, which is the same
+  label.
+- **Reproduce:** write another TeX for the formula in `[$x$]`.
+- **Suggested fix:** write the old label behind the text, `[$y$][$x$]`, as the form for links does.
+
+## 192. In Edit mode, a deletion between a lone CR and an LF makes one line break of them
+
+- **Where:** `delete_between` and `delete_at_end` in `crates/markdown/src/edit/`
+- **Severity:** low: only a blank line goes, in a file with mixed line endings, and an undo brings it back
+- **Found:** 2026-12-27
+- **Problem:** where all between the two goes, they are beside each other, which is one line break.
+- **Reproduce:** delete the code in a CR, `` `d` `` and an LF.
+- **Suggested fix:** write another line break between them, as for typed ones.

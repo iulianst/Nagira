@@ -94,6 +94,18 @@ pub struct Piece {
 }
 
 impl Piece {
+    /// The piece that `text`, the text of a cell, is by itself.
+    pub(crate) fn of_cell(text: &str) -> Self {
+        let whole = ByteRange::new(0, text.len() as u32);
+        Self {
+            range: whole,
+            content: whole,
+            kind: PieceKind::Cell,
+            levels: Vec::new(),
+            place: Place::Only,
+        }
+    }
+
     /// How many bytes of the line of `content` that starts at `at` belong to the quotes and items
     /// around the piece, or are the indent that code loses. A tab that is only partly indent does
     /// not count.

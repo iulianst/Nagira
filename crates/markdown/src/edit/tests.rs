@@ -10,26 +10,28 @@ mod links;
 const ENDINGS: [LineEnding; 3] = [LineEnding::Lf, LineEnding::Crlf, LineEnding::Cr];
 
 /// A text with a caret, and what the last edit left for the next one.
-struct Page {
-    text: String,
-    caret: u32,
+pub(super) struct Page {
+    pub text: String,
+    pub caret: u32,
     ending: LineEnding,
     kept: Kept,
+    typed: Backslashes,
 }
 
 impl Page {
     /// The text of `shown`, with the caret where its `|` is.
-    fn new(shown: &str) -> Self {
+    pub fn new(shown: &str) -> Self {
         let caret = shown.rfind('|').expect("the caret is marked");
         Self {
             text: [&shown[..caret], &shown[caret + 1..]].concat(),
             caret: caret as u32,
             ending: dominant(shown),
             kept: Kept::default(),
+            typed: Backslashes::default(),
         }
     }
 
-    fn shown(&self) -> String {
+    pub fn shown(&self) -> String {
         let (before, after) = self.text.split_at(self.caret as usize);
         format!("{before}|{after}")
     }
@@ -52,20 +54,44 @@ impl Page {
         let Some(edited) = rule(spot, &self.kept) else {
             return false;
         };
-        self.text = edited.made.apply(&self.text).expect("the range fits");
+        let before = self.text.clone();
+        self.text = edited.made.apply(&before).expect("the range fits");
         assert!(self.text.is_char_boundary(edited.caret as usize));
         self.caret = edited.caret;
+        self.typed.clone_from(&edited.kept.backslashes);
         self.kept = edited.kept;
         true
     }
 
     /// Types `new` in one go. Returns whether it was written.
-    fn put(&mut self, new: &str) -> bool {
+    pub fn put(&mut self, new: &str) -> bool {
         if split(&self.text).pieces.is_empty() {
             return self.put_on_row(new);
         }
         let at = ByteRange::new(self.caret, self.caret);
-        self.edit(|spot, kept| insert(spot, at, new, kept))
+        let (text, typed) = (self.text.clone(), self.typed.clone());
+        self.edit(|spot, kept| {
+            let mut edited = insert(spot, at, new, kept)?;
+            edited.kept.backslashes = typed.after_paste(&text, spot.split, &edited, at, new);
+            Some(edited)
+        })
+    }
+
+    /// As [`Page::put`], for text that is typed and not Markdown.
+    pub fn type_text(&mut self, new: &str) -> bool {
+        let (text, before) = (self.text.clone(), split(&self.text));
+        let typed = self.typed.clone();
+        let at = ByteRange::new(self.caret, self.caret);
+        if before.pieces.is_empty() {
+            let (ending, caret, kept) = (self.ending, self.caret, self.kept.clone());
+            let insert = |new: &str| insert_on_row(&text, ending, &before, caret, new, &kept);
+            return self.make(insert_typed(&text, &before, at, new, &typed, insert));
+        }
+        self.edit(|spot, kept| {
+            insert_typed(&text, &before, at, new, &typed, |new| {
+                insert(spot, at, new, kept)
+            })
+        })
     }
 
     fn put_on_row(&mut self, new: &str) -> bool {
@@ -77,11 +103,17 @@ impl Page {
             new,
             &self.kept,
         );
+        self.make(edited)
+    }
+
+    fn make(&mut self, edited: Option<Edited>) -> bool {
         let Some(edited) = edited else {
             return false;
         };
-        self.text = edited.made.apply(&self.text).expect("the range fits");
+        let before = self.text.clone();
+        self.text = edited.made.apply(&before).expect("the range fits");
         self.caret = edited.caret;
+        self.typed.clone_from(&edited.kept.backslashes);
         self.kept = edited.kept;
         true
     }
@@ -90,6 +122,26 @@ impl Page {
     fn replace(&mut self, old: &str, new: &str) {
         let range = self.find(old);
         assert!(self.edit(|spot, kept| insert(spot, range, new, kept)));
+    }
+
+    /// Deletes the `old` before the caret, as a key does.
+    pub fn remove(&mut self, old: &str) {
+        self.remove_range(self.find(old));
+    }
+
+    /// Deletes the `len` bytes behind the caret, as a key does.
+    pub fn remove_next(&mut self, len: usize) {
+        self.remove_range(ByteRange::new(self.caret, self.caret + len as u32));
+    }
+
+    fn remove_range(&mut self, range: ByteRange) {
+        let (text, before) = (self.text.clone(), split(&self.text));
+        let typed = self.typed.clone();
+        self.edit(|spot, kept| {
+            insert_typed(&text, &before, range, "", &typed, |_| {
+                Some(delete(spot, range, kept))
+            })
+        });
     }
 
     fn delete(&mut self, old: &str) {
@@ -105,13 +157,19 @@ impl Page {
         ByteRange::new(start, start + old.len() as u32)
     }
 
+    /// Moves the caret, as a click does.
+    pub fn go_to(&mut self, caret: usize) {
+        self.caret = caret as u32;
+        self.kept = Kept::default();
+    }
+
     fn move_away_and_back(&mut self) {
         self.kept = Kept::default();
     }
 }
 
 /// Checks an edit in each line ending.
-fn check(before: &str, edit: impl Fn(&mut Page), after: &str) {
+pub(super) fn check(before: &str, edit: impl Fn(&mut Page), after: &str) {
     for ending in ENDINGS {
         let mut page = Page::new(&normalize(before, ending));
         page.ending = ending;
@@ -120,11 +178,11 @@ fn check(before: &str, edit: impl Fn(&mut Page), after: &str) {
     }
 }
 
-fn types(before: &str, new: &str, after: &str) {
+pub(super) fn types(before: &str, new: &str, after: &str) {
     let write = |page: &mut Page| {
         for character in new.chars() {
             assert!(
-                page.put(&character.to_string()),
+                page.type_text(&character.to_string()),
                 "{character:?} in {before:?}"
             );
         }
@@ -220,21 +278,21 @@ fn a_typed_backslash_escapes_nothing() {
     types("a|\nb", "\\x", "a\\\\x|\nb");
     types("- a|\n  b", "\\x", "- a\\\\x|\n  b");
     types("> a|\n> b\n", "\\x", "> a\\\\x|\n> b\n");
-    types("a|", "\\x", "a\\x|");
-    types("# a|\n\nb", "\\x", "# a\\x|\n\nb");
+    types("a|", "\\x", "a\\\\x|");
+    types("# a|\n\nb", "\\x", "# a\\\\x|\n\nb");
     for sign in "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{}~".chars() {
         types(&format!("a|{sign}b"), "\\x", &format!("a\\\\x|{sign}b"));
     }
     types("a|&amp;", "\\x", "a\\\\x|&amp;");
     types("a|\\*", "\\x", "a\\\\x|\\*");
     types("**a|**", "\\x", "**a\\\\x|**");
-    types("[a|](u)", "\\x", "[a](u)\\x|");
+    types("[a|](u)", "\\x", "[a](u)\\\\x|");
 }
 
 #[test]
 fn a_path_can_be_typed_in_text() {
-    types("in | now", "C:\\new\\_a", "in C:\\new\\_a| now");
-    types("a|b", "\\\\x", "a\\\\x|b");
+    types("in | now", "C:\\new\\_a", "in C:\\\\new\\\\_a| now");
+    types("a|b", "\\\\x", "a\\\\\\\\x|b");
     types("`a|b`", "\\x", "`a\\x|b`");
 }
 
@@ -583,6 +641,9 @@ fn a_space_that_markdown_cannot_hold_is_not_written() {
         assert_eq!(page.shown(), before);
     }
     types("foo|\nbar", " x", "foo x|\nbar");
+    let mut page = Page::new("foo|    \nbar");
+    assert!(page.put(" ") && !page.put(" ") && page.put("x"));
+    assert_eq!(page.shown(), "foo x|    \nbar");
 }
 
 #[test]
@@ -792,5 +853,92 @@ fn code_keeps_its_indent_when_a_tab_goes() {
         let made = edited.made.apply(text).expect("a place in the text");
         assert_eq!(made, after);
         assert_eq!(&made[edited.caret as usize..], "co\n");
+    }
+}
+
+#[test]
+fn a_typed_backslash_is_seen_whatever_is_typed_behind_it() {
+    for (before, after) in [
+        ("|", ""),
+        ("- |\n- b", "\n- b"),
+        ("> a|", ""),
+        ("# a|\n\nb", "\n\nb"),
+        ("a\n1. |\nb", "\nb"),
+    ] {
+        let start = &before[..before.find('|').expect("the caret")];
+        for sign in "!\"#$%&'()*+,-./:;<=>?@[]^_{}~x".chars() {
+            for count in 1..=4 {
+                let typed = ["\\".repeat(count), sign.to_string()].concat();
+                let written =
+                    [start, &"\\\\".repeat(count), &sign.to_string(), "|", after].concat();
+                types(before, &typed, &written);
+            }
+        }
+    }
+    types("|", "\\\\server\\share", "\\\\\\\\server\\\\share|");
+    types("|", "C:\\*.txt", "C:\\\\*.txt|");
+    types("2 | 3", "\\*", "2 \\\\*| 3");
+    // The sign makes what it makes behind any other text.
+    types("|", "\\*a*", "\\\\*a*|");
+}
+
+#[test]
+fn a_backslash_typed_beside_a_formula_is_text() {
+    types("|$a$", "\\", "\\\\|$a$");
+    types("$a$|", "\\", "$a$\\\\|");
+    types("a |$`b`$", "\\c", "a \\\\c|$`b`$");
+    // Between prices too.
+    types("$5 a|b $6", "\\", "$5 a\\\\|b $6");
+    types("|a$", "\\$", "\\\\$|a$");
+}
+
+#[test]
+fn commands_leave_typed_backslashes_as_they_are() {
+    let mut page = Page::new("a \\\\+b c|");
+    let range = page.find("\\\\+b");
+    let bold = |page: &Page, range| {
+        let shifted = set_format(&page.text, &split(&page.text), range, Format::Strong);
+        shifted.expect("a change").edited
+    };
+    let edited = bold(&page, range);
+    page.make(Some(edited));
+    assert_eq!(page.text, "a **\\\\+b** c");
+
+    let mut page = Page::new("a b\\\\ c|");
+    let range = page.find("b\\\\");
+    let link = |page: &Page, label: &str, address: &str| {
+        let split = split(&page.text);
+        let shifted = set_link(&page.text, page.ending, &split, range, label, address);
+        shifted.map(|shifted| shifted.edited)
+    };
+    let parts = link_at(&page.text, &split(&page.text), range).expect("a text");
+    assert_eq!(parts.text, "b\\");
+    let edited = link(&page, &parts.text, "u");
+    page.make(edited);
+    assert_eq!(page.text, "a [b\\\\](u) c");
+}
+
+#[test]
+fn a_backslash_typed_over_what_made_the_block_shows_once() {
+    for (text, old, after) in [
+        ("[d]: [l *m*](u)|", "l *m", "[d]: [\\|](u)"),
+        // It stays code.
+        ("- \t\t**d e****|", "\t\t*", "- \t  \\|*d e****"),
+    ] {
+        let mut page = Page::new(text);
+        let range = page.find(old);
+        let before = split(&page.text);
+        let source = page.text.clone();
+        page.edit(|spot, kept| {
+            insert_typed(
+                &source,
+                &before,
+                range,
+                "\\",
+                &Backslashes::default(),
+                |new| insert(spot, range, new, kept),
+            )
+        });
+        assert_eq!(page.shown(), after);
     }
 }

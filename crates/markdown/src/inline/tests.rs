@@ -120,7 +120,11 @@ fn markers_on_the_next_line_belong_to_the_break() {
 
 #[test]
 fn a_hard_break_has_the_spaces_or_the_backslash() {
-    for (text, expected) in [("a  \n b", "  \n "), ("> a\\\r\n> b", "\\\r\n> ")] {
+    for (text, expected) in [
+        ("a  \n b", "  \n "),
+        ("a    \n b", "  \n "),
+        ("> a\\\r\n> b", "\\\r\n> "),
+    ] {
         assert_eq!(found(text)[1], (expected, InlineKind::HardBreak));
     }
 }

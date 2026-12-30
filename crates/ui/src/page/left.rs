@@ -2,8 +2,11 @@
 //! back.
 
 use nagira_core::{ByteRange, Replacement};
-use nagira_markdown::edit::{Gap, Kept};
+use nagira_markdown::edit::{Backslashes, Gap, Kept};
 use nagira_markdown::{Level, PieceKind, Split};
+
+/// How many typed spaces are remembered. The oldest go first.
+const MOST_SPACES: usize = 64;
 
 /// The places are in the document as it is now, so each edit moves them.
 #[derive(Clone, Debug, Default)]
@@ -12,17 +15,30 @@ pub(super) struct Left {
     blanks: Vec<ByteRange>,
     /// The spaces that went where Enter split text last.
     pub gap: Option<Gap>,
+    /// The backslashes typed in the block or cell with the caret.
+    pub backslashes: Backslashes,
+    /// Where the spaces are that were typed. Before a line break they are not seen.
+    spaces: Vec<u32>,
 }
 
 impl Left {
-    /// Moves the places with an edit. What it changed is forgotten.
+    /// Moves the places with an edit. What it changed is forgotten. So are all typed backslashes: the page puts
+    /// in those after text that is typed.
     pub fn update(&mut self, made: &Replacement) {
+        self.backslashes = Backslashes::default();
         self.blanks.retain_mut(|blank| {
             let is_below = made.range.end <= blank.start;
             if is_below {
                 *blank = ByteRange::new(made.moved(blank.start), made.moved(blank.end));
             }
             is_below || blank.end <= made.range.start
+        });
+        self.spaces.retain_mut(|space| {
+            let is_below = made.range.end <= *space;
+            if is_below {
+                *space = made.moved(*space);
+            }
+            is_below || *space < made.range.start
         });
         self.gap = self.gap.take().and_then(|mut gap| {
             // Text put in right at the place belongs to the text below.
@@ -36,11 +52,42 @@ impl Left {
         });
     }
 
-    /// Adds what the edit just made left.
+    /// Adds what the edit just made left, but for the typed backslashes.
     pub fn add(&mut self, kept: &Kept) {
         self.blanks.extend(kept.blank);
         if kept.gap.is_some() {
             self.gap.clone_from(&kept.gap);
+        }
+    }
+
+    /// Remembers the spaces of `new`, which was typed right before the end of `above`. Between its signs can be marks and the `\`
+    /// of escapes.
+    pub fn add_spaces(&mut self, above: &str, new: &str) {
+        let mut written = above.bytes().enumerate().rev();
+        for typed in new.bytes().rev() {
+            let next = written.find(|(_, sign)| *sign == typed || !sign.is_ascii_punctuation());
+            let Some((at, _)) = next.filter(|(_, sign)| *sign == typed) else {
+                break;
+            };
+            let at = at as u32;
+            if typed == b' ' && !self.spaces.contains(&at) {
+                self.spaces.push(at);
+            }
+        }
+        let count = self.spaces.len();
+        self.spaces.drain(..count.saturating_sub(MOST_SPACES));
+    }
+
+    /// Whether the space before `caret` was typed.
+    pub fn is_typed_space(&self, caret: u32) -> bool {
+        self.spaces.iter().any(|space| space + 1 == caret)
+    }
+
+    /// What an undo gives back. It forgets the typed backslashes, so that none of the file is taken for one.
+    pub fn undone(&self) -> Self {
+        Self {
+            backslashes: Backslashes::default(),
+            ..self.clone()
         }
     }
 
@@ -79,7 +126,7 @@ mod tests {
         let start = text.find("\n\n").expect("a blank line") as u32 + 1;
         let left = Left {
             blanks: vec![ByteRange::new(start, start + 1)],
-            gap: None,
+            ..Left::default()
         };
         let split = split(text);
         left.blank_above(text, &split, split.pieces.len() - 1)

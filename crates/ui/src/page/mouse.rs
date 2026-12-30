@@ -570,7 +570,7 @@ impl Page {
             edit.set_selection(0, field.text.len());
         }
         let (from, to) = edit.range();
-        let found = whole_units(ByteRange::new(from as u32, to as u32), &field.units);
+        let found = whole_units(ByteRange::new(from as u32, to as u32), &field);
         Some((origin.range(found)?, place))
     }
 }
