@@ -100,6 +100,8 @@ impl Reach {
                     s.on_page(|page, doc| {
                         page.select_whole(doc.text(), Selected { anchor, caret });
                         page.settle(doc.text());
+                        // Nothing else puts a caret inside a formula that is not open.
+                        page.leave_closed(doc.text());
                         page.take_focus();
                     });
                 });
