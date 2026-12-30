@@ -174,8 +174,23 @@ impl<'a> Spot<'a> {
                 .or_else(|| Some(spliced).filter(|line| self.reads_as(line, code, needs)))
                 .unwrap_or_else(|| self.whole_line(own, head, code, needs));
             if (from..=from + code.len()).contains(&change.caret) {
-                let walk = self.walk(&line, needs.markers);
-                out.caret = out.text.len() + walk.place_in_rest(change.caret - from);
+                // What is typed right behind what stays has its place, also where the space of a `>` is a part of a tab.
+                let typed = (change.caret - from).checked_sub(head.len());
+                let typed = typed.and_then(|length| new.get(..length));
+                let typed = typed.filter(|typed| is_first && !is_blank_code(typed));
+                let after = if is_last { change.rest } else { "" };
+                let is_behind = |_: &&str| {
+                    let rest = line.strip_prefix(own);
+                    rest.and_then(|rest| rest.strip_prefix(new)) == Some(after)
+                };
+                let place = typed.filter(is_behind).map_or_else(
+                    || {
+                        let walk = self.walk(&line, needs.markers);
+                        walk.place_in_rest(change.caret - from)
+                    },
+                    |typed| own.len() + typed.len(),
+                );
+                out.caret = out.text.len() + place;
             }
             from += code.len() + 1;
             out.text.push_str(&line);

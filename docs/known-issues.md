@@ -854,17 +854,6 @@ Entry format:
 - **Reproduce:** open code with the language `rust` in Edit mode, put the caret before the `r` and type a backtick.
 - **Suggested fix:** change both fences, or take neither key there.
 
-## 86. In Edit mode, the caret goes behind a tab when text is typed before HTML or a definition in a quote in an item
-
-- **Where:** the edit of a line of HTML in `crates/markdown/src/edit/code_line.rs`
-- **Severity:** low: Backspace then deletes the tab and not the letter
-- **Found:** 2026-12-26, by the random test `a_letter_typed_in_code_and_taken_back_changes_nothing`, which can fail for it
-- **Problem:** the tab after the `>` is partly the space of the quote. A letter typed before the HTML is written before
-  the tab, and the caret goes behind it. In a quote that is in no item, it goes right behind the letter.
-- **Reproduce:** open `1. >`, a tab and `<b>`, all in one line, in Edit mode, press Home and type `x`. The same with
-  `[a]: x` for the HTML.
-- **Suggested fix:** count the columns of the item too when the caret is placed.
-
 ## 87. In Edit mode, a deleted block with a tab as its indent in an item can take the blocks below out of the item
 
 - **Where:** `text_start` in `crates/markdown/src/edit/join.rs` and `Own::of` in `crates/markdown/src/edit/delete_between/own.rs`

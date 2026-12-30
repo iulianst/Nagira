@@ -377,3 +377,37 @@ fn every_file_opened_and_written_is_the_same() {
         );
     }
 }
+
+#[test]
+fn a_letter_typed_before_a_tab_behind_a_quote_mark_is_taken_back() {
+    for source in [
+        "-   >\t<div>\n    >\t  *x*\n    >\t</div>",
+        "> a \n> - >\t<div>\n  >\t  *x*\n>   >\t</div>",
+        "1. >\t<b>",
+        "1. >\t[a]: x",
+    ] {
+        let at = source.find('\t').expect("a tab") as u32;
+        let mut rt = open_at(source, at);
+        press(&mut rt, Key::Text("x".to_owned()));
+        assert_eq!(page(&rt).caret(), at + 1);
+        press(&mut rt, Key::Backspace);
+        assert_eq!(text(&rt), source);
+    }
+}
+
+#[test]
+fn a_quote_sign_typed_in_empty_code_of_a_quote_is_taken_back() {
+    for source in ["> ```\n", "> ```\n> ```\n", "> - ```\n", "> ```\r\n"] {
+        let at = source.find('\n').expect("a line break") as u32;
+        let mut rt = open_at(source, at);
+        press(&mut rt, Key::Text(">".to_owned()));
+        let typed = text(&rt).to_owned();
+        press(&mut rt, Key::Text("y".to_owned()));
+        assert!(text(&rt).contains(">y"), "{source:?}: {:?}", text(&rt));
+        press(&mut rt, Key::Backspace);
+        assert_eq!(text(&rt), typed, "{source:?}");
+        press(&mut rt, Key::Backspace);
+        let left = text(&rt).matches('>').count();
+        assert_eq!(left, typed.matches('>').count() - 1, "{source:?}");
+    }
+}
