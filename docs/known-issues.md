@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 171
+Next number: 173
 
 Entry format:
 
@@ -1141,8 +1141,10 @@ Entry format:
 - **Problem:** an assistive tool can set the whole text of a paragraph in Edit mode. The tool gets the text of the field, where
   an escape, entity or line break is one sign with spaces behind it. What is the same at the start and at the end stays as it
   is in the file. Where the tool changes two places at once, all between them is written as the tool gave it.
+  A code span or the address of a link that goes over a line break which is CRLF has the same fault when the text is changed
+  behind it, also in one place only: the marks of the code go, and a backslash can be written twice.
 - **Reproduce:** open `a &amp; b` and set the text of its field with `a` and `b` both changed: the entity becomes `&` and
-  four spaces.
+  four spaces. Or open `` c` `` and `` x` d `` on two lines that end with CRLF, and add an `e` at the end: the backticks go.
 - **Suggested fix:** compare the texts word by word, and write each change by itself.
 
 ## 167. A word that an input method takes back can get another backslash or space
@@ -1186,7 +1188,31 @@ Entry format:
 - **Found:** 2026-12-27
 - **Problem:** Backspace takes an unseen space before a shown line break only if it was typed. A text of several words that an
   input method writes at once into formatted text is compared with what the document got. Where a sign in it looks like a mark,
-  its last space is not found, and Backspace takes the last letter.
+  its last space is not found, and Backspace takes the last letter. The same goes for a text with more than 64 spaces, since
+  the last ones are forgotten then and not the first.
 - **Reproduce:** open `**one**` and `two` on two lines of one paragraph, compose `y * x ` behind `one` at once, and press
   Backspace.
-- **Suggested fix:** let the edit itself say where each typed character went.
+- **Suggested fix:** let the edit itself say where each typed character went. For the number of spaces, add them in the order of
+  the text.
+
+## 171. In Edit mode, Ctrl+Delete between the spaces of a hard break also joins the lines
+
+- **Where:** `taken_by_rune` in `crates/ui/src/page/input/beside.rs`
+- **Severity:** low: an undo brings it back
+- **Found:** 2026-12-30
+- **Problem:** the caret can be between the spaces that make a hard break, after a switch from Source Edit or after a space typed
+  before one that was there. It is drawn at the start of the next line. Ctrl+Delete takes the next word, and the break too.
+- **Reproduce:** in Source Edit put the caret behind the three spaces of `a   `, with `b c` on the next line, switch to Edit and
+  press Ctrl+Delete.
+- **Suggested fix:** put the caret behind the break when it comes there.
+
+## 172. On a Mac, Ctrl+Backspace in Edit mode can take an unseen space and seem to do nothing
+
+- **Where:** `is_word` in `crates/ui/src/page/input/beside.rs`
+- **Severity:** low: nothing that is seen goes
+- **Found:** 2026-12-30
+- **Problem:** Backspace with a whole word takes the unseen space before a line break too. On a Mac only Option deletes a word, but
+  Ctrl counts as well, so Ctrl+Backspace takes the space alone, and not the last letter.
+- **Reproduce:** on a Mac open `one ` and `two` on two lines of one paragraph, put the caret behind the space and press
+  Ctrl+Backspace.
+- **Suggested fix:** ask for the keys of the platform, as Rune does.
