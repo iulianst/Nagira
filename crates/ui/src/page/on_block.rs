@@ -1,6 +1,8 @@
 //! The caret on a block that is drawn in place of its code: a `math` block. It has no text on the page, so the whole
 //! block has the caret, and a frame shows it.
 
+use std::convert::identity;
+
 use nagira_core::ByteRange;
 use nagira_i18n::Message;
 use nagira_render::math_row;
@@ -145,12 +147,20 @@ impl Drawn<'_> {
         }
         let indent = row.depth as f32 * INDENT;
         // It has the keyboard, and nothing of it is seen.
-        let field = active_el(self.page, self.text, self.font(), self.look, self.pictures)
-            .caret_color(Color::TRANSPARENT)
-            .caret_blink(false)
-            .label(name)
-            .description(row.text)
-            .w_full();
+        let look = self.look;
+        let field = active_el(
+            self.page,
+            self.text,
+            self.font(),
+            look,
+            self.pictures,
+            identity,
+        )
+        .caret_color(Color::TRANSPARENT)
+        .caret_blink(false)
+        .label(name)
+        .description(row.text)
+        .w_full();
         let edge = Some(-FRAME_GAP);
         let frame = el()
             .pin(Some(indent - FRAME_GAP), edge, edge, edge)

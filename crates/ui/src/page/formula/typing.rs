@@ -42,7 +42,8 @@ impl Page {
     pub(in crate::page) fn paste_tex(&mut self, doc: &mut Document, new: &str) {
         let new = normalize(new, LineEnding::Lf);
         let tex = without_signs(&new);
-        if self.has_tex_lines(doc.text()) {
+        let is_drawn = self.drawing().is_some();
+        if !is_drawn && self.has_tex_lines(doc.text()) {
             self.replace_tex(doc, &tex);
             return;
         }
@@ -52,19 +53,23 @@ impl Page {
         let selected = open.selection();
         let around = [&open.seen[..selected.start], &open.seen[selected.end..]];
         match as_one_line(&tex, around) {
+            Some(tex) if is_drawn => self.paste_drawn(doc, &tex),
             Some(tex) => self.replace_tex(doc, &tex),
             None => self.refuse_tex(),
         }
     }
 
     /// Leaves the open formula as it was before the last edit, with a note.
-    fn refuse_tex(&mut self) {
+    pub(super) fn refuse_tex(&mut self) {
         let Some(open) = &mut self.open else {
             return;
         };
         let (seen, selected) = (open.seen.clone(), open.selected);
+        let place = open.drawing().map(|drawing| drawing.place);
         open.show(&seen, selected);
+        open.go_back(place);
         open.note = Some(Message::FormulaRefused);
+        self.show_panel();
         self.revision += 1;
     }
 
@@ -81,7 +86,7 @@ impl Page {
     }
 
     /// Makes `tex` the TeX of the open formula, with the caret at byte `at` of it.
-    fn write_tex(&mut self, doc: &mut Document, tex: &str, at: usize) {
+    pub(super) fn write_tex(&mut self, doc: &mut Document, tex: &str, at: usize) {
         // It is out of the page while that changes, or it would be closed.
         let Some(mut open) = self.open.take() else {
             return;
@@ -100,9 +105,16 @@ impl Page {
                 self.take_written(doc, open, edited, now);
             }
             Written::Emptied(edited) => {
+                // A blank alone would wait in the field without being seen.
+                let (tex, at) = if tex.trim().is_empty() {
+                    ("", 0)
+                } else {
+                    (tex, at)
+                };
                 open.take(tex, at);
                 if open.gone.is_none() {
                     self.take_out(doc, &mut open, edited);
+                    open.follow_line();
                 }
                 self.keep_open(open);
             }
@@ -186,7 +198,15 @@ impl Page {
         if is_edited || selected == open.selected {
             return false;
         }
-        open.selected = selected;
+        if open
+            .drawing()
+            .is_some_and(|own| own.place.at as usize != selected.1 || selected.0 != selected.1)
+        {
+            // An assistive tool moved the caret. The drawing shows no selection, so it has none.
+            open.edit.set_caret(selected.1);
+            open.follow_line();
+        }
+        open.selected = (open.edit.anchor, open.edit.focus);
         open.note = None;
         if open.gone.is_none() && !open.waits() {
             let place = open.place;
@@ -195,6 +215,7 @@ impl Page {
                 self.active.caret = caret;
             }
         }
+        self.show_panel();
         true
     }
 
@@ -206,6 +227,7 @@ impl Page {
         let (written, selected) = (open.written.clone(), open.selected);
         open.show(&written, selected);
         open.note = None;
+        self.show_panel();
         true
     }
 
@@ -216,7 +238,7 @@ impl Page {
 
     /// Selects all of the TeX.
     pub(in crate::page) fn select_tex(&mut self) {
-        if let Some(open) = &mut self.open {
+        if let Some(open) = self.open.as_mut().filter(|open| open.drawing().is_none()) {
             open.edit.set_selection(0, open.edit.text.len());
         }
     }
@@ -227,13 +249,14 @@ impl Page {
         open.edit.text.get(open.selection())
     }
 
-    /// Opens again the formula that was open before an undo, with this selection, if the caret is in that one. In another
-    /// formula, the caret goes behind it.
+    /// Opens again the formula that was open before an undo, with this selection and with the caret at `drawn` in its
+    /// drawing, if the caret is in that one. In another formula, the caret goes behind it.
     pub(in crate::page) fn restore_tex(
         &mut self,
         text: &str,
         was: Option<Open>,
         selected: (usize, usize),
+        drawn: Option<tex::Place>,
     ) {
         let Some(place) = self.formula_at(text, self.caret()) else {
             return;
@@ -246,7 +269,12 @@ impl Page {
             let mut open = Open::new(was.id, place, spot);
             open.first = was.first;
             open.edit.focused = was.edit.focused;
+            // What opened the TeX can be the edit that is undone.
+            if was.drawing().is_some() || drawn.is_none() {
+                open.line = was.line;
+            }
             open.show(spot.tex(), selected);
+            open.go_back(drawn);
             open
         });
         if let Some(open) = open {
@@ -261,6 +289,7 @@ impl Open {
         self.note = None;
         if self.edit.text == tex && self.edit.range() == (at, at) {
             self.see();
+            self.follow_line();
         } else {
             self.show(tex, (at, at));
         }

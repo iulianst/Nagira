@@ -10,7 +10,6 @@ pub(super) fn draw(_tex: &str, _is_display: bool, _look: Look) -> Result<Bitmap,
 }
 
 /// Draws nothing.
-#[expect(dead_code, reason = "an open formula asks for it")]
 pub(super) fn draw_open(
     tex: &str,
     _read: Option<&Tex>,

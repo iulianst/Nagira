@@ -18,7 +18,7 @@ fn a_formula_without_room_waits() {
     }
     assert_eq!(t.formulas.revision, revision);
     // Edit mode shows its source then, and not an empty place that stays.
-    let shown = t.formulas.get(key("b"), look(50));
+    let shown = t.formulas.get(&key("b"), look(50));
     assert!(matches!(shown, Shown::NoRoom));
     // Another size is drawn once to find out how large it is.
     assert_eq!(t.settle(&[("a", 100), ("b", 20)]), 1);
@@ -39,7 +39,7 @@ fn the_old_picture_of_a_formula_does_not_count() {
     let light = look_in(130, LIGHT);
     let build = |t: &Trial| {
         t.formulas.page_is_built();
-        mib(&t.formulas.get(key("a"), light))
+        mib(&t.formulas.get(&key("a"), light))
     };
     assert_eq!(build(&t), None);
     t.settle_with(|t| {

@@ -16,7 +16,7 @@ use nagira_core::BlockId;
 use rune::{Image, ImageCache, Waker};
 
 use super::texts::DrawnTexts;
-use super::{Look, Size};
+use super::{Look, Places, Size};
 use crate::worker::{Ended, Job, Settings, Stopped, Worker};
 use drawing::{Sent, draw};
 
@@ -48,8 +48,10 @@ const SHARED_TEXTURE: u32 = 512;
 /// A formula, however it is drawn.
 #[derive(Clone, Eq, Hash, PartialEq)]
 struct Tex {
-    tex: Arc<str>,
+    source: Arc<str>,
     is_display: bool,
+    /// Whether the caret is to go into the drawing. It has a square in each empty box then, and the places of its parts.
+    has_places: bool,
 }
 
 /// Where a formula stands. On a page, all the rest that its look depends on is the same everywhere.
@@ -72,14 +74,22 @@ impl Key {
     pub(crate) fn new(tex: &str, is_display: bool, size: f32, is_link: bool) -> Self {
         Self {
             tex: Tex {
-                tex: tex.into(),
+                source: tex.into(),
                 is_display,
+                has_places: false,
             },
             place: Place {
                 size: size.to_bits(),
                 is_link,
             },
         }
+    }
+
+    /// The same formula, drawn for the caret in it, or not.
+    pub(crate) fn with_places(&self, has_places: bool) -> Self {
+        let mut key = self.clone();
+        key.tex.has_places = has_places;
+        key
     }
 }
 
@@ -88,6 +98,8 @@ impl Key {
 pub(crate) struct Drawn {
     pub(crate) image: Image,
     pub(crate) size: Size,
+    /// Where its parts are, if it was drawn for that and they can be told from each other.
+    pub(crate) places: Option<Arc<Places>>,
     /// How much memory the picture can take, with the smaller copies that Rune makes of it.
     bytes: usize,
 }
@@ -102,6 +114,20 @@ pub(crate) enum Shown {
     NoRoom,
     /// Its source, until it is drawn.
     Waiting,
+}
+
+/// What is known of the places in the drawing of the open formula.
+pub(crate) enum OwnPlaces {
+    /// It is not drawn yet.
+    Waiting,
+    /// It cannot be drawn, or its parts cannot be told from each other.
+    Lacking,
+    There {
+        /// The TeX that was drawn, as the document has it.
+        source: Arc<str>,
+        size: Size,
+        places: Arc<Places>,
+    },
 }
 
 /// Why a formula has no picture. Without the words of the engine, which can quote the formula: they are the user's own
@@ -148,6 +174,8 @@ struct Own {
     of: Option<(BlockId, Key)>,
     /// What it was when it had its last good drawing. That shows until there is a newer one.
     last: Option<Key>,
+    /// The one that was closed last, and its drawing with places, which shows until the one without is there.
+    closed: Option<(Key, Key)>,
 }
 
 /// The formulas of the shown document.
@@ -231,7 +259,7 @@ impl Formulas {
         }
         let kept: HashSet<(&str, bool)> = formulas.into_iter().collect();
         self.failed
-            .retain(|tex| kept.contains(&(&*tex.tex, tex.is_display)));
+            .retain(|tex| kept.contains(&(&*tex.source, tex.is_display)));
     }
 
     /// Drops what waits to be drawn or for room, and takes no formula for near any more. A row that shows one asks
@@ -288,6 +316,18 @@ impl Formulas {
             entry.is_some_and(|entry| matches!(entry.drawing, Drawing::Ready(..)))
         };
         let was = self.own.of.take();
+        if let Some((id, key)) = &was {
+            let is_closed = open.as_ref().is_none_or(|(open, _)| open != id);
+            let plain = key.with_places(false);
+            if is_closed && plain != *key {
+                let drawn = if is_ready(key) {
+                    Some(key.clone())
+                } else {
+                    self.own.last.take()
+                };
+                self.own.closed = drawn.map(|drawn| (plain, drawn));
+            }
+        }
         let was = was.filter(|(id, _)| open.as_ref().is_some_and(|(open, _)| open == id));
         if let Some((_, was)) = was {
             if is_ready(&was) {
@@ -302,7 +342,9 @@ impl Formulas {
             }
         } else {
             let key = open.as_ref().map(|(_, key)| key);
-            self.own.last = key.filter(|key| is_ready(key)).cloned();
+            // When it is opened, the drawing without places is there.
+            let same = key.map(|key| [key.clone(), key.with_places(false)]);
+            self.own.last = same.into_iter().flatten().find(is_ready);
         }
         self.own.of = open;
     }
@@ -313,14 +355,54 @@ impl Formulas {
         own.is_some_and(|(_, key)| self.failed.contains(&key.tex))
     }
 
-    fn is_own(&self, key: &Key) -> bool {
-        self.own.of.as_ref().is_some_and(|(_, own)| own == key)
+    /// The key of the open formula if `key` is of the same formula, which is drawn as that one then.
+    fn own_of(&self, key: &Key) -> Option<&Key> {
+        let (_, own) = self.own.of.as_ref()?;
+        (own.with_places(false) == *key).then_some(own)
+    }
+
+    /// Where the parts of the open formula are in its drawing for the caret.
+    pub(crate) fn own_places(&self) -> OwnPlaces {
+        let own = self.own.of.as_ref().filter(|(_, key)| key.tex.has_places);
+        let Some((_, key)) = own else {
+            return OwnPlaces::Waiting;
+        };
+        match self.found(key) {
+            Shown::Waiting => OwnPlaces::Waiting,
+            Shown::Drawn(Drawn {
+                size,
+                places: Some(places),
+                ..
+            }) => OwnPlaces::There {
+                source: key.tex.source.clone(),
+                size,
+                places,
+            },
+            Shown::Drawn(_) | Shown::Failed | Shown::NoRoom => OwnPlaces::Lacking,
+        }
+    }
+
+    /// Whether formulas are drawn.
+    pub(crate) fn has_started(&self) -> bool {
+        self.wake.is_some()
     }
 
     /// `shown`, or for the open formula its last good drawing if there is none, which `find` finds.
-    fn or_last(&self, is_own: bool, shown: Shown, find: impl FnOnce(&Key) -> Shown) -> Shown {
-        let is_missing = matches!(shown, Shown::Waiting | Shown::Failed);
-        let last = self.own.last.as_ref().filter(|_| is_own && is_missing);
+    fn or_last(
+        &self,
+        key: &Key,
+        is_own: bool,
+        shown: Shown,
+        find: impl FnOnce(&Key) -> Shown,
+    ) -> Shown {
+        let last = match &shown {
+            Shown::Waiting | Shown::Failed if is_own => self.own.last.as_ref(),
+            Shown::Waiting => {
+                let closed = self.own.closed.as_ref();
+                closed.and_then(|(own, drawn)| (own == key).then_some(drawn))
+            }
+            _ => None,
+        };
         match last.map(find) {
             Some(Shown::Drawn(drawn)) => Shown::Drawn(drawn),
             _ => shown,
@@ -328,11 +410,13 @@ impl Formulas {
     }
 
     /// What to show for a formula. Asks for its picture if there is none in this look.
-    pub(crate) fn get(&self, key: Key, look: Look) -> Shown {
-        let is_own = self.is_own(&key);
-        let shown = self.ask(key, look);
+    pub(crate) fn get(&self, key: &Key, look: Look) -> Shown {
+        let own = self.own_of(key);
+        let shown = self.ask(own.unwrap_or(key).clone(), look);
         // Asked for too, so that it follows the zoom and the theme.
-        self.or_last(is_own, shown, |last| self.ask(last.clone(), look))
+        self.or_last(key, own.is_some(), shown, |last| {
+            self.ask(last.clone(), look)
+        })
     }
 
     fn ask(&self, key: Key, look: Look) -> Shown {
@@ -379,7 +463,9 @@ impl Formulas {
 
     /// What is there for a formula, in whatever look. Asks for nothing, and does not make it count as near.
     pub(crate) fn there(&self, key: &Key) -> Shown {
-        self.or_last(self.is_own(key), self.found(key), |last| self.found(last))
+        let own = self.own_of(key);
+        let shown = self.found(own.unwrap_or(key));
+        self.or_last(key, own.is_some(), shown, |last| self.found(last))
     }
 
     fn found(&self, key: &Key) -> Shown {
@@ -547,7 +633,7 @@ impl Formulas {
     fn trim(&mut self) {
         let built = self.built.get();
         let entries = self.entries.get_mut();
-        let bytes_of = |key: &Key, entry: &Entry| key.tex.tex.len() + entry.bytes();
+        let bytes_of = |key: &Key, entry: &Entry| key.tex.source.len() + entry.bytes();
         let all = entries.iter().map(|(key, entry)| bytes_of(key, entry));
         let mut total: usize = all.sum();
         if total > KEPT_BYTES {

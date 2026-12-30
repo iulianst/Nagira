@@ -13,11 +13,12 @@ editor that exports Markdown.
 2. **An edit changes only the bytes it has to.** No reflowing, re-wrapping, re-indenting or re-numbering of
    untouched text.
 3. **No normalization, ever.** Don't swap `*`/`_`, bullet characters, heading styles, code block styles,
-   fence characters or link styles. Don't re-pad tables or add escapes the user didn't type. There are two
+   fence characters or link styles. Don't re-pad tables or add escapes the user didn't type. There are three
    exceptions, for the sign that is typed: a `|` in a cell of a table is written `\|`, because a bare one would end
    the cell, and a `\` typed in the text of Edit mode is written `\\`, because a bare one would hide itself before a sign,
    and once again when what is typed makes code or a formula of that text, which has no escapes;
    a pasted one is written so only at the end of what is pasted, right before a sign or a line break.
+   In a drawn formula a typed sign that TeX uses itself, such as `%`, is written so that it shows: `\%`.
    A new construct uses the style already used nearby in the document, then a fixed default. A new table always uses the
    default.
 4. **Unknown content passes through untouched.** Raw HTML, front matter, extension syntax and malformed

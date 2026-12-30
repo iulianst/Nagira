@@ -7,6 +7,7 @@ use rune::{Cursor, Drag, El, Phase, Pick, Picked, PointerEvent, PointerPress, Te
 
 use super::cells::CellPlace;
 use super::draw::{PAGE_KEY, Part, Target};
+use super::formula::drawing::OVER;
 use super::pictures::{BesideFormula, edit_of};
 use super::reading::whole_units;
 use super::selected::Selected;
@@ -14,6 +15,7 @@ use super::tag::open_tag;
 use super::{Page, Where, menu};
 use crate::State;
 use crate::copied::{CodeAt, copy_code};
+use crate::document::Document;
 use crate::links::{hear_presses, is_rest_of_click};
 
 /// How far the pointer goes with the button down before it selects, in points.
@@ -249,7 +251,14 @@ fn drag(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
         let is_click = drag.data == 0.0 && drag.clicks < 2 && !drag.press_mods().shift;
         find(tx, point, move |s, hit, tx| {
             release(s, tx);
-            if !is_click || s.on_page(|page, doc| page.open_block(doc.text())) == Some(true) {
+            // The press was in the open formula.
+            let is_open = s.page.as_ref().is_some_and(Page::is_formula_open);
+            let open_block = |page: &mut Page, doc: &mut Document| {
+                let is_block = page.open_block(doc.text());
+                page.is_clicked_at(point);
+                is_block
+            };
+            if !is_click || is_open || s.on_page(open_block) == Some(true) {
                 return;
             }
             if let Some(hit) = hit {
@@ -262,7 +271,8 @@ fn drag(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
 /// Opens the formula that a click at this point is on. Rune gives the same place for the letter beside it. So this also
 /// asks for the places half a picture to the left and to the right: from within the picture, one of them is on its other
 /// side.
-fn find_formula(s: &State, hit: &TextHit, [x, y]: [f32; 2], tx: &mut Tx) {
+fn find_formula(s: &State, hit: &TextHit, point: [f32; 2], tx: &mut Tx) {
+    let [x, y] = point;
     let (Some(page), Some(doc)) = (&s.page, &s.doc) else {
         return;
     };
@@ -296,6 +306,7 @@ fn find_formula(s: &State, hit: &TextHit, [x, y]: [f32; 2], tx: &mut Tx) {
                     // Something else can have happened since.
                     if is_other && page.caret() == caret && !page.mouse.is_down {
                         page.open_clicked(doc.text(), target, &range);
+                        page.is_clicked_at(point);
                     }
                 });
             });
@@ -316,11 +327,51 @@ fn start_drag(s: &mut State, drag: &Drag, tx: &mut Tx) {
         page.mouse.is_down = true;
         // A key can have closed it since then.
         page.mouse.has_opened_tag &= drag.clicks > 1 && page.tag.is_some();
-        // The rest of a double click on a formula, which the first click opened.
         if page.mouse.has_opened_tag || drag.clicks > 1 && page.is_formula_open() {
             return;
         }
     }
+    // A click in the drawing with the caret moves that.
+    on_drawing(
+        s,
+        tx,
+        point,
+        |_, _| {},
+        move |tx| {
+            press_page(tx, point, grain, has_shift);
+        },
+    );
+}
+
+/// Does `inside` with a click on the drawing with the caret, which has moved that, and `beside` with any other.
+fn on_drawing(
+    s: &State,
+    tx: &mut Tx,
+    point: [f32; 2],
+    inside: impl FnOnce(&mut State, &mut Tx) + 'static,
+    beside: impl FnOnce(&mut Tx) + 'static,
+) {
+    if !s
+        .page
+        .as_ref()
+        .is_some_and(|page| page.is_on_drawing(point))
+    {
+        beside(tx);
+        return;
+    }
+    // Its row can be scrolled away since then.
+    tx.read_layout(OVER, move |s: &mut State, rect, tx| {
+        let is_there = rect.is_some();
+        let is_taken = s.on_page(|page, doc| is_there && page.click_drawing(doc.text(), point));
+        if is_taken == Some(true) {
+            inside(s, tx);
+        } else {
+            beside(tx);
+        }
+    });
+}
+
+fn press_page(tx: &mut Tx, point: [f32; 2], grain: Grain, has_shift: bool) {
     find_pressed(tx, point, move |s, hit, tx| {
         let mouse = s.page.as_mut().map(|page| &mut page.mouse);
         if mouse.is_some_and(|mouse| std::mem::take(&mut mouse.has_composed)) {
@@ -370,7 +421,19 @@ fn press(s: &mut State, hit: Option<&TextHit>, grain: Grain, has_shift: bool, tx
 }
 
 /// The right button was released. A press beside the selection puts the caret where it is, as a click does.
-fn open_menu(_: &mut State, at: PointerPress, tx: &mut Tx) {
+fn open_menu(s: &mut State, at: PointerPress, tx: &mut Tx) {
+    // In the drawing with the caret it moves that, and the formula stays open.
+    let point = [at.x, at.y];
+    on_drawing(
+        s,
+        tx,
+        point,
+        move |s, tx| menu::open(s, at, tx),
+        move |tx| open_page_menu(at, tx),
+    );
+}
+
+fn open_page_menu(at: PointerPress, tx: &mut Tx) {
     find_pressed(tx, [at.x, at.y], move |s, hit, tx| {
         s.on_page(|page, doc| {
             page.mouse.press = None;

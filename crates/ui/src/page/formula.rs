@@ -2,26 +2,34 @@
 //! formula meanwhile, and the paragraph shows the picture. Any other move of the caret of the page, and any other edit,
 //! closes the formula.
 
+pub(super) mod draw_keys;
+pub(super) mod drawing;
 pub(super) mod keys;
 mod line;
+mod places;
 mod typing;
 
 use std::ops::Range;
 
 use nagira_core::newline::LineEnding;
-use nagira_core::{BlockId, Replacement};
+use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_i18n::Message;
 use nagira_markdown::edit::{FormulaSpot, Spot};
+use nagira_markdown::tex::Place;
 use nagira_markdown::{Grid, PieceKind, Signs, Split};
 use nagira_render::math_row;
-use rune::TextEdit;
+use rune::tok::Theme;
+use rune::{El, TextEdit};
 
 use super::cells::CellPlace;
 use super::draw::Target;
 use super::pictures::formulas;
 use super::{Page, Where, fresh};
+use crate::State;
 use crate::math::Key;
 use crate::style::body_font;
+
+use self::drawing::Drawing;
 
 /// Which formula of the page.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -50,6 +58,19 @@ pub(super) struct Open {
     note: Option<Message>,
     /// Set once all of its TeX is deleted. The document has nothing of it then, and what is typed makes it again.
     gone: Option<Gone>,
+    line: Line,
+    /// Where it was clicked in the window, until it is decided whether the caret can be in the drawing.
+    clicked: Option<[f32; 2]>,
+}
+
+/// Where the caret of the open formula is.
+#[derive(Clone, Debug)]
+enum Line {
+    /// In the TeX, until it is known whether it can be in the drawing.
+    Undecided,
+    /// In the TeX, in the panel. It stays there until the formula is closed.
+    Tex,
+    Drawing(Box<Drawing>),
 }
 
 /// How a formula was taken out of the document.
@@ -73,6 +94,8 @@ impl Open {
             selected: (0, 0),
             note: None,
             gone: None,
+            line: Line::Undecided,
+            clicked: None,
         };
         spot.tex().clone_into(&mut open.written);
         open.show(spot.tex(), (0, 0));
@@ -86,6 +109,7 @@ impl Open {
         self.edit.set_selection(near(anchor), near(caret));
         self.edit.focused = true;
         self.see();
+        self.follow_line();
     }
 
     /// Notes what the field has now.
@@ -148,9 +172,20 @@ impl Page {
     fn keep_open(&mut self, open: Open) {
         self.active.edit.focused = false;
         self.open = Some(open);
-        self.float.inner = Some(line::tex_line);
+        self.show_panel();
         // The row of the formula shows that it is open.
         self.revision += 1;
+    }
+
+    /// The panel has the TeX, or only a note while the caret is in the drawing.
+    fn show_panel(&mut self) {
+        let Some(open) = &self.open else {
+            return;
+        };
+        self.float.inner = match open.line {
+            Line::Drawing(_) => open.note.map(|_| line::note as fn(&State, &Theme) -> El),
+            Line::Undecided | Line::Tex => Some(line::tex_line),
+        };
     }
 
     /// Closes the formula, if one is open. The caret stays inside it, and what waits is gone.
@@ -275,6 +310,11 @@ impl Page {
         open.map(|open| open.selected)
     }
 
+    /// Where the caret is in the drawing of the open formula. Its byte alone does not say the box.
+    pub(super) fn place_in_tex(&self) -> Option<Place> {
+        self.drawing().map(|drawing| drawing.place)
+    }
+
     /// Why the last edit of the open formula was not made.
     pub(super) fn formula_note(&self) -> Option<Message> {
         self.open.as_ref()?.note
@@ -285,11 +325,12 @@ impl Page {
         self.open.as_ref().is_some_and(|open| open.gone.is_none())
     }
 
-    /// Where the open formula is in the field with the caret, to show which one it is.
-    pub(super) fn open_range(&self) -> Option<Range<usize>> {
+    /// Which formula of the field with the caret is open, and where it is there, to show it.
+    pub(super) fn open_range(&self) -> Option<(usize, Range<usize>)> {
         let open = self.open.as_ref().filter(|open| open.gone.is_none())?;
-        let formula = formulas(&self.active.field).nth(open.place.index)?;
-        Some(formula.range)
+        let index = open.place.index;
+        let formula = formulas(&self.active.field).nth(index)?;
+        Some((index, formula.range))
     }
 
     /// The open formula, for its drawing.
@@ -303,7 +344,13 @@ impl Page {
             let formula = formulas(&self.active.field).nth(open.place.index)?;
             formula.key(self.size_of_active())
         };
-        Some((open.id, key))
+        Some((open.id, key.with_places(open.drawing().is_some())))
+    }
+
+    /// Whether the open formula is the `math` block with this content.
+    pub(crate) fn is_open_at(&self, content: ByteRange) -> bool {
+        let piece = self.own_drawn().filter(|_| self.open.is_some());
+        piece.is_some_and(|piece| self.split.pieces[piece].content == content)
     }
 
     /// Whether the panel belongs to this piece. With the caret in a row above or below it, the panel belongs to that row.

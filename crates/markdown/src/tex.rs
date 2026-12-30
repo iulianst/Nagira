@@ -147,6 +147,9 @@ impl PartId {
 }
 
 impl BoxId {
+    /// The box that has all of the TeX.
+    pub const ALL: Self = Self(0);
+
     /// Its place in [`Tex::boxes`].
     #[must_use]
     pub const fn index(self) -> usize {

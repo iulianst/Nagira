@@ -74,9 +74,9 @@ fn trial_with(image: Image) -> Trial {
     let counted = untaken.clone();
     let work = move |tex: &Tex, (_, look): &(Place, Look)| {
         let mib = mib_of(*look);
-        let _ = starts.send((tex.tex.to_string(), mib));
+        let _ = starts.send((tex.source.to_string(), mib));
         let _ = opened.lock().unwrap_or_else(PoisonError::into_inner).recv();
-        if &*tex.tex == BROKEN {
+        if &*tex.source == BROKEN {
             return Err(Failure::Refused);
         }
         let size = Size {
@@ -89,6 +89,7 @@ fn trial_with(image: Image) -> Trial {
             Ok(Drawn {
                 image: image.clone(),
                 size,
+                places: None,
                 bytes,
             })
         })
@@ -124,7 +125,7 @@ fn mib(shown: &Shown) -> Option<usize> {
 impl Trial {
     /// Builds a row with the formula `tex`, whose picture is to have `mib` MiB. Returns the MiB of the one shown.
     fn get(&self, tex: &str, size: usize) -> Option<usize> {
-        mib(&self.formulas.get(key(tex), look(size)))
+        mib(&self.formulas.get(&key(tex), look(size)))
     }
 
     /// Builds the page with these formulas, and returns the MiB of the pictures that are shown.
@@ -157,7 +158,7 @@ impl Trial {
         self.settle_with(|t| {
             t.formulas.page_is_built();
             for (tex, size) in formulas {
-                t.formulas.get(key(tex), look(*size));
+                t.formulas.get(&key(tex), look(*size));
             }
         })
     }
@@ -235,7 +236,7 @@ fn a_formula_is_drawn_once() {
 #[test]
 fn without_a_formula_there_is_no_worker() {
     let mut formulas = Formulas::default();
-    let shown = formulas.get(key("a"), look(1));
+    let shown = formulas.get(&key("a"), look(1));
     assert!(matches!(shown, Shown::Waiting), "before the start");
     let (wake, wakes) = waker();
     formulas.start(wake);
@@ -323,7 +324,7 @@ fn each_place_has_a_picture_of_its_own() {
         t.formulas.page_is_built();
         let shown = places
             .iter()
-            .map(|(key, look)| mib(&t.formulas.get(key.clone(), *look)));
+            .map(|(key, look)| mib(&t.formulas.get(&key.clone(), *look)));
         shown.collect::<Vec<_>>()
     };
     let drawn = t.settle_with(|t| {
@@ -339,7 +340,7 @@ fn a_formula_that_cannot_be_drawn_is_tried_once() {
     let mut t = trial();
     let is_failed = |t: &Trial, key: Key, look: Look| {
         t.formulas.page_is_built();
-        matches!(t.formulas.get(key, look), Shown::Failed)
+        matches!(t.formulas.get(&key, look), Shown::Failed)
     };
     assert!(!is_failed(&t, key(BROKEN), look(1)));
     assert!(t.next());
@@ -366,11 +367,11 @@ fn a_failure_takes_the_other_places_with_it() {
     t.get(BROKEN, 1);
     t.begins();
     let heading = Key::new(BROKEN, false, 30.0, false);
-    t.formulas.get(heading, look(2));
+    t.formulas.get(&heading, look(2));
     t.ends();
     // Asked for after the end, but before it is taken.
     let in_link = Key::new(BROKEN, false, 15.0, true);
-    t.formulas.get(in_link, look(3));
+    t.formulas.get(&in_link, look(3));
     assert!(t.formulas.take_arrived());
     assert!(t.formulas.entries.borrow().is_empty());
     assert_eq!(t.waiting(), 0);
@@ -386,7 +387,7 @@ fn a_failure_far_away_builds_nothing() {
     assert_eq!(t.formulas.revision, 1);
     t.formulas.page_is_built();
     assert!(matches!(
-        t.formulas.get(key(BROKEN), look(1)),
+        t.formulas.get(&key(BROKEN), look(1)),
         Shown::Failed
     ));
 }
@@ -473,9 +474,9 @@ fn the_last_drawing_of_the_open_formula_follows_the_look() {
     let light = look_in(2, LIGHT);
     t.settle_with(|t| {
         t.formulas.page_is_built();
-        t.formulas.get(key(BROKEN), light);
+        t.formulas.get(&key(BROKEN), light);
     });
-    assert_eq!(mib(&t.formulas.get(key(BROKEN), light)), Some(2));
+    assert_eq!(mib(&t.formulas.get(&key(BROKEN), light)), Some(2));
     assert_eq!(mib(&t.formulas.there(&key(BROKEN))), Some(2));
 }
 
@@ -486,12 +487,12 @@ fn a_failure_of_the_open_formula_counts_at_another_place() {
     let heading = Key::new(BROKEN, false, 30.0, false);
     t.formulas.follow(Some((id, heading.clone())));
     t.formulas.page_is_built();
-    t.formulas.get(heading, look(1));
+    t.formulas.get(&heading, look(1));
     t.begins();
-    t.formulas.get(key(BROKEN), look(1));
+    t.formulas.get(&key(BROKEN), look(1));
     t.formulas.follow(Some((id, key("a"))));
     assert!(t.next());
-    let shown = t.formulas.get(key(BROKEN), look(1));
+    let shown = t.formulas.get(&key(BROKEN), look(1));
     assert!(matches!(shown, Shown::Failed));
     t.nothing_else_begins();
 }
@@ -512,7 +513,7 @@ impl Formulas {
                 Drawing::Ready(look, _) => Some(look.ink),
                 _ => None,
             };
-            (key.tex.tex.to_string(), ink)
+            (key.tex.source.to_string(), ink)
         });
         let mut known: Vec<_> = known.collect();
         known.sort();

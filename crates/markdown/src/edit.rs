@@ -2,8 +2,8 @@
 //! each edit has to leave them in a form that keeps the format of the text around it.
 //!
 //! A rule takes the text and a place, and gives one replacement of a byte range. It never exchanges
-//! `*` and `_`, and adds no backslash but the one of a `|` in a table and that of a typed or pasted `\`: see the
-//! fidelity rule in `docs/round-trip-fidelity.md`.
+//! `*` and `_`, and adds no backslash but the one of a `|` in a table, that of a typed or pasted `\`, and that of a sign
+//! which TeX uses itself, typed in a drawn formula: see the fidelity rule in `docs/round-trip-fidelity.md`.
 
 mod alone;
 mod backslash;

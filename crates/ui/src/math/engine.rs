@@ -22,10 +22,6 @@ use ratex_types::{DisplayList, MathStyle};
 use rune::{SvgRasterOptions, svg_rgba_with_options};
 
 use self::borrowed::Borrowed;
-#[cfg_attr(
-    not(test),
-    expect(unused_imports, reason = "an open formula asks for it")
-)]
 pub(super) use self::marks::draw_open;
 use self::weight::Count;
 use super::{Bitmap, Look, MARGIN, Size};

@@ -11,7 +11,7 @@ fn the_engine_draws_in_the_background() {
         let look = Look::new(em, Color::srgb_u8(0, 0, 0));
         loop {
             formulas.page_is_built();
-            if let Shown::Drawn(drawn) = formulas.get(key("x^2"), look)
+            if let Shown::Drawn(drawn) = formulas.get(&key("x^2"), look)
                 && formulas.entries.borrow()[&key("x^2")].asked.is_none()
             {
                 return drawn;
@@ -35,7 +35,7 @@ fn a_picture_that_no_row_shows_draws_nothing() {
     let mut formulas = Formulas::default();
     formulas.start(wake);
     formulas.page_is_built();
-    formulas.get(key("x^2"), Look::new(26.0, Color::srgb_u8(0, 0, 0)));
+    formulas.get(&key("x^2"), Look::new(26.0, Color::srgb_u8(0, 0, 0)));
     formulas.page_is_built();
     let is_asked = |formulas: &Formulas| {
         let entries = formulas.entries.borrow();
@@ -55,7 +55,7 @@ fn a_large_picture_is_drawn_when_it_is_ready() {
     formulas.start(wake);
     let look = Look::new(200.0, Color::srgb_u8(0, 0, 0));
     formulas.page_is_built();
-    while !matches!(formulas.get(key("x+y+z"), look), Shown::Drawn(_)) {
+    while !matches!(formulas.get(&key("x+y+z"), look), Shown::Drawn(_)) {
         wakes.recv_timeout(LONG).expect("the formula arrives");
         formulas.take_arrived();
     }

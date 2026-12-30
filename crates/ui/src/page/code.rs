@@ -1,5 +1,7 @@
 //! Code in Edit mode: its card, with the line that has its language and the button that copies it.
 
+use std::convert::identity;
+
 use nagira_core::BlockId;
 use nagira_i18n::Message;
 use nagira_markdown::{Piece, PieceKind, Place, code_of};
@@ -69,7 +71,8 @@ impl Drawn<'_> {
         let place = row().h_full().min_w(0.0).grow(1.0).items_center();
         if self.is_tag_open() {
             let s = self.pictures.s;
-            let field = active_el(self.page, self.text, self.font(), self.look, self.pictures)
+            let (page, look) = (self.page, self.look);
+            let field = active_el(page, self.text, self.font(), look, self.pictures, identity)
                 .single_line()
                 .min_w(0.0)
                 .grow(1.0)

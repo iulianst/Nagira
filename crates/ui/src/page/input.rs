@@ -9,6 +9,7 @@ use nagira_markdown::edit::{
 };
 use rune::{ClipboardContent, El, InputCause, LiveRegion, Tx};
 
+use super::formula::draw_keys::{box_of, tell_box};
 use super::keys::page_key;
 use super::menu;
 use super::pictures::Showing;
@@ -35,11 +36,20 @@ impl State {
 
     /// Puts the drawings that are there into the field with the caret. Returns whether anything changed.
     pub(crate) fn take_drawings(&mut self) -> bool {
+        let can_draw = self.formulas.has_started();
+        if let Some(page) = &mut self.page {
+            page.choose_line(can_draw);
+        }
         let open = self.page.as_ref().zip(self.doc.as_ref());
         let open = open.and_then(|(page, doc)| page.open_key(doc.text()));
         self.formulas.follow(open);
-        let page = self.page.as_mut();
-        page.is_some_and(|page| page.take_drawings(&self.formulas))
+        let Some(page) = &mut self.page else {
+            return false;
+        };
+        let revision = page.revision;
+        page.take_places(&self.formulas);
+        let has_line = page.revision != revision;
+        page.take_drawings(&self.formulas) || has_line
     }
 }
 
@@ -60,6 +70,7 @@ pub(super) fn with_input(field: El) -> El {
             let cause = tx.input_cause();
             let kind = step_of(cause);
             let is_set = cause == Some(InputCause::Replace);
+            let before = box_of(s);
             s.on_page(|page, doc| {
                 page.recorded(doc, kind, |page, doc| {
                     if is_set {
@@ -69,6 +80,7 @@ pub(super) fn with_input(field: El) -> El {
                     }
                 });
             });
+            tell_box(s, tx, before);
             tell_note(s, tx);
         })
         .on_input_selection(|s: &mut State, _: &mut Tx| {
@@ -142,7 +154,9 @@ impl Page {
     /// Takes what was edited in the field into the document, as the step `kind`. Text being composed is not edited yet.
     pub(crate) fn take_edit(&mut self, doc: &mut Document, kind: StepKind) {
         if self.is_formula_open() {
-            self.take_tex(doc);
+            if !self.take_drawn(doc) {
+                self.take_tex(doc);
+            }
             return;
         }
         let active = &self.active;

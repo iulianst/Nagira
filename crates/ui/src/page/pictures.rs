@@ -229,6 +229,8 @@ pub(super) struct Drawings {
     inks: Inks,
     /// Those that are drawn, by the names of their marks.
     images: Vec<Option<InlineImage>>,
+    /// One em of each picture, in points.
+    ems: Vec<Option<f32>>,
     /// Those that cannot be drawn.
     failed: Vec<Range<usize>>,
 }
@@ -245,6 +247,7 @@ impl Drawings {
         let mut drawings = Self {
             inks,
             images: Vec::new(),
+            ems: Vec::new(),
             failed: Vec::new(),
         };
         let mut out = Vec::new();
@@ -253,13 +256,15 @@ impl Drawings {
             let shown = inks.shown(&math, formula.is_link, pictures);
             let as_field = showing.map(|showing| showing.get(index).copied().unwrap_or_default());
             let as_shown = as_field.unwrap_or_else(|| Showing::from(&shown));
-            let image = match &shown {
-                Shown::Drawn(drawn) if as_shown == Showing::Drawn => {
-                    Some(inks.picture(drawn, &math, pictures))
-                }
+            let drawn = match &shown {
+                Shown::Drawn(drawn) if as_shown == Showing::Drawn => Some(drawn),
                 _ => None,
             };
+            let image = drawn.map(|drawn| inks.picture(drawn, &math, pictures));
             drawings.images.push(image);
+            drawings
+                .ems
+                .push(drawn.map(|drawn| inks.em_of(drawn, pictures)));
             if as_shown == Showing::Failed {
                 drawings.failed.push(formula.range);
             }
@@ -268,12 +273,18 @@ impl Drawings {
         (drawings, out)
     }
 
+    /// One em of the picture `index`, in points, if it is drawn.
+    pub(super) fn em_of(&self, index: usize) -> Option<f32> {
+        self.ems.get(index).copied().flatten()
+    }
+
     /// `input`, a field, with these.
     pub(super) fn on(self, input: El) -> El {
         let Self {
             inks,
             images,
             failed,
+            ..
         } = self;
         let input = failed.into_iter().fold(input, |input, range| {
             input.text_decoration(mark(range, inks.mark()))

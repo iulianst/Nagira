@@ -82,7 +82,13 @@ pub(super) fn draw(
     tex: &Tex,
     look: Look,
 ) -> Result<Sent, Failure> {
-    let bitmap = engine::draw(&tex.tex, tex.is_display, look).map_err(|_| Failure::Refused)?;
+    let drawn = if tex.has_places {
+        let read = nagira_markdown::tex::Tex::read(&tex.source);
+        engine::draw_open(&tex.source, read.as_ref(), tex.is_display, look)
+    } else {
+        engine::draw(&tex.source, tex.is_display, look).map(|bitmap| (bitmap, None))
+    };
+    let (bitmap, places) = drawn.map_err(|_| Failure::Refused)?;
     let Bitmap {
         width,
         height,
@@ -93,6 +99,11 @@ pub(super) fn draw(
     let bytes = rgba.len() + rgba.len() / 3;
     Sent::new(untaken, bytes, || {
         let image = cache.rgba(width, height, rgba);
-        Ok(Drawn { image, size, bytes })
+        Ok(Drawn {
+            image,
+            size,
+            places: places.map(Arc::new),
+            bytes,
+        })
     })
 }

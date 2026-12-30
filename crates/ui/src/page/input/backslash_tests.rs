@@ -789,6 +789,8 @@ fn a_dollar_that_makes_a_formula_goes_again_and_takes_text_in_order() {
         ("a |{b$", "$", Key::Backspace, "a {b$"),
         ("a |w$", "$\\", Key::Backspace, "a $w$"),
         ("a |wv$", "$", Key::Delete, "a $v$"),
+        ("a |\r\nw$", "$x", Key::Delete, "a $xw$"),
+        ("> a |\n> w$", "$x", Key::Delete, "> a $xw$"),
     ] {
         let mut rt = open(&source.replacen('|', "¦", 1));
         types(&mut rt, typed);

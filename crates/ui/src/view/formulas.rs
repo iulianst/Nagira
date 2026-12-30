@@ -7,6 +7,7 @@ use rune::{Color, DecorationStyle, El, InlineImage, TextDecoration, TextStyle, e
 
 use crate::math::{Drawn, Key, Look, MARGIN, Shown};
 use crate::mode::Mode;
+use crate::page::{over, over_block};
 use crate::style::{body_font, code_font, font, line_height, selection_fill};
 use crate::view::items::{INDENT, code_card, in_colors, indented};
 use crate::view::pictures::Pictures;
@@ -71,9 +72,15 @@ impl Inks {
         math: &Math,
         pictures: Pictures<'_>,
     ) -> InlineImage {
+        let em = self.em_of(formula, pictures);
+        picture(formula, em, &one_line(&math.tex))
+    }
+
+    /// One em of the picture of a formula in a line of text, in points.
+    pub(crate) fn em_of(self, formula: &Drawn, pictures: Pictures<'_>) -> f32 {
         let em = em(self.size, pictures);
         let share = pictures.width.max(1.0) / (formula.size.width * em);
-        picture(formula, em * share.min(1.0), &one_line(&math.tex))
+        em * share.min(1.0)
     }
 
     /// The color of the mark on a formula that cannot be drawn.
@@ -153,14 +160,17 @@ pub(crate) fn alone_el(
     // Such a row has no links.
     let inks = Inks::new(body_font(1.0).size, t, t.text);
     let drawn = match shown(math, inks, false, pictures) {
-        Shown::Drawn(formula) => drawn_el(row, math, &formula, t, pictures),
+        Shown::Drawn(formula) => return indented(drawn_el(row, math, &formula, t, pictures), row),
         Shown::Failed => source_el(row, t, pictures, Some(inks.mark), with_head),
         Shown::Waiting if cfg!(feature = "math") && pictures.s.mode == Mode::Edit => el()
             .w_full()
             .h(line_height(body_font(pictures.scale).size) + 2.0 * PAD_Y),
         Shown::NoRoom | Shown::Waiting => source_el(row, t, pictures, None, with_head),
     };
-    indented(drawn, row)
+    // Keys come before the first drawing too.
+    let middle = (pictures.width - row.depth as f32 * INDENT) / 2.0;
+    let over = over_open(row, middle, t, pictures);
+    indented(drawn.children(over), row)
 }
 
 /// The source of the formula that `row` is, as code if it is written as code, and with a mark if there is a color for it.
@@ -245,7 +255,19 @@ fn drawn_el(row: &Row, math: &Math, formula: &Drawn, t: &tok::Theme, pictures: P
     } else {
         place.justify_center()
     };
-    place.child(source).child(picture)
+    let over = over_open(row, left, t, pictures);
+    place.child(source).child(picture).children(over)
+}
+
+/// The field for the caret in the drawing of `row`, which begins at `left`, if it is open in Edit mode.
+fn over_open(row: &Row, left: f32, t: &tok::Theme, pictures: Pictures<'_>) -> Option<El> {
+    let page = pictures.s.page.as_ref()?;
+    if !page.is_open_at(row.source) {
+        return None;
+    }
+    let em = em(body_font(1.0).size, pictures);
+    let over = over(pictures.s, em, t)?;
+    Some(over_block(over, [left, PAD_Y]))
 }
 
 /// What to show for a formula in a text with these `inks`.
@@ -253,7 +275,7 @@ fn shown(math: &Math, inks: Inks, is_link: bool, pictures: Pictures<'_>) -> Show
     let ink = if is_link { inks.link } else { inks.text };
     let look = Look::new(em(inks.size, pictures) * pictures.pixels, ink);
     let key = Key::new(&math.tex, math.is_display, inks.size, is_link);
-    pictures.s.formulas.get(key, look)
+    pictures.s.formulas.get(&key, look)
 }
 
 /// One em of a formula, in points, in a text of this `size` before the zoom.

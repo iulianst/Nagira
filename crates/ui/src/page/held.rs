@@ -4,6 +4,7 @@
 use nagira_core::history::StepKind;
 use nagira_core::{BlockId, Replacement};
 use nagira_markdown::edit::{Kept, toggle_task};
+use nagira_markdown::tex;
 
 use super::fence::Fence;
 use super::left::Left;
@@ -31,6 +32,8 @@ pub(crate) struct Held {
     tag: Option<Tag>,
     /// What is selected of the TeX of the formula that is open, unless that is not in the document.
     tex: Option<(usize, usize)>,
+    /// Where the caret is in the drawing of that formula, if it is there.
+    place_in_tex: Option<tex::Place>,
 }
 
 impl Page {
@@ -65,6 +68,7 @@ impl Page {
                 fence: self.fence_undone(),
                 tag: self.tag.clone(),
                 tex: self.selected_in_tex(),
+                place_in_tex: self.place_in_tex(),
             }),
         }
     }
@@ -119,7 +123,7 @@ impl Page {
         self.active.select(from, to);
         self.selected = held.across;
         if let Some(selected) = held.tex {
-            self.restore_tex(text, open, selected);
+            self.restore_tex(text, open, selected, held.place_in_tex);
         }
     }
 

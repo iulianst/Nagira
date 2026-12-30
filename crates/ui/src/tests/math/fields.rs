@@ -1097,6 +1097,16 @@ fn open_formula(page: &mut Page) {
     page.wait();
 }
 
+/// Opens the formula at the caret with its TeX in the panel, also if the caret could be in the drawing.
+fn open_tex(page: &mut Page) {
+    open_formula(page);
+    page.rt.update(|s, _| {
+        s.on_page(|page, _| page.use_tex());
+    });
+    settle(&mut page.rt);
+    page.wait();
+}
+
 fn types_formula(page: &mut Page, typed: &str) {
     for sign in typed.chars() {
         press(page, Key::Text(sign.to_string()));
@@ -1110,7 +1120,7 @@ fn the_drawing_of_an_open_formula_follows_the_keys() {
         let caret = source.find("x|").expect("a caret") + 1;
         let mut page = window(state(&source.replacen("x|", "x", 1), caret as u32));
         page.wait();
-        open_formula(&mut page);
+        open_tex(&mut page);
         let [_, _, first, _] = page.picture();
         types_formula(&mut page, "+y");
         page.rest();
@@ -1139,7 +1149,7 @@ fn the_drawing_of_an_open_formula_follows_the_keys() {
 #[test]
 fn texts_on_the_way_are_not_kept() {
     let mut page = editing("a $x|$ b");
-    open_formula(&mut page);
+    open_tex(&mut page);
     types_formula(&mut page, "\\frac{");
     for _ in 0..30 {
         types_formula(&mut page, "a");
@@ -1151,7 +1161,7 @@ fn texts_on_the_way_are_not_kept() {
 #[test]
 fn a_closed_formula_that_cannot_be_drawn_shows_its_tex() {
     let mut page = editing("a $x|$ b");
-    open_formula(&mut page);
+    open_tex(&mut page);
     types_formula(&mut page, "\\foo{");
     page.rest();
     press(&mut page, Key::Escape);
@@ -1163,11 +1173,780 @@ fn a_closed_formula_that_cannot_be_drawn_shows_its_tex() {
 #[test]
 fn read_mode_does_not_show_the_last_drawing_of_a_formula_that_was_open() {
     let mut page = editing("a $x|$ b");
-    open_formula(&mut page);
+    open_tex(&mut page);
     types_formula(&mut page, "\\foo");
     page.rest();
     // Nothing polls between the change of the mode and the building of the page.
     page.show(Mode::Read);
     page.rest();
     assert_eq!(page.pictures(), NONE);
+}
+
+/// Opens the formula at the caret. Its caret has to be in the drawing.
+fn open_drawing(markdown: &str) -> Page {
+    let caret = markdown.find('|').expect("a caret");
+    open_drawing_at(&markdown.replacen('|', "", 1), caret)
+}
+
+fn open_drawing_at(markdown: &str, caret: usize) -> Page {
+    let mut page = window(state(markdown, caret as u32));
+    page.wait();
+    open_formula(&mut page);
+    page.rest();
+    assert!(
+        edit_page(&page.rt).caret_in_drawing().is_some(),
+        "{markdown}"
+    );
+    page
+}
+
+fn place(page: &Page) -> Option<(u32, usize)> {
+    edit_page(&page.rt).place_in_drawing()
+}
+
+/// Checks that Rune has its caret where the one of the drawing is.
+fn check_caret(page: &Page) {
+    let [x, y, height] = edit_page(&page.rt)
+        .caret_in_drawing()
+        .expect("a caret in the drawing");
+    let [own_x, own_y, _, own_height] = page.rt.ime_area.expect("the field has the keyboard");
+    for (own, expected) in [(own_x, x), (own_y, y), (own_height, height)] {
+        assert!((own - expected).abs() < 1.0, "{own} {expected}");
+    }
+}
+
+#[test]
+fn the_arrows_go_through() {
+    let mut page = open_drawing("a $|x^2$ b");
+    let there = [(0, 0), (1, 0), (2, 1), (3, 1), (3, 0)];
+    let [left, top, ..] = page.picture();
+    for (index, own) in there.into_iter().enumerate() {
+        assert_eq!(place(&page), Some(own), "{index}");
+        check_caret(&page);
+        let [x, y, _] = edit_page(&page.rt).caret_in_drawing().expect("a caret");
+        assert!(x >= left && y >= top - 5.0 && y < top + 30.0);
+        press(&mut page, Key::Right);
+    }
+    assert_eq!(place(&page), None);
+    assert_eq!(caret(&page), 7);
+    let mut page = open_drawing("a $x^2|$ b");
+    for own in there.into_iter().rev() {
+        assert_eq!(place(&page), Some(own));
+        press(&mut page, Key::Left);
+    }
+    assert_eq!((place(&page), caret(&page)), (None, 2));
+    assert_eq!(text(&page.rt), "a $x^2$ b");
+}
+
+#[test]
+fn the_other_keys_go_to_boxes() {
+    let mut page = open_drawing("```math\n|\\frac{a}{b}+c\n```\n");
+    let mut goes = |key: Key, mods: Mods, to: (u32, usize)| {
+        page.rt.key(KeyEvent { key, mods });
+        settle(&mut page.rt);
+        assert_eq!(place(&page), Some(to));
+        check_caret(&page);
+    };
+    let plain = Mods::default();
+    goes(Key::Tab, plain, (6, 1));
+    goes(Key::Tab, plain, (9, 2));
+    goes(Key::Up, plain, (6, 1));
+    goes(Key::End, plain, (7, 1));
+    goes(Key::Down, plain, (10, 2));
+    goes(Key::Home, plain, (9, 2));
+    goes(Key::Home, plain, (0, 0));
+    goes(Key::End, plain, (13, 0));
+    goes(Key::Tab, shift(), (10, 2));
+    press(&mut page, Key::Escape);
+    assert!(!edit_page(&page.rt).is_in_open());
+}
+
+#[test]
+fn a_click_goes_to_the_sign_that_it_is_on() {
+    for source in [
+        "|a $x+\\frac{y}{z}$ b",
+        "|a\n\n$$x+\\frac{y}{z}$$\n",
+        "|a\n\n```math\nx+\\frac{y}{z}\n```\n",
+    ] {
+        // Where the carets are, from the drawing that was opened with a key.
+        let mut page = editing(source);
+        let click = |page: &mut Page, [x, y]: [f32; 2]| {
+            click_at(&mut page.rt, x, y);
+            settle(&mut page.rt);
+            page.rest();
+        };
+        let [x, y, w, h] = page.picture();
+        click(&mut page, [x + w * 0.05, y + h / 2.0]);
+        assert_eq!(place(&page), Some((0, 0)), "{source:?}");
+        let mut carets = Vec::new();
+        for _ in 0..7 {
+            check_caret(&page);
+            carets.push((place(&page), edit_page(&page.rt).caret_in_drawing()));
+            press(&mut page, Key::Right);
+        }
+        assert_eq!(carets[6].0, Some((12, 2)));
+        press(&mut page, Key::Escape);
+        for is_open in [false, true] {
+            for (own, caret) in &carets[3..] {
+                let [x, y, height] = caret.expect("it has places");
+                click(&mut page, [x, y + height / 2.0]);
+                assert_eq!(place(&page), *own, "{source:?} {is_open}");
+                if !is_open {
+                    press(&mut page, Key::Escape);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn typing_in_the_drawing() {
+    let mut page = open_drawing("a $x|$ b");
+    types_formula(&mut page, "=-b/2a");
+    assert_eq!(text(&page.rt), r"a $x=-\frac{b}{2a}$ b");
+    page.rest();
+    check_caret(&page);
+    types_formula(&mut page, " ^2");
+    assert_eq!(text(&page.rt), r"a $x=-\frac{b}{2a}^{2}$ b");
+    press(&mut page, Key::Backspace);
+    types_formula(&mut page, "n%");
+    assert_eq!(text(&page.rt), r"a $x=-\frac{b}{2a}^{n\%}$ b");
+    // A name is not taken yet, with a note.
+    types_formula(&mut page, "\\");
+    page.text("These signs cannot be written in this place.");
+    types_formula(&mut page, "  ");
+    assert_eq!(place(&page), None);
+    assert_eq!(text(&page.rt), r"a $x=-\frac{b}{2a}^{n\%}$  b");
+}
+
+#[test]
+fn a_built_part_is_deleted_with_the_second_press() {
+    let mut page = open_drawing("a $x\\frac{b}{c}|$ b");
+    press(&mut page, Key::Backspace);
+    assert_eq!(text(&page.rt), "a $x\\frac{b}{c}$ b");
+    press(&mut page, Key::Backspace);
+    assert_eq!(text(&page.rt), "a $x$ b");
+    press(&mut page, Key::Backspace);
+    assert_eq!(text(&page.rt), "a  b");
+    page.rest();
+    press(&mut page, Key::Text("y".to_owned()));
+    page.rest();
+    assert_eq!(text(&page.rt), "a $y$ b");
+    assert_eq!(place(&page), Some((1, 0)));
+}
+
+#[test]
+fn a_formula_that_the_drawing_cannot_take_opens_as_tex() {
+    for tex in [
+        "x \\tag{1}",
+        "x²",
+        "\\begin{matrix}a&b\\end{matrix}",
+        "\\htmlStyle{color:red}{x}",
+    ] {
+        let mut page = editing(&format!("a $|{tex}$ b"));
+        open_formula(&mut page);
+        page.rest();
+        assert!(edit_page(&page.rt).is_in_open(), "{tex}");
+        assert_eq!(place(&page), None, "{tex}");
+        assert_eq!(text(&page.rt), format!("a ${tex}$ b"));
+    }
+}
+
+#[test]
+fn no_square_stays() {
+    let mut page = open_drawing("a $x|$ b");
+    types_formula(&mut page, "^");
+    page.rest();
+    let [_, _, with_square, _] = page.picture();
+    press(&mut page, Key::Escape);
+    page.rest();
+    assert_eq!(text(&page.rt), "a $x^{}$ b");
+    let [_, _, without, _] = page.picture();
+    assert!(without < with_square - 3.0, "{without} {with_square}");
+}
+
+#[test]
+fn a_paste_and_an_undo_in_the_drawing() {
+    let mut page = open_drawing_at("| a $x^2$ | b |\n|---|---|\n", 8);
+    page.rt.paste("$\\frac{a}{b}$ ");
+    settle(&mut page.rt);
+    page.rest();
+    assert_eq!(text(&page.rt), "| a $x^2\\frac{a}{b}$ | b |\n|---|---|\n");
+    check_caret(&page);
+    page.rt.key(crate::tests::helpers::primary('z'));
+    settle(&mut page.rt);
+    page.rest();
+    assert_eq!(text(&page.rt), "| a $x^2$ | b |\n|---|---|\n");
+    assert_eq!(place(&page), Some((3, 0)));
+    // What can no longer be edited in the drawing is not taken.
+    page.rt.paste("\\def\\a{b}");
+    settle(&mut page.rt);
+    assert_eq!(text(&page.rt), "| a $x^2$ | b |\n|---|---|\n");
+    page.text("These signs cannot be written in this place.");
+}
+
+#[test]
+fn an_emptied_block_is_undone_and_drawn_again() {
+    let source = "a\n\n```math\nx\n```\n";
+    // Typed on, without a rest in which it could be drawn.
+    let mut page = open_drawing_at(source, 12);
+    press(&mut page, Key::Delete);
+    page.rest();
+    for sign in ["y", "^", "2"] {
+        press(&mut page, Key::Text(sign.to_owned()));
+    }
+    assert_eq!(text(&page.rt), source.replace('x', "y^{2}"));
+    for key in [None, Some(Key::Text("y".to_owned()))] {
+        let mut page = open_drawing_at(source, 12);
+        press(&mut page, Key::Delete);
+        assert_eq!(text(&page.rt), "a\n\n```math\n\n```\n");
+        page.rest();
+        let after = if let Some(key) = key {
+            press(&mut page, key);
+            source.replace('x', "y")
+        } else {
+            page.rt.key(crate::tests::helpers::primary('z'));
+            settle(&mut page.rt);
+            source.to_owned()
+        };
+        page.rest();
+        assert_eq!(text(&page.rt), after);
+        check_caret(&page);
+    }
+}
+
+#[test]
+fn a_repeated_key_deletes_no_built_part() {
+    let mut page = open_drawing("a $\\frac{b}{c}|$ b");
+    let key = |page: &mut Page, is_repeat: bool| {
+        let ev = KeyEvent::from(Key::Backspace);
+        if is_repeat {
+            page.rt.repeat_key(ev);
+        } else {
+            page.rt.key(ev);
+        }
+        settle(&mut page.rt);
+    };
+    key(&mut page, false);
+    key(&mut page, true);
+    assert_eq!(text(&page.rt), "a $\\frac{b}{c}$ b");
+}
+
+const DRAWN: &[&str] = &[
+    "x^2",
+    r"\frac{a}{b}+c",
+    r"\sqrt[3]{x}",
+    "a % b\n < c",
+    r"\text{if } x_1'",
+    r"\sum_{i=1}^{n} i",
+    r"\left( x \right)",
+    "日+x",
+];
+
+const AROUND: &[(&str, &str)] = &[
+    ("a $", "$ b"),
+    ("**$", "$** $y$"),
+    ("| $", "$ | b |\n|---|---|\n"),
+    ("> - $$", "$$\n> - b"),
+    ("a\r\n\r\n```math\r\n", "\r\n```\r\n\r\nb"),
+    ("5 $`", "`$ $5"),
+    ("$$\n", "\n$$\n"),
+    ("> $$\r\n> ", "\r\n> $$\r\n"),
+];
+
+fn drawing_key() -> impl Strategy<Value = (Key, bool)> {
+    let keys = [
+        Key::Left,
+        Key::Right,
+        Key::Up,
+        Key::Down,
+        Key::Home,
+        Key::End,
+        Key::Tab,
+    ];
+    let typed = "ab1+/^_ $%\\{}|`~'²жا".chars();
+    let typed: Vec<_> = typed.map(|sign| Key::Text(sign.to_string())).collect();
+    prop_oneof![
+        3 => prop::sample::select(keys.to_vec()),
+        5 => prop::sample::select(typed),
+        2 => prop::sample::select(vec![Key::Backspace, Key::Delete]),
+    ]
+    .prop_flat_map(|key| (Just(key), any::<bool>()))
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    /// `rests` says after which keys the drawing arrives.
+    #[test]
+    fn keys_in_a_drawing_change_only_its_formula(
+        tex in prop::sample::select(DRAWN),
+        (before, behind) in prop::sample::select(AROUND),
+        keys in prop::collection::vec(drawing_key(), 1..20),
+    ) {
+        // A line break ends a cell and needs a `>` in a quote. In code it is a blank.
+        let is_one_line = before.starts_with(['|', '>', '5']);
+        prop_assume!(!is_one_line || !tex.contains('\n'));
+        let tex = if before.contains('\r') { tex.replace('\n', "\r\n") } else { tex.to_owned() };
+        let source = format!("{before}{tex}{behind}");
+        let mut page = open_drawing_at(&source, before.len() + tex.len());
+        for (key, rests) in keys {
+            press(&mut page, key.clone());
+            if rests {
+                page.rest();
+                if edit_page(&page.rt).caret_in_drawing().is_some() {
+                    check_caret(&page);
+                }
+            }
+            let now = text(&page.rt);
+            if !edit_page(&page.rt).is_in_open() {
+                break;
+            }
+            // The signs of the formula can change, and nothing beyond them.
+            let signs = ['$', '`'];
+            let head = before.trim_end_matches(['\r', '\n', ' ', '>']).trim_end_matches(signs);
+            let tail = behind.trim_start_matches(['\r', '\n', ' ', '>']).trim_start_matches(signs);
+            prop_assert!(now.starts_with(head) && now.ends_with(tail), "{key:?}: {now:?}");
+        }
+        for _ in 0..40 {
+            page.rt.key(crate::tests::helpers::primary('z'));
+            settle(&mut page.rt);
+        }
+        page.rest();
+        prop_assert_eq!(text(&page.rt), source);
+    }
+}
+
+#[test]
+fn the_box_is_announced() {
+    let mut page = open_drawing("```math\n|\\frac{a}{b}\n```\n");
+    page.rt.take_announcements();
+    press(&mut page, Key::Right);
+    let said = |page: &mut Page| -> Vec<String> {
+        let said = page.rt.take_announcements();
+        said.into_iter().map(|(said, _)| said).collect()
+    };
+    assert_eq!(said(&mut page), ["Numerator"]);
+    press(&mut page, Key::Right);
+    assert_eq!(said(&mut page), Vec::<String>::new());
+    press(&mut page, Key::Tab);
+    assert_eq!(said(&mut page), ["Denominator"]);
+}
+
+#[test]
+fn a_tool_sets_the_tex_of_a_drawn_formula() {
+    let mut page = open_drawing("a $x^2|$ b");
+    set_by_a_tool(&mut page, Action::SetValue, "\\frac{a}{b} % c");
+    page.rest();
+    assert_eq!(text(&page.rt), "a $\\frac{a}{b} % c$ b");
+}
+
+#[test]
+fn a_composed_text_is_written_when_it_is_done() {
+    let mut page = open_drawing("a $x|+1$ b");
+    page.rt.ime(rune::Ime::Preedit(
+        "ab".to_owned(),
+        Some((2, 2)),
+        Vec::new(),
+    ));
+    settle(&mut page.rt);
+    page.rest();
+    assert_eq!(text(&page.rt), "a $x+1$ b");
+    page.rt.ime(rune::Ime::Commit("²".to_owned()));
+    settle(&mut page.rt);
+    assert_eq!(text(&page.rt), "a $x+1$ b");
+    page.rt.ime(rune::Ime::Commit("yz".to_owned()));
+    settle(&mut page.rt);
+    page.rest();
+    assert_eq!(text(&page.rt), "a $xyz+1$ b");
+    assert_eq!(place(&page), Some((3, 0)));
+    check_caret(&page);
+}
+
+#[test]
+fn a_shortcut_and_alt_gr_reach_the_drawing() {
+    let mut page = open_drawing("a $x|$ b");
+    let board = rune::clipboard::memory();
+    page.rt.use_clipboard(&board);
+    board.set_text("yz");
+    page.rt.key(crate::tests::helpers::primary('v'));
+    settle(&mut page.rt);
+    assert_eq!(text(&page.rt), "a $xyz$ b");
+    let alt_gr = Mods {
+        cmd: !cfg!(target_os = "macos"),
+        ctrl: !cfg!(target_os = "macos"),
+        alt: true,
+        ..Mods::default()
+    };
+    press_with(&mut page, Key::Text("[".to_owned()), alt_gr);
+    assert_eq!(text(&page.rt), "a $xyz[$ b");
+    // It would select all of the TeX, which is not seen.
+    page.rt.key(crate::tests::helpers::primary('a'));
+    settle(&mut page.rt);
+    press(&mut page, Key::Text("1".to_owned()));
+    assert_eq!(text(&page.rt), "a $xyz[1$ b");
+}
+
+#[test]
+fn a_refused_sign_and_an_undo_leave_the_caret_in_its_box() {
+    // Behind the power and in it are the same byte.
+    let mut page = open_drawing("a $x^2|+y$ b");
+    assert_eq!(place(&page), Some((3, 1)));
+    press(&mut page, Key::Right);
+    types_formula(&mut page, "\\");
+    assert_eq!(place(&page), Some((3, 0)));
+    types_formula(&mut page, "z");
+    assert_eq!(text(&page.rt), "a $x^2z+y$ b");
+    page.rt.key(crate::tests::helpers::primary('z'));
+    settle(&mut page.rt);
+    assert_eq!(place(&page), Some((3, 0)));
+    let mut page = open_drawing("a $x^2|$ b");
+    press(&mut page, Key::Left);
+    types_formula(&mut page, "\\3");
+    assert_eq!(text(&page.rt), "a $x^{23}$ b");
+    page.rt.key(crate::tests::helpers::primary('z'));
+    settle(&mut page.rt);
+    assert_eq!(place(&page), Some((3, 1)));
+}
+
+#[test]
+fn a_blank_that_waits_does_not_hold_the_caret() {
+    let mut page = open_drawing("a $c + b|$ b");
+    press(&mut page, Key::Backspace);
+    page.rest();
+    assert_eq!(text(&page.rt), "a $c +$ b");
+    check_caret(&page);
+    press(&mut page, Key::Left);
+    check_caret(&page);
+    press(&mut page, Key::Right);
+    press(&mut page, Key::Text(" ".to_owned()));
+    assert_eq!(place(&page), None);
+    assert_eq!(text(&page.rt), "a $c +$  b");
+}
+
+#[test]
+fn keys_before_the_drawing_stay_in_the_formula() {
+    let mut page = open_drawing("a\n\n```math\n|\\frac{a}{b}\n```\n");
+    for _ in 0..2 {
+        press(&mut page, Key::Tab);
+    }
+    assert_eq!(place(&page), Some((9, 2)));
+    page.rt.key(KeyEvent::from(Key::Text("c".to_owned())));
+    page.rt.key(KeyEvent::from(Key::Up));
+    settle(&mut page.rt);
+    assert!(edit_page(&page.rt).is_in_open());
+    // A formula that was emptied has no picture at first.
+    let mut page = open_drawing("a $x|$ b");
+    press(&mut page, Key::Backspace);
+    page.rest();
+    for sign in ["y", "^", "2"] {
+        page.rt.key(KeyEvent::from(Key::Text(sign.to_owned())));
+        settle(&mut page.rt);
+    }
+    assert_eq!(text(&page.rt), "a $y^{2}$ b");
+}
+
+#[test]
+fn blanks_beside_the_signs_move_no_caret() {
+    let carets = |source: &str| {
+        let mut page = open_drawing(source);
+        let mut all = Vec::new();
+        for _ in 0..8 {
+            let [left, top, ..] = page.picture();
+            let [x, y, height] = edit_page(&page.rt).caret_in_drawing().expect("a caret");
+            all.push([x - left, y - top, height]);
+            press(&mut page, Key::Right);
+        }
+        all
+    };
+    let expected = carets("$$|\\frac{a}{b}+c$$\n");
+    for source in [
+        "$$\n|\\frac{a}{b}+c\n$$\n",
+        "> $$\n> |\\frac{a}{b}+c\n> $$\n",
+    ] {
+        for (own, expected) in carets(source).iter().zip(&expected) {
+            for (own, expected) in own.iter().zip(expected) {
+                assert!((own - expected).abs() < 1.5, "{source:?} {own} {expected}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_formula_behind_the_most_that_are_drawn_opens_as_tex() {
+    let before = "$a$ ".repeat(crate::view::formulas::MOST_IN_TEXT);
+    let mut page = window(state(&format!("{before}$x$ b"), before.len() as u32 + 2));
+    page.wait();
+    open_formula(&mut page);
+    page.rest();
+    assert_eq!(place(&page), None);
+    press(&mut page, Key::Text("7".to_owned()));
+    assert_eq!(text(&page.rt), format!("{before}$x7$ b"));
+}
+
+#[test]
+fn a_sign_that_begins_like_chemistry_is_edited_in_the_drawing() {
+    let mut page = open_drawing("$a\\centerdot b|$");
+    press(&mut page, Key::Text("c".to_owned()));
+    assert_eq!(text(&page.rt), "$a\\centerdot bc$");
+    let mut page = editing("$|\\ce{H2O}$");
+    open_formula(&mut page);
+    page.rest();
+    assert_eq!(place(&page), None);
+}
+
+#[test]
+fn a_typed_part_announces_its_box() {
+    let mut page = open_drawing("a $x|$ b");
+    page.rt.take_announcements();
+    press(&mut page, Key::Text("/".to_owned()));
+    let said = page.rt.take_announcements();
+    let said: Vec<_> = said.into_iter().map(|(said, _)| said).collect();
+    assert_eq!(said, ["Denominator"]);
+}
+
+#[test]
+fn a_right_click_in_the_drawing_leaves_the_formula_open() {
+    for source in ["a $x+y|$ b", "a\n\n```math\nx+y|\n```\n"] {
+        let mut page = open_drawing(source);
+        let [x, y, _, height] = page.picture();
+        let (x, y) = (x + 3.0, y + height / 2.0);
+        page.rt.pointer_move(x, y);
+        page.rt.secondary_down(x, y);
+        page.rt.frame(0.016);
+        page.rt.secondary_up(x, y);
+        settle(&mut page.rt);
+        page.rest();
+        assert_eq!(place(&page), Some((0, 0)), "{source:?}");
+        page.rt.paste("z");
+        settle(&mut page.rt);
+        assert_eq!(text(&page.rt), source.replace("x+y|", "zx+y"));
+    }
+}
+
+#[test]
+fn the_panel_goes_with_its_note() {
+    let mut page = open_drawing("a $xy|$ b");
+    let has_panel = |page: &Page| {
+        let elements = page.rt.elements();
+        elements
+            .iter()
+            .any(|e| e.key.as_deref() == Some("page-float"))
+    };
+    types_formula(&mut page, "\\");
+    assert!(has_panel(&page));
+    press(&mut page, Key::Left);
+    page.rest();
+    assert!(!has_panel(&page));
+}
+
+#[test]
+fn words_are_pasted_into_a_text_of_the_drawing() {
+    let mut page = open_drawing("a $\\text{if |}x$ b");
+    page.rt.paste("so 5_a");
+    settle(&mut page.rt);
+    assert_eq!(text(&page.rt), "a $\\text{if so 5\\_a}x$ b");
+    page.rt.paste("\\alpha");
+    settle(&mut page.rt);
+    page.text("These signs cannot be written in this place.");
+}
+
+#[test]
+fn a_dollar_that_makes_a_formula_in_a_cell_takes_whole_signs() {
+    let rest = " |\n|---|\n";
+    for (typed_before, after) in [
+        ("xéy$", ["| a $éy$", "| a $y$", "| a y$"]),
+        ("x\\|y$", ["| a $\\|y$", "| a $y$", "| a y$"]),
+    ] {
+        let mut page = window(state(&format!("| a {typed_before}{rest}"), 4));
+        page.wait();
+        page.rt.key(KeyEvent::from(Key::Text("$".to_owned())));
+        settle(&mut page.rt);
+        for (key, after) in [Key::Delete, Key::Delete, Key::Backspace]
+            .into_iter()
+            .zip(after)
+        {
+            page.rt.key(KeyEvent::from(key));
+            settle(&mut page.rt);
+            assert_eq!(text(&page.rt), format!("{after}{rest}"));
+        }
+    }
+}
+
+fn undo(page: &mut Page) {
+    page.rt.key(crate::tests::helpers::primary('z'));
+    settle(&mut page.rt);
+    page.rest();
+}
+
+#[test]
+fn a_formula_with_only_a_blank_left_is_an_emptied_one() {
+    for source in ["a $a b|$ c", "5 $`a b|`$ 5", "a $$ x|$$ b", "a $` x|`$ b"] {
+        let start = source.replacen('|', "", 1);
+        let mut page = open_drawing(source);
+        while edit_page(&page.rt).is_in_open() {
+            press(&mut page, Key::Backspace);
+        }
+        page.rest();
+        let empty = text(&page.rt).to_owned();
+        press(&mut page, Key::Text("y".to_owned()));
+        page.rest();
+        assert!(
+            text(&page.rt).contains('y'),
+            "{source:?}: {:?}",
+            text(&page.rt)
+        );
+        check_caret(&page);
+        undo(&mut page);
+        assert_eq!(text(&page.rt), empty);
+        for _ in 0..3 {
+            undo(&mut page);
+        }
+        assert_eq!(text(&page.rt), start);
+    }
+}
+
+#[test]
+fn the_caret_is_in_the_picture_with_text_around_a_line_of_its_own() {
+    for source in [
+        "ab $$\\frac{x}{y}|+z$$ cd",
+        "ab\n$$\\frac{x}{y}|+z$$",
+        "ab\n$$\n\\frac{x}{y}|+z\n$$\ncd",
+        "- ab $$\\frac{x}{y}|+z$$",
+        "$$\\frac{x}{y}|+z$$ cd",
+    ] {
+        let mut page = open_drawing(source);
+        press(&mut page, Key::Left);
+        check_caret(&page);
+        assert_eq!(place(&page), Some((10, 2)), "{source:?}");
+        let [x, y, _, height] = page.picture();
+        let [_, own, own_height] = edit_page(&page.rt).caret_in_drawing().expect("a caret");
+        assert!(
+            own > y + height * 0.4 && own + own_height < y + height + 2.0,
+            "{source:?}"
+        );
+        click_at(&mut page.rt, x + 6.0, y + height * 0.2);
+        settle(&mut page.rt);
+        page.rest();
+        assert_eq!(
+            place(&page).map(|(_, within)| within),
+            Some(1),
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn a_formula_that_is_scrolled_away_takes_no_click() {
+    let source = format!("a $\\frac{{a}}{{b}}$ b\n\n{}", "words\n\n".repeat(300));
+    let mut page = open_drawing_at(&source, 14);
+    let [x, y, height] = edit_page(&page.rt).caret_in_drawing().expect("a caret");
+    page.rt.wheel(x, y, -4000.0);
+    settle(&mut page.rt);
+    click_at(&mut page.rt, x, y + height / 2.0);
+    settle(&mut page.rt);
+    page.rest();
+    press(&mut page, Key::Text("z".to_owned()));
+    assert!(text(&page.rt).starts_with("a $\\frac{a}{b}$ b\n"));
+    assert_eq!(text(&page.rt).len(), source.len() + 1);
+}
+
+#[test]
+fn a_paste_of_very_many_words_is_refused() {
+    let mut page = open_drawing("a $\\text{if |}x$ b");
+    page.rt.paste("some words ");
+    settle(&mut page.rt);
+    assert_eq!(text(&page.rt), "a $\\text{if some words }x$ b");
+    page.rt.paste("words ".repeat(20_000));
+    settle(&mut page.rt);
+    assert_eq!(text(&page.rt), "a $\\text{if some words }x$ b");
+    page.text("These signs cannot be written in this place.");
+}
+
+#[test]
+fn a_selection_of_a_tool_is_not_replaced_unseen() {
+    let mut page = open_drawing("a $\\frac{a}{b}+cd|$ b");
+    page.rt.update(|s, _| {
+        s.on_page(|page, doc| page.select_as_tool(doc.text(), 0, 14));
+    });
+    settle(&mut page.rt);
+    press(&mut page, Key::Text("%".to_owned()));
+    assert_eq!(text(&page.rt), "a $\\frac{a}{b}+cd\\%$ b");
+}
+
+#[test]
+fn a_click_before_the_next_drawing_is_on_what_is_seen() {
+    let mut page = open_drawing("a $x+y|$ b");
+    let [x, y, w, h] = page.picture();
+    for _ in 0..6 {
+        page.rt.key(KeyEvent::from(Key::Text("m".to_owned())));
+    }
+    click_at(&mut page.rt, x + w * 0.8, y + h * 0.5);
+    settle(&mut page.rt);
+    page.rest();
+    let (at, _) = place(&page).expect("a place");
+    assert!((2..=3).contains(&at), "{at}");
+}
+
+#[test]
+fn an_undo_leaves_the_caret_in_the_tex() {
+    let mut page = editing("a $x²|$ b");
+    open_formula(&mut page);
+    page.rest();
+    press(&mut page, Key::Backspace);
+    press(&mut page, Key::Text("y".to_owned()));
+    undo(&mut page);
+    assert!(edit_page(&page.rt).is_in_open());
+    assert_eq!(place(&page), None);
+}
+
+#[test]
+fn a_click_is_right_in_a_formula_made_smaller_to_fit() {
+    let source = format!("a ${}$ b", "a+b-c+d+".repeat(9));
+    let mut page = open_drawing_at(&source, source.len() - 3);
+    for _ in 0..4 {
+        press(&mut page, Key::Text("m".to_owned()));
+        page.rest();
+        check_caret(&page);
+    }
+    let [x, y, w, h] = page.picture();
+    for share in [0.6, 0.9] {
+        click_at(&mut page.rt, x + w * share, y + h / 2.0);
+        settle(&mut page.rt);
+        page.rest();
+        let [own, ..] = page.rt.ime_area.expect("the field has the keyboard");
+        assert!((own - x - w * share).abs() < 8.0, "{own} {}", x + w * share);
+    }
+}
+
+#[test]
+fn backspace_leaves_a_block_with_only_a_blank() {
+    let mut page = open_drawing("```math\na b|\n```\n");
+    press(&mut page, Key::End);
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        press(&mut page, Key::Backspace);
+        page.rest();
+        let is_open = edit_page(&page.rt).is_in_open();
+        seen.push((text(&page.rt).to_owned(), is_open));
+    }
+    let block = |tex: &str| format!("```math\n{tex}\n```\n");
+    assert_eq!(seen[1], (block(" "), true), "{seen:?}");
+    assert_eq!(seen[2], (block(" "), false), "{seen:?}");
+}
+
+#[test]
+fn backspace_takes_a_line_break_back_in_an_emptied_block() {
+    let mut page = open_drawing("```math\nx|\n```\n");
+    press(&mut page, Key::End);
+    press(&mut page, Key::Backspace);
+    page.rest();
+    let emptied = text(&page.rt).to_owned();
+    press(&mut page, Key::Enter);
+    page.rest();
+    assert_ne!(text(&page.rt), emptied);
+    press(&mut page, Key::Backspace);
+    page.rest();
+    assert_eq!(text(&page.rt), emptied);
+    assert!(edit_page(&page.rt).is_in_open());
 }

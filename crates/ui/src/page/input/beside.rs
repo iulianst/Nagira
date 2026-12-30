@@ -14,6 +14,7 @@ impl Page {
     /// selection over several blocks if there is one.
     pub(in crate::page) fn next_shown(
         &self,
+        text: &str,
         ev: &KeyEvent,
         forward: bool,
         platform: KeyPlatform,
@@ -21,34 +22,47 @@ impl Page {
         if self.selected.is_some() {
             return None;
         }
-        if let Some(range) = self.sign_in_formula(forward) {
-            return self.active.origin.range(range);
+        if let Some(range) = self.sign_in_formula(text, forward) {
+            return Some(range);
         }
         let range = self.seen_beside(ev, forward, platform)?;
         let range = with_units(range, &self.active.field);
         self.active.origin.range(range)
     }
 
-    /// The sign of the source beside a caret that is inside a formula which is not open. A `$` typed before text can make
-    /// one, and Backspace takes that `$` again.
-    fn sign_in_formula(&self, forward: bool) -> Option<ByteRange> {
+    /// The sign of `text` beside a caret that is inside a formula which is not open. A `$` typed before text can make one,
+    /// and Backspace takes that `$` again. The field of a cell does not have the signs, only a place for each byte.
+    fn sign_in_formula(&self, text: &str, forward: bool) -> Option<ByteRange> {
         let field = &self.active.field;
-        let at = self.active.origin.byte(self.caret(), field.text.len())? as u32;
+        let caret = self.caret();
+        let at = self.active.origin.byte(caret, field.text.len())? as u32;
         let is_around = |range: ByteRange| range.start < at && at < range.end;
         let mut units = field.units.iter();
         units.find(|unit| matches!(unit.kind, UnitKind::Math { .. }) && is_around(unit.range))?;
-        let (before, behind) = field.text.split_at(at as usize);
-        let sign = if forward {
-            behind.chars().next()
+        let is_cell = self.active_cell().is_some();
+        // What begins the next line, as in a quote, is not in the field, and goes with the line break.
+        let (source, at) = if is_cell {
+            (text, caret)
         } else {
-            before.chars().next_back()
+            (field.text.as_str(), at)
         };
-        let length = sign?.len_utf8() as u32;
-        Some(if forward {
-            ByteRange::new(at, at + length)
+        let (before, behind) = source.split_at_checked(at as usize)?;
+        // Without its `\`, a `|` would end the cell.
+        let pair = if is_cell { r"\|" } else { "\r\n" };
+        let range = if forward {
+            let sign = behind.chars().next()?.len_utf8();
+            let length = if behind.starts_with(pair) { 2 } else { sign };
+            ByteRange::new(at, at + length as u32)
         } else {
-            ByteRange::new(at - length, at)
-        })
+            let sign = before.chars().next_back()?.len_utf8();
+            let length = if before.ends_with(pair) { 2 } else { sign };
+            ByteRange::new(at - length as u32, at)
+        };
+        if is_cell {
+            Some(range)
+        } else {
+            self.active.origin.range(range)
+        }
     }
 
     /// What the key `ev` deletes of the field, where that is not what Rune would take.

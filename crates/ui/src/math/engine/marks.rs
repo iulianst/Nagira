@@ -34,7 +34,6 @@ const TO_MIDDLE: f64 = (ABOVE - BELOW) / 2.0;
 /// Draws `tex` with a square in each empty box. `read` is what the reader makes of it.
 ///
 /// There are no places if the reader does not know the TeX, and if the drawing with marks differs or fails.
-#[cfg_attr(not(test), expect(dead_code, reason = "an open formula asks for it"))]
 pub(in crate::math) fn draw_open(
     tex: &str,
     read: Option<&Tex>,

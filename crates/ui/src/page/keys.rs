@@ -98,7 +98,7 @@ impl State {
             _ => return false,
         };
         let made = self.on_page(|page, doc| {
-            let range = page.next_shown(ev, forward, platform)?;
+            let range = page.next_shown(doc.text(), ev, forward, platform)?;
             let kind = StepKind::Deletion;
             page.recorded(doc, kind, |page, doc| {
                 page.write(doc, range, "", Input::Deleted);

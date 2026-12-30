@@ -68,7 +68,7 @@ fn the_images_of_the_document_take_no_time_from_a_formula() {
     let look = Look::new(100.0, Color::srgb_u8(0, 0, 0));
     let get = |formulas: &Formulas| {
         formulas.page_is_built();
-        formulas.get(key("x+y+z"), look)
+        formulas.get(&key("x+y+z"), look)
     };
     assert!(matches!(get(&formulas), Shown::Waiting));
     wakes.recv_timeout(LONG).expect("the formula is drawn");

@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 193
+Next number: 196
 
 Entry format:
 
@@ -1558,3 +1558,34 @@ Entry format:
 - **Problem:** where all between the two goes, they are beside each other, which is one line break.
 - **Reproduce:** delete the code in a CR, `` `d` `` and an LF.
 - **Suggested fix:** write another line break between them, as for typed ones.
+
+## 193. A formula wider than the page does not scroll to its caret
+
+- **Where:** `alone_in` in `crates/ui/src/page/draw.rs` and `with_over` in `crates/ui/src/page/formula/drawing.rs`
+- **Severity:** low: nothing is lost, and it scrolls with the wheel
+- **Found:** 2026-12-30
+- **Problem:** a formula on a line of its own that is wider than the page scrolls sideways. When it is edited in its
+  drawing, the arrows and typed signs can take the caret out of what is seen.
+- **Reproduce:** make the window narrow, click at the start of a wide `$$` formula, and hold Right.
+- **Suggested fix:** scroll the row to the rectangle of the caret after each step.
+
+## 194. In a long formula in a line of text, the caret drifts from the signs
+
+- **Where:** `rasterise` in `crates/ui/src/math/engine.rs`
+- **Severity:** low: only where the caret is seen, and by 2 to 3 points at both ends of a formula 540 to 760 points wide
+- **Found:** 2026-12-30
+- **Problem:** the picture is painted about 1% narrower than the formula is, in the middle of its place. The likely cause
+  is that the height of the picture is rounded to whole pixels, which changes its proportions. A `math` block is right.
+- **Reproduce:** in Edit mode, open a formula in a line of text that is almost as wide as the page, and press End.
+- **Suggested fix:** measure the picture by its pixels, or give it as many pixels as keep its proportions.
+
+## 195. A click in the very frame in which a formula's new drawing arrives can land beside its place
+
+- **Where:** `em` and `take_places` in `crates/ui/src/page/formula/drawing.rs`
+- **Severity:** low: for one frame, about 8 ms, and only the caret is elsewhere
+- **Found:** 2026-12-30
+- **Problem:** the size of the new drawing is known one frame before its rectangle on the page. In that frame, a place
+  worked out from both is up to 30 points off in a short formula.
+- **Reproduce:** in `$x$`, type `/` and click in the frame in which the fraction appears. Seen in a test by its numbers
+  only.
+- **Suggested fix:** keep the width in em that the rectangle was measured with, and divide by that one.

@@ -131,11 +131,23 @@ pub enum Message {
     Formula,
     FormulaRefused,
     FormulaFailed,
+    BoxNumerator,
+    BoxDenominator,
+    BoxPower,
+    BoxIndex,
+    BoxRoot,
+    BoxRootIndex,
+    BoxAbove,
+    BoxBelow,
+    BoxBrackets,
+    BoxText,
+    BoxGroup,
+    BoxCell,
 }
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 121] = [
+    pub const ALL: [Self; 133] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -257,6 +269,18 @@ impl Message {
         Self::Formula,
         Self::FormulaRefused,
         Self::FormulaFailed,
+        Self::BoxNumerator,
+        Self::BoxDenominator,
+        Self::BoxPower,
+        Self::BoxIndex,
+        Self::BoxRoot,
+        Self::BoxRootIndex,
+        Self::BoxAbove,
+        Self::BoxBelow,
+        Self::BoxBrackets,
+        Self::BoxText,
+        Self::BoxGroup,
+        Self::BoxCell,
     ];
 
     /// The message's id in the catalogs.
@@ -385,6 +409,18 @@ impl Message {
             Self::Formula => "formula",
             Self::FormulaRefused => "formula-refused",
             Self::FormulaFailed => "formula-failed",
+            Self::BoxNumerator => "box-numerator",
+            Self::BoxDenominator => "box-denominator",
+            Self::BoxPower => "box-power",
+            Self::BoxIndex => "box-index",
+            Self::BoxRoot => "box-root",
+            Self::BoxRootIndex => "box-root-index",
+            Self::BoxAbove => "box-above",
+            Self::BoxBelow => "box-below",
+            Self::BoxBrackets => "box-brackets",
+            Self::BoxText => "box-text",
+            Self::BoxGroup => "box-group",
+            Self::BoxCell => "box-cell",
         }
     }
 }
@@ -555,7 +591,7 @@ mod tests {
     use super::*;
 
     /// Arguments for every placeholder the catalogs use, so each message can be formatted.
-    const ARGS: [(&str, &str); 7] = [
+    const ARGS: [(&str, &str); 9] = [
         ("name", "notes.md"),
         ("path", "/notes/notes.md"),
         ("mode", "Read"),
@@ -563,6 +599,8 @@ mod tests {
         ("level", "2"),
         ("type", "Quote"),
         ("line", "3"),
+        ("row", "2"),
+        ("column", "1"),
     ];
 
     /// A second catalog, to show that a language is picked and read like the English one.

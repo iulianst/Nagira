@@ -58,7 +58,7 @@ impl Page {
     /// A row that is there already is built again too, which changes nothing.
     fn build_rows(&self, t: &Trial) {
         for (key, look) in self.rows() {
-            t.formulas.get(key, look);
+            t.formulas.get(&key, look);
         }
     }
 

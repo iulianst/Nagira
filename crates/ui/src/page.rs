@@ -48,6 +48,7 @@ use selected::Selected;
 use tag::Tag;
 use vertical::Slide;
 
+pub(crate) use formula::drawing::{over, over_block};
 pub(crate) use held::Held;
 
 /// The most blocks that can come for each one that goes, for the first of them to count as the old ones.

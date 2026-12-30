@@ -439,7 +439,7 @@ proptest! {
         let key = if forward { Key::Delete } else { Key::Backspace };
         let mods = if is_word { by_words() } else { Mods::default() };
         let ev = KeyEvent { key: key.clone(), mods };
-        if let Some(range) = page(&rt).next_shown(&ev, forward, KeyPlatform::current()) {
+        if let Some(range) = page(&rt).next_shown(text(&rt), &ev, forward, KeyPlatform::current()) {
             let active = &page(&rt).active;
             let field = &active.field;
             let start = active.origin.place(0).expect("a text of the document");

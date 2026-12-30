@@ -1,6 +1,7 @@
 //! Draws the page of Edit mode as Read mode draws the document, with a field for each piece.
 
 use std::borrow::Cow;
+use std::convert::identity;
 
 use nagira_core::BlockId;
 use nagira_markdown::{Cell, Level, Piece, PieceKind};
@@ -13,6 +14,7 @@ use rune::{
 
 use super::cells::place_of;
 use super::float::{owner, show_rows};
+use super::formula::drawing;
 use super::input::with_input;
 use super::mouse::Under;
 use super::pictures::{Drawings, Showing, edit_of, size_alone};
@@ -180,7 +182,14 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
                 at: (index, None),
                 are_links_followed: false,
             };
-            let field = active_el(page, text, body_font(look.scale), look, pictures).w_full();
+            let field = active_el(
+                page,
+                text,
+                body_font(look.scale),
+                look,
+                pictures,
+                El::w_full,
+            );
             let row = el()
                 .w_full()
                 .pb(ITEM_GAP)
@@ -381,8 +390,9 @@ impl Drawn<'_> {
             let active = &self.page.active;
             let is_drawn = active.showing == [Showing::Drawn];
             let size = self.size_alone(&active.field).filter(|_| is_drawn);
-            return alone_in(pictures, size, |pictures| {
-                paint(active_el(self.page, self.text, style, self.look, pictures))
+            return alone_in(pictures, size, |pictures, fit| {
+                let (page, look) = (self.page, self.look);
+                paint(active_el(page, self.text, style, look, pictures, fit))
             });
         }
         let field = field(self.text, self.piece, &self.page.split.definitions);
@@ -390,15 +400,15 @@ impl Drawn<'_> {
         let start = self.piece.content.start;
         let selected = self.page.selected_in(start, field.text.len());
         let target = self.page.target(self.index);
-        alone_in(pictures, size, |pictures| {
-            paint(passive_el(
+        alone_in(pictures, size, |pictures, fit| {
+            paint(fit(passive_el(
                 &field,
                 selected,
                 target,
                 (style, self.font_at(1.0).size),
                 self.look,
                 pictures,
-            ))
+            )))
         })
     }
 
@@ -460,7 +470,8 @@ impl Drawn<'_> {
                     page.follow_cell(target, left);
                 }
             };
-            return active_el(self.page, self.text, style, look, pictures).on_layout_tx(follow);
+            return active_el(self.page, self.text, style, look, pictures, identity)
+                .on_layout_tx(follow);
         }
         let field = self.page.field_of_cell(self.text, cell);
         let selected = self
@@ -536,50 +547,69 @@ fn rule(depth: u32) -> Row {
     }
 }
 
-/// The field that `draw` makes. If it is a formula alone, whose picture has this `size`, that is centred, in a place as high
+/// The field that `draw` makes, which gives it its width with the function that it gets. If it is a formula alone, whose picture has this `size`, that is centred, in a place as high
 /// as in Read mode. One without room scrolls sideways.
 fn alone_in(
     pictures: Pictures<'_>,
     size: Option<[f32; 2]>,
-    draw: impl FnOnce(Pictures<'_>) -> El,
+    draw: impl FnOnce(Pictures<'_>, &dyn Fn(El) -> El) -> El,
 ) -> El {
     let Some([width, height]) = size else {
-        return draw(pictures).w_full();
+        return draw(pictures, &El::w_full);
     };
-    let field = draw(pictures.within(f32::INFINITY));
     let place = row().w_full().min_h(height + 2.0 * PAD_Y).items_center();
     if width <= pictures.width {
-        return place.child(field.w_full().align(Align::Center));
+        let fit = |field: El| field.w_full().align(Align::Center);
+        return place.child(draw(pictures.within(f32::INFINITY), &fit));
     }
-    place.scroll_x().child(field.w(width + CARET_ROOM))
+    let fit = |field: El| field.w(width + CARET_ROOM);
+    let field = draw(pictures.within(f32::INFINITY), &fit);
+    place.scroll_x().child(field)
 }
 
 /// The room for the caret behind a formula, in points.
 const CARET_ROOM: f32 = 4.0;
 
-/// The field with the caret.
+/// The field with the caret. `fit` gives it its width.
 pub(super) fn active_el(
     page: &Page,
     text: &str,
     style: TextStyle,
     look: &Look,
     pictures: Pictures<'_>,
+    fit: impl Fn(El) -> El,
 ) -> El {
     let active = &page.active;
     let inks = inks(page.size_of_active(), look);
     // It shows what was there when the field changed. The rest is asked for, and comes into the field when it arrives.
     let (drawings, _) = Drawings::ask(&active.field, Some(&active.showing), inks, pictures);
     let id = active.id;
-    let selected = page.selected_in_active(text).or_else(|| page.open_range());
-    with_input(drawings.on(field_el(&active.edit, &active.field, style, look)))
-        .text_highlights(selected.map(|range| highlight(range, look)))
+    let open = page.open_range();
+    let em = open.as_ref().and_then(|(index, _)| drawings.em_of(*index));
+    // Keys come before the first drawing too. The field is out of sight then.
+    let over = drawing::over(pictures.s, em.unwrap_or(style.size), &look.t);
+    let over = over.filter(|_| open.is_some());
+    let marked = |(_, range)| {
+        let mark = highlight(range, look);
+        if em.is_some() {
+            drawing::spot(mark)
+        } else {
+            mark
+        }
+    };
+    let selected = page.selected_in_active(text);
+    let selected = selected.map(|range| highlight(range, look));
+    let selected = selected.or_else(|| open.map(marked));
+    let field = with_input(drawings.on(field_el(&active.edit, &active.field, style, look)))
+        .text_highlights(selected)
         .key(page.active_target().key())
         // While a formula is open, what is typed goes into its field only.
         .focusable(!page.is_formula_open())
         .on_edit_opt(edit_access_opt(move |s: &mut State| {
             s.on_page(Page::follow_composition);
             s.page.as_mut().and_then(|page| page.edit_mut(id))
-        }))
+        }));
+    drawing::with_over(pictures.s, field, over, em.unwrap_or(style.size), fit)
 }
 
 /// A field that takes the caret when it is clicked.
