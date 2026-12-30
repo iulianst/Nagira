@@ -127,9 +127,12 @@ impl State {
         if let (Some(doc), Some(earlier)) = (self.doc.as_mut(), earlier) {
             doc.keep_caret(&earlier);
             self.open_page();
-            if is_in_open {
-                self.on_page(|page, doc| page.open_at_caret(doc.text()));
-            }
+            self.on_page(|page, doc| {
+                if is_in_open {
+                    page.open_at_caret(doc.text());
+                }
+                page.leave_closed(doc.text());
+            });
         }
         if edits::drop_form(self)
             && let Some(page) = &mut self.page

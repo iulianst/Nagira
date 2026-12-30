@@ -239,7 +239,8 @@ Within `\text`, where TeX takes no parts, the buttons are greyed, and a name aft
   with the empty first and last lines that it had. Backspace in the empty box closes it.
 - In a new empty row, the first sign writes the row and the formula in one edit.
 - Saving writes nothing for an empty box. When the file changes on disk, the box is gone. An open formula stays open if
-  the caret is still in a formula, as a diagram does. A change of mode closes it, and the caret keeps its place.
+  the caret is still in a formula, as a diagram does. A change of mode closes it. In Source, the
+  caret is at the same place of the TeX, and back in Edit mode it is beside the formula.
 - A `math` fence without its end is code in Edit mode, and edited as code. When the language of closed code is
   changed to `math`, it is a formula once the caret leaves the field of the language, and it opens if the caret goes
   into the block.

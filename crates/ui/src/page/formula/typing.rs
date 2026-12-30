@@ -58,7 +58,8 @@ impl Page {
             }
             return;
         }
-        match as_one_line(&tex, around) {
+        let line = as_one_line(&tex, around).filter(|line| !hides_text(line, around));
+        match line {
             Some(tex) if is_drawn => self.paste_drawn(doc, &tex),
             Some(tex) => self.replace_tex(doc, &tex),
             None => self.refuse_tex(),
@@ -342,14 +343,19 @@ fn without_signs(text: &str) -> String {
     formula.map_or_else(|| text.to_owned(), |formula| formula.tex().to_owned())
 }
 
-/// Whether a comment in `new`, put between the two parts of `around`, would hide more of the second one than before.
+/// Whether a comment would hide more of the second part of `around` than now, with `new` between the two. It can be one of
+/// `new`, or a `\%` behind it that loses its `\`.
 fn hides_text(new: &str, around: [&str; 2]) -> bool {
     let [before, behind] = around;
     let line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
     let last = [line, new].concat();
     let last = &last[last.rfind('\n').map_or(0, |at| at + 1)..];
-    let hidden = behind.lines().next().unwrap_or_default();
-    !hidden.trim().is_empty() && next_comment(line).is_none() && next_comment(last).is_some()
+    let rest = behind.lines().next().unwrap_or_default();
+    let seen = |before: &str| {
+        let comment = next_comment(&[before, rest].concat());
+        comment.map_or(rest, |at| &rest[..at.saturating_sub(before.len())])
+    };
+    seen(last).trim_end().len() < seen(line).trim_end().len()
 }
 
 /// Whether one of these signs is in `tex`. The bracket of `\\[2pt]` belongs to a line break.

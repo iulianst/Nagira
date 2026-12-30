@@ -511,6 +511,7 @@ impl Page {
     /// Shows what was pressed. The caret waits for the release if a row opens or closes with it.
     fn show_press(&mut self, text: &str) {
         self.drop_formula();
+        self.leave_closed(text);
         self.take_focus();
         let Some(press) = self.mouse.press else {
             return;

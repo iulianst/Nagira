@@ -55,6 +55,7 @@ pub(super) fn page_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let active = |s: &State| s.page.as_ref().map(Page::active_target);
     let before = active(s);
+    s.leave_closed();
     let is_taken = take_key(s, ev, tx);
     if let Some(target) = active(s).filter(|_| active(s) != before) {
         reveal(tx, target);
@@ -87,6 +88,20 @@ impl State {
     fn is_at_edge(&self, forward: bool) -> bool {
         let page = self.page.as_ref();
         page.is_some_and(|page| page.is_at_edge(forward))
+    }
+
+    /// Puts the caret beside a formula that is not open. Only right behind the `$` that made one, it is inside.
+    fn leave_closed(&mut self) {
+        self.on_page(|page, doc| {
+            if page.kept.new_formula.is_none() && !page.is_composing() {
+                page.leave_closed(doc.text());
+            }
+        });
+    }
+
+    /// Whether the caret is inside a formula that is not open, as behind a `$` that made one.
+    fn is_in_closed(&self) -> bool {
+        self.page.as_ref().is_some_and(Page::is_in_closed)
     }
 
     /// Deletes what is seen before or after the caret, for a key of that. Returns whether it did.
@@ -194,7 +209,8 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ if has_selection => return false,
         // The next press deletes it.
         Key::Backspace | Key::Delete if s.select_formula(ev.key == Key::Delete) => return true,
-        Key::Backspace if s.is_at_edge(false) => Press::Backspace,
+        // The `$` that made a formula is not seen before the caret.
+        Key::Backspace if s.is_at_edge(false) && !s.is_in_closed() => Press::Backspace,
         Key::Delete if s.is_at_edge(true) => Press::Delete,
         _ if s.delete_shown(ev, tx) => return true,
         _ if mods.shift => return false,

@@ -520,6 +520,17 @@ fn a_paste_comes_in_whole_or_not_at_all() {
 
 #[test]
 fn a_paste_with_a_doubtful_comment_is_refused() {
+    for (source, pasted) in [
+        ("$$\n\\foo a\\|%b\n$$", "x"),
+        ("$$\n\\foo a|\\%b\n$$", "\\"),
+        ("$\\foo a\\|%b$", "x"),
+        ("$\\foo a|\\%b$", "\\"),
+    ] {
+        let mut rt = opened(source);
+        go_to(&mut rt, source);
+        paste(&mut rt, pasted);
+        assert_eq!(text(&rt), source.replacen('|', "", 1), "{pasted:?}");
+    }
     let doubtful = [
         "\\href{http://a/%20c}{d} % e",
         "\\href% c\n{a%20}{d}",
@@ -753,4 +764,90 @@ fn a_long_paste_takes_no_time() {
         super::typing::as_one_line(&tex, ["", ""]);
     }
     assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+}
+
+/// Puts the caret of the open formula of `source` where the `|` is.
+fn go_to(rt: &mut Runtime<State>, source: &str) {
+    let place = source.find('|').expect("a caret");
+    let behind = source[place + 1..].trim_end_matches(['$', '\n']);
+    for _ in behind.chars() {
+        press(rt, Key::Left);
+    }
+}
+
+#[test]
+fn a_key_goes_on_from_where_the_caret_is_seen_after_a_change_of_mode() {
+    use crate::mode::Mode;
+    let keys = [
+        (Key::Backspace, "ab $x+y$| two"),
+        (Key::Delete, "ab $`x+y`$|two"),
+        (Key::Enter, "ab $x+y$\n\n|two"),
+        (Key::Text("z".to_owned()), "ab $`x+y`$z| two"),
+    ];
+    for mode in [Mode::Read, Mode::Source] {
+        for (key, after) in keys.clone() {
+            let mut rt = opened("ab $x+|y$ two");
+            rt.update(move |s, tx| crate::show_mode(s, tx, mode));
+            rt.update(|s, tx| crate::show_mode(s, tx, Mode::Edit));
+            settle(&mut rt);
+            press(&mut rt, key.clone());
+            assert_eq!(shown(&rt), after, "{key:?}");
+            let selected = page(&rt).selection().is_empty();
+            assert_eq!(selected, key != Key::Backspace);
+        }
+    }
+}
+
+#[test]
+fn backspace_takes_a_dollar_that_made_a_formula_at_the_start_of_a_block() {
+    for before in [
+        "|w$ x",
+        "one\n\n|5$ x",
+        "- a\n- |w$ x",
+        "# |w$ x",
+        "> |w$ x",
+        "> a\r\n>\r\n> |w$ x\r\n",
+        "ab |`co`$ x",
+    ] {
+        let mut rt = open(before);
+        types(&mut rt, "$");
+        press(&mut rt, Key::Backspace);
+        assert_eq!(shown(&rt), before);
+    }
+    let table = "|w$ x|b|\n|---|---|\n";
+    let mut rt = open_at(table, 1);
+    types(&mut rt, "$");
+    assert_eq!(text(&rt), "|$w$ x|b|\n|---|---|\n");
+    press(&mut rt, Key::Backspace);
+    assert_eq!(text(&rt), table);
+    // Another key was between, which nothing could be made of.
+    let mut rt = open("ab |`co`$ x");
+    types(&mut rt, "$");
+    press(&mut rt, Key::Delete);
+    press(&mut rt, Key::Backspace);
+    assert_eq!(text(&rt), "ab$`co`$ x");
+}
+
+#[test]
+fn a_selection_over_blocks_that_ends_in_a_formula_stays() {
+    use crate::mode::Mode;
+    let source = "one\n\nab $x+y$ two";
+    for (anchor, caret) in [(1, 11), (11, 1)] {
+        let mut rt = open_at(source, 0);
+        rt.update(move |s, tx| {
+            crate::show_mode(s, tx, Mode::Source);
+            let doc = s.doc.as_mut().expect("the document");
+            doc.set_selection(anchor, caret);
+            crate::show_mode(s, tx, Mode::Edit);
+        });
+        settle(&mut rt);
+        let range = page(&rt).ends().range();
+        assert!(range.start == 1 && range.end >= 11, "{range:?}");
+        press(&mut rt, Key::Backspace);
+        assert!(
+            text(&rt).starts_with('o') && !text(&rt).contains('b'),
+            "{:?}",
+            text(&rt)
+        );
+    }
 }

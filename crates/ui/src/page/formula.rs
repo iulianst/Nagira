@@ -23,8 +23,8 @@ use rune::{El, TextEdit};
 
 use super::cells::CellPlace;
 use super::draw::Target;
-use super::pictures::formulas;
-use super::{Page, Where, fresh};
+use super::pictures::{formula_around, formulas};
+use super::{Active, Page, Where, fresh};
 use crate::State;
 use crate::math::Key;
 use crate::style::body_font;
@@ -207,6 +207,27 @@ impl Page {
         };
         if open.gone.is_none() {
             self.leave_place(text, open.place, forward);
+        }
+    }
+
+    /// The formula that the caret is inside of, if it is in text and not open.
+    fn closed_at_caret(&self) -> Option<FormulaPlace> {
+        let Active { origin, field, .. } = &self.active;
+        let at = origin.byte(self.caret(), field.text.len())?;
+        let is_free = self.open.is_none() && self.ends().range().is_empty();
+        let range = formula_around(field, at).filter(|_| is_free)?;
+        self.place_in_active(&range)
+    }
+
+    pub(super) fn is_in_closed(&self) -> bool {
+        self.closed_at_caret().is_some()
+    }
+
+    /// Puts a caret that is inside a formula which is not open to the side of it where it is seen.
+    pub(crate) fn leave_closed(&mut self, text: &str) {
+        if let Some(place) = self.closed_at_caret() {
+            let seen = self.active.origin.place(self.active.edit.focus);
+            self.leave_place(text, place, seen > Some(self.caret()));
         }
     }
 

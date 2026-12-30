@@ -2076,3 +2076,26 @@ fn backspace_takes_a_line_break_back_in_an_emptied_block() {
     assert_eq!(text(&page.rt), emptied);
     assert!(edit_page(&page.rt).is_in_open());
 }
+
+#[test]
+fn a_click_that_closes_the_formula_leaves_the_caret_beside_it() {
+    let mut closed = 0;
+    for share in [0.1, 0.5, 0.9] {
+        for down in [0.0, 1.0, 3.0] {
+            let mut page = editing("|ab $x+y$ cd");
+            let [x, y, w, h] = page.picture();
+            click_at(&mut page.rt, x + w / 2.0, y + h / 2.0);
+            settle(&mut page.rt);
+            assert!(edit_page(&page.rt).is_in_open());
+            click_at(&mut page.rt, x + w * share, y + h + down);
+            settle(&mut page.rt);
+            if !edit_page(&page.rt).is_in_open() {
+                closed += 1;
+                assert!([3, 8].contains(&caret(&page)), "{share} {down}");
+                press(&mut page, Key::Backspace);
+                assert!(text(&page.rt).contains("x+y"), "{share} {down}");
+            }
+        }
+    }
+    assert!(closed > 0);
+}

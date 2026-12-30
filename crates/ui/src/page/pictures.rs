@@ -483,7 +483,7 @@ impl Page {
 }
 
 /// The formula of `field` that byte `at` is inside of.
-fn formula_around(field: &Field, at: usize) -> Option<Range<usize>> {
+pub(super) fn formula_around(field: &Field, at: usize) -> Option<Range<usize>> {
     formulas(field)
         .map(|formula| formula.range)
         .find(|range| range.start < at && at < range.end)

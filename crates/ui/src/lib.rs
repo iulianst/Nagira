@@ -419,6 +419,7 @@ fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
         Mode::Source => tx.focus(source::EDITOR_KEY, false),
         Mode::Edit => {
             s.open_page();
+            s.on_page(|page, doc| page.leave_closed(doc.text()));
             s.reveal_page_caret(tx);
         }
     }
