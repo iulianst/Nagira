@@ -194,7 +194,8 @@ Within `\text`, where TeX takes no parts, the buttons are greyed, and a name aft
   Markdown that is copied.
 - **Paste** takes the text as TeX. If it is one formula and nothing else, the signs around it are left out (`$`, `$$`,
   `` $` ``, `\(`, `\[`, or the fences of a `math` block). Line breaks become spaces, and comments are left out, since
-  one would take all that follows with it. In the TeX line both stay where Enter can
+  one would take all that follows with it. A `%` can also be a sign of an address, so if the reader does not know all of
+  the TeX, nothing is pasted, and a note says so. In the TeX line both stay where Enter can
   [write a line break](#tables-quotes-lists-line-endings). If the drawing could not be edited any more, nothing is
   pasted there, and a note says so.
 

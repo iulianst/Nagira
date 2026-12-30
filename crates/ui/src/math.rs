@@ -81,6 +81,13 @@ pub(crate) struct Places {
     pub(crate) boxes: Vec<Rect>,
 }
 
+/// The pixels of a drawn formula, and how many are in a row. `None` if it cannot be drawn.
+#[cfg(all(test, feature = "math"))]
+pub(crate) fn pixels(tex: &str) -> Option<(u32, Vec<u8>)> {
+    let drawn = engine::draw(tex, false, Look::new(12.0, Color::BLACK)).ok()?;
+    Some((drawn.width, drawn.rgba))
+}
+
 /// The formulas of these display items, each with whether it is a display formula.
 pub(crate) fn of_items(items: &[Item]) -> impl Iterator<Item = (&str, bool)> {
     let formulas = items.iter().flat_map(|item| {

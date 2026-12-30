@@ -199,6 +199,91 @@ fn check_acts(source: &str, at: u32, acts: &[Act]) -> Result<(), TestCaseError> 
     Ok(())
 }
 
+/// What a pasted text is made of.
+#[cfg(feature = "math")]
+const PASTED: &[&str] = &[
+    "%",
+    "%",
+    "% c\n",
+    "%20",
+    "%\n",
+    "\n",
+    "\n  ",
+    " ",
+    "\\",
+    "\\\\",
+    "\\%",
+    "{",
+    "}",
+    "{",
+    "}",
+    "[",
+    "]",
+    "a",
+    "b",
+    "\\alpha",
+    "\\ ",
+    "\\frac",
+    "\\frac{a}{b}",
+    "\\sqrt",
+    "\\text{",
+    "\\text",
+    "\\color{red}",
+    "\\color",
+    "\\url",
+    "\\url{",
+    "\\href{",
+    "\\href",
+    "\\verb",
+    "\\verb|",
+    "|",
+    "\\path{",
+    "\\includegraphics",
+    "\\ce{",
+    "\\def\\a",
+    "\\operatorname",
+    "*",
+    "^",
+    "_",
+    "'",
+    "\\left(",
+    "\\right)",
+    "\\begin{matrix}",
+    "\\end{matrix}",
+    "&",
+    "\\hspace{1",
+    "em",
+    "\\tag{",
+    "$",
+];
+
+#[cfg(feature = "math")]
+fn pasted(most: usize) -> impl Strategy<Value = String> {
+    let pieces = prop::collection::vec(prop::sample::select(PASTED), 0..most);
+    pieces.prop_map(|pieces| pieces.concat())
+}
+
+#[cfg(feature = "math")]
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1_000))]
+
+    #[test]
+    fn a_paste_in_one_line_draws_the_same(
+        (before, new, behind) in (pasted(4), pasted(9), pasted(4)),
+    ) {
+        use crate::math::pixels;
+        let line = super::typing::as_one_line(&new, [&before, &behind]);
+        if let Some(line) = line.filter(|_| super::typing::next_comment(&new).is_some()) {
+            prop_assert!(!line.contains('\n'));
+            // A comment at the end of it goes no further.
+            let last = new.rsplit('\n').next().unwrap_or_default();
+            let end = super::typing::next_comment(last).map_or("", |_| "\n");
+            let whole = pixels(&format!("{before}{new}{end}{behind}"));
+            prop_assert!(whole == pixels(&format!("{before}{line}{behind}")), "{line:?}");
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 

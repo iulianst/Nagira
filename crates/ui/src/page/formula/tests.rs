@@ -446,12 +446,9 @@ fn a_paste_leaves_the_signs() {
     assert_eq!(text(&rt), "$a \\% bx$");
     for (pasted, after) in [
         (
-            "\\href{http://a/%20c}{d} % e",
-            "$\\href{http://a/%20c}{d} x$",
+            "\\begin{matrix}a\\\\% c\nb\\end{matrix}",
+            "$\\begin{matrix}a\\\\b\\end{matrix}x$",
         ),
-        ("\\url{a%20b\\%}%c", "$\\url{a%20b\\%}x$"),
-        ("\\verb|%|", "$\\verb|%|x$"),
-        ("\\\\% a", "$\\\\x$"),
         // The space is a part of the command.
         ("\\(a\\ \\)", "$a\\ x$"),
         ("\\[ a\\\\ \\]", "$a\\\\x$"),
@@ -460,16 +457,12 @@ fn a_paste_leaves_the_signs() {
         ("\\(a\\\\)", "$\\(a\\\\)x$"),
         // The line break belongs to the comment.
         ("\\text{a%\nb}", "$\\text{ab}x$"),
-        ("\\alpha% c\n  b", "$\\alpha bx$"),
+        ("\\alpha% c\n  b", "$\\alpha  bx$"),
+        ("\\text{a% c\n b}", "$\\text{a b}x$"),
         ("\\alpha %c\nb", "$\\alpha bx$"),
         ("\\alpha% c\n@b", "$\\alpha @bx$"),
-        // What has no end takes all.
-        ("\\verb|a% b", "$\\verb|a% bx$"),
-        ("\\path{a%20b}", "$\\path{a%20b}x$"),
-        (
-            "\\includegraphics[height=1em]{a%20b}% c",
-            "$\\includegraphics[height=1em]{a%20b}x$",
-        ),
+        ("\\url{a\\%20b}", "$\\url{a\\%20b}x$"),
+        ("\\frac12% c\n + b", "$\\frac12 + bx$"),
     ] {
         let mut rt = opened("$x|$");
         press(&mut rt, Key::Home);
@@ -486,6 +479,50 @@ fn a_paste_leaves_the_signs() {
     let mut rt = opened("$$\nx|\n$$");
     paste(&mut rt, "\r\na % b\r\nc");
     assert_eq!(text(&rt), "$$\nx\na % b\nc\n$$");
+}
+
+#[test]
+fn a_paste_with_a_doubtful_comment_is_refused() {
+    let doubtful = [
+        "\\href{http://a/%20c}{d} % e",
+        "\\href% c\n{a%20}{d}",
+        "\\url{a%20b\\%}%c",
+        "\\url%20",
+        "\\path{a%20b}",
+        "\\verb|%|",
+        "\\verb|a% b",
+        "\\includegraphics[height=1em]{a%20b}% c",
+        "\\def\\a{b% c\n}",
+        // The reader knows a line break only in a grid.
+        "\\\\% a",
+        "\\ce{H2% c\n}",
+        "\\color{red%\n}{a}",
+        // It has no end.
+        "\\frac{a% c\n",
+    ];
+    for pasted in doubtful {
+        let mut rt = opened("a $x+y|$ b");
+        press_with(&mut rt, Key::Left, shift());
+        paste(&mut rt, pasted);
+        assert_eq!(text(&rt), "a $x+y$ b", "{pasted:?}");
+        assert!(page(&rt).formula_note().is_some(), "{pasted:?}");
+        types(&mut rt, "z");
+        assert_eq!(text(&rt), "a $x+z$ b", "{pasted:?}");
+        // Where a line can end, all comes in as it is.
+        let mut rt = opened("$$\nx|\n$$");
+        paste(&mut rt, pasted);
+        assert_eq!(
+            text(&rt),
+            format!("$$\nx{}\n$$", pasted.trim_end_matches('\n'))
+        );
+    }
+    // What is around it counts too.
+    let mut rt = opened("$\\url{a|$");
+    paste(&mut rt, "%20b");
+    assert_eq!(text(&rt), "$\\url{a$");
+    let mut rt = opened("$a % b|$");
+    paste(&mut rt, "c % d\ne");
+    assert_eq!(text(&rt), "$a % b$");
 }
 
 #[test]
@@ -672,7 +709,7 @@ fn a_long_paste_takes_no_time() {
         "a%\n".repeat(300_000),
         "\\".repeat(1_000_001),
     ] {
-        super::typing::as_one_line(&tex);
+        super::typing::as_one_line(&tex, ["", ""]);
     }
     assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
 }

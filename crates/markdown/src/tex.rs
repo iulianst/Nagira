@@ -122,7 +122,7 @@ pub enum BoxName {
 }
 
 /// Where the caret can be. A byte alone does not say it: byte 3 of `x^2` is in the power, and behind it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Place {
     /// The byte that the caret is before.
     pub at: u32,

@@ -1,10 +1,13 @@
 //! What is typed, pasted and deleted in the field of an open formula, in the document.
 
+use std::collections::HashSet;
+
 use nagira_core::newline::{LineEnding, normalize};
 use nagira_core::{ByteRange, Replacement};
 use nagira_i18n::Message;
 use nagira_markdown::edit::{Edited, FormulaSpot, Spot, Written};
-use nagira_markdown::{Place, split};
+use nagira_markdown::tex::{self, Part, PartKind, Tex};
+use nagira_markdown::{PIECE_BYTES, Place, split};
 
 use super::super::Page;
 use super::{Gone, Open, on_formula};
@@ -35,15 +38,34 @@ impl Page {
     }
 
     /// Pastes `new`. The signs around one whole formula go. Where the formula is one line, so do comments, since one would
-    /// hide what follows it.
+    /// hide what follows it. If it is not sure what is a comment, nothing is pasted, and a note says so.
     pub(in crate::page) fn paste_tex(&mut self, doc: &mut Document, new: &str) {
         let new = normalize(new, LineEnding::Lf);
         let tex = without_signs(&new);
         if self.has_tex_lines(doc.text()) {
             self.replace_tex(doc, &tex);
-        } else {
-            self.replace_tex(doc, &as_one_line(&tex));
+            return;
         }
+        let Some(open) = &self.open else {
+            return;
+        };
+        let selected = open.selection();
+        let around = [&open.seen[..selected.start], &open.seen[selected.end..]];
+        match as_one_line(&tex, around) {
+            Some(tex) => self.replace_tex(doc, &tex),
+            None => self.refuse_tex(),
+        }
+    }
+
+    /// Leaves the open formula as it was before the last edit, with a note.
+    fn refuse_tex(&mut self) {
+        let Some(open) = &mut self.open else {
+            return;
+        };
+        let (seen, selected) = (open.seen.clone(), open.selected);
+        open.show(&seen, selected);
+        open.note = Some(Message::FormulaRefused);
+        self.revision += 1;
     }
 
     /// Whether Enter writes a line break in the open formula.
@@ -85,10 +107,8 @@ impl Page {
                 self.keep_open(open);
             }
             Written::Refused => {
-                let (seen, selected) = (open.seen.clone(), open.selected);
-                open.show(&seen, selected);
-                open.note = Some(Message::FormulaRefused);
                 self.keep_open(open);
+                self.refuse_tex();
             }
         }
     }
@@ -298,107 +318,125 @@ fn ends_in_command(tex: &str) -> bool {
     (tex.len() - tex.trim_end_matches('\\').len()) % 2 == 1
 }
 
-/// `tex` in one line, without its comments.
-pub(super) fn as_one_line(tex: &str) -> String {
-    let tex = without_comments(tex);
-    if !tex.contains('\n') {
-        return tex;
+/// `new` in one line and without its comments, to go between the two parts of `around`. `None` if it has a `%` that is not
+/// surely a comment, or if something else would go with one.
+///
+/// A `%` can be a sign of an address or a file name, and only who knows all commands before it can tell. So all of the TeX
+/// has to be one that the reader understands: it takes none in which a `%` without a `\` is anything else. With more than a
+/// piece of the page can have, no formula is shown.
+pub(super) fn as_one_line(new: &str, around: [&str; 2]) -> Option<String> {
+    if next_comment(new).is_none() {
+        return Some(joined(new));
     }
-    let lines = tex.lines().filter(|line| !line.trim().is_empty());
-    lines.collect::<Vec<_>>().join(" ")
+    if new.len() > PIECE_BYTES {
+        return None;
+    }
+    let [before, behind] = around;
+    // A comment of the text around would hide what is pasted.
+    let read = |new: &str| letters(&[before, new, behind].concat());
+    let line = joined(&without_comments(new));
+    // A comment at its end goes no further.
+    let last = &new[new.rfind('\n').map_or(0, |at| at + 1)..];
+    let end = next_comment(last).map_or("", |_| "\n");
+    let is_whole = read(&[new, end].concat())? == read(&line)?;
+    is_whole.then_some(line)
 }
 
-/// `tex` without its comments. In an address and in `\verb`, a `%` begins none.
+/// All that can be seen of `tex`, by its parts: no comments, and blanks only within `\text`, each as one space. `None` for TeX that the reader does not understand, or where a
+/// comment is in a piece that it does not look into.
+fn letters(tex: &str) -> Option<Vec<(PartKind, String)>> {
+    let read = Tex::read(tex)?;
+    let places: HashSet<tex::Place> = read.places().collect();
+    // What is in the boxes of a part comes by itself.
+    let own = |part: &Part| {
+        let mut source = String::new();
+        let mut at = part.range.start;
+        for id in &part.boxes {
+            let inner = read.boxes()[id.index()].range;
+            source.push_str(&tex[at as usize..inner.start as usize]);
+            at = inner.end;
+        }
+        source.push_str(&tex[at as usize..part.range.end as usize]);
+        let mut own: String = without_comments(&source).split_whitespace().collect();
+        // There is a place behind a blank only if it can be seen.
+        let end = tex::Place {
+            at: part.range.end,
+            within: part.within,
+        };
+        if part.kind == PartKind::Space && places.contains(&end) {
+            own.push(' ');
+        }
+        own
+    };
+    let parts = read.parts().iter();
+    // The engine gives these to other readers, such as the one of chemistry.
+    let has_comment = |part: &Part| {
+        let source = &tex[part.range.start as usize..part.range.end as usize];
+        part.kind == PartKind::Whole && next_comment(source).is_some()
+    };
+    if parts.clone().any(has_comment) {
+        return None;
+    }
+    let parts = parts.map(|part| (part.kind, own(part)));
+    Some(
+        parts
+            .filter(|(_, own): &(_, String)| !own.is_empty())
+            .collect(),
+    )
+}
+
+/// The lines of `tex` in one, but for blank ones.
+fn joined(tex: &str) -> String {
+    if !tex.contains('\n') {
+        return tex.to_owned();
+    }
+    let mut out = String::with_capacity(tex.len());
+    for line in tex.split_inclusive('\n') {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if !out.is_empty() && !out.ends_with(' ') {
+            out.push(' ');
+        }
+        let words = line.trim_end_matches('\n');
+        out.push_str(words);
+        // A `\` before a line break is the same as before a space.
+        if words.len() < line.len() && ends_in_command(words) {
+            out.push(' ');
+        }
+    }
+    out
+}
+
+/// `tex` without its comments, where each `%` without a `\` is one. The line break of a comment belongs to it.
 fn without_comments(tex: &str) -> String {
     let mut out = String::with_capacity(tex.len());
     let mut rest = tex;
-    // How long `out` was behind the last name of a command.
-    let mut name_end = None;
-    while let Some(at) = rest.find(['%', '\\']) {
+    while let Some(at) = next_comment(rest) {
         out.push_str(&rest[..at]);
-        rest = &rest[at..];
-        if rest.starts_with('%') {
-            // Its line break and the blanks behind that belong to it.
-            let end = rest.find('\n').unwrap_or(rest.len());
-            rest = rest[end..].trim_start();
-            if name_end == Some(out.len()) && rest.starts_with(is_in_name) {
-                out.push(' ');
-            }
-            continue;
-        }
-        let name = rest[1..].trim_start_matches(is_in_name);
-        let name = &rest[1..rest.len() - name.len()];
-        let end = 1 + name.len();
-        let end = end
-            + match name {
-                "" => rest[1..].chars().next().map_or(0, char::len_utf8),
-                "href" | "url" | "nolinkurl" | "path" => length_of_group(&rest[end..]),
-                "includegraphics" => {
-                    let options = length_of_options(&rest[end..]);
-                    options + length_of_group(&rest[end + options..])
-                }
-                "verb" => length_of_verb(&rest[end..]),
-                _ => 0,
-            };
-        if rest.starts_with("\\\n") {
-            // The same as with a space, and it is one line.
-            out.push_str(r"\ ");
-        } else {
-            out.push_str(&rest[..end]);
-        }
-        if !name.is_empty() && end == 1 + name.len() {
-            name_end = Some(out.len());
-        }
+        let end = rest[at..].find('\n').map_or(rest.len(), |end| at + end + 1);
         rest = &rest[end..];
+        // The comment also ended the name of a command.
+        if ends_in_name(&out) && rest.starts_with(is_in_name) {
+            out.push(' ');
+        }
     }
     out + rest
+}
+
+/// Where the first `%` of `tex` is that has no `\` of its own.
+pub(super) fn next_comment(tex: &str) -> Option<usize> {
+    let mut signs = tex.match_indices('%').map(|(at, _)| at);
+    signs.find(|at| !ends_in_command(&tex[..*at]))
+}
+
+/// Whether `tex` ends with the name of a command.
+fn ends_in_name(tex: &str) -> bool {
+    let before = tex.trim_end_matches(is_in_name);
+    before.len() < tex.len() && ends_in_command(before)
 }
 
 /// Whether the name of a command can have `sign`. The engine takes an `@` for a letter there.
 fn is_in_name(sign: char) -> bool {
     sign.is_ascii_alphabetic() || sign == '@'
-}
-
-/// How long the options in brackets are that `rest` begins with, with the blanks before them. They are in one line.
-fn length_of_options(rest: &str) -> usize {
-    let start = rest.len() - rest.trim_start().len();
-    let options = &rest[start..];
-    let end = options.find([']', '%', '\\', '\n']);
-    let end = end.filter(|end| options.starts_with('[') && options[*end..].starts_with(']'));
-    end.map_or(0, |end| start + end + 1)
-}
-
-/// How long the group in braces is that `rest` begins with, with the blanks before it. One without an end takes all of
-/// `rest`.
-fn length_of_group(rest: &str) -> usize {
-    let start = rest.len() - rest.trim_start().len();
-    if !rest[start..].starts_with('{') {
-        return 0;
-    }
-    let (mut depth, mut is_escaped) = (0, false);
-    for (at, sign) in rest[start..].char_indices() {
-        match sign {
-            _ if is_escaped => {}
-            '{' => depth += 1,
-            '}' => depth -= 1,
-            _ => {}
-        }
-        is_escaped = sign == '\\' && !is_escaped;
-        if depth == 0 {
-            return start + at + 1;
-        }
-    }
-    rest.len()
-}
-
-/// How long the rest of a `\verb` is, up to the second of its signs. One without an end takes all of `rest`.
-fn length_of_verb(rest: &str) -> usize {
-    let start = usize::from(rest.starts_with('*'));
-    let mut signs = rest[start..].chars();
-    let Some(sign) = signs.next() else {
-        return start;
-    };
-    let inner = signs.as_str();
-    let end = inner.find(sign).map(|at| at + sign.len_utf8());
-    rest.len() - inner.len() + end.unwrap_or(inner.len())
 }
