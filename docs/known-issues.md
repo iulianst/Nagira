@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 198
+Next number: 199
 
 Entry format:
 
@@ -1600,3 +1600,14 @@ Entry format:
 - **Reproduce:** click behind the `a` of `$\frac{a}{b}$`, type `\` and press Backspace: `$\frac{a }{b}$`.
 - **Suggested fix:** let Backspace take the space along as long as nothing else was typed. It goes away with the field for
   names in the drawing.
+
+## 198. In Edit mode, text typed after a new `$` and Tab goes in front of the `$`
+
+- **Where:** the edits of Tab in `crates/ui/src/page/keys.rs`, which do not keep `Kept::new_formula`
+- **Severity:** low: rare, no text is lost, and an undo brings the text back
+- **Found:** 2026-12-30
+- **Problem:** a `$` typed before text that ends with a `$` makes a formula, and what is typed next goes into it. After a
+  Tab that indents the item, the formula counts as one that was there before, so the text goes in front of it.
+- **Reproduce:** in the item `b w$ x` below another item, put the caret before the `w`, type `$`, press Tab and type `5`:
+  ``b 5$`w`$ x``.
+- **Suggested fix:** keep `new_formula` over the indent, moved with the edit.
