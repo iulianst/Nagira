@@ -1,6 +1,6 @@
 # Plan: formulas and chemistry in Edit mode
 
-Date: 2026-12-25. Spec: [formulas in Edit mode](../specs/2026-12-25-formula-editing.md). Status: **in work**, tasks 1 to 12, 20 to
+Date: 2026-12-25. Spec: [formulas in Edit mode](../specs/2026-12-25-formula-editing.md). Status: **in work**, tasks 1 to 13, 20 to
 23 and 32 are built.
 
 **Goal:** Edit mode shows formulas as Read mode does, and one changes them there: at first in a line with the TeX, then
@@ -804,33 +804,20 @@ back. After Escape nothing opens. `undo_while_something_waits`; `undo_goes_throu
 
 ## Task 13: the drawing of an open formula
 
-**Files:** `crates/ui/src/worker.rs`, `math/cache.rs`; new `math/open.rs` and tests; `page/formula.rs`, `changes.rs`.
+**Done** on 2026-12-30, in less than was planned.
 
-```rust
-pub(crate) struct Settings { /* … */ /** How many slow threads can be left behind. */ pub(crate) left_behind: usize }
+**Files:** `crates/ui/src/math/cache.rs` (`Own`), `page/formula.rs` (`Page::open_key`), `page/formula/line.rs`.
 
-/// The drawings of the open formula: the last good one and the newest text. Texts typed on the way are not kept.
-pub(crate) struct OpenDrawing { /* … */ }
-impl OpenDrawing {
-    /// Asks for `tex`, unless it was asked for last in this look. Only the last text waits.
-    pub(crate) fn ask(&self, tex: &str, is_display: bool, look: Look);
-    /// The last good drawing, and whether the newest text cannot be drawn.
-    pub(crate) fn shown(&self) -> (Option<&Drawn>, bool);
-    pub(crate) fn take_arrived(&mut self) -> bool;
-}
-```
+- `Formulas::follow` hears after each change of the page which formula is open and what its TeX is. Until that has a drawing,
+  and if it cannot be drawn, its row shows the last good one. The panel says "This formula cannot be drawn."
+- The texts typed on the way are forgotten: their failures, and that they were asked for.
+- **Left out:** the half strength of the last good drawing, since a picture in a line of text has none in Rune. And a worker
+  of its own: while the engine takes longer than a second for each of three texts in a row, other new formulas wait.
 
-- The other formulas keep their worker with three. The one here has one, and is made with the first formula that opens.
-- The row asks when it is built, as in task 7: it knows the look, also after a zoom.
-- It begins with the drawing that the page has, so something shows while a slow thread is left behind.
-- When the TeX cannot be drawn, the last good drawing stays at half strength, with "This formula cannot be drawn."
-- When it closes, the drawing goes to the cache of the page, so the row does not flash.
+**Tests:** `the_drawing_of_an_open_formula_follows_the_keys`, `texts_on_the_way_are_not_kept`,
+`a_closed_formula_that_cannot_be_drawn_shows_its_tex`.
 
-**Tests:** `the_picture_follows_the_keys`; `a_slow_text_stops_no_other_formula` (with a slow test engine: the window
-goes on, and other formulas are drawn); `texts_on_the_way_are_not_kept`: after 1,000 keys that cannot be drawn, `failed`
-and the bytes of the cache are those after 100; `the_old_drawing_stays_at_half_strength`; `closing_does_not_flash`.
-
-**Commit:** `feat(ui): draw an open formula with each key`
+**Commit:** `feat(ui): keep the drawing of an open formula while it is typed`
 
 ## Task 14: random keys on the page, and the other specs
 

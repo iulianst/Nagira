@@ -1087,3 +1087,87 @@ fn a_correction_away_from_the_caret_gets_nothing_that_waits_for_text_there() {
         assert_eq!(text(&page.rt).trim_end(), after, "{source:?}");
     }
 }
+
+/// Opens the formula at the caret.
+fn open_formula(page: &mut Page) {
+    page.rt.update(|s, _| {
+        s.on_page(|page, doc| page.open_at_caret(doc.text()));
+    });
+    settle(&mut page.rt);
+    page.wait();
+}
+
+fn types_formula(page: &mut Page, typed: &str) {
+    for sign in typed.chars() {
+        press(page, Key::Text(sign.to_string()));
+        assert_eq!(page.pictures().len(), 1, "{:?}", text(&page.rt));
+    }
+}
+
+#[test]
+fn the_drawing_of_an_open_formula_follows_the_keys() {
+    for source in ["a $x|$ b", "```math\nx|\n```\n", "| $x|$ |\n|---|\n"] {
+        let caret = source.find("x|").expect("a caret") + 1;
+        let mut page = window(state(&source.replacen("x|", "x", 1), caret as u32));
+        page.wait();
+        open_formula(&mut page);
+        let [_, _, first, _] = page.picture();
+        types_formula(&mut page, "+y");
+        page.rest();
+        let [_, _, second, _] = page.picture();
+        assert!(second > first + 5.0, "{source:?}: {first} {second}");
+        // As long as it cannot be drawn, the last good drawing stays, with a note.
+        types_formula(&mut page, "+");
+        page.rest();
+        types_formula(&mut page, "\\frac{");
+        page.rest();
+        page.text("This formula cannot be drawn.");
+        let [_, _, third, _] = page.picture();
+        assert!(third > second, "{source:?}: {second} {third}");
+        types_formula(&mut page, "a}b");
+        page.rest();
+        let elements = page.rt.elements();
+        let has_note = |e: &ElementInfo| e.text.as_deref() == Some("This formula cannot be drawn.");
+        assert!(!elements.iter().any(has_note), "{source:?}");
+        // Closing changes nothing of the drawing.
+        let before = page.picture();
+        press(&mut page, Key::Escape);
+        assert_eq!(page.picture(), before, "{source:?}");
+    }
+}
+
+#[test]
+fn texts_on_the_way_are_not_kept() {
+    let mut page = editing("a $x|$ b");
+    open_formula(&mut page);
+    types_formula(&mut page, "\\frac{");
+    for _ in 0..30 {
+        types_formula(&mut page, "a");
+        page.rest();
+    }
+    assert_eq!(page.rt.state.formulas.failures(), 1);
+}
+
+#[test]
+fn a_closed_formula_that_cannot_be_drawn_shows_its_tex() {
+    let mut page = editing("a $x|$ b");
+    open_formula(&mut page);
+    types_formula(&mut page, "\\foo{");
+    page.rest();
+    press(&mut page, Key::Escape);
+    page.rest();
+    assert_eq!(page.pictures(), NONE);
+    assert_eq!(fields(&page), ["a x\\foo{ b"]);
+}
+
+#[test]
+fn read_mode_does_not_show_the_last_drawing_of_a_formula_that_was_open() {
+    let mut page = editing("a $x|$ b");
+    open_formula(&mut page);
+    types_formula(&mut page, "\\foo");
+    page.rest();
+    // Nothing polls between the change of the mode and the building of the page.
+    page.show(Mode::Read);
+    page.rest();
+    assert_eq!(page.pictures(), NONE);
+}

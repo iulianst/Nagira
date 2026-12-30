@@ -394,6 +394,8 @@ fn set_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
 fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
     s.diagrams.drop_waiting();
     let page = s.page.take();
+    // No formula is open any more. Else the page of Read mode would show the last drawing of one that cannot be drawn.
+    s.formulas.follow(None);
     if let Some(doc) = &mut s.doc {
         if let Some(page) = page {
             let selected = page.ends();

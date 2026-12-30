@@ -133,3 +133,4 @@ diagram-failed = This diagram cannot be drawn.
 
 formula = Formula
 formula-refused = These signs cannot be written in this place.
+formula-failed = This formula cannot be drawn.

@@ -32,6 +32,9 @@ impl State {
 
     /// Puts the drawings that are there into the field with the caret. Returns whether anything changed.
     pub(crate) fn take_drawings(&mut self) -> bool {
+        let open = self.page.as_ref().zip(self.doc.as_ref());
+        let open = open.and_then(|(page, doc)| page.open_key(doc.text()));
+        self.formulas.follow(open);
         let page = self.page.as_mut();
         page.is_some_and(|page| page.take_drawings(&self.formulas))
     }

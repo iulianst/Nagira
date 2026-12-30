@@ -460,6 +460,42 @@ fn another_document_takes_everything_away() {
     assert_eq!(t.formulas.failed.capacity(), 0);
 }
 
+#[test]
+fn the_last_drawing_of_the_open_formula_follows_the_look() {
+    let mut t = trial();
+    let id = BlockId::default();
+    t.settle(&[("a", 1)]);
+    t.formulas.follow(Some((id, key("a"))));
+    t.formulas.follow(Some((id, key(BROKEN))));
+    t.settle(&[(BROKEN, 1)]);
+    assert!(t.formulas.has_own_failed());
+    assert_eq!(t.page(&[(BROKEN, 1)]), [Some(1)]);
+    let light = look_in(2, LIGHT);
+    t.settle_with(|t| {
+        t.formulas.page_is_built();
+        t.formulas.get(key(BROKEN), light);
+    });
+    assert_eq!(mib(&t.formulas.get(key(BROKEN), light)), Some(2));
+    assert_eq!(mib(&t.formulas.there(&key(BROKEN))), Some(2));
+}
+
+#[test]
+fn a_failure_of_the_open_formula_counts_at_another_place() {
+    let mut t = trial();
+    let id = BlockId::default();
+    let heading = Key::new(BROKEN, false, 30.0, false);
+    t.formulas.follow(Some((id, heading.clone())));
+    t.formulas.page_is_built();
+    t.formulas.get(heading, look(1));
+    t.begins();
+    t.formulas.get(key(BROKEN), look(1));
+    t.formulas.follow(Some((id, key("a"))));
+    assert!(t.next());
+    let shown = t.formulas.get(key(BROKEN), look(1));
+    assert!(matches!(shown, Shown::Failed));
+    t.nothing_else_begins();
+}
+
 /// What the tests of the page look at.
 impl Formulas {
     /// Whether a picture that was asked for is not there yet.
@@ -481,6 +517,11 @@ impl Formulas {
         let mut known: Vec<_> = known.collect();
         known.sort();
         known
+    }
+
+    /// How many formulas are known that cannot be drawn.
+    pub(crate) fn failures(&self) -> usize {
+        self.failed.len()
     }
 
     /// Whether a thread was ever made for the formulas.

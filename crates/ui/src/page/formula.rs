@@ -13,12 +13,15 @@ use nagira_core::{BlockId, Replacement};
 use nagira_i18n::Message;
 use nagira_markdown::edit::{FormulaSpot, Spot};
 use nagira_markdown::{Grid, PieceKind, Signs, Split};
+use nagira_render::math_row;
 use rune::TextEdit;
 
 use super::cells::CellPlace;
 use super::draw::Target;
 use super::pictures::formulas;
 use super::{Page, Where, fresh};
+use crate::math::Key;
+use crate::style::body_font;
 
 /// Which formula of the page.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -287,6 +290,20 @@ impl Page {
         let open = self.open.as_ref().filter(|open| open.gone.is_none())?;
         let formula = formulas(&self.active.field).nth(open.place.index)?;
         Some(formula.range)
+    }
+
+    /// The open formula, for its drawing.
+    pub(super) fn open_key(&self, text: &str) -> Option<(BlockId, Key)> {
+        let open = self.open.as_ref().filter(|open| open.gone.is_none())?;
+        let key = if let Where::On(piece) = self.active.place {
+            let row = math_row(text, &self.split.pieces[piece]);
+            let math = row.math.first()?;
+            Key::new(&math.tex, math.is_display, body_font(1.0).size, false)
+        } else {
+            let formula = formulas(&self.active.field).nth(open.place.index)?;
+            formula.key(self.size_of_active())
+        };
+        Some((open.id, key))
     }
 
     /// Whether the panel belongs to this piece. With the caret in a row above or below it, the panel belongs to that row.

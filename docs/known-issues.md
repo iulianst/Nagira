@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 189
+Next number: 190
 
 Entry format:
 
@@ -1438,3 +1438,15 @@ Entry format:
 - **Reproduce:** `>$$`, `>a`, `>$$` on three lines. Open the formula, press Enter at its end and type `b`: the new line is
   `> b`.
 - **Suggested fix:** take the prefix of a line of the formula, if it has more than one.
+
+## 189. In Edit mode, a formula with the same broken TeX as the open one shows the drawing of that one
+
+- **Where:** `Formulas::is_own` in `crates/ui/src/math/cache.rs`
+- **Severity:** low: two formulas have the same TeX, which cannot be drawn, and one of them is open. It ends when that is
+  closed or changed. No text changes
+- **Found:** 2026-12-30
+- **Problem:** the last good drawing of the open formula stands for its TeX wherever that is on the page, because the cache
+  knows only the TeX and not the place.
+- **Reproduce:** `a $x$ b` and, in another paragraph, `c $x\foo$ d`. Open the first formula and type `\foo`: the second one
+  shows a picture of `x`.
+- **Suggested fix:** let the row say which formula it asks for, by its block and its number in that.

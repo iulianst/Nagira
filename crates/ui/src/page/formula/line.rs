@@ -47,7 +47,9 @@ pub(super) fn tex_line(s: &State, t: &Theme) -> El {
         .fill(t.bg)
         .border(BORDER_WIDTH, t.separator)
         .child(field);
-    let note = open.note.map(|note| {
+    let failed = s.formulas.has_own_failed();
+    let failed = failed.then_some(Message::FormulaFailed);
+    let note = open.note.or(failed).map(|note| {
         text(s.localizer.text(note))
             .font(toolbar_font())
             .color(t.text_secondary)

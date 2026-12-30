@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use std::{fmt, mem};
 
+use nagira_core::BlockId;
 use rune::{Image, ImageCache, Waker};
 
 use super::texts::DrawnTexts;
@@ -140,11 +141,21 @@ struct Entry {
     used: u64,
 }
 
+/// The formula that is open in Edit mode, whose TeX changes with each key.
+#[derive(Default)]
+struct Own {
+    /// Which one it is, and what it is now.
+    of: Option<(BlockId, Key)>,
+    /// What it was when it had its last good drawing. That shows until there is a newer one.
+    last: Option<Key>,
+}
+
 /// The formulas of the shown document.
 #[derive(Default)]
 pub(crate) struct Formulas {
     /// What was asked for. Building a row, which leaves the state as it is, asks.
     entries: RefCell<HashMap<Key, Entry>>,
+    own: Own,
     /// The formulas of the document that cannot be drawn.
     failed: HashSet<Tex>,
     /// `None` until the app has started, so nothing is drawn before there is a window.
@@ -197,6 +208,7 @@ impl Formulas {
         // New ones, since an emptied one keeps its memory.
         *self.entries.get_mut() = HashMap::new();
         self.failed = HashSet::new();
+        self.own = Own::default();
         self.texts.clear();
         // What Rune has not taken yet still has to count, also what has arrived since the last `take_arrived`.
         drop(self.arrived());
@@ -265,8 +277,65 @@ impl Formulas {
         }
     }
 
+    /// Follows the formula that is open. Of what its TeX was on the way, only the last good drawing is kept.
+    pub(crate) fn follow(&mut self, open: Option<(BlockId, Key)>) {
+        if self.own.of == open {
+            return;
+        }
+        let entries = self.entries.get_mut();
+        let is_ready = |key: &Key| {
+            let entry = entries.get(key);
+            entry.is_some_and(|entry| matches!(entry.drawing, Drawing::Ready(..)))
+        };
+        let was = self.own.of.take();
+        let was = was.filter(|(id, _)| open.as_ref().is_some_and(|(open, _)| open == id));
+        if let Some((_, was)) = was {
+            if is_ready(&was) {
+                self.own.last = Some(was);
+            } else {
+                // Another row that shows it asks for it again.
+                let is_left = entries.remove(&was).is_some();
+                if self.failed.remove(&was.tex) || is_left {
+                    self.revision += 1;
+                    self.wake_to_tidy();
+                }
+            }
+        } else {
+            let key = open.as_ref().map(|(_, key)| key);
+            self.own.last = key.filter(|key| is_ready(key)).cloned();
+        }
+        self.own.of = open;
+    }
+
+    /// Whether the TeX of the open formula cannot be drawn.
+    pub(crate) fn has_own_failed(&self) -> bool {
+        let own = self.own.of.as_ref();
+        own.is_some_and(|(_, key)| self.failed.contains(&key.tex))
+    }
+
+    fn is_own(&self, key: &Key) -> bool {
+        self.own.of.as_ref().is_some_and(|(_, own)| own == key)
+    }
+
+    /// `shown`, or for the open formula its last good drawing if there is none, which `find` finds.
+    fn or_last(&self, is_own: bool, shown: Shown, find: impl FnOnce(&Key) -> Shown) -> Shown {
+        let is_missing = matches!(shown, Shown::Waiting | Shown::Failed);
+        let last = self.own.last.as_ref().filter(|_| is_own && is_missing);
+        match last.map(find) {
+            Some(Shown::Drawn(drawn)) => Shown::Drawn(drawn),
+            _ => shown,
+        }
+    }
+
     /// What to show for a formula. Asks for its picture if there is none in this look.
     pub(crate) fn get(&self, key: Key, look: Look) -> Shown {
+        let is_own = self.is_own(&key);
+        let shown = self.ask(key, look);
+        // Asked for too, so that it follows the zoom and the theme.
+        self.or_last(is_own, shown, |last| self.ask(last.clone(), look))
+    }
+
+    fn ask(&self, key: Key, look: Look) -> Shown {
         let Some(wake) = &self.wake else {
             return Shown::Waiting;
         };
@@ -310,6 +379,10 @@ impl Formulas {
 
     /// What is there for a formula, in whatever look. Asks for nothing, and does not make it count as near.
     pub(crate) fn there(&self, key: &Key) -> Shown {
+        self.or_last(self.is_own(key), self.found(key), |last| self.found(last))
+    }
+
+    fn found(&self, key: &Key) -> Shown {
         if self.failed.contains(&key.tex) {
             return Shown::Failed;
         }
@@ -371,6 +444,13 @@ impl Formulas {
             let sent = match result.and_then(Sent::checked) {
                 Ok(sent) => sent,
                 Err(failure) => {
+                    // The TeX of the open formula can have changed since. Its failures would add up with each key. At
+                    // another place it can still be wanted, and its job there went with this one.
+                    let is_wanted = entries.contains_key(&key_of(&job))
+                        || entries.keys().any(|key| key.tex == job.key);
+                    if !is_wanted {
+                        continue;
+                    }
                     tracing::debug!("cannot draw a formula: {failure:?}");
                     self.failed.insert(job.key);
                     has_failed = true;

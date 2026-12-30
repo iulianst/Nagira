@@ -81,7 +81,11 @@ impl Formula<'_> {
 
     /// What is there for it in a text of this size before the zoom. Asks for nothing.
     fn there(&self, size: f32, formulas: &Formulas) -> Shown {
-        formulas.there(&Key::new(self.tex, self.is_display(), size, self.is_link))
+        formulas.there(&self.key(size))
+    }
+
+    pub(super) fn key(&self, size: f32) -> Key {
+        Key::new(self.tex, self.is_display(), size, self.is_link)
     }
 
     fn math(&self) -> Math {
