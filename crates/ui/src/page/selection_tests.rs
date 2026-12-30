@@ -378,3 +378,21 @@ fn a_change_of_mode_does_not_select_a_block_that_the_selection_only_touches() {
         }
     }
 }
+
+#[test]
+fn a_selection_closes_the_open_formula() {
+    let source = "a $x$ b";
+    let mut rt = open_at(source, 5);
+    let select = |rt: &mut Runtime<State>, anchor, caret| {
+        rt.update(move |s: &mut State, _| {
+            s.on_page(|page, doc| page.select(doc.text(), Selected { anchor, caret }));
+        });
+    };
+    select(&mut rt, 2, 5);
+    Act::Press(Key::Enter, false).make(&mut rt);
+    assert!(page(&rt).is_formula_open());
+    select(&mut rt, 7, 7);
+    assert!(!page(&rt).is_formula_open());
+    Act::Press(Key::Backspace, false).make(&mut rt);
+    assert_eq!(text(&rt), "a $x$ ");
+}

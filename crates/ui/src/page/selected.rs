@@ -23,8 +23,9 @@ impl Selected {
 
 impl Page {
     /// Selects, and leaves the caret in the block that has it. So no row opens or closes, and nothing
-    /// moves under the pointer.
+    /// moves under the pointer. An open formula closes, or it would keep the keys.
     pub(super) fn select(&mut self, text: &str, selected: Selected) {
+        self.drop_formula();
         self.has_moved = true;
         self.started_in = self.start_block();
         let active = &mut self.active;
