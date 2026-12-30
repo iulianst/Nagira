@@ -727,7 +727,7 @@ fn empty_field() -> Field {
 pub(crate) mod tests;
 
 #[cfg(test)]
-mod whole_tests;
+pub(crate) mod whole_tests;
 
 #[cfg(test)]
 mod selection_tests;

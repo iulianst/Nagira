@@ -68,7 +68,7 @@ fn act() -> impl Strategy<Value = Act> {
 }
 
 /// Checks that the page is what it would be if it was made again from the document.
-pub(super) fn check(rt: &Runtime<State>) -> Result<(), TestCaseError> {
+pub(crate) fn check(rt: &Runtime<State>) -> Result<(), TestCaseError> {
     let (page, text) = (page(rt), text(rt));
     let active = &page.active;
     prop_assert!(text.is_char_boundary(page.caret() as usize));

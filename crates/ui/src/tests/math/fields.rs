@@ -1739,6 +1739,18 @@ fn a_blank_that_waits_does_not_hold_the_caret() {
 }
 
 #[test]
+fn an_undo_does_not_stop_at_a_blank_that_waits_unseen() {
+    let mut page = open_drawing("a $c + b|$ b");
+    press(&mut page, Key::Backspace);
+    page.rest();
+    assert_eq!(text(&page.rt), "a $c +$ b");
+    page.rt.key(crate::tests::helpers::primary('z'));
+    settle(&mut page.rt);
+    assert_eq!(text(&page.rt), "a $c + b$ b");
+    assert_eq!(place(&page), Some((5, 0)));
+}
+
+#[test]
 fn keys_before_the_drawing_stay_in_the_formula() {
     let mut page = open_drawing("a\n\n```math\n|\\frac{a}{b}\n```\n");
     for _ in 0..2 {

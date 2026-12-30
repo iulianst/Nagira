@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 197
+Next number: 198
 
 Entry format:
 
@@ -1589,3 +1589,14 @@ Entry format:
 - **Reproduce:** a quoted rule, then a comment outside of the quote that ends in a line with a `>`, then an empty quote
   line: `>⇥***`, `<!-- a`, `>⇥`, `>⇥b -->`, `>⇥`, with a tab for each `⇥`. Take the quote off the last line.
 - **Suggested fix:** write a blank line between them, as for text.
+
+## 197. In Edit mode, a backslash typed in a drawn formula and deleted again leaves a space
+
+- **Where:** `begin_name` in `crates/markdown/src/tex/edit.rs`
+- **Severity:** low: a space is not seen in a formula, and an undo takes it back
+- **Found:** 2026-12-30
+- **Problem:** a `\` typed before something opens the line with the TeX, and a space keeps it apart from what follows.
+  Backspace takes only the `\`. In a power without braces, such as `x^2`, the braces stay too: `x^{2 }`.
+- **Reproduce:** click behind the `a` of `$\frac{a}{b}$`, type `\` and press Backspace: `$\frac{a }{b}$`.
+- **Suggested fix:** let Backspace take the space along as long as nothing else was typed. It goes away with the field for
+  names in the drawing.

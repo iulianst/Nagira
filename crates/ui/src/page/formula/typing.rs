@@ -225,9 +225,9 @@ impl Page {
         true
     }
 
-    /// Takes back what waits in the field. Returns whether something did.
+    /// Takes back what waits in the field and is seen. Returns whether something did.
     pub(crate) fn drop_waiting(&mut self) -> bool {
-        let Some(open) = self.open.as_mut().filter(|open| open.waits()) else {
+        let Some(open) = self.open.as_mut().filter(|open| open.shows_waiting()) else {
             return false;
         };
         let (written, selected) = (open.written.clone(), open.selected);
@@ -237,9 +237,9 @@ impl Page {
         true
     }
 
-    /// Whether something in the field of the open formula is not in the document.
+    /// Whether something that is seen in the field of the open formula is not in the document.
     pub(crate) fn has_waiting(&self) -> bool {
-        self.open.as_ref().is_some_and(Open::waits)
+        self.open.as_ref().is_some_and(Open::shows_waiting)
     }
 
     /// Selects all of the TeX.

@@ -437,8 +437,8 @@ If none works, the edit is not made, and a note says why. If 1 or 2 leaves nothi
 - **Closing** the formula drops what waits, and so does a change of mode or of the file on disk, and the end of the app.
   In the trial that was never more than a `\` and a `$` with some spaces and empty lines.
 - **Saving** writes the document without it, and it stays on the page. It does not count as a change that is not saved.
-- **Undo** takes back what waits, and only the next one the typing before it. After Undo and Redo the open formula has the
-  TeX of the document, and nothing waits.
+- **Undo** takes back what waits, and only the next one the typing before it. A blank at an end is not seen in the drawing,
+  so there it is no step of its own. After Undo and Redo the open formula has the TeX of the document, and nothing waits.
 
 ### Tables, quotes, lists, line endings
 

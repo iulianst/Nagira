@@ -286,6 +286,11 @@ impl Open {
         self.edit.text.trim() == self.written.trim()
     }
 
+    /// Whether something waits that is seen. An undo of a blank that the drawing does not show would seem to do nothing.
+    pub(super) fn shows_waiting(&self) -> bool {
+        self.waits() && (self.drawing().is_none() || !self.is_written())
+    }
+
     /// Puts the caret of the drawing back to `place`, if its TeX has that.
     pub(super) fn go_back(&mut self, place: Option<Place>) {
         if let (Some(drawing), Some(place)) = (self.drawing_mut(), place)

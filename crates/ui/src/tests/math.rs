@@ -5,6 +5,7 @@ mod fields;
 mod loading;
 mod look;
 mod selection;
+mod together;
 
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
