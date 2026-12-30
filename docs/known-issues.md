@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 199
+Next number: 202
 
 Entry format:
 
@@ -1611,3 +1611,32 @@ Entry format:
 - **Reproduce:** in the item `b w$ x` below another item, put the caret before the `w`, type `$`, press Tab and type `5`:
   ``b 5$`w`$ x``.
 - **Suggested fix:** keep `new_formula` over the indent, moved with the edit.
+
+## 199. In Edit mode, a backslash typed in code counts as one of the file after an undo
+
+- **Where:** `Left::backslashes` in `crates/ui/src/page/input.rs`, which an undo empties
+- **Severity:** low: rare, and one more `\` is seen
+- **Found:** 2026-12-31, by the random test `every_edit_is_undone_and_made_again`. Also without formulas.
+- **Problem:** a `\` typed in text is written twice. When a `` ` `` makes code of the text, one of the two goes again. If
+  that `` ` `` is undone and typed again, both stay, and the code shows two.
+- **Reproduce:** behind `` `aaa `` type `\`, begin a new step of the undo, type `` ` ``, undo and type `` ` `` again.
+- **Suggested fix:** keep the typed backslashes in the history, as what is selected is kept.
+
+## 200. In Edit mode, Enter over all the text of a numbered item right below text shows its number
+
+- **Where:** `crates/markdown/src/edit/enter.rs`
+- **Severity:** low: only the selected text goes, and an undo brings it back
+- **Found:** 2026-12-31, by the random test `commands_and_edits_go_with_each_other`. Also without formulas.
+- **Problem:** a number without text is no item right below a paragraph, so it becomes text of that paragraph.
+- **Reproduce:** in `` > `code` a ``, `> 1.     re`, select `    re` and press Enter: the line `> 1.     ` shows its `1.`.
+- **Suggested fix:** as for a text that is only deleted there, write a blank line above the item or refuse.
+
+## 201. In Edit mode, a line break typed over the start of HTML takes the space before it
+
+- **Where:** the edit of Shift+Enter over a selection
+- **Severity:** low: a space at the end of a line is not seen
+- **Found:** 2026-12-31, by the random test `what_is_done_with_a_selection_changes_nothing_else`. Also without formulas.
+- **Problem:** below a line that ends with a space, a selection at the start of the next line becomes a line break. It is
+  written as a `\` at the end of the line above, in place of the space.
+- **Reproduce:** in `b ` and `<!A b>` in the line below, select `<!` and press Shift+Enter: `b\` and `A b>`.
+- **Suggested fix:** none needed, unless the space matters to someone.
