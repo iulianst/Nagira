@@ -32,9 +32,9 @@ With the debug build of `math-edit` of 2026-12-30 on Windows, always without a w
 | Is text in the tree always seen? | No. The TeX of an open formula has a color with alpha 0, and that of a formula on its own line has size 0. Both mean unseen |
 | Can overlaps and cut text be told? | Yes. Rune sets `textCut`, and lists in `warnings` what sticks out to the side. Overlaps follow from `inkBounds`. With the rules below, the four files in `tests/fixtures/markdown`, in Read and Edit mode, gave no false alarm |
 | Is a run always the same? | Files and pictures: yes, if the save had time. The tree: not in full. In `math.md`, one run in three had other rows **below** the window, also with `--realtime` |
-| Does a save always end before the app does? | No. Windows can hold a file for a moment, and the app tries again for about a second. A run without a window does not wait: in 4 of about 90 runs that saved twice, the second save was lost, with 1.5 s of its own clock left |
+| Does a save always end before the app does? | No. Windows can hold a file for a moment, and the app tries again for about a second. A run without a window does not wait: in 4 of about 90 runs that saved twice, the second save was lost, with 1.5 s of its own clock left. With 16 runs at once, in 67 of 96 |
 | Does `--settle` help? | Not today. It waits only for what the app names with `App::settle_ready`, and Nagira names nothing |
-| Does `--realtime` help? | Yes. No save was lost in some 80 runs, but each takes 3 to 5 s instead of 0.2 s |
+| Does `--realtime` help? | Yes. No save was lost in some 80 runs, nor in 96 with 24 at once, but each takes 3 to 5 s instead of 0.2 s |
 | Undo everything? | One Ctrl+Z for each key and one more save gave the original bytes in all 20 first scenarios. More undos than steps do no harm. Read mode has no undo, so the mode has to be Edit first |
 | How are errors seen? | A wrong script or element: exit code 2, a message and no output files. A file that cannot be read: exit code 0 and a `WARN` line on stderr. Rune's own lines there begin with `rune:` |
 | Is a graphics card needed? | Not for `--tree` alone: Rune starts none (`gpu init 0.0 ms`). `--snap` needs one |
@@ -54,14 +54,17 @@ tests stay for the parts. No new dependency is needed: Rune gives its JSON reade
 **The folder** `tests/fixtures/scenarios/<name>/` has:
 
 - `before.md` and `after.md`, byte for byte.
-- `scenario.json` with `about` (what it guards and where it came from), `steps` and, if needed, `allow`. A step is an
-  event of a Rune script without its time. The test gives the times, and adds the save at the end.
+- `scenario.json` with `about` (what it guards and where it came from), `steps` and, if needed, `allow` and `ends`, the
+  mode at the end if that is not Edit. A step is an event of a Rune script without its time. The test gives the times,
+  and adds the save at the end.
+
+`before.md` and `after.md` differ. Else a scenario whose steps do nothing would pass.
 
 **Two runs:** the first does the steps and saves, and everything is checked. The second does the same, then undoes all
 and saves again. Each has a new folder with the settings in it: English, dark, a fixed accent, no images from the web.
 
 **A run waits until the app has nothing left to do,** before each step and at the end. For that the app tells Rune when
-files, formulas, diagrams and images are done. The clock of the run stands still meanwhile.
+files, formulas, diagrams, images and the colors of code are done. The clock of the run stands still meanwhile.
 
 **Debug builds only.** A release build without `tooling` takes no script and would open a window, so the tests are not
 in it.
@@ -70,6 +73,9 @@ in it.
 
 Only what is on the screen counts: text with a color, a size and opacity above 0, inside the window and inside every
 element around it that clips. So a document has to fit into the window, and trees are never compared with each other.
+
+**A check that finds nothing to look at fails.** The tree has to show the mode that the scenario ends in, and at least
+one text with a color. Else a new name in the app or in Rune would turn a check off without a word.
 
 **No code in Edit mode.** The texts of the page and of the panel over it are looked through. Code is a text that
 
@@ -83,10 +89,12 @@ needs fails too. Read mode is not checked: the tree has the source of its formul
 **Nothing overlaps.** The ink of two texts or icons shares at most 1 point. A part of an element is not compared with
 that element, nor something in a dialog or panel with the page below it.
 
-**Nothing is cut off:** no seen text has `textCut`, and Rune warns of nothing that is seen.
+**Nothing is cut off:** no seen text has `textCut`, and Rune warns of nothing that is seen. A name that is shortened
+with `…` on purpose, as in the list of files, has no `textCut`.
 
-**No errors:** exit code 0, and no line on stderr but Rune's own. Two exceptions: a wait of `--settle` that ran out is
-an error, and `cannot replace yet` is none, since it only says that Windows holds the file and the app tries again.
+**No errors:** exit code 0, and no line on stderr but Rune's own. Exceptions: a wait of `--settle` that ran out and a
+panic that Rune caught are errors, and `cannot replace yet` is none, since it only says that Windows holds the file and
+the app tries again.
 
 ## What a scenario cannot show
 
