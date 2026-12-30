@@ -73,8 +73,8 @@ fn timed(steps: &[Value]) -> (Vec<Value>, f64);      // the steps with their tim
 in a debug build. The app has to wait at each time of `--tree-at`, and a step after it has to come later. If it does
 not, `--realtime` stays, this task ends with that note in the spec, and the later tasks take about 4 s for each run.
 
-**Files:** `crates/ui/src/settled.rs`, `lib.rs`, `io.rs`, `io/lines.rs`, `diagrams.rs`, `images.rs`, `colors.rs`,
-`math/cache.rs`, `apps/desktop/src/main.rs`, `run.rs`.
+**Files:** `crates/ui/src/settled.rs`, `lib.rs`, `io.rs`, `io/lines.rs`, `request.rs`, `diagrams.rs`, `images.rs`,
+`colors.rs`, `math/cache.rs`, `apps/desktop/src/main.rs`, `run.rs`.
 
 ```rust
 /// Whether nothing is under way: no file is read or written, nothing waits for that, and all that the page asked for is
@@ -84,16 +84,16 @@ pub fn is_settled(s: &State) -> bool;
 
 - It asks whether no line of `Lines` is left, and **then** whether the `Inbox` is empty. In the other order, a job that
   ends between the two looks would be missed: it puts its result into the `Inbox` before its line ends.
-- It asks too: the document is not saving and `save_again` is empty, `Request` reads and waits for
-  nothing, `is_asking()` of formulas and diagrams and one like it of images is false, and no code is left for the next
-  frame (`is_left` of `Colors`).
-  `is_asking` is there for tests today; it moves to the code and stays one function each.
+- It asks too: the document is not saving and `save_again` is empty, `Request` is empty, `is_asking()` of formulas and
+  diagrams and one like it of images is false, and no code is left for the next frame (`is_left` of `Colors`).
+  `is_asking` and `is_empty` of `Request` are there for tests today. They move to the code and stay one function each.
 - The watcher does not count. It only tells of files that others changed, and no scenario has any.
 - `main.rs`: `.settle_ready(SETTLE_TIME, nagira_ui::is_settled)` with 10 s. Without `--settle` Rune never asks.
 - `run.rs`: `--settle` instead of `--realtime`, a time one frame before each step in `--tree-at`, and 0.5 s at the end.
 
 **Tests in `nagira-ui`:** `a_page_that_is_saved_is_settled`: false from Ctrl+S until the write has arrived, with the
 held jobs of the tests. `a_formula_that_is_drawn_is_settled`, `a_diagram_…`, `an_image_…`: false while asked for.
+`code_that_is_left_is_not_settled`: false until the next frame has read it.
 
 **Run** `S` 50 times: no failure, each under 1 s.
 **Commit:** `feat(ui): tell headless runs when nothing is under way`
@@ -149,13 +149,15 @@ pub fn code(tree: &Value, allow: &[String]) -> Vec<String>;      // asked for on
 ```
 
 - The rules are those of the spec. The page, with the panel over it, is what is below the key `doc-area`.
+- `code` panics if nothing that is seen is below `doc-area`: the toolbar has text too, so `seen` would not notice.
 - A color ends in its alpha: `#00000000` is unseen. A text of size 0 is unseen too.
 - `money`: `It costs ⏎`, tap `mode-edit`, tap `field-1`, `End`, type `$5-$10`, gives `It costs $5-$10⏎`, with
   `"allow": ["It costs $5-$10"]`.
 
 **Tests** on small trees: `stars_and_dollars_are_code`, `the_unseen_text_of_a_formula_is_no_code` (alpha 0, size 0),
-`code_in_a_code_block_is_left_out`, `a_diagram_as_code_is_code` (the tag `mermaid`), `a_tree_without_text_fails`,
-`an_allowed_text_that_is_not_there_fails`. **Run** `S`: `18 passed`.
+`code_in_a_code_block_is_left_out`, `a_diagram_as_code_is_code` (the tag `mermaid`), `a_tree_without_text_fails`
+(none at all, none below `doc-area`, one without a color), `an_allowed_text_that_is_not_there_fails`.
+**Run** `S`: `18 passed`.
 **Commit:** `test(desktop): find code that edit mode shows`
 
 ## Task 7: nothing overlaps or is cut off
@@ -167,17 +169,21 @@ pub fn overlaps(tree: &Value) -> Vec<String>;   // both texts and the shared are
 pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, and Rune's warnings
 ```
 
-- `seen` gives the icons too, and the ink of each, cut to what clips it.
+- `seen` gives the icons too, and the ink of each, cut to what clips it. An icon has no `inkBounds`, so its `rect`
+  counts. Some parts of a text have none either and are left out, but `overlaps` panics if no text has any.
+- `cut` panics if the tree has no `warnings`.
 - Left out: an element and what is in it (its path with `/` or `#` behind it), and two elements in different layers. A
   layer is a part of the path that ends in `-scrim` or begins with `page-float-`; the page is the one without.
 - Rune also warns of the unseen TeX of an open formula, as in `formula-fraction`. A warning has the path of its element,
   so one of an unseen text is left out.
 - **Known issue** with the next free number: at the first size of the window, 900 points, "Unsaved changes" in the
-  toolbar of Edit mode has 45 points and ends in `…`. No scenario meets it, since each ends saved.
+  toolbar of Edit mode has 45 points and ends in `…`, with `textCut`. No scenario meets it, since each ends saved.
 
 **Tests** on small trees: `two_texts_on_one_place_overlap`, `a_link_is_a_part_of_its_text`,
 `a_dialog_covers_the_page`, `text_out_of_the_scrolled_part_is_not_seen`, `cut_text_is_found`,
-`a_warning_of_unseen_text_is_left_out`. **Run** `S`: `24 passed`, with no change to a scenario.
+`a_warning_of_unseen_text_is_left_out`. `a_tree_without_text_fails` gets a tree without ink and one without
+`warnings`.
+**Run** `S`: `24 passed`, with no change to a scenario.
 **Commit:** `test(desktop): find text that overlaps or is cut off`
 
 ## Task 8: more formulas
@@ -258,6 +264,8 @@ it fails with all 20 names, after the copy it passes, in about 30 s.
   or the rule of 1 point is too strict: look at a picture before changing either.
 - **The time grows with each scenario.** At 100 of them, about 1 min on one PC. Then two runs become one where nothing
   is lost by it.
+- **A new version of Rune names `textCut` in another way.** It is only there when a text is cut, so no check would
+  notice. After an upgrade, look at the tree of a run that ends unsaved: "Unsaved changes" has it.
 - **A new layer over the page** without `-scrim` or `page-float-` in its key fails with overlaps. It joins the rule.
 
 ## Not included

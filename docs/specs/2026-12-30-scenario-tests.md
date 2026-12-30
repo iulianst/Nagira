@@ -74,8 +74,9 @@ in it.
 Only what is on the screen counts: text with a color, a size and opacity above 0, inside the window and inside every
 element around it that clips. So a document has to fit into the window, and trees are never compared with each other.
 
-**A check that finds nothing to look at fails.** The tree has to show the mode that the scenario ends in, and at least
-one text with a color. Else a new name in the app or in Rune would turn a check off without a word.
+**A check that finds nothing to look at fails.** The tree has to show the mode that the scenario ends in, and text
+with a color and ink, in Edit mode also on the page. Else a new name in the app or in Rune would turn a check off
+without a word.
 
 **No code in Edit mode.** The texts of the page and of the panel over it are looked through. Code is a text that
 
@@ -86,11 +87,11 @@ The text of any other code block, and HTML, which shows as its source, is left o
 `$5-$10`. Then `allow` has the whole text of that element, so that nothing else passes along. An `allow` that nothing
 needs fails too. Read mode is not checked: the tree has the source of its formulas there.
 
-**Nothing overlaps.** The ink of two texts or icons shares at most 1 point. A part of an element is not compared with
-that element, nor something in a dialog or panel with the page below it.
+**Nothing overlaps.** The ink of two texts, or the box of an icon, shares at most 1 point. A part of an element is
+not compared with that element, nor something in a dialog or panel with the page below it.
 
-**Nothing is cut off:** no seen text has `textCut`, and Rune warns of nothing that is seen. A name that is shortened
-with `…` on purpose, as in the list of files, has no `textCut`.
+**Nothing is cut off:** no seen text has `textCut`, and Rune warns of nothing that is seen. A text that is
+shortened with `…` on purpose has `textCut` too, so no scenario may end with one.
 
 **No errors:** exit code 0, and no line on stderr but Rune's own. Exceptions: a wait of `--settle` that ran out and a
 panic that Rune caught are errors, and `cannot replace yet` is none, since it only says that Windows holds the file and
