@@ -219,10 +219,13 @@ proptest! {
     }
 }
 
-/// The text, with where the caret is and what it is in.
-fn place(rt: &Runtime<State>) -> (String, u32, Where) {
+/// The text, with where the caret is and what it is in. On a drawn block it has no place, since nothing of the block is
+/// seen as text.
+fn place(rt: &Runtime<State>) -> (String, Option<u32>, Where) {
     let page = page(rt);
-    (text(rt).to_owned(), page.caret(), page.active.place)
+    let place = page.active.place;
+    let caret = (!matches!(place, Where::On(_))).then(|| page.caret());
+    (text(rt).to_owned(), caret, place)
 }
 
 pub(super) fn steps(rt: &Runtime<State>, way: Way) -> usize {

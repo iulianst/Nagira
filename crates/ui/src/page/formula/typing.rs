@@ -325,13 +325,14 @@ fn ends_in_command(tex: &str) -> bool {
 /// has to be one that the reader understands: it takes none in which a `%` without a `\` is anything else. With more than a
 /// piece of the page can have, no formula is shown.
 pub(super) fn as_one_line(new: &str, around: [&str; 2]) -> Option<String> {
-    if next_comment(new).is_none() {
+    let [before, behind] = around;
+    // A `\` before it can make a comment of a `\%`.
+    if next_comment(new).is_none() && !(ends_in_command(before) && new.contains('%')) {
         return Some(joined(new));
     }
     if new.len() > PIECE_BYTES {
         return None;
     }
-    let [before, behind] = around;
     // A comment of the text around would hide what is pasted.
     let read = |new: &str| letters(&[before, new, behind].concat());
     let line = joined(&without_comments(new));

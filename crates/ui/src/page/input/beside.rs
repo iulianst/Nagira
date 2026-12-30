@@ -21,9 +21,34 @@ impl Page {
         if self.selected.is_some() {
             return None;
         }
+        if let Some(range) = self.sign_in_formula(forward) {
+            return self.active.origin.range(range);
+        }
         let range = self.seen_beside(ev, forward, platform)?;
         let range = with_units(range, &self.active.field);
         self.active.origin.range(range)
+    }
+
+    /// The sign of the source beside a caret that is inside a formula which is not open. A `$` typed before text can make
+    /// one, and Backspace takes that `$` again.
+    fn sign_in_formula(&self, forward: bool) -> Option<ByteRange> {
+        let field = &self.active.field;
+        let at = self.active.origin.byte(self.caret(), field.text.len())? as u32;
+        let is_around = |range: ByteRange| range.start < at && at < range.end;
+        let mut units = field.units.iter();
+        units.find(|unit| matches!(unit.kind, UnitKind::Math { .. }) && is_around(unit.range))?;
+        let (before, behind) = field.text.split_at(at as usize);
+        let sign = if forward {
+            behind.chars().next()
+        } else {
+            before.chars().next_back()
+        };
+        let length = sign?.len_utf8() as u32;
+        Some(if forward {
+            ByteRange::new(at, at + length)
+        } else {
+            ByteRange::new(at - length, at)
+        })
     }
 
     /// What the key `ev` deletes of the field, where that is not what Rune would take.

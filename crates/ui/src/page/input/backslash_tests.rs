@@ -771,3 +771,28 @@ proptest! {
         prop_assert_eq!(check_file(start, &keys), Ok(()));
     }
 }
+
+#[test]
+fn a_dollar_that_makes_a_formula_goes_again_and_takes_text_in_order() {
+    for (source, typed, after) in [
+        ("a |{b$ c", "$\\a", "a $\\a{b$ c"),
+        ("> a |(b$ c", "$\\a", "> a $\\a(b$ c"),
+        ("a |-5$ c", "$\\pi$ ", "a $\\pi$ -5$ c"),
+    ] {
+        let mut rt = open(&source.replacen('|', "¦", 1));
+        types(&mut rt, typed);
+        assert_eq!(text(&rt), after, "{source:?}");
+    }
+    for (source, typed, key, after) in [
+        ("a |w$", "$", Key::Backspace, "a w$"),
+        ("(|w$)", "$", Key::Backspace, "(w$)"),
+        ("a |{b$", "$", Key::Backspace, "a {b$"),
+        ("a |w$", "$\\", Key::Backspace, "a $w$"),
+        ("a |wv$", "$", Key::Delete, "a $v$"),
+    ] {
+        let mut rt = open(&source.replacen('|', "¦", 1));
+        types(&mut rt, typed);
+        press(&mut rt, key);
+        assert_eq!(text(&rt), after, "{source:?} {typed:?}");
+    }
+}

@@ -520,6 +520,10 @@ fn a_paste_with_a_doubtful_comment_is_refused() {
     let mut rt = opened("$\\url{a|$");
     paste(&mut rt, "%20b");
     assert_eq!(text(&rt), "$\\url{a$");
+    let mut rt = opened("$|x$");
+    types(&mut rt, "\\");
+    paste(&mut rt, "\\% c");
+    assert_eq!(text(&rt), "$x$");
     let mut rt = opened("$a % b|$");
     paste(&mut rt, "c % d\ne");
     assert_eq!(text(&rt), "$a % b$");

@@ -3,7 +3,6 @@
 use std::ops::Range;
 
 use super::paragraph::Paragraph;
-use super::shown::{IMAGE, Shown};
 use super::{Edited, PieceKind, Split, changed};
 use crate::inline::literals;
 use crate::pieces::Piece;
@@ -160,12 +159,7 @@ fn of_cell<'a>(text: &'a str, split: &'a Split) -> Paragraph<'a> {
 pub(super) fn seen(words: &Words<'_>) -> Seen {
     let Words { paragraph, at, .. } = words;
     let mut shown = paragraph.reading.shown.iter();
-    let is_formula = |shown: &Shown<'_>| {
-        shown.text == IMAGE && paragraph.source[shown.range.clone()].starts_with('$')
-    };
     match shown.find(|shown| shown.range.end >= *at) {
-        // A formula shows it. An image starts with `!`.
-        Some(shown) if shown.range.end > *at && is_formula(shown) => Seen::Bare,
         Some(shown) if shown.range.end > *at => Seen::Hidden,
         Some(shown) if &paragraph.source[shown.range.clone()] == "\\\\" => Seen::Escaped,
         _ => Seen::Bare,
