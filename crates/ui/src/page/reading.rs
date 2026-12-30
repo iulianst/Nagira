@@ -68,6 +68,15 @@ pub(super) fn whole_units(range: ByteRange, field: &Field) -> ByteRange {
     ByteRange::new(start, end)
 }
 
+/// `range` with all of each unit that it has a part of.
+pub(super) fn with_units(range: ByteRange, field: &Field) -> ByteRange {
+    let units = field.units.iter().map(|unit| unit.range);
+    let cut = units.filter(|unit| unit.start < range.end && range.start < unit.end);
+    cut.fold(range, |all, unit| {
+        ByteRange::new(all.start.min(unit.start), all.end.max(unit.end))
+    })
+}
+
 /// Where the hidden rest of a unit starts. One that is all hidden, as an image, is drawn in another way.
 fn seen_end(unit: ByteRange, field: &Field) -> u32 {
     let next = field

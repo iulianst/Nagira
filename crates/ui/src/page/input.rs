@@ -3,13 +3,11 @@
 use nagira_core::history::StepKind;
 use nagira_core::newline::{LineEnding, normalize};
 use nagira_core::{ByteRange, Replacement};
-use nagira_markdown::PieceKind;
 use nagira_markdown::edit::{
     Backslashes, Edited, Kept, Spot, delete, insert, insert_on_row, insert_typed, source,
     source_between,
 };
-use nagira_render::{Field, UnitKind};
-use rune::{ClipboardContent, El, Key, KeyEvent, KeyPlatform, Tx};
+use rune::{ClipboardContent, El, Tx};
 
 use super::keys::page_key;
 use super::menu;
@@ -20,6 +18,8 @@ use crate::composing::{focus_changed, window_key};
 use crate::document::Document;
 use crate::source::step_of;
 use crate::{State, commands, undo};
+
+mod beside;
 
 impl State {
     /// Changes the page and the document together, if both are there.
@@ -125,8 +125,12 @@ impl Page {
             StepKind::Deletion if text.is_empty() => Input::Deleted,
             _ => Input::Set,
         };
-        let shown = text.is_empty().then(|| self.shown_deletion(range));
-        let range = self.in_document(shown.flatten().unwrap_or(range));
+        let is_key = text.is_empty() && active.from == active.placed;
+        let range = if is_key {
+            self.taken_by_rune(range)
+        } else {
+            self.in_document(range)
+        };
         let made = Replacement { range, text };
         // The field has none of a selection over several blocks, so it only put in text at its caret.
         // Text that an assistive tool put in place of other text goes there.
@@ -144,9 +148,7 @@ impl Page {
 
     /// The range of the document for `range` of the field, with all of each character that is seen in it.
     fn in_document(&self, range: ByteRange) -> ByteRange {
-        let Active { start, field, .. } = &self.active;
-        let range = whole_units(range, field);
-        ByteRange::new(start + range.start, start + range.end)
+        self.to_document(whole_units(range, &self.active.field))
     }
 
     /// What was selected in the field and what came in its place. The change of the text alone does not say it, where the new
@@ -165,78 +167,10 @@ impl Page {
         (!over.is_empty()).then(|| (over, new.to_owned()))
     }
 
-    /// What was meant to be deleted of the field, if `gone` is only hidden text beside the caret. The keys do not come here.
-    fn shown_deletion(&self, gone: ByteRange) -> Option<ByteRange> {
-        let Active {
-            field,
-            placed,
-            from,
-            ..
-        } = &self.active;
-        // What was selected is meant as it is.
-        if from != placed {
-            return None;
-        }
-        let mut hidden = super::concealed(field).into_iter();
-        hidden.find(|hidden| hidden.start <= gone.start && gone.end <= hidden.end)?;
-        let is_forward = gone.start as usize >= *placed;
-        let key = if is_forward {
-            Key::Delete
-        } else {
-            Key::Backspace
-        };
-        let platform = KeyPlatform::current();
-        Some(self.seen_beside(*placed as u32, &key.into(), is_forward, platform))
-    }
-
-    /// What of the document a key deletes that is seen before or after the caret. `None` if there is nothing, or if something is
-    /// selected over several blocks, which goes instead.
-    pub(super) fn next_shown(
-        &self,
-        ev: &KeyEvent,
-        forward: bool,
-        platform: KeyPlatform,
-    ) -> Option<ByteRange> {
-        if self.selected.is_some() {
-            return None;
-        }
-        let caret = self.caret().checked_sub(self.active.start)?;
-        let range = self.in_document(self.seen_beside(caret, ev, forward, platform));
-        (!range.is_empty()).then_some(range)
-    }
-
-    /// What the key `ev` deletes of the field before or after the caret at `at`. In hidden text, Rune can take the caret to
-    /// its other side, and would delete that text for a character.
-    fn seen_beside(
-        &self,
-        at: u32,
-        ev: &KeyEvent,
-        forward: bool,
-        platform: KeyPlatform,
-    ) -> ByteRange {
-        let piece = self.active.place.field_piece();
-        let kind = piece.map(|piece| self.split.pieces[piece].kind);
-        // All other blocks hide only what is before a line, which no key takes.
-        let has_ends = matches!(kind, Some(PieceKind::Paragraph | PieceKind::Heading(_)));
-        // Backspace goes past a space of the file that is not seen, but not past one that was typed. With a whole word it goes too.
-        let is_typed = self.left.is_typed_space(self.active.start + at);
-        let is_word = ev.key == Key::Backspace && (ev.mods.cmd || ev.mods.ctrl || ev.mods.alt);
-        let takes_end = has_ends && (forward || is_typed || is_word);
-        let with_ends = takes_end.then(|| with_line_ends(&self.active.field));
-        let field = with_ends.as_ref().unwrap_or(&self.active.field);
-        let mut hidden = super::concealed(field).into_iter();
-        let around = hidden.find(|hidden| hidden.start <= at && at <= hidden.end);
-        let at = around.map_or(at, |hidden| if forward { hidden.end } else { hidden.start });
-        let mut edit = super::edit_of(field);
-        edit.set_caret(at as usize);
-        edit.key_in_on(ev, None, platform);
-        let length = field.text.len().saturating_sub(edit.text.len()) as u32;
-        let start = if forward {
-            at
-        } else {
-            at.saturating_sub(length)
-        };
-        ByteRange::new(start, start + length)
+    /// `range` of the field in the document.
+    fn to_document(&self, range: ByteRange) -> ByteRange {
+        let start = self.active.start;
+        ByteRange::new(start + range.start, start + range.end)
     }
 
     /// Puts `new` in place of `range`, as the rules for hidden marks say. Only what is pasted is Markdown.
@@ -445,27 +379,6 @@ impl Page {
             _ => text[range.start as usize..range.end as usize].to_owned(),
         }
     }
-}
-
-/// `field` with the spaces before its line breaks, which are hidden as in Read mode, for a key that takes one of them as any other
-/// space.
-fn with_line_ends(field: &Field) -> Field {
-    let mut field = field.clone();
-    let mut last = 0;
-    for unit in &field.units {
-        let (start, end) = (unit.range.start, unit.range.end);
-        if unit.kind == UnitKind::Break {
-            let before = &field.text[last as usize..start as usize];
-            let words = last + before.trim_end_matches([' ', '\t']).len() as u32;
-            for hidden in &mut field.hidden {
-                if hidden.start < start && words < hidden.end {
-                    hidden.end = hidden.start.max(words);
-                }
-            }
-        }
-        last = end;
-    }
-    field
 }
 
 #[cfg(test)]

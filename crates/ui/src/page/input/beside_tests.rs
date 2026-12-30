@@ -1,14 +1,18 @@
 //! Headless tests of what the keys delete beside hidden marks: what is seen there.
 
+use nagira_render::{Field, UnitKind};
 use proptest::prelude::*;
 use rune::{Ime, Key, KeyEvent, KeyPlatform, Mods, Runtime, TextEdit};
 
 use super::backslash_tests::seen;
 use crate::State;
+use crate::document::undo::Way;
 use crate::page::cells::tests::{open, shown, types};
+use crate::page::concealed;
 use crate::page::keys::tests::{press, press_with, shift};
-use crate::page::tests::text;
+use crate::page::tests::{page, text};
 use crate::tests::helpers::settle;
+use crate::undo::travel;
 
 /// What stands for one character.
 const UNITS: [&str; 5] = ["\\\\", "\\*", "&amp;", "&ouml;", "a"];
@@ -206,6 +210,33 @@ fn backspace_goes_past_an_unseen_space_of_the_file() {
 }
 
 #[test]
+fn delete_inside_the_marks_of_a_hard_break_takes_the_break() {
+    let backspace = Key::Backspace;
+    let space = Key::Text(" ".into());
+    for (before, key, after) in [
+        ("foo¦ \nbar\n", &space, "foo¦bar\n"),
+        ("foo x¦ \nbar\n", &backspace, "foo¦bar\n"),
+        ("a\\x¦\nbcd\n", &backspace, "a¦bcd\n"),
+        ("> foo¦ \n> bar\n", &space, "> foo¦bar\n"),
+        ("- a\\x¦\n  bcd\n", &backspace, "- a¦bcd\n"),
+        ("a\\x¦\nb", &backspace, "a¦b"),
+    ] {
+        for line_end in ["\n", "\r\n"] {
+            let (before, after) = (
+                before.replace('\n', line_end),
+                after.replace('\n', line_end),
+            );
+            let mut rt = open(&before);
+            press(&mut rt, key.clone());
+            press(&mut rt, Key::Delete);
+            assert_eq!(shown(&rt), after, "{before:?}");
+            rt.update(|s, tx| travel(s, tx, Way::Undo, 2));
+            assert_eq!(text(&rt), before.replace('¦', ""));
+        }
+    }
+}
+
+#[test]
 fn delete_before_a_space_at_the_end_of_a_line_takes_no_letter_for_it() {
     for (before, first, second) in [
         ("on¦e \ntwo\n", "on¦ \ntwo\n", "on¦\ntwo\n"),
@@ -247,6 +278,101 @@ fn backspace_on_an_empty_line_of_code_in_a_block_takes_the_line() {
         assert_eq!(shown(&rt), after);
     }
 }
+
+#[test]
+fn a_key_with_the_caret_inside_an_image_takes_only_the_image() {
+    let image = "![some text](u)";
+    for (before, after) in [
+        ("ab ", " cd\n"),
+        ("", " cd\n"),
+        ("ab ", "\n"),
+        ("> **ab ", " cd**\r\n> e\r\n"),
+    ] {
+        let whole = [before, image, after].concat();
+        for at in 1..image.len() {
+            let marked = [before, &image[..at], "¦", &image[at..], after].concat();
+            // Rune draws the caret at the nearer end.
+            let key = if at < image.len() - at {
+                Key::Delete
+            } else {
+                Key::Backspace
+            };
+            for mods in [Mods::default(), by_words()] {
+                let mut rt = open(&marked);
+                press_with(&mut rt, key.clone(), mods);
+                let has_letters = |part: &str| {
+                    let part = part.trim_matches(['>', '*', ' ', '\r', '\n']);
+                    text(&rt).contains(part)
+                };
+                assert!(!text(&rt).contains(image), "{marked:?}");
+                if mods == Mods::default() && !before.is_empty() && after != "\n" {
+                    assert_eq!(text(&rt), [before, after].concat(), "{marked:?}");
+                }
+                assert!(
+                    has_letters(before) && has_letters(after),
+                    "{marked:?}: {}",
+                    text(&rt)
+                );
+                rt.update(|s, tx| travel(s, tx, Way::Undo, 1));
+                assert_eq!(text(&rt), whole);
+            }
+        }
+    }
+}
+
+/// How many characters are seen in `range` of `field`. An image is one.
+fn count_seen(field: &Field, range: std::ops::Range<u32>) -> usize {
+    let images = field
+        .units
+        .iter()
+        .filter(|unit| matches!(unit.kind, UnitKind::Image { .. }));
+    let images: Vec<_> = images.map(|unit| unit.range).collect();
+    let hidden = concealed(field);
+    let is_seen = |at: u32| !images.iter().chain(&hidden).any(|it| it.contains(at));
+    let part = &field.text[range.start as usize..range.end as usize];
+    let signs = part.char_indices().map(|(at, _)| range.start + at as u32);
+    let in_part = images.iter().filter(|it| range.contains(&it.start));
+    signs.filter(|at| is_seen(*at)).count() + in_part.count()
+}
+
+/// What a page can have a caret in.
+const PLACES: [&str; 22] = [
+    "ab",
+    "c d",
+    " ",
+    "é",
+    "\\*",
+    "\\\\",
+    "\\",
+    "&amp;",
+    "![a b](u)",
+    "![](u \"t\")",
+    "[l **k**](u)",
+    "[&ouml;](<a b> \"t\")",
+    "`x`",
+    "`x &amp;\\y`",
+    "**m**",
+    "*~~n~~*",
+    "***\\****",
+    "¶",
+    " ¶",
+    "  ¶",
+    "   ¶",
+    "\\¶",
+];
+
+/// Blocks around these: what is before the first line and before each other, and what is after the last.
+const BLOCKS: [(&str, &str, &str); 9] = [
+    ("", "", "\n"),
+    ("", "  ", ""),
+    ("# ", "\n", "\n"),
+    ("> ", "> ", "\n\na\n"),
+    ("- a\n- ", "  ", "\n"),
+    ("> 1. [ ] ", ">    ", "\n"),
+    ("| ", "\n", " | b |\n|---|---|\n"),
+    ("```\n", "", "\n```\n"),
+    ("- ```\n  ", "  ", "\n  ```\n"),
+];
 
 /// The ways to delete, or to type over, what is on one side of the caret.
 fn ways() -> Vec<(Vec<Press>, &'static str)> {
@@ -291,5 +417,48 @@ proptest! {
         // Not all signs beside each other are marks. The keys stay in the block.
         prop_assume!(length == 2 + 5 * parts.len());
         check(&source, 2 + place.index(length - 3), is_from_end, &keys, new);
+    }
+
+    /// The invariant of [`Page::seen_beside`], with the caret anywhere in the source, as after a switch from Source Edit.
+    #[test]
+    fn a_key_takes_only_what_is_right_at_the_caret(
+        parts in prop::collection::vec(prop::sample::select(PLACES.to_vec()), 1..8),
+        (first, other, last) in prop::sample::select(BLOCKS.to_vec()),
+        line_end in prop::sample::select(vec!["\n", "\r\n", "\r"]),
+        place in any::<prop::sample::Index>(),
+        forward in any::<bool>(),
+        is_word in any::<bool>(),
+    ) {
+        let words = parts.concat().replace('¶', &["\n", other].concat());
+        let source = [first, &words, last].concat().replace('\n', line_end);
+        let ends: Vec<_> = source.char_indices().map(|(at, _)| at).chain([source.len()]).collect();
+        let is_in_line_end = |at: usize| source[..at].ends_with('\r') && source[at..].starts_with('\n');
+        let at = ends[place.index(ends.len())];
+        prop_assume!(!is_in_line_end(at));
+        let mut rt = open(&[&source[..at], "¦", &source[at..]].concat());
+        let key = if forward { Key::Delete } else { Key::Backspace };
+        let mods = if is_word { by_words() } else { Mods::default() };
+        let ev = KeyEvent { key: key.clone(), mods };
+        if let Some(range) = page(&rt).next_shown(&ev, forward, KeyPlatform::current()) {
+            let active = &page(&rt).active;
+            let field = &active.field;
+            let (start, end) = (range.start - active.start, range.end - active.start);
+            let caret = active.edit.range().1 as u32;
+            prop_assert!(start < end && field.text.get(start as usize..end as usize).is_some());
+            // Nothing that is seen is between the caret and what goes.
+            let near = if forward { start } else { end };
+            let is_beside = concealed(field).iter().any(|it| it.start <= caret && caret <= it.end);
+            let has_unseen = (start..end).any(|at| concealed(field).iter().any(|it| it.contains(at)));
+            prop_assert!(is_beside || has_unseen, "the key is for Rune");
+            prop_assert_eq!(count_seen(field, caret.min(near)..caret.max(near)), 0);
+            let count = count_seen(field, start..end);
+            let is_space = field.text[start as usize..end as usize].trim_matches([' ', '\t']).is_empty();
+            prop_assert!(is_word || count == 1 || count == 0 && is_space, "{} characters", count);
+        }
+        press_with(&mut rt, key, mods);
+        if text(&rt) != source {
+            rt.update(|s, tx| travel(s, tx, Way::Undo, 1));
+            prop_assert_eq!(text(&rt), source);
+        }
     }
 }
