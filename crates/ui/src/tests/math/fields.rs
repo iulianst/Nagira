@@ -199,35 +199,44 @@ fn a_deletion_beside_marks_takes_only_that() {
 }
 
 #[test]
-fn a_click_takes_the_formula_that_it_is_on() {
+fn a_click_opens_the_formula_that_it_is_on() {
     for source in [
         "|abc $\\frac{a+b}{c}$ def",
         "|abc **$x+y+z$** def",
         "|אבג $x+y+z$ דהו",
     ] {
-        let mut page = editing(source);
-        let [x, y, w, h] = page.picture();
-        let middle = y + h / 2.0;
-        for (at, is_on) in [
-            (x - 3.0, false),
-            (x + w * 0.2, true),
-            (x + w * 0.8, true),
-            (x + w + 3.0, false),
+        for (share, beside, is_on) in [
+            (0.0, -3.0, false),
+            (0.2, 0.0, true),
+            (0.8, 0.0, true),
+            (1.0, 3.0, false),
         ] {
+            let mut page = editing(source);
+            let [x, y, w, h] = page.picture();
+            let (at, middle) = (x + w * share + beside, y + h / 2.0);
             click_at(&mut page.rt, at, middle);
             settle(&mut page.rt);
-            let selected = edit_page(&page.rt).selected_range();
-            assert_eq!(!selected.is_empty(), is_on, "{source:?} {at}");
+            let is_open = edit_page(&page.rt).is_in_open();
+            assert_eq!(is_open, is_on, "{source:?} {at}");
         }
     }
     let mut page = editing("|$x+y$ $a+b$");
     let pictures = page.pictures();
-    for ([x, y, w, h], start) in pictures.into_iter().zip([0, 6]) {
+    for ([x, y, w, h], end) in pictures.into_iter().zip([4, 10]) {
         click_at(&mut page.rt, x + w / 2.0, y + h / 2.0);
         settle(&mut page.rt);
-        let selected = edit_page(&page.rt).selected_range();
-        assert_eq!((selected.start, selected.end), (start, start + 5));
+        assert!(edit_page(&page.rt).is_in_open());
+        assert_eq!(caret(&page), end, "at the end of its TeX");
     }
+    // With its TeX in place of the picture, as long as that is not there.
+    let mut page = window(state("abc $x+y+z$ def", 0));
+    let field = edit_page(&page.rt).active_key();
+    let elements = page.rt.elements();
+    let field = elements.iter().find(|e| e.key.as_deref() == Some(&*field));
+    let [x, y, _, h] = field.expect("the field").rect;
+    click_at(&mut page.rt, x + 45.0, y + h / 2.0);
+    settle(&mut page.rt);
+    assert!(edit_page(&page.rt).is_in_open());
 }
 
 #[test]

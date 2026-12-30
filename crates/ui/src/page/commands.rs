@@ -79,6 +79,9 @@ impl Page {
     }
 
     fn find_state(&self, text: &str, command: Command) -> State {
+        if self.is_formula_open() {
+            return greyed_unless(false);
+        }
         if self.is_in_row() {
             return self.state_in_row(text, command);
         }
@@ -335,6 +338,9 @@ impl Page {
 
     /// What the form of the link starts with. `None` where no link can be.
     pub(crate) fn link(&self, text: &str) -> Option<LinkParts> {
+        if self.is_formula_open() {
+            return None;
+        }
         if self.is_in_row() {
             return Some(LinkParts {
                 has_own_address: true,
@@ -392,7 +398,8 @@ impl Page {
 
     /// Opens the tag of the code with the caret.
     pub(crate) fn open_own_tag(&mut self, text: &str) {
-        if let Some(first) = self.own_tag(text) {
+        let first = self.own_tag(text).filter(|_| !self.is_formula_open());
+        if let Some(first) = first {
             self.open_tag(text, self.ids[first]);
         }
     }

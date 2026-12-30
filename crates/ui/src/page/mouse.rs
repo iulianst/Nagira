@@ -249,14 +249,17 @@ fn drag(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
         let is_click = drag.data == 0.0 && drag.clicks < 2 && !drag.press_mods().shift;
         find(tx, point, move |s, hit, tx| {
             release(s, tx);
-            if let Some(hit) = hit.filter(|_| is_click) {
+            if !is_click || s.on_page(|page, doc| page.open_block(doc.text())) == Some(true) {
+                return;
+            }
+            if let Some(hit) = hit {
                 find_formula(s, &hit, point, tx);
             }
         });
     }
 }
 
-/// Selects the formula that a click at this point is on. Rune gives the same place for the letter beside it. So this also
+/// Opens the formula that a click at this point is on. Rune gives the same place for the letter beside it. So this also
 /// asks for the places half a picture to the left and to the right: from within the picture, one of them is on its other
 /// side.
 fn find_formula(s: &State, hit: &TextHit, [x, y]: [f32; 2], tx: &mut Tx) {
@@ -292,7 +295,7 @@ fn find_formula(s: &State, hit: &TextHit, [x, y]: [f32; 2], tx: &mut Tx) {
                         page.side_of(doc.text(), target, hit.offset(), &range) == Some(!is_before);
                     // Something else can have happened since.
                     if is_other && page.caret() == caret && !page.mouse.is_down {
-                        page.select_clicked(doc.text(), target, &range);
+                        page.open_clicked(doc.text(), target, &range);
                     }
                 });
             });
@@ -313,7 +316,8 @@ fn start_drag(s: &mut State, drag: &Drag, tx: &mut Tx) {
         page.mouse.is_down = true;
         // A key can have closed it since then.
         page.mouse.has_opened_tag &= drag.clicks > 1 && page.tag.is_some();
-        if page.mouse.has_opened_tag {
+        // The rest of a double click on a formula, which the first click opened.
+        if page.mouse.has_opened_tag || drag.clicks > 1 && page.is_formula_open() {
             return;
         }
     }
@@ -409,6 +413,12 @@ fn release(s: &mut State, tx: &mut Tx) {
 }
 
 impl Page {
+    /// Opens the `math` block that was clicked. Returns whether it was one.
+    fn open_block(&mut self, text: &str) -> bool {
+        let is_block = matches!(self.mouse.under, Some(Under::Block(_)));
+        is_block && self.own_drawn().is_some() && self.open_selected(text)
+    }
+
     fn start_press(&mut self, text: &str, hit: Option<&TextHit>, grain: Grain, has_shift: bool) {
         let Some((found, aim)) = self.found(text, hit, grain) else {
             return;
@@ -437,6 +447,7 @@ impl Page {
 
     /// Shows what was pressed. The caret waits for the release if a row opens or closes with it.
     fn show_press(&mut self, text: &str) {
+        self.drop_formula();
         self.take_focus();
         let Some(press) = self.mouse.press else {
             return;

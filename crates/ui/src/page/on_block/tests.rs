@@ -87,11 +87,10 @@ fn each_key_on_the_frame() {
             assert_eq!(text(&rt), source, "{key:?}");
             press(&mut rt, Key::Left);
         }
-        // What does nothing until a formula opens.
+        // What does nothing.
         let block = page(&rt).split.pieces[1].content.start;
         put_caret(&mut rt, block);
         for (key, mods) in [
-            (Key::Enter, Mods::default()),
             (Key::Enter, shift()),
             (Key::Tab, Mods::default()),
             (Key::Tab, shift()),

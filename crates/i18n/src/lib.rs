@@ -129,11 +129,12 @@ pub enum Message {
     DiagramLine,
     DiagramFailed,
     Formula,
+    FormulaRefused,
 }
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 119] = [
+    pub const ALL: [Self; 120] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -253,6 +254,7 @@ impl Message {
         Self::DiagramLine,
         Self::DiagramFailed,
         Self::Formula,
+        Self::FormulaRefused,
     ];
 
     /// The message's id in the catalogs.
@@ -379,6 +381,7 @@ impl Message {
             Self::DiagramLine => "diagram-line",
             Self::DiagramFailed => "diagram-failed",
             Self::Formula => "formula",
+            Self::FormulaRefused => "formula-refused",
         }
     }
 }

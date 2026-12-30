@@ -29,6 +29,8 @@ pub(crate) struct Held {
     row: Option<NewRow>,
     fence: Fence,
     tag: Option<Tag>,
+    /// What is selected of the TeX of the formula that is open, unless that is not in the document.
+    tex: Option<(usize, usize)>,
 }
 
 impl Page {
@@ -62,6 +64,7 @@ impl Page {
                 row: self.row.clone(),
                 fence: self.fence_undone(),
                 tag: self.tag.clone(),
+                tex: self.selected_in_tex(),
             }),
         }
     }
@@ -94,6 +97,7 @@ impl Page {
     pub(crate) fn restore(&mut self, text: &str, made: &Replacement, stop: Stop) {
         let (anchor, caret) = stop.selection;
         self.line = None;
+        let open = self.drop_formula();
         self.update(text, made, caret as u32);
         let count = self.split.pieces.len();
         let is_there = |held: &Held| held.place.piece().is_none_or(|piece| piece < count);
@@ -114,6 +118,9 @@ impl Page {
         let (from, to) = held.selected;
         self.active.select(from, to);
         self.selected = held.across;
+        if let Some(selected) = held.tex {
+            self.restore_tex(text, open, selected);
+        }
     }
 
     /// Closes the row with the caret if it is not in the document. Returns whether it was open.

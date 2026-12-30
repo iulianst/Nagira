@@ -13,7 +13,9 @@ impl Page {
     pub(super) fn follow_composition(&mut self, doc: &mut Document) {
         if self.is_composing() {
             self.mouse.follow_composition();
-            if self.selected.is_some() {
+            if self.is_formula_open() {
+                // Its field stays where it is.
+            } else if self.selected.is_some() {
                 self.move_composition(|page| {
                     page.clear_selected(doc);
                     page.selected = None;

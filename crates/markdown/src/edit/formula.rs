@@ -6,8 +6,8 @@ mod source;
 
 use std::ops::Range;
 
-use nagira_core::ByteRange;
 use nagira_core::newline::{LineEnding, normalize};
+use nagira_core::{ByteRange, Replacement};
 
 use super::shown::{MarkKind, marks};
 use super::signs::{Around, Form, Tex};
@@ -16,6 +16,7 @@ use crate::inline::{InlineKind, Signs, inlines};
 use crate::pieces::{PieceKind, line_end, line_start};
 use crate::table::{Cell, Grid};
 use both::No;
+use new::as_one;
 use source::{Difference, Source};
 
 pub use new::write_new;
@@ -173,6 +174,31 @@ impl<'a> FormulaSpot<'a> {
         match first.or(self.signs) {
             Some(first) if self.signs.is_some() => self.write_signs(first, &tex, at),
             _ => self.write_code(&tex, at),
+        }
+    }
+
+    /// As [`FormulaSpot::write`], for a formula that was deleted. It is in the text that `back` makes of `text`, and the edit
+    /// is one of `text`. `Emptied` changes nothing: all of the TeX waits.
+    #[must_use]
+    pub fn write_again(
+        &self,
+        text: &str,
+        back: &Replacement,
+        first: Option<Signs>,
+        tex: &str,
+        at: usize,
+    ) -> Written {
+        match self.write(first, tex, at) {
+            Written::Edited { edited, now, shown } => {
+                let edited = as_one(text, back, self.at.text, &edited);
+                edited.map_or(Written::Refused, |edited| Written::Edited {
+                    edited,
+                    now,
+                    shown,
+                })
+            }
+            Written::Emptied(_) => Written::Emptied(Edited::moved(back.range.start as usize)),
+            Written::Refused => Written::Refused,
         }
     }
 

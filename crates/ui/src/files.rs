@@ -11,6 +11,7 @@ use crate::edits;
 use crate::io::Job;
 use crate::links::open::{Followed, go_to_heading};
 use crate::mode::Mode;
+use crate::page::Page;
 use crate::{FILE_MODES_FILE, OPEN_FILES_FILE, State, math, window_title};
 use nagira_core::open_files::{self, OpenFile};
 use nagira_core::{CoreError, Source};
@@ -121,10 +122,14 @@ impl State {
         if let (Some(page), Some(earlier)) = (&self.page, &mut earlier) {
             earlier.set_caret(page.caret() as usize);
         }
+        let is_in_open = self.page.as_ref().is_some_and(Page::is_in_open);
         self.show_loaded(loaded);
         if let (Some(doc), Some(earlier)) = (self.doc.as_mut(), earlier) {
             doc.keep_caret(&earlier);
             self.open_page();
+            if is_in_open {
+                self.on_page(|page, doc| page.open_at_caret(doc.text()));
+            }
         }
         if edits::drop_form(self)
             && let Some(page) = &mut self.page

@@ -8,6 +8,7 @@ mod composed;
 pub(crate) mod draw;
 mod fence;
 pub(crate) mod float;
+mod formula;
 mod held;
 mod input;
 mod keys;
@@ -30,6 +31,7 @@ use commands::Known;
 use draw::{Part, Target};
 use fence::Line;
 use float::Float;
+use formula::Open;
 use left::Left;
 use mouse::Mouse;
 use nagira_core::newline::LineEnding;
@@ -90,6 +92,7 @@ pub(crate) struct Page {
     /// Backspace or Delete deleted a drawn block and is still held down. Its repeats do nothing.
     is_press_spent: bool,
     float: Float,
+    open: Option<Open>,
     /// The line with the caret, for Enter on the line of a fence. `None` until it is looked at.
     line: Option<Line>,
     /// What the keys of the open tag bring back. `None` away from the line of a fence.
@@ -185,6 +188,7 @@ impl Page {
             has_moved: false,
             is_press_spent: false,
             float: Float::default(),
+            open: None,
             line: None,
             tag: None,
         };
@@ -209,6 +213,7 @@ impl Page {
         typed: Option<ByteRange>,
         kept: Kept,
     ) {
+        self.drop_formula();
         let line = self.moved_line(made, typed);
         self.tag = self.tag.take().and_then(|tag| tag.after(made));
         self.kept = kept;
@@ -357,9 +362,12 @@ impl Page {
         origin.place(unit.map_or(at, |unit| unit.range.end as usize))
     }
 
-    /// The key of the field with the caret.
+    /// The key of the field that has the keyboard, or would have it.
     pub(crate) fn active_key(&self) -> String {
-        self.active_target().key()
+        match &self.open {
+            Some(open) => open.key(),
+            None => self.active_target().key(),
+        }
     }
 
     /// The field with the caret.
@@ -374,9 +382,9 @@ impl Page {
         }
     }
 
-    /// Gives the keyboard to the field with the caret.
+    /// Gives the keyboard to the field with the caret, or to that of the open formula.
     pub(crate) fn take_focus(&mut self) {
-        self.active.edit.focused = true;
+        self.own_edit().focused = true;
     }
 
     /// The field that shows the text of a piece.
@@ -419,6 +427,7 @@ impl Page {
 
     /// A move of the caret, which changes no id.
     fn go_to(&mut self, text: &str, place: Where, caret: u32) {
+        self.drop_formula();
         self.has_moved = true;
         self.selected = None;
         self.started_in = None;

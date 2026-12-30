@@ -55,6 +55,10 @@ pub(super) fn copy(s: &mut State, tx: &mut Tx) {
 impl Page {
     /// Deletes what is selected, in one block or over several.
     pub(super) fn delete_selected(&mut self, doc: &mut Document) {
+        if self.is_formula_open() {
+            self.replace_tex(doc, "");
+            return;
+        }
         if self.selected.is_none() && self.own_drawn().is_none() {
             self.write(doc, self.selection(), "");
             return;

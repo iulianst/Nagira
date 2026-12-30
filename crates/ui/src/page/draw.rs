@@ -12,7 +12,7 @@ use rune::{
 };
 
 use super::cells::place_of;
-use super::float::show_rows;
+use super::float::{owner, show_rows};
 use super::input::with_input;
 use super::mouse::Under;
 use super::pictures::{Drawings, Showing, edit_of, size_alone};
@@ -163,7 +163,12 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
                 id,
                 look,
             };
-            el().w_full().pb(gap).child(drawn.selectable_el())
+            let row = el().w_full().pb(gap).child(drawn.selectable_el());
+            if page.is_open_in(piece) && !page.shows_drawing(text, piece) {
+                owner(row)
+            } else {
+                row
+            }
         }
         Slot::Row => {
             let depth = page.row_depth(text);
@@ -176,10 +181,16 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
                 are_links_followed: false,
             };
             let field = active_el(page, text, body_font(look.scale), look, pictures).w_full();
-            el().w_full()
+            let row = el()
+                .w_full()
                 .pb(ITEM_GAP)
                 .pl(depth as f32 * INDENT)
-                .child(field)
+                .child(field);
+            if page.is_formula_open() {
+                owner(row)
+            } else {
+                row
+            }
         }
     }
 }
@@ -559,10 +570,12 @@ pub(super) fn active_el(
     // It shows what was there when the field changed. The rest is asked for, and comes into the field when it arrives.
     let (drawings, _) = Drawings::ask(&active.field, Some(&active.showing), inks, pictures);
     let id = active.id;
-    let selected = page.selected_in_active(text);
+    let selected = page.selected_in_active(text).or_else(|| page.open_range());
     with_input(drawings.on(field_el(&active.edit, &active.field, style, look)))
         .text_highlights(selected.map(|range| highlight(range, look)))
-        .key(page.active_key())
+        .key(page.active_target().key())
+        // While a formula is open, what is typed goes into its field only.
+        .focusable(!page.is_formula_open())
         .on_edit_opt(edit_access_opt(move |s: &mut State| {
             s.on_page(Page::follow_composition);
             s.page.as_mut().and_then(|page| page.edit_mut(id))

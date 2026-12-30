@@ -132,3 +132,4 @@ diagram-line = La ligne { $line } de ce diagramme est incompréhensible.
 diagram-failed = Ce diagramme ne peut pas être dessiné.
 
 formula = Formule
+formula-refused = Ces signes ne peuvent pas être écrits à cet endroit.

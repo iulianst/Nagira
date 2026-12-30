@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 188
+Next number: 189
 
 Entry format:
 
@@ -1426,3 +1426,15 @@ Entry format:
   End, then Down: the caret goes to the start of the line after the next one.
 - **Suggested fix:** take the start of a drawn formula that ends at the caret. One in `$$` with a line of its own needs
   care, because its start can be on the line above.
+
+## 188. In Edit mode, a new line of a formula in a quote or an item can begin with other blanks than its neighbours
+
+- **Where:** `FormulaSpot::write` in `crates/markdown/src/edit/formula.rs`, which takes the prefix from `Around::prefix`
+- **Severity:** low: only with a tab behind the sign of the item or quote, or without a space behind `>`. The formula is
+  read as it was typed
+- **Found:** 2026-12-30
+- **Problem:** the start of a new line is made from the blocks that the formula is in, and not taken from the lines
+  beside it. So if such a formula of several lines is emptied and typed again, its lines can begin with other blanks.
+- **Reproduce:** `>$$`, `>a`, `>$$` on three lines. Open the formula, press Enter at its end and type `b`: the new line is
+  `> b`.
+- **Suggested fix:** take the prefix of a line of the formula, if it has more than one.

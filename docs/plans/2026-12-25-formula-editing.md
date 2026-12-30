@@ -1,15 +1,14 @@
 # Plan: formulas and chemistry in Edit mode
 
-Date: 2026-12-25. Spec: [formulas in Edit mode](../specs/2026-12-25-formula-editing.md). Status: **in work**, tasks 1 to 10, 20 to 23
-and 32 are built.
+Date: 2026-12-25. Spec: [formulas in Edit mode](../specs/2026-12-25-formula-editing.md). Status: **in work**, tasks 1 to 12, 20 to
+23 and 32 are built.
 
 **Goal:** Edit mode shows formulas as Read mode does, and one changes them there: at first in a line with the TeX, then
 in the drawing itself. "Insert formula" and "Insert chemistry" make new ones. Read mode and Source Edit do not change.
 
 **How:** `nagira-markdown` says where the formulas of a paragraph are, writes a changed one back, and chooses the signs
 around it by reading the paragraph again. `nagira-render` makes each formula one unit of a field. On the page a picture
-stands for the unit. An open formula is a new place of the caret, `Where::Formula`, with a real Rune text field that has
-the TeX: first in a panel under the picture, later clear and over it. For the drawing a small reader of our own cuts the
+stands for the unit. An open formula keeps the caret of the page inside it, and has a real Rune text field with the TeX: first in a panel under the picture, later clear and over it. For the drawing a small reader of our own cuts the
 TeX into parts, the engine draws it a second time with a color for each part, and from these colors come the places.
 
 ## Rules for every task
@@ -99,7 +98,7 @@ Narrator were tried since, on Windows ([task 19](#task-19-try-the-field-over-the
    view is built.
 3. **The page never leaves a caret inside a unit.** It moves on in the direction of the key. This takes care of the two
    stops inside a `$$` among text.
-4. **`Where::Formula` has the number of the formula in its paragraph,** not its bytes. After each edit the formula is
+4. **`FormulaPlace` has the number of the formula in its paragraph,** not its bytes. After each edit the formula is
    looked up again, as a cell is.
 5. **Signs are chosen by reading, never by a list of cases.** `works` is one function, for a formula and for text beside
    one.
@@ -698,46 +697,49 @@ pub(super) fn owner(row: El) -> El;
 
 ## Task 11: open a formula as TeX
 
-**Files:** new `crates/ui/src/page/formula.rs`, `page/formula/keys.rs`, tests; `page.rs`, `page/draw.rs`,
-`page/mouse.rs`, `page/menu.rs`, `page/commands.rs`; the catalogs.
+**Done** on 2026-12-30, with task 12 in one commit. Left for tasks 24 and 25, which change it anyway: "Edit as TeX" in the
+right-click menu, the keys that go into a formula, and the paragraph as a text with a box in the line. The paragraph stays
+the field it was, with the picture marked in it.
+
+**Files:** new `crates/ui/src/page/formula.rs`, `page/formula/{keys,line,typing}.rs`, tests; `page.rs`, `page/draw.rs`,
+`page/input.rs`, `page/mouse.rs`, `page/menu.rs`, `page/commands.rs`, `page/held.rs`; the catalogs.
+
+There is no `Where` for an open formula. The page has its caret inside the formula, in the paragraph or cell, or on the
+`math` block, and `Page::open` has what the panel shows. Each move of that caret and each edit closes the formula. Only what
+is typed in the panel puts it back. So no other code has to know of a new place.
 
 ```rust
 /// Which formula of the page.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct FormulaPlace {
-    pub(super) piece: usize,
-    pub(super) cell: Option<CellPlace>,
-    pub(super) index: usize,
-}
-pub(crate) enum Where { /* … */ Formula(FormulaPlace) }
+struct FormulaPlace { piece: usize, cell: Option<CellPlace>, index: usize }
 
-/// The formula that is open. It goes when the caret does.
-#[derive(Clone, Debug)]
-pub(super) struct Open {
+/// The formula that is open.
+struct Open {
+    id: BlockId,
+    place: FormulaPlace,
     /// The signs it had when it was opened. They come back as soon as they work again.
     first: Option<Signs>,
-    /// The text of the field when the document was written last. The field is ahead of it while something waits.
+    /// The TeX that the document has. The field is ahead of it while something waits.
     written: String,
-    line: Line,
-}
-pub(super) enum Line { Tex }   // task 17 adds `Reaction`, task 25 `Drawing`
-
-impl Page {
-    /// Opens a formula with the caret at byte `at` of its TeX.
-    pub(super) fn open(&mut self, text: &str, place: FormulaPlace, at: usize);
-    /// Closes it. The caret goes behind or before it, or on a `math` block. What waits is gone.
-    pub(super) fn close(&mut self, text: &str, forward: bool);
+    edit: TextEdit,
+    /// The text and the selection of the field when it was looked at last.
+    seen: String,
+    selected: (usize, usize),
+    note: Option<Message>,
+    /// Set once all of its TeX is deleted: the line breaks to write around what is typed next.
+    gone: Option<[&'static str; 2]>,
 }
 ```
 
-- **Opens:** a click, Enter with exactly one formula selected, Enter on the frame, "Edit as TeX" in the right-click
-  menu.
-- **While it is open** the paragraph is a text with a box in the line (`El::inline`, baseline at the ascent), and the
-  picture is in the box with the light background. The field is in the panel, in the font of code, one to eight lines.
+- **Opens:** a click, Enter with exactly one formula selected, Enter on the frame. The second click of a double click does
+  nothing.
+- **While it is open** the picture in the paragraph has the background of selected text. The field is in the panel, in the
+  font of code, one to eight lines. For a formula in a table, the panel is below the table.
 - **Keys in the line:** Left at its start and Right at its end close it on that side. Up on the first line and Down on
-  the last go to the line of the page above or below. Home, End, Page Up, Page Down, Ctrl+A and drags stay in it. Escape
+  the last go to the line of the page above or below. Home, End, Ctrl+A and drags stay in it. Page Up and Page Down do
+  nothing. Escape
   closes with the caret behind. Enter closes in `$` and backticks, and in a heading or cell. Else it writes a line
-  break. Tab does nothing, and indents in a `math` block. Backspace at the start and Delete at the end do nothing.
+  break. Tab does nothing (in a `math` block it is to
+  indent). Backspace at the start and Delete at the end do nothing.
 - A click beside formula and panel closes it, and the caret goes there. One on the toolbar leaves it open. The commands
   for blocks, text, links and tables are greyed.
 - **The language of closed code becomes `math`:** the block is drawn as a formula when the caret leaves the field of the
@@ -757,31 +759,23 @@ field is named "Formula".
 
 ## Task 12: type in the TeX line
 
+**Done** on 2026-12-30, with task 11. The random keys of task 14 are done for an open formula.
+Two things are simpler than in the spec, and lose nothing: Undo takes back only what waits, also right after typing, and
+the typing before it with the next press. And an Undo or Redo that leads to the emptied formula closes its line.
+
 **Files:** `crates/ui/src/page/formula.rs`; new `page/formula/typing.rs`, tests; `page/input.rs`, `page/held.rs`,
 `undo.rs`, `page.rs`, the catalogs.
-
-```rust
-pub(crate) enum Where { /* … */ /** The box of [`Page::new_formula`]. */ NewFormula }
-/// A box with nothing in it, on the page only. `Held` has it too.
-pub(super) struct NewFormula {
-    at: u32,
-    signs: Signs,
-    /// The empty first and last lines.
-    lines: [String; 2],
-}
-```
 
 - `take_edit` gives the whole text of the field to `FormulaSpot::write`. `Edited` goes into the document as a step by
   the cause that Rune names. If only what waits changed, there is no step.
 - `Refused`: the field gets its last text back, and the note "These signs cannot be written in this place." shows in the
   panel and is announced, until the next key.
-- `Emptied`: the formula goes, and there is none that a `FormulaPlace` could name. So the open line is a `NewFormula`
-  then, and `Page::kept` is that of the deletion. Typing makes the formula again there, with `write_new`. Backspace in
-  it closes it, as in an empty `math` block, whose fences stay. Undo brings the formula back, open.
+- `Emptied`: the formula goes, and the document has nothing of it. The line stays open (`Open::gone`), and typing makes the
+  formula again at the caret of the page, with `write_new` and the signs it had. Backspace in the empty line closes it, but
+  not when held down. An empty `math` block keeps its fences. Undo brings the formula back.
 - **Undo** gives the TeX of the document to the field, and the caret of the step. If something waits and nothing was
   written since the last step, it takes back only that. An undo of another place closes the formula. A closed one stays
-  closed: the caret is behind the changed formula, or on the block. So with nothing open, Undo and Redo take only the
-  caret from a `Held` with a formula or a `NewFormula`, or a box would open.
+  closed: the caret is behind the changed formula, or on the block.
 - **Paste:** the signs around one whole formula go: `$`, `$$`, backticks, `\(…\)`, `\[…\]`, the fences of a `math`
   block. Where Enter closes the line, line breaks become spaces and comments go.
 - While something waits, saving writes the document, and the title shows no change.
@@ -801,8 +795,8 @@ pub(super) struct NewFormula {
 
 (A `+` with nothing but a space behind it begins no item in a paragraph, so nothing is joined yet.)
 
-`undo_and_redo_of_an_emptied_formula`: `$x$`, Backspace, `y`, then Undo gives the box, `$x$`, and Redo the same way
-back. After Escape no box opens. `undo_while_something_waits`; `undo_goes_through_a_change_of_signs`;
+`an_emptied_formula_can_be_typed_again`: `$x$`, Backspace, `y`, then two times Undo gives `$x$`, and Redo the same way
+back. After Escape nothing opens. `undo_while_something_waits`; `undo_goes_through_a_change_of_signs`;
 `a_paste_leaves_the_signs`, one row for each form; `closing_drops_what_waits`, also with a reload and a change of mode;
 `composed_text_is_written_when_it_is_done`.
 

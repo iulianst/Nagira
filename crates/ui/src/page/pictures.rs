@@ -119,7 +119,7 @@ pub(super) fn size_alone(field: &Field, size: f32, there: &Formulas) -> Option<[
     }
 }
 
-/// A drawn formula beside a point of a field.
+/// A formula beside a point of a field.
 pub(super) struct BesideFormula {
     pub(super) range: Range<usize>,
     /// Whether the point is before it.
@@ -400,7 +400,7 @@ impl Page {
         Some(self.field_at(text, place, self.split.pieces[piece].content.start))
     }
 
-    /// The drawn formulas right beside byte `at` of a field.
+    /// The formulas right beside byte `at` of a field.
     pub(super) fn formulas_at(
         &self,
         text: &str,
@@ -414,11 +414,20 @@ impl Page {
         let size = self.size_of(target);
         let beside = formulas(&field).filter_map(|formula| {
             let is_before = side(&field, at, &formula.range)?;
-            let Shown::Drawn(drawn) = formula.there(size, there) else {
-                return None;
+            let width = match formula.there(size, there) {
+                Shown::Drawn(drawn) => drawn.size.width * size * EM,
+                _ => {
+                    rune::text::measure(
+                        &one_line(formula.tex),
+                        &[],
+                        body_font(size / body_font(1.0).size),
+                        None,
+                    )
+                    .0
+                }
             };
             Some(BesideFormula {
-                width: drawn.size.width * size * EM,
+                width,
                 range: formula.range,
                 is_before,
             })
@@ -436,14 +445,6 @@ impl Page {
     ) -> Option<bool> {
         let (_, field) = self.field_of(text, target)?;
         side(&field, at, range)
-    }
-
-    /// Selects the formula with this `range` in the field that was clicked, which has the caret by now.
-    pub(super) fn select_clicked(&mut self, text: &str, target: Target, range: &Range<usize>) {
-        if target == self.active_target() {
-            self.active.edit.set_selection(range.start, range.end);
-            self.follow_caret(text);
-        }
     }
 
     /// Selects the formula right before the caret, or right after it. Returns whether there is one.

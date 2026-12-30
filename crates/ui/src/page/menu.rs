@@ -48,8 +48,7 @@ impl Command {
     fn is_usable(self, s: &State, can_paste: bool) -> bool {
         let page = s.page.as_ref();
         match self {
-            Self::Cut | Self::Copy => page
-                .is_some_and(|page| !page.ends().range().is_empty() || page.own_drawn().is_some()),
+            Self::Cut | Self::Copy => page.is_some_and(Page::has_selection),
             Self::Paste => can_paste,
             Self::SelectAll => true,
             Self::Undo => can_go(s, Way::Undo),
@@ -73,7 +72,13 @@ impl Command {
             Self::Copy => s.when_written(tx, copy),
             Self::Paste => tx.request_paste(),
             Self::SelectAll => s.when_written(tx, |s, _| {
-                s.on_page(|page, doc| page.select_all(doc.text()));
+                s.on_page(|page, doc| {
+                    if page.is_formula_open() {
+                        page.select_tex();
+                    } else {
+                        page.select_all(doc.text());
+                    }
+                });
             }),
             Self::Undo => s.on_return(tx, |s, tx| go(s, tx, Way::Undo)),
             Self::Redo => s.on_return(tx, |s, tx| go(s, tx, Way::Redo)),
@@ -111,6 +116,16 @@ pub(super) fn open(s: &mut State, at: PointerPress, tx: &mut Tx) {
             });
         });
     });
+}
+
+impl Page {
+    /// Whether there is something to copy.
+    fn has_selection(&self) -> bool {
+        match self.selected_tex() {
+            Some(tex) => !tex.is_empty(),
+            None => !self.ends().range().is_empty() || self.own_drawn().is_some(),
+        }
+    }
 }
 
 /// Whether a format on the clipboard is plain text. X11 has names for it that are not MIME types.

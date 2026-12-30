@@ -73,7 +73,12 @@ fn write(
 }
 
 /// The change of `text` that `first` and then `next` make. `between` is the text that `first` gives.
-fn as_one(text: &str, first: &Replacement, between: &str, next: &Edited) -> Option<Edited> {
+pub(super) fn as_one(
+    text: &str,
+    first: &Replacement,
+    between: &str,
+    next: &Edited,
+) -> Option<Edited> {
     let after = next.made.apply(between)?;
     let first_end = first.range.start + first.text.len() as u32;
     let start = first.range.start.min(next.made.range.start) as usize;

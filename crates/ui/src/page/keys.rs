@@ -10,10 +10,11 @@ use nagira_markdown::edit::{
     unindent, unindent_item,
 };
 use nagira_markdown::{Piece, PieceKind};
-use rune::{Chord, Key, KeyEvent, KeyPlatform, Tx};
+use rune::{Chord, Key, KeyEvent, KeyPlatform, Mods, Tx};
 
 use super::cells::CellPlace;
 use super::draw::Target;
+use super::formula::keys::formula_key;
 use super::pictures::shows;
 use super::replaced::edit_selection;
 use super::vertical::{extend_by_page, find_caret, go_vertically};
@@ -45,6 +46,12 @@ impl Press {
 
 /// Handles a key before the field with the caret does. Returns whether it was taken.
 pub(super) fn page_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.page.as_ref().is_some_and(Page::is_formula_open) {
+        return formula_key(s, ev, tx);
+    }
+    if ev.key == Key::Enter && ev.mods == Mods::default() && !tx.key_repeat() && s.open_formula() {
+        return true;
+    }
     let active = |s: &State| s.page.as_ref().map(Page::active_target);
     let before = active(s);
     let is_taken = take_key(s, ev, tx);
@@ -68,6 +75,12 @@ impl State {
     fn select_formula(&mut self, forward: bool) -> bool {
         self.on_page(|page, doc| page.select_formula(doc.text(), forward))
             .unwrap_or(false)
+    }
+
+    /// Opens the formula that is selected, or the block with the caret. Returns whether there is one.
+    fn open_formula(&mut self) -> bool {
+        !self.is_composing()
+            && self.on_page(|page, doc| page.open_selected(doc.text())) == Some(true)
     }
 
     /// Deletes the character before or after the caret, in a field with a drawn formula. Returns whether it did.

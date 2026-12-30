@@ -6,7 +6,7 @@ use nagira_core::newline::{LineEnding, normalize};
 use nagira_markdown::edit::{
     Edited, Kept, Spot, delete, insert, insert_on_row, source, source_between,
 };
-use rune::{ClipboardContent, El, InputCause, Key, KeyEvent, Mods, TextEdit, Tx};
+use rune::{ClipboardContent, El, InputCause, Key, KeyEvent, LiveRegion, Mods, TextEdit, Tx};
 
 use super::keys::page_key;
 use super::menu;
@@ -58,6 +58,7 @@ pub(super) fn with_input(field: El) -> El {
                 Page::take_edit
             };
             s.on_page(|page, doc| page.recorded(doc, step_of(cause), take));
+            tell_note(s, tx);
         })
         .on_input_selection(|s: &mut State, _: &mut Tx| {
             s.on_page(|page, doc| {
@@ -77,31 +78,48 @@ pub(super) fn with_input(field: El) -> El {
 }
 
 /// Pasted text takes the document's line ending.
-fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bool {
+fn paste(s: &mut State, content: &ClipboardContent, tx: &mut Tx) -> bool {
     if s.is_composing() || !content.has_plain() {
         return false;
     }
     let written = s.on_page(|page, doc| {
         page.recorded(doc, StepKind::Paste, |page, doc| {
-            page.replace_selected(doc, content.text());
+            if page.is_formula_open() {
+                page.paste_tex(doc, content.text());
+            } else {
+                page.replace_selected(doc, content.text());
+            }
         });
     });
+    tell_note(s, tx);
     written.is_some()
+}
+
+/// Tells assistive tools why an edit of the open formula was not made.
+fn tell_note(s: &State, tx: &mut Tx) {
+    if let Some(note) = s.page.as_ref().and_then(Page::formula_note) {
+        tx.announce(s.localizer.text(note), LiveRegion::Polite);
+    }
 }
 
 impl Page {
     /// Whether an input method has text in the field that is not written yet.
     pub(crate) fn is_composing(&self) -> bool {
-        self.active.edit.is_composing()
+        let open = self.open_edit();
+        open.unwrap_or(&self.active.edit).is_composing()
     }
 
     /// Makes the text being composed part of the field, for one that is not built: Rune cannot reach it.
     pub(crate) fn finish_composition(&mut self) {
-        self.active.edit.finish_composition();
+        self.own_edit().finish_composition();
     }
 
     /// Takes what was edited in the field into the document. Text being composed is not edited yet.
     pub(crate) fn take_edit(&mut self, doc: &mut Document) {
+        if self.is_formula_open() {
+            self.take_tex(doc);
+            return;
+        }
         let active = &self.active;
         let edit = &active.edit;
         if edit.is_composing() || edit.text == active.field.text {
@@ -131,6 +149,10 @@ impl Page {
     /// Takes text into the document that an assistive tool or a correction put into the field: in place of a part of it, or
     /// as all of its text.
     fn take_set(&mut self, doc: &mut Document) {
+        if self.is_formula_open() {
+            self.take_tex(doc);
+            return;
+        }
         let Active {
             field,
             edit,
@@ -340,6 +362,9 @@ impl Page {
 
     /// Follows the caret that Rune moved in the field. Returns whether it moved.
     pub(super) fn follow_caret(&mut self, text: &str) -> bool {
+        if self.is_formula_open() {
+            return self.follow_tex(text);
+        }
         let is_edited = self.active.edit.text != self.active.field.text;
         if is_edited || self.active.edit.is_composing() {
             return false;
@@ -395,6 +420,9 @@ impl Page {
 
     /// The Markdown of what is selected.
     pub(super) fn selected_source(&self, doc: &Document) -> String {
+        if let Some(tex) = self.selected_tex() {
+            return tex.to_owned();
+        }
         let text = doc.text();
         let whole = self.selected.map(Selected::range);
         if let Some(range) = whole.or_else(|| self.own_bounds(text)) {
