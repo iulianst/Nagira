@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 196
+Next number: 197
 
 Entry format:
 
@@ -1578,3 +1578,14 @@ Entry format:
 - **Reproduce:** in `$x$`, type `/` and click in the frame in which the fraction appears. Seen in a test by its numbers
   only.
 - **Suggested fix:** keep the width in em that the rectangle was measured with, and divide by that one.
+
+## 196. In Edit mode, an empty quote line right below an HTML comment joins the comment when its quote is taken off
+
+- **Where:** `set_block` in `crates/markdown/src/edit/block.rs`
+- **Severity:** low: only blanks are written below the comment, and an undo takes them back
+- **Found:** 2026-12-30, by the random test `a_nested_document_keeps_its_text`, which can fail for it
+- **Problem:** the line without its `>` has two spaces, and a line of blanks right below the comment is a part of the
+  HTML. So the comment is another block than before, and the empty line is gone.
+- **Reproduce:** a quoted rule, then a comment outside of the quote that ends in a line with a `>`, then an empty quote
+  line: `>⇥***`, `<!-- a`, `>⇥`, `>⇥b -->`, `>⇥`, with a tab for each `⇥`. Take the quote off the last line.
+- **Suggested fix:** write a blank line between them, as for text.
