@@ -482,6 +482,43 @@ fn a_paste_leaves_the_signs() {
 }
 
 #[test]
+fn a_paste_comes_in_whole_or_not_at_all() {
+    for (pasted, after) in [
+        ("```math foo\na\n```", "$` x```math foo a ``` `$"),
+        ("```math foo", "$x```math foo$"),
+        ("~~~math {a}\nb\n~~~", "$x~~~math {a} b ~~~$"),
+        ("```math \na\n```", "$xa$"),
+    ] {
+        let mut rt = opened("$x|$");
+        paste(&mut rt, pasted);
+        assert_eq!(text(&rt), after, "{pasted:?}");
+    }
+    // What is behind the caret in its line would be a part of the comment.
+    for (before, pasted, after) in [
+        ("$$\nx|y\nz\n$$", "a % c", None),
+        ("$$\nx|y\nz\n$$", "a\nb % c", None),
+        ("$$\nx\\|y\nz\n$$", "\\% c", None),
+        ("```math\nx|y\n```", "%", None),
+        ("$$\nx|\nz\n$$", "a % c", Some("$$\nxa % c\nz\n$$")),
+        ("$$\nx|y\nz\n$$", "a % c\n", Some("$$\nxa % c\ny\nz\n$$")),
+        ("$$\nx|y\nz\n$$", "a \\% c", Some("$$\nxa \\% cy\nz\n$$")),
+        ("$$\nx % |y\nz\n$$", "a % c", Some("$$\nx % a % cy\nz\n$$")),
+    ] {
+        let mut rt = opened(before);
+        let (_, behind) = before.split_once('|').expect("a caret");
+        let (behind, _) = behind.rsplit_once('\n').expect("a last line");
+        for _ in behind.chars() {
+            press(&mut rt, Key::Left);
+        }
+        paste(&mut rt, pasted);
+        let source = before.replacen('|', "", 1);
+        assert_eq!(text(&rt), after.unwrap_or(&source), "{pasted:?}");
+        let has_note = page(&rt).formula_note().is_some();
+        assert_eq!(has_note, after.is_none(), "{pasted:?}");
+    }
+}
+
+#[test]
 fn a_paste_with_a_doubtful_comment_is_refused() {
     let doubtful = [
         "\\href{http://a/%20c}{d} % e",

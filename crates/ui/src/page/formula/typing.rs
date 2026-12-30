@@ -38,20 +38,25 @@ impl Page {
     }
 
     /// Pastes `new`. The signs around one whole formula go. Where the formula is one line, so do comments, since one would
-    /// hide what follows it. If it is not sure what is a comment, nothing is pasted, and a note says so.
+    /// hide what follows it. If it is not sure what is a comment, nothing is pasted, and a note says so. In a formula of
+    /// several lines that is so if a comment would hide what is behind the caret.
     pub(in crate::page) fn paste_tex(&mut self, doc: &mut Document, new: &str) {
         let new = normalize(new, LineEnding::Lf);
         let tex = without_signs(&new);
         let is_drawn = self.drawing().is_some();
-        if !is_drawn && self.has_tex_lines(doc.text()) {
-            self.replace_tex(doc, &tex);
-            return;
-        }
         let Some(open) = &self.open else {
             return;
         };
         let selected = open.selection();
         let around = [&open.seen[..selected.start], &open.seen[selected.end..]];
+        if !is_drawn && self.has_tex_lines(doc.text()) {
+            if hides_text(&tex, around) {
+                self.refuse_tex();
+            } else {
+                self.replace_tex(doc, &tex);
+            }
+            return;
+        }
         match as_one_line(&tex, around) {
             Some(tex) if is_drawn => self.paste_drawn(doc, &tex),
             Some(tex) => self.replace_tex(doc, &tex),
@@ -321,11 +326,27 @@ fn without_signs(text: &str) -> String {
     let is_whole = |formula: &FormulaSpot<'_>| {
         let range = formula.range();
         let is_all = (range.start, range.end as usize) == (0, trimmed.len());
+        // More behind the `math` would be lost.
+        let info = piece.language(trimmed);
+        let info = info.map_or("math", |info| {
+            &trimmed[info.start as usize..info.end as usize]
+        });
         piece.levels.is_empty()
+            && info.trim_end() == "math"
             && (is_all || formula.signs().is_none() && piece.place == Place::Only)
     };
     let formula = formula.filter(is_whole);
     formula.map_or_else(|| text.to_owned(), |formula| formula.tex().to_owned())
+}
+
+/// Whether a comment in `new`, put between the two parts of `around`, would hide more of the second one than before.
+fn hides_text(new: &str, around: [&str; 2]) -> bool {
+    let [before, behind] = around;
+    let line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
+    let last = [line, new].concat();
+    let last = &last[last.rfind('\n').map_or(0, |at| at + 1)..];
+    let hidden = behind.lines().next().unwrap_or_default();
+    !hidden.trim().is_empty() && next_comment(line).is_none() && next_comment(last).is_some()
 }
 
 /// Whether one of these signs is in `tex`. The bracket of `\\[2pt]` belongs to a line break.
