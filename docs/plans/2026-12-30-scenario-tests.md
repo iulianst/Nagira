@@ -178,6 +178,7 @@ pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, an
   so one of an unseen text is left out.
 - **Known issue** with the next free number: at the first size of the window, 900 points, "Unsaved changes" in the
   toolbar of Edit mode has 45 points and ends in `…`, with `textCut`. No scenario meets it, since each ends saved.
+  It stays as it is until documents open in tabs, where a dot in place of the close icon takes over from the text.
 
 **Tests** on small trees: `two_texts_on_one_place_overlap`, `a_link_is_a_part_of_its_text`,
 `a_dialog_covers_the_page`, `text_out_of_the_scrolled_part_is_not_seen`, `cut_text_is_found`,
