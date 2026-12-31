@@ -96,4 +96,6 @@ impl Page {
 }
 
 #[cfg(test)]
+mod open_tests;
+#[cfg(test)]
 mod tests;

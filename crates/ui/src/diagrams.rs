@@ -2,6 +2,7 @@
 //! it drawn in the background, from its code to shapes and labels, and the row is built again when it is there.
 
 mod engine;
+mod open;
 mod picture;
 mod places;
 
@@ -18,6 +19,8 @@ use crate::worker::{Settings, Stopped, Worker};
 pub(crate) use engine::LIMITS;
 pub(crate) use engine::{Failure, Look};
 use engine::{check, draw};
+use open::Open;
+pub(crate) use open::{Owner, Seen};
 pub(crate) use picture::Picture;
 pub(crate) use places::{ArrowPlace, Places};
 #[cfg(test)]
@@ -62,6 +65,8 @@ pub(crate) struct Diagrams {
     built: Cell<u64>,
     /// How many entries [`Self::keep`] left.
     left: usize,
+    /// The last drawing of the diagram with the caret.
+    open: RefCell<Option<Open>>,
 }
 
 #[derive(Default)]
@@ -123,6 +128,7 @@ impl Diagrams {
     pub(crate) fn clear(&mut self) {
         // A new map, since an emptied one keeps its memory.
         *self.entries.get_mut() = HashMap::new();
+        *self.open.get_mut() = None;
         if let Some(worker) = self.worker.get() {
             worker.stop();
         }

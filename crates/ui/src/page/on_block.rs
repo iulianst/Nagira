@@ -11,16 +11,16 @@ use nagira_render::math_row;
 use rune::tok::Theme;
 use rune::{Color, El, Tx, el, row, text};
 
-use super::diagram::draw::{Own, around_drawing, top_of};
+use super::diagram::draw::{Own, around_drawing, part_in, top_of};
 use super::draw::{Drawn, active_el};
 use super::float::owner;
 use super::mouse::Under;
 use super::selected::Selected;
 use super::{Page, Where};
 use crate::State;
-use crate::diagrams::Picture;
+use crate::diagrams::Seen;
 use crate::style::body_font;
-use crate::view::diagrams::{in_page, top_in_page};
+use crate::view::diagrams::{Placed, in_page, top_in_page};
 use crate::view::formulas::alone_el;
 use crate::view::items::{CARD_RADIUS, INDENT, code_card, indented};
 
@@ -196,13 +196,17 @@ impl Drawn<'_> {
             .map(|own| own.part)
     }
 
-    /// How far below the top of the row the part with the frame is. Without a picture, or for a part that is not seen,
-    /// the frame is around the diagram.
+    /// How far below the top of the row the part with the frame is. Without a drawing, or for a part that is not seen, the
+    /// frame is around the diagram. While the drawing is of older code, the part can have no place in it yet.
     fn top_of_part(&self, code: &str, indent: f32) -> Option<f32> {
         let part = self.own_part()?;
-        let picture = self.pictures.s.diagrams.picture(code)?;
-        let top = top_of(picture.places.as_ref()?, part)?;
-        Some(top_in_page(&picture, top, indent, self.pictures))
+        let s = self.pictures.s;
+        let seen = s.diagrams.seen((s.page_count, self.id), code)?;
+        let picture = &*seen.picture;
+        let own = part_in(&seen, part, code).zip(picture.places.as_ref());
+        let top = own.and_then(|(part, places)| top_of(places, part));
+        let top = top.or(seen.is_old.then_some(0.0))?;
+        Some(top_in_page(picture, top, indent, self.pictures))
     }
 
     fn diagram(&self) -> Block {
@@ -213,17 +217,25 @@ impl Drawn<'_> {
             part: self.own_part(),
             color: frame_color(self.look.link, &self.look.t),
         });
-        let around = |picture: &Picture, scale| around_drawing(self.id, picture, scale, own);
+        let owner = (self.pictures.s.page_count, self.id);
+        if own.is_none() {
+            self.pictures.s.diagrams.leave_open(owner);
+        }
+        let around = |seen: &Seen, scale| {
+            let own = own.map(|own| Own {
+                part: own.part.and_then(|part| part_in(seen, part, &code)),
+                ..own
+            });
+            around_drawing(self.id, seen, scale, own)
+        };
+        let placed = Placed {
+            id: self.id,
+            indent,
+            owner: own.map(|_| owner),
+            around: &around,
+        };
         Block {
-            drawn: in_page(
-                &code,
-                self.id,
-                indent,
-                &self.look.t,
-                self.pictures,
-                &around,
-                to_source,
-            ),
+            drawn: in_page(&code, &placed, &self.look.t, self.pictures, to_source),
             name: Message::Diagram,
             code,
         }

@@ -1,11 +1,11 @@
 //! What the caret adds to the drawing of a diagram: the frame of the part that is selected.
 
 use nagira_core::BlockId;
-use nagira_markdown::flowchart::ChartPart;
+use nagira_markdown::flowchart::{ChartPart, read};
 use rune::{Color, El, Shape, canvas, el};
 
 use super::find::middle;
-use crate::diagrams::{ArrowPlace, Picture, Places};
+use crate::diagrams::{ArrowPlace, LIMITS, Places, Seen};
 use crate::page::mouse::Under;
 
 /// How wide the line of the frame of a part is, in points. It does not scale with the drawing.
@@ -43,19 +43,39 @@ pub(in crate::page) fn top_of(places: &Places, part: ChartPart) -> Option<f32> {
     }
 }
 
+/// The part of the drawing that is `part` of the chart with the code `code`. In a drawing of older code, that is the box
+/// with the same name.
+pub(in crate::page) fn part_in(seen: &Seen, part: ChartPart, code: &str) -> Option<ChartPart> {
+    if !seen.is_old {
+        return Some(part);
+    }
+    let ChartPart::Box(number) = part else {
+        return None;
+    };
+    let chart = read(code, &LIMITS).ok()?;
+    let name = &*chart.boxes().get(number as usize)?.name;
+    let boxes = seen.picture.places.as_ref()?.boxes.iter();
+    let mut boxes = (0..).zip(boxes);
+    let own = boxes.find(|(_, own)| own.as_ref().is_some_and(|own| *own.name == *name));
+    own.map(|(number, _)| ChartPart::Box(number))
+}
+
 /// What is below and above the drawing of the diagram `id`, which is scaled by `scale`. The last one takes the mouse.
 /// `own` is there if it has the caret.
 pub(in crate::page) fn around_drawing(
     id: BlockId,
-    picture: &Picture,
+    seen: &Seen,
     scale: f32,
     own: Option<Own>,
 ) -> [El; 2] {
+    let picture = &seen.picture;
     let edge = Some(0.0);
     let layer = || el().pin(edge, edge, edge, edge).instant_changes();
     let (mut below, mut above) = (layer(), layer());
     if let (Some(own), Some(places)) = (own, &picture.places) {
-        above = above.children(places_of(id, places, scale));
+        if !seen.is_old {
+            above = above.children(places_of(id, places, scale));
+        }
         match own.part {
             Some(ChartPart::Box(number)) => {
                 if let Some(Some(place)) = places.boxes.get(number as usize) {
@@ -72,7 +92,12 @@ pub(in crate::page) fn around_drawing(
             None => {}
         }
     }
-    [below, above.child(layer().data(Under::Drawing(id)))]
+    let under = if seen.is_old {
+        Under::Last
+    } else {
+        Under::Drawing(id)
+    };
+    [below, above.child(layer().data(under))]
 }
 
 /// A place with a name for each part, by which tests find it.

@@ -43,6 +43,8 @@ pub(super) enum Under {
     Drawing(BlockId),
     /// A box or an arrow of a diagram.
     Part(BlockId, ChartPart),
+    /// The last drawing of a diagram whose code is not drawn, or not yet. A press there does nothing.
+    Last,
     /// The tag with the language of code.
     Tag(BlockId),
     /// The button that copies code.
@@ -643,6 +645,7 @@ impl Page {
                 let end = bounds.map_or(self.caret(), |bounds| bounds.end);
                 return Some((ByteRange::new(end, end), Aim::End));
             }
+            Some(Under::Last) => return None,
             Some(Under::Box(_)) | None => {}
         }
         let hit = hit?;

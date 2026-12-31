@@ -5,7 +5,7 @@ use nagira_i18n::{Localizer, Message};
 use nagira_render::Row;
 use rune::{Color, El, TextStyle, col, el, text, tok};
 
-use crate::diagrams::{Failure, Look, Picture, Shown};
+use crate::diagrams::{Failure, Look, Owner, Picture, Seen, Shown};
 use crate::style::{BORDER_WIDTH, body_font, is_dark_theme};
 use crate::view::items::{CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, INDENT, code_el};
 use crate::view::pictures::Pictures;
@@ -52,30 +52,61 @@ pub(crate) fn diagram_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> E
 }
 
 /// What is below and above a drawing, which is scaled by the number.
-type Around<'a> = &'a dyn Fn(&Picture, f32) -> [El; 2];
+pub(crate) type Around<'a> = &'a dyn Fn(&Seen, f32) -> [El; 2];
+
+/// How much of the last drawing is seen if the code of now cannot be drawn.
+const FAILED_OPACITY: f32 = 0.5;
+
+/// Where a diagram is on the page of Edit mode.
+pub(crate) struct Placed<'a> {
+    /// The id of its block, which the key of what scrolls has.
+    pub(crate) id: BlockId,
+    /// How far it is from the start of the line, in points.
+    pub(crate) indent: f32,
+    /// There if it has the caret. Then the last drawing stays until there is a new one.
+    pub(crate) owner: Option<Owner>,
+    pub(crate) around: Around<'a>,
+}
 
 /// The diagram with this `code` in Edit mode, where that never shows: its drawing with room around it, an empty room until
-/// there is one, or a frame with the reason why there is none. It is `indent` points from the start of the line. The key
-/// of what scrolls has the `id` of the block. `around` makes what is below and above
-/// the drawing, and `to_source` a button that leads to a line of the code.
+/// there is one, or a frame with the reason why there is none. `to_source` makes a button that leads to a line of the code.
 pub(crate) fn in_page(
     code: &str,
-    id: BlockId,
-    indent: f32,
+    placed: &Placed<'_>,
     t: &tok::Theme,
     pictures: Pictures<'_>,
-    around: Around<'_>,
     to_source: impl FnOnce(usize) -> El,
 ) -> El {
+    let Placed {
+        id,
+        indent,
+        owner,
+        around,
+    } = *placed;
     let look = look_of(t, pictures.width);
     let pictures = within_page(pictures, indent);
     let place = el().w_full().pl(indent);
-    let drawing = |size, picture| {
+    let drawing = |size, seen: Option<&Seen>| {
         let key = format!("diagram-scroll-{id}");
-        drawing_el(size, picture, key, pictures, Some(around))
+        let picture = seen.map(|seen| &*seen.picture);
+        let layers = |scale| seen.map(|seen| around(seen, scale));
+        drawing_el(size, picture, key, pictures, Some(&layers))
     };
-    place.child(match pictures.s.diagrams.get(code, look) {
-        Shown::Picture(picture) => drawing(picture.size, Some(&*picture)),
+    let shown = pictures.s.diagrams.get(code, look);
+    let last = owner.and_then(|owner| pictures.s.diagrams.follow_open(owner, code, &shown));
+    if let Some(last) = last {
+        let drawing = drawing(last.picture.size, Some(&last));
+        return place.child(if last.failure.is_some() {
+            drawing.opacity(FAILED_OPACITY)
+        } else {
+            drawing
+        });
+    }
+    place.child(match shown {
+        Shown::Picture(picture) => {
+            let seen = Seen::now(picture);
+            drawing(seen.picture.size, Some(&seen))
+        }
         Shown::Room(size) => drawing(size, None),
         Shown::Working => el().w_full().h(WAITING_HEIGHT),
         Shown::Failed(failure) => col()
@@ -135,13 +166,14 @@ fn figure_el(code: &str, size: [f32; 2], picture: Option<&Picture>, pictures: Pi
 }
 
 /// A drawing of this `size`, or an empty room for it. One that is too wide scrolls, in an element with the key `scroll`.
-/// With `around` it has room on each side. That scrolls along, or the frame of a part at the edge would be cut off.
+/// With `around` it has room on each side, and what that gives below and above it. The room scrolls along, or the frame of
+/// a part at the edge would be cut off.
 fn drawing_el(
     size: [f32; 2],
     picture: Option<&Picture>,
     scroll: String,
     pictures: Pictures<'_>,
-    around: Option<Around<'_>>,
+    around: Option<&dyn Fn(f32) -> Option<[El; 2]>>,
 ) -> El {
     let room = pictures.width;
     let scale = drawn_scale(size[0], pictures.scale, room);
@@ -151,16 +183,14 @@ fn drawing_el(
         None => el().size(width, height),
     };
     let drawing = drawing.a11y_hidden();
-    let drawing = match (picture, around) {
-        (Some(picture), Some(around)) => {
-            let [below, above] = around(picture, scale);
-            el().size(width, height)
-                .instant_changes()
-                .child(below)
-                .child(drawing)
-                .child(above)
-        }
-        _ => drawing,
+    let drawing = match around.and_then(|around| around(scale)) {
+        Some([below, above]) => el()
+            .size(width, height)
+            .instant_changes()
+            .child(below)
+            .child(drawing)
+            .child(above),
+        None => drawing,
     };
     let drawing = if around.is_some() {
         el().px(DRAWING_PAD).py(DRAWING_PAD).child(drawing)
