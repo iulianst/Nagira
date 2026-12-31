@@ -155,9 +155,10 @@ pub fn code(tree: &Value, allow: &[String]) -> Vec<String>;      // asked for on
   `"allow": ["It costs $5-$10"]`.
 
 **Tests** on small trees: `stars_and_dollars_are_code`, `the_unseen_text_of_a_formula_is_no_code` (alpha 0, size 0),
-`code_in_a_code_block_is_left_out`, `a_diagram_as_code_is_code` (the tag `mermaid`), `a_tree_without_text_fails`
+`code_in_a_code_block_is_left_out`, `a_diagram_as_code_is_code` (the tag `mermaid`, also with the caret in it),
+`the_source_of_a_drawn_block_is_code` (a drawn `math` block has the role `code` too), `a_tree_without_text_fails`
 (none at all, none below `doc-area`, one without a color), `an_allowed_text_that_is_not_there_fails`.
-**Run** `S`: `18 passed`.
+**Run** `S`: `19 passed`.
 **Commit:** `test(desktop): find code that edit mode shows`
 
 ## Task 7: nothing overlaps or is cut off
@@ -184,7 +185,7 @@ pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, an
 `a_dialog_covers_the_page`, `text_out_of_the_scrolled_part_is_not_seen`, `cut_text_is_found`,
 `a_warning_of_unseen_text_is_left_out`. `a_tree_without_text_fails` gets a tree without ink and one without
 `warnings`.
-**Run** `S`: `24 passed`, with no change to a scenario.
+**Run** `S`: `25 passed`, with no change to a scenario.
 **Commit:** `test(desktop): find text that overlaps or is cut off`
 
 ## Task 8: more formulas
@@ -196,7 +197,7 @@ pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, an
 | `formula-in-cell` | a table `a`, `b` with `1`, `$y$` | tap `cell-1-1-0`, `End`, type ` $z^2$ x` | the cell is `1 $z^2$ x` |
 | `chemistry` | `A ⏎` | tap `field-1`, `End`, type `$\ce{H2O}$` | `A $\ce{H2O}$⏎` |
 
-**Run** `S`: `28 passed`. **Commit:** `test(desktop): add scenarios for odd formulas and chemistry`
+**Run** `S`: `29 passed`. **Commit:** `test(desktop): add scenarios for odd formulas and chemistry`
 
 ## Task 9: signs and spaces
 
@@ -207,7 +208,7 @@ pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, an
 | `space-before-break` (`36fee6d`) | `one  ⏎two⏎` | tap `field-1`, `Home`, 3 times `ArrowRight`, type a space, 2 times `Backspace` | `on  ⏎two⏎` |
 | `bold-with-bom` | a BOM, `# A⏎⏎` with LF, `make bold` with CRLF | tap `field-2`, `End`, 4 times `ArrowLeft` with `shift`, tap `bold` | `make **bold**`, the BOM and both line breaks as before |
 
-**Run** `S`: `32 passed`. **Commit:** `test(desktop): add scenarios for signs, spaces and bold text`
+**Run** `S`: `33 passed`. **Commit:** `test(desktop): add scenarios for signs, spaces and bold text`
 
 ## Task 10: lists, tables, code and tasks
 
@@ -223,7 +224,7 @@ pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, an
 In this table `\|` stands for `|`, so the cell is written with one backslash. The key `12` is the byte
 where the box begins, as `tasks.rs` makes it.
 
-**Run** `S`: `38 passed`. **Commit:** `test(desktop): add scenarios for lists, tables, code and tasks`
+**Run** `S`: `39 passed`. **Commit:** `test(desktop): add scenarios for lists, tables, code and tasks`
 
 ## Task 11: the rule, and the other systems
 

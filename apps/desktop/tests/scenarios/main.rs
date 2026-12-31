@@ -7,11 +7,13 @@
 #[path = "../../../../crates/core/tests/common/folder.rs"]
 mod folder;
 mod run;
+mod screen;
 
 use std::collections::BTreeSet;
 use std::fs;
 
-use run::{Scenario, errors, folder_of, mode_of, run, scenarios_folder, undone};
+use run::{Mode, Scenario, errors, folder_of, mode_of, run, scenarios_folder, undone};
+use screen::code;
 
 /// Makes a test for each scenario. The folder has the same name, with hyphens.
 macro_rules! scenarios {
@@ -32,9 +34,10 @@ scenarios! {
     formula_fraction
     formula_in_line
     formula_deleted
+    money
 }
 
-/// Runs the scenario, and checks the file that it saves. Then runs it again, and undoes all of it. Neither run may tell
+/// Runs the scenario, and checks the file that it saves and what is on the screen. Then runs it again, and undoes all of it. Neither run may tell
 /// of an error.
 fn check(name: &str) {
     let Scenario {
@@ -42,6 +45,7 @@ fn check(name: &str) {
         after,
         steps,
         ends,
+        allow,
     } = Scenario::read(name);
     let done = run(&before, &steps);
     assert_eq!(errors(&done.log), [""; 0], "{name}: errors");
@@ -51,6 +55,9 @@ fn check(name: &str) {
         "{name}: the mode at the end"
     );
     assert_same(name, "saved", &done.saved, &after);
+    if ends == Mode::Edit {
+        assert_eq!(code(&done.tree, &allow), [""; 0], "{name}: code is seen");
+    }
     let undone = run(&before, &undone(&steps, ends));
     assert_eq!(errors(&undone.log), [""; 0], "{name}: errors while undoing");
     assert_same(name, "after all is undone", &undone.saved, &before);

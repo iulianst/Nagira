@@ -80,7 +80,8 @@ without a word.
 
 **No code in Edit mode.** The texts of the page and of the panel over it are looked through. Code is a text that
 
-- has `*`, `_`, `` ` ``, `~`, `$`, `\`, `|`, `](` or `![`, or a line that begins with `#`, `>`, `- ` or `+ `, or
+- has `*`, `_`, `` ` ``, `~`, `$`, `\`, `^`, `{`, `}`, `|`, `](` or `![`, or a line that begins with `#`, `>`, `- ` or
+  `+ `, or
 - is in a code block with the tag `mermaid` or `math`.
 
 The text of any other code block, and HTML, which shows as its source, is left out. A sign can be real text, as in

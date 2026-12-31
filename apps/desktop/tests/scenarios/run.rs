@@ -51,6 +51,8 @@ pub struct Scenario {
     pub steps: Vec<Value>,
     /// The mode after the steps.
     pub ends: Mode,
+    /// Whole texts that Edit mode may show though they look like code.
+    pub allow: Vec<String>,
 }
 
 /// What a run leaves.
@@ -83,22 +85,23 @@ impl Scenario {
         let folder = folder_of(name);
         let path = folder.join("scenario.json");
         let text = String::from_utf8(read(&path)).expect("UTF-8");
-        let (steps, ends) =
+        let (steps, ends, allow) =
             fields_of(&text).unwrap_or_else(|fault| panic!("{}: {fault}", path.display()));
         Self {
             before: read(&folder.join("before.md")),
             after: read(&folder.join("after.md")),
             steps,
             ends,
+            allow,
         }
     }
 }
 
-/// The steps in the text of a `scenario.json` and the mode after them, or what is wrong with it.
-fn fields_of(text: &str) -> Result<(Vec<Value>, Mode), String> {
+/// The steps in the text of a `scenario.json`, the mode after them and what that may show, or what is wrong with it.
+fn fields_of(text: &str) -> Result<(Vec<Value>, Mode, Vec<String>), String> {
     let json = rune_json::parse_owned(text).map_err(|error| error.to_string())?;
     let fields = json.as_object().ok_or("no object")?;
-    let is_unknown = |name: &&String| !["about", "steps", "ends"].contains(&name.as_str());
+    let is_unknown = |name: &&String| !["about", "steps", "ends", "allow"].contains(&name.as_str());
     if let Some(name) = fields.iter().map(|(name, _)| name).find(is_unknown) {
         return Err(format!("unknown field `{name}`"));
     }
@@ -118,7 +121,19 @@ fn fields_of(text: &str) -> Result<(Vec<Value>, Mode), String> {
         Some(Some("source")) => Mode::Source,
         Some(_) => return Err("`ends` is not `read` or `source`".to_owned()),
     };
-    Ok((steps.to_vec(), ends))
+    let allow = match json.get("allow") {
+        None => Vec::new(),
+        // It would be read by no check.
+        Some(_) if ends != Mode::Edit => return Err("`allow` is only for Edit mode".to_owned()),
+        Some(allow) => {
+            let texts = allow.as_array().ok_or("`allow` is no list")?;
+            let texts = texts.iter().map(|text| text.as_str().map(str::to_owned));
+            texts
+                .collect::<Option<_>>()
+                .ok_or("`allow` has more than texts")?
+        }
+    };
+    Ok((steps.to_vec(), ends, allow))
 }
 
 fn save() -> Value {
