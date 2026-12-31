@@ -14,7 +14,7 @@ use rune::{
 
 use super::cells::place_of;
 use super::float::{owner, show_rows};
-use super::formula::drawing;
+use super::formula::drawing::{self, GROUND_MARGIN};
 use super::input::with_input;
 use super::mouse::Under;
 use super::pictures::{Drawings, Showing, edit_of, size_alone};
@@ -557,14 +557,25 @@ fn alone_in(
     let Some([width, height]) = size else {
         return draw(pictures, &El::w_full);
     };
-    let place = row().w_full().min_h(height + 2.0 * PAD_Y).items_center();
+    let place = |height: f32| row().min_h(height + 2.0 * PAD_Y).items_center();
     if width <= pictures.width {
         let fit = |field: El| field.w_full().align(Align::Center);
-        return place.child(draw(pictures.within(f32::INFINITY), &fit));
+        let field = draw(pictures.within(f32::INFINITY), &fit);
+        return place(height).w_full().child(field);
     }
     let fit = |field: El| field.w(width + CARET_ROOM);
     let field = draw(pictures.within(f32::INFINITY), &fit);
-    place.scroll_x().child(field)
+    // What scrolls is cut off at the edges of its place. So that reaches as far as the ground of an open formula, and the
+    // caret stops where it did without. A caret can be taller than the formula, the more the larger the text is.
+    let reach = GROUND_MARGIN * (1.0 + pictures.scale);
+    let place = place(height + 2.0 * reach)
+        .px(GROUND_MARGIN)
+        .py(reach)
+        .mx(-GROUND_MARGIN)
+        .my(-reach);
+    col()
+        .w_full()
+        .child(place.scroll_x().scroll_margin(GROUND_MARGIN).child(field))
 }
 
 /// The room for the caret behind a formula, in points.
@@ -592,7 +603,7 @@ pub(super) fn active_el(
     let marked = |(_, range)| {
         let mark = highlight(range, look);
         if em.is_some() {
-            drawing::spot(mark)
+            drawing::spot(pictures.s, mark)
         } else {
             mark
         }
@@ -609,7 +620,9 @@ pub(super) fn active_el(
             s.on_page(Page::follow_composition);
             s.page.as_mut().and_then(|page| page.edit_mut(id))
         }));
-    drawing::with_over(pictures.s, field, over, em.unwrap_or(style.size), fit)
+    let ground = em.and_then(|em| drawing::ground(pictures.s, em, &look.t));
+    let em = em.unwrap_or(style.size);
+    drawing::with_over(pictures.s, field, ground, over, em, fit)
 }
 
 /// A field that takes the caret when it is clicked.

@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 208
+Next number: 209
 
 Entry format:
 
@@ -1685,3 +1685,14 @@ Entry format:
   only other way leaves out the link too. A backtick for the text of a link in code does the same.
 - **Reproduce:** open `p [*a*](u) q`, and give the link the text `*`.
 - **Suggested fix:** try one more way in `relabel`, which leaves out the marks inside the link but not the link.
+
+## 208. In Edit mode, a click that opens a very wide formula can scroll it and put the caret at another sign
+
+- **Where:** the click that waits in `crates/ui/src/page/formula/drawing.rs` (`Click::Window`)
+- **Severity:** low: no text changes, and a second click is right
+- **Found:** 2026-12-31, while the ground of an open formula was changed. Not new with that.
+- **Problem:** the formula scrolls to its end before the places of its signs are there. The click then counts from where
+  the formula is after that.
+- **Reproduce:** write `$$\frac{x}{2}` with 60 times `+a` and `$$`, a line of its own that is wider than the page, choose
+  Edit and click at its start: its end shows, with the caret in the middle.
+- **Suggested fix:** keep the click as a place in the drawing, as for one that is open, or do not scroll while it waits.

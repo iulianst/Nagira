@@ -18,7 +18,7 @@ fn waiting(markdown: &str) -> Page {
     window(s)
 }
 
-fn editing(markdown: &str) -> Page {
+pub(super) fn editing(markdown: &str) -> Page {
     let mut page = waiting(markdown);
     page.wait();
     page
@@ -31,7 +31,7 @@ fn shift() -> Mods {
     }
 }
 
-fn press(page: &mut Page, key: Key) {
+pub(super) fn press(page: &mut Page, key: Key) {
     press_with(page, key, Mods::default());
 }
 
@@ -1090,7 +1090,7 @@ fn a_correction_away_from_the_caret_gets_nothing_that_waits_for_text_there() {
 }
 
 /// Opens the formula at the caret.
-fn open_formula(page: &mut Page) {
+pub(super) fn open_formula(page: &mut Page) {
     page.rt.update(|s, _| {
         s.on_page(|page, doc| page.open_at_caret(doc.text()));
     });
@@ -1099,7 +1099,7 @@ fn open_formula(page: &mut Page) {
 }
 
 /// Opens the formula at the caret with its TeX in the panel, also if the caret could be in the drawing.
-fn open_tex(page: &mut Page) {
+pub(super) fn open_tex(page: &mut Page) {
     open_formula(page);
     page.rt.update(|s, _| {
         s.on_page(|page, _| page.use_tex());
@@ -1236,7 +1236,7 @@ fn read_mode_does_not_show_the_last_drawing_of_a_formula_that_was_open() {
 }
 
 /// Opens the formula at the caret. Its caret has to be in the drawing.
-fn open_drawing(markdown: &str) -> Page {
+pub(super) fn open_drawing(markdown: &str) -> Page {
     let caret = markdown.find('|').expect("a caret");
     open_drawing_at(&markdown.replacen('|', "", 1), caret)
 }
