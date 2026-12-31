@@ -1,0 +1,9 @@
+{
+  "about": "A formula typed in text is drawn once its second dollar sign is there",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "End" },
+    { "type": "type", "text": "$x^2$ is" }
+  ]
+}

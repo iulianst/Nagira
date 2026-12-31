@@ -1,0 +1,9 @@
+{
+  "about": "A slash typed behind a letter of a drawn formula makes a fraction of it",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "End" },
+    { "type": "type", "text": "/2" }
+  ]
+}

@@ -28,6 +28,10 @@ macro_rules! scenarios {
 
 scenarios! {
     text_typed
+    formula_typed
+    formula_fraction
+    formula_in_line
+    formula_deleted
 }
 
 /// Runs the scenario, and checks the file that it saves. Then runs it again, and undoes all of it. Neither run may tell

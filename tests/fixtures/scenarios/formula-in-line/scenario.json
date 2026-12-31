@@ -1,0 +1,20 @@
+{
+  "about": "Backspace behind a formula in a line selects it, Enter opens it, and what is typed at its end is added",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "Home" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "Backspace" },
+    { "type": "key", "name": "Enter" },
+    { "type": "key", "name": "End" },
+    { "type": "type", "text": "+c" }
+  ]
+}

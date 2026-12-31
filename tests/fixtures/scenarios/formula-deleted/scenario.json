@@ -1,0 +1,18 @@
+{
+  "about": "Backspace behind a formula in a line selects it, a second one deletes it, and leaves both spaces around it",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "Home" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "Backspace" },
+    { "type": "key", "name": "Backspace" }
+  ]
+}
