@@ -76,7 +76,7 @@ Each code block shows its language and has a button to copy its code since 2026-
 Links can be followed in Read mode since 2026-12-27 ([spec](../specs/2026-12-25-links.md)). In Edit mode they cannot.
 
 Since 2026-12-31 scenarios test the whole app: it opens a file without a window, gets clicks and keys, and saves
-([spec](../specs/2026-12-30-scenario-tests.md)). Still to come: pictures, compared on one PC.
+([spec](../specs/2026-12-30-scenario-tests.md)). Their pictures are compared on one PC.
 
 ## M5: Editor features
 

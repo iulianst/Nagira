@@ -1,7 +1,7 @@
 # Plan: scenario tests of the whole app
 
-Date: 2026-12-30. Spec: [scenario tests](../specs/2026-12-30-scenario-tests.md). Status: **tasks 1 to 11
-are done** (2026-12-31). Task 12, the pictures, is not. macOS waits for its first run of CI.
+Date: 2026-12-30. Spec: [scenario tests](../specs/2026-12-30-scenario-tests.md). Status: **done**
+(2026-12-31). The pictures wait for the owner's approval, and macOS for its first run of CI.
 
 **Goal:** small folders with a document, clicks and keys, and the expected file, which the app itself is tested with.
 
@@ -248,19 +248,21 @@ where the box begins, as `tasks.rs` makes it.
 
 ## Task 12: pictures on the owner's PC
 
-**Files:** `pictures.rs`, `main.rs`, `run.rs` (`--snap` as an option), `docs/coding-rules.md` (how to run it, and that a
-picture too changes only on purpose).
+**Files:** `pictures.rs`, `main.rs`, `run.rs` (`run_with_picture`, with `--snap`), `docs/coding-rules.md` (how to run
+it, and that a picture too changes only on purpose).
 
 - One test, `pictures`, with `#[ignore = "graphics cards draw differently: only on the PC with the approved pictures"]`.
-  `NAGIRA_PICTURES` names the folder with `<name>.png`. Without it the test fails and says so.
+  `NAGIRA_PICTURES` names the folder with `<name>.png`. Without it, or if it is no folder, the test fails and says so.
 - The bytes of both files are compared. Six runs gave the same bytes, also from other folders. If one differs or is not
   there yet, the new one is written as `<name>.new.png` beside it, all others are still compared, and the test fails
-  with the list. It never writes `<name>.png`: that is a copy made by hand, once the owner has seen both.
+  with the list. It never writes `<name>.png`: that is a copy made by hand, once the owner has seen both. A `.new.png`
+  of an earlier run goes when the picture is as approved again.
+- A picture is taken 1 s after the save and not 0.5 s, when the caret, which blinks, is away.
 
-**Tests:** `a_changed_picture_is_kept_beside_the_approved_one` and `an_approved_picture_is_never_written`, with small
-files and no app.
+**Tests:** `a_changed_picture_is_kept_beside_the_approved_one`, `an_approved_picture_is_never_written` and
+`approved_pictures_need_a_folder_that_is_there`, with small files and no app.
 **Run** `NAGIRA_PICTURES=<folder> cargo test -p nagira-desktop --test scenarios pictures -- --ignored`: the first time
-it fails with all 20 names, after the copy it passes, in about 30 s.
+it fails with all 20 names, after the copy it passes, in about 5 s.
 **Commit:** `test(desktop): compare pictures with approved ones`
 
 ## What could go wrong

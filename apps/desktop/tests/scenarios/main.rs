@@ -6,6 +6,7 @@
 
 #[path = "../../../../crates/core/tests/common/folder.rs"]
 mod folder;
+mod pictures;
 mod run;
 mod screen;
 

@@ -1,6 +1,6 @@
 # Scenario tests of the whole app
 
-Date: 2026-12-30. Status: **built** (2026-12-31), but for the pictures. Plan:
+Date: 2026-12-30. Status: **built** (2026-12-31). Plan:
 [the plan](../plans/2026-12-30-scenario-tests.md). It comes before flowcharts are edited.
 
 ## Intent
@@ -37,6 +37,7 @@ With the debug build of `math-edit` of 2026-12-30 on Windows, always without a w
 | Undo everything? | One Ctrl+Z for each key and one more save gave the original bytes in all 20 first scenarios. More undos than steps do no harm. Read mode has no undo, so the mode has to be Edit first |
 | How are errors seen? | A wrong script or element: exit code 2, a message and no output files. A file that cannot be read: exit code 0 and a `WARN` line on stderr. Rune's own lines there begin with `rune:` |
 | Is a graphics card needed? | Not for `--tree` alone: Rune starts none (`gpu init 0.0 ms`). `--snap` needs one |
+| Does a picture have every image? | Yes, also large ones, which a window gets a moment later than the page. Rune starts the graphics card for the one frame of the picture, after the wait of `--settle`, and hands it all images at once. Pictures of a page with formulas and images up to 4000 pixels wide, and those of all scenarios, had the same bytes in every run, up to 20 at once |
 | Do old settings leak in? | Not with a config folder of its own. The mode that a file was last shown in is kept there too, so each run needs a new one |
 | Do the first 20 scenarios work? | Yes, all, with every check below. Eight at a time took about 1 min with `--realtime` |
 
@@ -96,6 +97,17 @@ shortened with `…` on purpose has `textCut` too, so no scenario may end with o
 **No errors:** exit code 0, and no line on stderr but Rune's own. Exceptions: a wait of `--settle` that ran out and a
 panic that Rune caught are errors, and `cannot replace yet` is none, since it only says that Windows holds the file and
 the app tries again.
+
+## Pictures
+
+A test that runs only when it is asked for draws the end of every scenario, and compares each picture byte for byte with
+an approved one. Those are in a folder outside the repository, which `NAGIRA_PICTURES` names. How to run it is in the
+[coding rules](../coding-rules.md#testing).
+
+- **A picture that differs or is not approved yet** is kept as `<name>.new.png` beside `<name>.png`, the others are
+  still compared, and the test fails with the list. No test writes an approved picture: once someone has looked at both,
+  the new one takes its place by hand.
+- **The caret is in the pictures.** It blinks, so these runs end at a time when it is there.
 
 ## What a scenario cannot show
 
