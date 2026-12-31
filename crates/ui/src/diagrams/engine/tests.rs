@@ -436,7 +436,7 @@ fn what_the_reader_does_not_know_is_refused() {
 #[test]
 fn a_drawing_grows_with_its_scale_at_once() {
     fn view(state: &(Picture, f32), _: &mut Cx<(Picture, f32)>) -> El {
-        state.0.el(state.1)
+        state.0.el(state.1, &(0..0))
     }
     /// How far apart the labels are, and the scale of the shapes.
     fn measures(rt: &Runtime<(Picture, f32)>) -> [f32; 2] {

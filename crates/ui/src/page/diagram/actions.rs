@@ -5,14 +5,15 @@ use nagira_core::history::StepKind;
 use nagira_i18n::{Localizer, Message};
 use nagira_markdown::code_of;
 use nagira_markdown::edit::{Fenced, Spot};
-use nagira_markdown::flowchart::{Action, Chart, ChartPart, End, Refused, change, read};
+use nagira_markdown::flowchart::{Action, Changed, Chart, ChartPart, End, Refused, change, read};
 use rune::{LiveRegion, Tx};
 
 use super::PartPlace;
 use super::draw::{box_key, part_in, top_of};
 use super::find::{middle_of, nearest};
+use super::note::Refusal;
 use crate::State;
-use crate::diagrams::{LIMITS, Seen};
+use crate::diagrams::{LIMITS, Seen, allows};
 use crate::document::Document;
 use crate::page::{Page, Where};
 
@@ -72,13 +73,13 @@ impl State {
             doc.end_run();
             let deleted = page.recorded(doc, kind, |page, doc| page.delete_own_part(doc, seen));
             doc.end_run();
-            page.refused = deleted.as_ref().err().copied();
+            page.part.refused = deleted.as_ref().err().copied().map(Refusal::Delete);
             deleted.ok()
         });
         if let Some(deleted) = deleted.flatten() {
             self.reveal_page_caret(tx);
             if let Some(page) = &mut self.page {
-                page.is_part_awaited = true;
+                page.part.is_awaited = true;
             }
             self.reveal_part(tx);
             tx.announce(deleted.text(&self.localizer), LiveRegion::Polite);
@@ -93,18 +94,18 @@ impl State {
         let (Some(page), Some(doc)) = (&mut self.page, &self.doc) else {
             return;
         };
-        if !page.is_part_awaited {
+        if !page.part.is_awaited {
             return;
         }
         let own = page.own_part().zip(page.part_code(doc.text()));
         let Some((PartPlace { part, .. }, (id, code))) = own else {
-            page.is_part_awaited = false;
+            page.part.is_awaited = false;
             return;
         };
         if self.diagrams.picture(&code).is_none() {
             return;
         }
-        page.is_part_awaited = false;
+        page.part.is_awaited = false;
         if let ChartPart::Box(number) = part {
             tx.scroll_into_view(box_key(id, number));
         }
@@ -112,7 +113,7 @@ impl State {
 
     /// The drawing in which the selected part is seen. `None` if it is not: nobody would see what an edit changes. So it is
     /// after an edit that cannot be drawn, and after an undo or redo whose drawing is not there yet.
-    fn seen_part(&self) -> Option<Seen> {
+    pub(super) fn seen_part(&self) -> Option<Seen> {
         let (page, doc) = self.page.as_ref().zip(self.doc.as_ref())?;
         let (_, code) = page.part_code(doc.text())?;
         let seen = self.diagrams.seen(self.diagram_owner(), &code)?;
@@ -125,7 +126,7 @@ impl State {
 impl Page {
     /// Does not scroll to the part that a deletion selected any more.
     pub(crate) fn forget_awaited_part(&mut self) {
-        self.is_part_awaited = false;
+        self.part.is_awaited = false;
     }
 
     /// The id and the code of the diagram with the selected part.
@@ -137,23 +138,27 @@ impl Page {
     fn delete_own_part(&mut self, doc: &mut Document, seen: &Seen) -> Result<Deleted, Refused> {
         let PartPlace { part, .. } = self.own_part().ok_or(Refused::Unwritable)?;
         let mut deleted = None;
-        self.act(doc, &Action::Delete(part), |code, before, after| {
-            deleted = Deleted::of(code, before, part);
-            let places = seen.picture.places.as_ref()?;
-            let from = middle_of(places, before, part, seen.is_old)?;
-            let next = nearest(places, from, |name| number_of(after, name).is_some())?;
-            number_of(after, next).map(ChartPart::Box)
-        })?;
+        self.act(
+            doc,
+            &Action::Delete(part),
+            |code, before, Changed { chart: after, .. }| {
+                deleted = Deleted::of(code, before, part);
+                let places = seen.picture.places.as_ref()?;
+                let from = middle_of(places, before, part, seen.is_old)?;
+                let next = nearest(places, from, |name| number_of(after, name).is_some())?;
+                number_of(after, next).map(ChartPart::Box)
+            },
+        )?;
         deleted.ok_or(Refused::Unwritable)
     }
 
-    /// Makes `action` in the diagram that has the selected part. `next` gets the code, its chart and the chart after the
-    /// action, and says what is selected then. Without that, the caret goes on the diagram. `Err` changes nothing.
-    fn act(
+    /// Makes `action` in the diagram that has the selected part. `next` gets the code, its chart and what the action
+    /// changes, and says what is selected then. Without that, the caret goes on the diagram. `Err` changes nothing.
+    pub(super) fn act(
         &mut self,
         doc: &mut Document,
         action: &Action,
-        next: impl FnOnce(&str, &Chart, &Chart) -> Option<ChartPart>,
+        next: impl FnOnce(&str, &Chart, &Changed) -> Option<ChartPart>,
     ) -> Result<(), Refused> {
         let PartPlace { piece, .. } = self.own_part().ok_or(Refused::Unwritable)?;
         let at = Spot {
@@ -166,7 +171,15 @@ impl Page {
         let code = block.code();
         let chart = read(code, &LIMITS).map_err(|_| Refused::Unwritable)?;
         let changed = change(code, &chart, action, &LIMITS)?;
-        let next = next(code, &chart, &changed.chart);
+        if changed.changes.is_empty() {
+            return Ok(());
+        }
+        let after = &changed.chart;
+        let items = after.boxes().len() + after.arrows().len() + after.subgraphs().len();
+        if !allows(&changed.code, items) {
+            return Err(Refused::TooLarge);
+        }
+        let next = next(code, &chart, &changed);
         let caret = next.map_or(0, |part| changed.chart.place(part).start);
         let edited = block.write(&changed.changes, caret);
         let edited = edited.ok_or(Refused::Unwritable)?;

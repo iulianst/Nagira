@@ -22,11 +22,8 @@ impl Page {
                 });
             } else if let Some(block) = self.own_drawn() {
                 self.move_composition(|page| page.go_below(doc.text(), block));
-            } else if self.own_part().is_some() {
-                // A part takes no text yet.
-                self.active
-                    .edit
-                    .ime(&Ime::Preedit(String::new(), None, Vec::new()));
+            } else if let Some(own) = self.own_part().filter(|_| !self.is_text_open()) {
+                self.compose_text(doc.text(), own);
             }
         } else if self.before_composing.is_some() && self.active.edit.text == self.active.field.text
         {

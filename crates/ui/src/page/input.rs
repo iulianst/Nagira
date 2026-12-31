@@ -86,6 +86,7 @@ pub(super) fn with_input(field: El) -> El {
             });
             tell_box(s, tx, before);
             tell_note(s, tx);
+            s.tell_refused_text(tx);
         })
         .on_input_selection(|s: &mut State, _: &mut Tx| {
             s.on_page(|page, doc| {
@@ -122,6 +123,13 @@ pub(super) enum Input {
 fn paste(s: &mut State, content: &ClipboardContent, tx: &mut Tx) -> bool {
     if s.is_composing() || !content.has_plain() {
         return false;
+    }
+    if s.page
+        .as_ref()
+        .is_some_and(|page| page.own_part().is_some())
+    {
+        // A part takes no pasted text yet.
+        return true;
     }
     let written = s.on_page(|page, doc| {
         page.recorded(doc, StepKind::Paste, |page, doc| {
@@ -161,6 +169,10 @@ impl Page {
             if !self.take_drawn(doc) {
                 self.take_tex(doc);
             }
+            return;
+        }
+        if let Some(own) = self.own_part() {
+            self.take_text(doc, own, kind);
             return;
         }
         let active = &self.active;
@@ -206,6 +218,10 @@ impl Page {
     fn take_set(&mut self, doc: &mut Document) {
         if self.is_formula_open() {
             self.take_tex(doc);
+            return;
+        }
+        if let Some(own) = self.own_part() {
+            self.take_text(doc, own, StepKind::Paste);
             return;
         }
         let Active {
@@ -398,6 +414,9 @@ impl Page {
     pub(super) fn follow_caret(&mut self, text: &str) -> bool {
         if self.is_formula_open() {
             return self.follow_tex(text);
+        }
+        if self.own_part().is_some() {
+            return self.follow_text();
         }
         let is_edited = self.active.edit.text != self.active.field.text;
         if is_edited || self.active.edit.is_composing() {

@@ -15,7 +15,7 @@ use rune::{Chord, Key, KeyEvent, KeyPlatform, Mods, Tx};
 use super::cells::CellPlace;
 use super::diagram::PartPlace;
 use super::diagram::keys::part_key;
-use super::draw::Target;
+use super::draw::{Part, Target};
 use super::formula::keys::formula_key;
 use super::input::Input;
 use super::pictures::shows;
@@ -59,7 +59,18 @@ pub(super) fn page_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let before = active(s);
     s.leave_closed();
     let is_taken = take_key(s, ev, tx);
-    if let Some(target) = active(s).filter(|_| active(s) != before) {
+    // A part of a diagram is in view when it comes or goes, and its field is another one than that of the diagram.
+    let block = |target: Option<Target>| {
+        target.map(|own| Target {
+            part: if own.part == Part::Diagram {
+                Part::Text
+            } else {
+                own.part
+            },
+            ..own
+        })
+    };
+    if let Some(target) = active(s).filter(|_| block(active(s)) != block(before)) {
         reveal(tx, target);
     }
     is_taken
@@ -158,7 +169,7 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if page.is_spent(tx.key_repeat(), deletes) {
         return true;
     }
-    page.refused = None;
+    page.part.refused = None;
     let is_plain = !mods.cmd && !mods.ctrl && !mods.alt;
     let is_vertical = matches!(ev.key, Key::Up | Key::Down);
     let is_page = matches!(ev.key, Key::PageUp | Key::PageDown);

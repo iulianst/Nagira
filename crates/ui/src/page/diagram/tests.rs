@@ -278,8 +278,8 @@ fn what_a_part_does_not_take_scrolls_nothing() {
             rt.key(primary('c'));
         }),
     ];
-    for part in [Box(16), Arrow(16)] {
-        for (name, act) in &ways {
+    for (part, ways) in [(Box(16), &ways[3..]), (Arrow(16), &ways[..])] {
+        for (name, act) in ways {
             let mut rt = drawn(&source);
             let board = rune::clipboard::memory();
             rt.use_clipboard(&board);
@@ -475,8 +475,8 @@ fn what_a_part_does_not_take_yet() {
             assert_focused(rt, what);
             assert_eq!(board.text().expect("a text").as_str(), "held", "{what}");
         };
+        let is_arrow = matches!(part, Arrow(_));
         for key in [
-            Key::Enter,
             Key::Tab,
             Key::Left,
             Key::Right,
@@ -507,15 +507,22 @@ fn what_a_part_does_not_take_yet() {
             press_with(&mut rt, key.clone(), mods);
             check(&rt, &format!("Ctrl and {key:?}"));
         }
-        letter(&mut rt, "q");
-        check(&rt, "a letter");
+        if is_arrow {
+            press(&mut rt, Key::Enter);
+            check(&rt, "Enter");
+            letter(&mut rt, "q");
+            check(&rt, "a letter");
+        }
         for ime in [
             Ime::Enabled,
             Ime::Preedit("か".to_owned(), None, Vec::new()),
             Ime::Commit("家".to_owned()),
             Ime::Preedit("か".to_owned(), None, Vec::new()),
             Ime::Disabled,
-        ] {
+        ]
+        .into_iter()
+        .filter(|_| is_arrow)
+        {
             rt.ime(ime.clone());
             settle(&mut rt);
             check(&rt, &format!("{ime:?}"));

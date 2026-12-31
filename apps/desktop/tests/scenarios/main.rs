@@ -56,6 +56,8 @@ scenarios! {
     diagram_broken
     box_selected
     box_deleted
+    box_text
+    box_text_crlf
     chart_with_odd_line
 }
 

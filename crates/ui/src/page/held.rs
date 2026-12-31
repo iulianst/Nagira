@@ -120,7 +120,9 @@ impl Page {
         self.set_fence(text, held.fence);
         self.tag = held.tag;
         let (from, to) = held.selected;
-        self.active.select(from, to);
+        if self.own_part().is_none() {
+            self.active.select(from, to);
+        }
         self.selected = held.across;
         if let Some(selected) = held.tex {
             self.restore_tex(text, open, selected, held.place_in_tex);
@@ -168,6 +170,7 @@ impl Page {
         let kept = self.kept.clone();
         // The mark in the box keeps its length, so what is selected stays where it was.
         let selected = self.ends();
+        let shown = self.open_shown();
         self.update(doc.text(), &made, caret);
         // In a row below a block, text goes on in a paragraph of its own.
         match place {
@@ -188,6 +191,10 @@ impl Page {
         self.kept = kept;
         if !selected.range().is_empty() {
             self.select(doc.text(), selected);
+        }
+        // The text of a box stays open.
+        if let Some(shown) = shown {
+            self.show_text(&shown);
         }
     }
 }

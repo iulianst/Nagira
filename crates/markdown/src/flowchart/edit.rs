@@ -72,7 +72,9 @@ pub enum Refused {
 pub struct Changed {
     /// In order and apart. Empty if the code has it already.
     pub changes: Vec<CodeChange>,
-    /// The chart after them.
+    /// The code after them.
+    pub code: String,
+    /// The chart of that.
     pub chart: Chart,
     /// The part that was changed or made.
     pub part: Option<ChartPart>,
@@ -140,6 +142,7 @@ pub fn change(
     let Some(plan) = plan else {
         return Ok(Changed {
             changes: Vec::new(),
+            code: code.to_owned(),
             chart: chart.clone(),
             part: part_of(action),
         });
@@ -273,6 +276,7 @@ fn carry_out(
                 };
                 let changed = Changed {
                     changes,
+                    code: after,
                     chart,
                     part,
                 };

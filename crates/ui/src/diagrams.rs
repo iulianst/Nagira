@@ -17,8 +17,7 @@ use nagira_render::{Item, Role};
 use rune::Waker;
 
 use crate::worker::{Settings, Stopped, Worker};
-pub(crate) use engine::LIMITS;
-pub(crate) use engine::{Failure, Look};
+pub(crate) use engine::{Failure, LIMITS, Look, allows, text_font};
 use engine::{check, draw};
 use open::Open;
 pub(crate) use open::{Owner, Seen};

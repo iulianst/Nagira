@@ -158,6 +158,36 @@ fn formulas(text: &str) -> Vec<Range<usize>> {
     all
 }
 
+/// How many formulas of `text` have a `$` in them or right behind them that is an error in TeX. Mermaid draws nothing of the
+/// chart then.
+fn unclear(text: &str) -> usize {
+    let formulas = formulas(text).into_iter();
+    formulas
+        .filter(|own| {
+            let tex = &text[own.start + 2..own.end - 2];
+            has_bare_dollar(tex) || text[own.end..].starts_with('$')
+        })
+        .count()
+}
+
+/// Whether `tex` has a `$` that is not `\$`, and not in braces, where it can begin a formula in a text.
+fn has_bare_dollar(tex: &str) -> bool {
+    let mut depth = 0_usize;
+    let mut signs = tex.chars();
+    while let Some(sign) = signs.next() {
+        match sign {
+            '\\' => {
+                signs.next();
+            }
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            '$' if depth == 0 => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// A new text that is about to be written.
 struct New<'a> {
     text: &'a str,
@@ -182,9 +212,14 @@ struct Piece<'a> {
 
 impl<'a> New<'a> {
     /// The text before `end`, which has the quote mark if there is one. `None` if a formula in it has something that cannot
-    /// be there. A `\` that is as it was stays so where it can if `keeps_backslashes` says so.
+    /// be there, or if one more has a `$` that is an error. A `\` that is as it was stays so where it can if
+    /// `keeps_backslashes` says so.
     fn pieces(&self, end_mark: &str, keeps_backslashes: bool) -> Option<Vec<Piece<'a>>> {
         let seen = seen(&self.signs);
+        // One that was there stays.
+        if unclear(self.text) > unclear(&seen.concat()) {
+            return None;
+        }
         // With a tag in the text, Mermaid turns some codes into their signs before it looks for line breaks and formulas.
         let has_tag = self.parts.iter().any(|&part| match part {
             Part::Kept(number) => self.signs[number].is_tag(),

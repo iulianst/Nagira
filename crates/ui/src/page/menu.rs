@@ -89,6 +89,8 @@ impl Command {
                 s.on_page(|page, doc| {
                     if page.is_formula_open() {
                         page.select_tex();
+                    } else if page.is_text_open() {
+                        page.select_text();
                     } else if !page.leave_part(doc.text()) {
                         page.select_all(doc.text());
                     }

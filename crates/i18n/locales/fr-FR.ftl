@@ -155,6 +155,8 @@ deleted-arrow = Flèche de { $from } vers { $to } supprimée.
 diagram-source-only = Ce diagramme ne peut être modifié que dans Édition du code source.
 delete-refused = Cet élément ne peut être supprimé que dans Édition du code source.
 arrows-counted = Impossible d’ajouter ou de supprimer des flèches tant qu’une ligne de ce diagramme n’est pas comprise.
+text-refused = Ce texte ne peut pas être écrit dans un organigramme.
+grows-too-large = Cela rendrait le diagramme trop grand.
 lines-not-shown =
     { $count ->
         [one] { $count } ligne n’est pas affichée.

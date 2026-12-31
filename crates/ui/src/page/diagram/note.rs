@@ -17,8 +17,15 @@ pub(in crate::page) enum Note {
     SourceOnly,
     /// The code of now cannot be drawn. The last drawing is still there.
     Failed(Failure),
-    /// The last key could not delete the part.
-    Refused(Refused),
+    /// The last edit of the part was not made.
+    Refused(Refusal),
+}
+
+/// An edit of a part that was refused, and why.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::page) enum Refusal {
+    Delete(Refused),
+    Text(Refused),
 }
 
 impl Note {
@@ -26,10 +33,18 @@ impl Note {
         match self {
             Self::SourceOnly => localizer.text(Message::DiagramSourceOnly),
             Self::Failed(failure) => reason(failure, localizer),
-            Self::Refused(Refused::Counted) => localizer.text(Message::ArrowsCounted),
-            Self::Refused(Refused::Unwritable | Refused::TooLarge) => {
-                localizer.text(Message::DeleteRefused)
-            }
+            Self::Refused(refusal) => localizer.text(refusal.message()),
+        }
+    }
+}
+
+impl Refusal {
+    const fn message(self) -> Message {
+        match self {
+            Self::Delete(Refused::Counted) | Self::Text(Refused::Counted) => Message::ArrowsCounted,
+            Self::Delete(Refused::Unwritable | Refused::TooLarge) => Message::DeleteRefused,
+            Self::Text(Refused::Unwritable) => Message::TextRefused,
+            Self::Text(Refused::TooLarge) => Message::GrowsTooLarge,
         }
     }
 }
@@ -47,7 +62,18 @@ impl State {
         if seen.picture.places.is_none() {
             return Some(Note::SourceOnly);
         }
-        page.refused.map(Note::Refused)
+        page.part.refused.map(Note::Refused)
+    }
+
+    /// Tells assistive tools that the last edit of the text was refused.
+    pub(in crate::page) fn tell_refused_text(&self, tx: &mut Tx) {
+        if self
+            .page
+            .as_ref()
+            .is_some_and(|page| page.part.refused.is_some())
+        {
+            self.tell_diagram_note(tx);
+        }
     }
 
     /// Tells assistive tools why a key did nothing.

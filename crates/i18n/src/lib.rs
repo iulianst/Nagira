@@ -140,6 +140,8 @@ pub enum Message {
     /// Why a box or an arrow stays.
     DeleteRefused,
     ArrowsCounted,
+    TextRefused,
+    GrowsTooLarge,
     /// With the number `count`.
     LinesNotShown,
     Formula,
@@ -161,7 +163,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 143] = [
+    pub const ALL: [Self; 145] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -289,6 +291,8 @@ impl Message {
         Self::DiagramSourceOnly,
         Self::DeleteRefused,
         Self::ArrowsCounted,
+        Self::TextRefused,
+        Self::GrowsTooLarge,
         Self::LinesNotShown,
         Self::Formula,
         Self::FormulaRefused,
@@ -439,6 +443,8 @@ impl Message {
             Self::DiagramSourceOnly => "diagram-source-only",
             Self::DeleteRefused => "delete-refused",
             Self::ArrowsCounted => "arrows-counted",
+            Self::TextRefused => "text-refused",
+            Self::GrowsTooLarge => "grows-too-large",
             Self::LinesNotShown => "lines-not-shown",
             Self::Formula => "formula",
             Self::FormulaRefused => "formula-refused",

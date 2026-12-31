@@ -7,7 +7,6 @@
     { "type": "tap", "key": "chart-3-box-0" },
     { "type": "tap", "key": "chart-3-arrow-1" },
     { "type": "tap", "key": "chart-3-box-1" },
-    { "type": "type", "text": "not taken" },
     { "type": "key", "name": "Escape" },
     { "type": "key", "name": "ArrowDown" },
     { "type": "key", "name": "Home" },

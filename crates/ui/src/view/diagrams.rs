@@ -1,5 +1,7 @@
 //! Draws the diagrams of the page in place of their code.
 
+use std::ops::Range;
+
 use nagira_core::BlockId;
 use nagira_i18n::{Localizer, Message};
 use nagira_render::Row;
@@ -51,8 +53,16 @@ pub(crate) fn diagram_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> E
     }
 }
 
-/// What is below and above a drawing, which is scaled by the number.
-pub(crate) type Around<'a> = &'a dyn Fn(&Seen, f32) -> [El; 2];
+/// What is added to a drawing.
+pub(crate) struct Layers {
+    pub(crate) below: El,
+    pub(crate) above: El,
+    /// The lines of its text that are left out, by their places in the picture.
+    pub(crate) hidden: Range<usize>,
+}
+
+/// What is added to a drawing, which is scaled by the number.
+pub(crate) type Around<'a> = &'a dyn Fn(&Seen, f32) -> Layers;
 
 /// How much of the last drawing is seen if the code of now cannot be drawn.
 const FAILED_OPACITY: f32 = 0.5;
@@ -193,18 +203,20 @@ fn drawing_el(
     picture: Option<&Picture>,
     scroll: String,
     pictures: Pictures<'_>,
-    around: Option<&dyn Fn(f32) -> Option<[El; 2]>>,
+    around: Option<&dyn Fn(f32) -> Option<Layers>>,
 ) -> El {
     let room = pictures.width;
     let scale = drawn_scale(size[0], pictures.scale, room);
     let [width, height] = size.map(|side| side * scale);
+    let layers = around.and_then(|around| around(scale));
+    let hidden = layers.as_ref().map_or(0..0, |layers| layers.hidden.clone());
     let drawing = match picture {
-        Some(picture) => picture.el(scale),
+        Some(picture) => picture.el(scale, &hidden),
         None => el().size(width, height),
     };
     let drawing = drawing.a11y_hidden();
-    let drawing = match around.and_then(|around| around(scale)) {
-        Some([below, above]) => el()
+    let drawing = match layers {
+        Some(Layers { below, above, .. }) => el()
             .size(width, height)
             .instant_changes()
             .child(below)

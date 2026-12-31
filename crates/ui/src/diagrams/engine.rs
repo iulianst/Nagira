@@ -3,6 +3,7 @@
 use std::panic::catch_unwind;
 
 use nagira_markdown::flowchart::{self, Limits};
+use rune::TextStyle;
 use rune_mermaid::{DiagramStyle, DrawingModel, Hover, MermaidError, try_prepare_drawing};
 
 use super::picture::{Picture, read};
@@ -108,6 +109,30 @@ pub(super) fn check(source: &str) -> Result<(), Failure> {
         return Err(Failure::TooLarge);
     }
     Ok(())
+}
+
+/// Whether the engine draws a flowchart with the code `source` and this many boxes, arrows and subgraphs.
+pub(crate) fn allows(source: &str, items: usize) -> bool {
+    let has_few = || items <= MAX_DASHED_ITEMS || dashed_links(source) <= MAX_DASHED_ITEMS;
+    check(source).is_ok() && has_few()
+}
+
+/// The font of the texts of a flowchart. That of an arrow is smaller than that of a box.
+pub(crate) fn text_font(is_of_arrow: bool) -> TextStyle {
+    let look = Look {
+        dark: false,
+        narrow: false,
+    };
+    let font = style(look).font;
+    if is_of_arrow {
+        TextStyle {
+            size: font.size - 1.0,
+            line_height: (font.line_height - 2.0).max(0.0),
+            ..font
+        }
+    } else {
+        font
+    }
 }
 
 /// Draws `source`. This can take seconds, so it runs on a thread of its own.

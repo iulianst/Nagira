@@ -121,7 +121,7 @@ pub(super) fn nearest(
     nearest.map(|own| &*own.name)
 }
 
-fn middle_of_rect([left, top, width, height]: [f32; 4]) -> Point {
+pub(super) fn middle_of_rect([left, top, width, height]: [f32; 4]) -> Point {
     [left + width / 2.0, top + height / 2.0]
 }
 

@@ -81,14 +81,23 @@ pub(super) fn read(svg: &str) -> Result<Picture, Failure> {
 }
 
 impl Picture {
-    /// Draws it at `scale`. It is scaled as a whole, since Rune would lay out all labels again for another font size,
-    /// which takes too long for each step of the zoom.
-    pub(crate) fn el(&self, scale: f32) -> El {
-        self.el_without(scale, &(0..0))
+    /// How the text of these lines looks, by their places in `labels`.
+    pub(crate) fn look_of(&self, lines: &Range<usize>) -> Option<TextLook> {
+        let lines = self.labels.get(lines.clone())?;
+        let size = |label: &Label| match &*label.code {
+            [(range, size)] if *range == (0..label.text.len()) => Some(*size),
+            _ => None,
+        };
+        let sizes: Option<Vec<_>> = lines.iter().map(size).collect();
+        Some(TextLook {
+            color: lines.first()?.color,
+            code: sizes.and_then(|sizes| sizes.first().copied()),
+        })
     }
 
-    /// The same without these lines of text, by their places in `labels`.
-    pub(crate) fn el_without(&self, scale: f32, hidden: &Range<usize>) -> El {
+    /// Draws it at `scale`. It is scaled as a whole, since Rune would lay out all labels again for another font size,
+    /// which takes too long for each step of the zoom. The `hidden` lines of text are left out, by their places in `labels`.
+    pub(crate) fn el(&self, scale: f32, hidden: &Range<usize>) -> El {
         let labels = self.labels.iter().zip(0..);
         let shown = labels.filter(|(_, number)| !hidden.contains(number));
         let [width, height] = self.size;
@@ -107,6 +116,13 @@ impl Picture {
             .instant_changes()
             .child(drawing)
     }
+}
+
+/// How a text of the drawing looks, apart from its font.
+pub(crate) struct TextLook {
+    pub(crate) color: Color,
+    /// The size of the monospaced font, if all of it is code.
+    pub(crate) code: Option<f32>,
 }
 
 impl Label {

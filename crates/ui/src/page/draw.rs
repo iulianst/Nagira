@@ -222,6 +222,8 @@ pub(crate) enum Part {
     BelowFence,
     /// A cell of a table.
     Cell { row: usize, column: usize },
+    /// The text of the box of a diagram that is selected.
+    Diagram,
 }
 
 impl Target {
@@ -233,6 +235,7 @@ impl Target {
         let part = match kind {
             "field" => Part::Text,
             "code" => Part::BelowFence,
+            "part" => Part::Diagram,
             "cell" => Part::Cell {
                 row: number()?,
                 column: number()?,
@@ -246,6 +249,7 @@ impl Target {
         match self.part {
             Part::Text => field_key(self.id),
             Part::BelowFence => format!("code-{}", self.id),
+            Part::Diagram => format!("part-{}", self.id),
             Part::Cell { row, column } => format!("cell-{}-{row}-{column}", self.id),
         }
     }

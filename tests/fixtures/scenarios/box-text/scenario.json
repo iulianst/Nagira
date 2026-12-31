@@ -1,0 +1,23 @@
+{
+  "about": "The texts of three boxes are typed: one without a text, one in quotes, and one that gets a backslash",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "tap", "key": "chart-3-box-1" },
+    { "type": "type", "text": "Go on" },
+    { "type": "key", "name": "Enter" },
+    { "type": "tap", "key": "chart-3-box-0" },
+    { "type": "key", "name": "Enter" },
+    { "type": "key", "name": "Backspace" },
+    { "type": "key", "name": "Escape" },
+    { "type": "tap", "key": "chart-3-box-2" },
+    { "type": "tap", "key": "chart-3-box-2" },
+    { "type": "key", "name": "End" },
+    { "type": "type", "text": " \\" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "ArrowDown" }
+  ],
+  "allow": ["Two \\"]
+}

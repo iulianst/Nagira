@@ -69,7 +69,14 @@ enum Step {
     Undo,
     Redo,
     Press(Key),
+    Type(&'static str),
+    /// A sign of an input method, and whether it is written.
+    Compose(&'static str, bool),
 }
+
+const SIGNS: [&str; 14] = [
+    "x", "e", "o", " ", "\"", "|", "`", "\\", "]", "n", "#", ";", "日", "-->",
+];
 
 fn step() -> impl Strategy<Value = Step> {
     let other = vec![
@@ -78,7 +85,10 @@ fn step() -> impl Strategy<Value = Step> {
         Key::Tab,
         Key::Down,
         Key::Up,
-        Key::Text("x".to_owned()),
+        Key::Left,
+        Key::Right,
+        Key::Home,
+        Key::End,
     ];
     prop_oneof![
         4 => any::<Index>().prop_map(Step::Click),
@@ -86,7 +96,10 @@ fn step() -> impl Strategy<Value = Step> {
             .prop_map(|(key, count)| Step::Delete(key, count)),
         2 => Just(Step::Undo),
         1 => Just(Step::Redo),
-        1 => select(other).prop_map(Step::Press),
+        3 => select(other).prop_map(Step::Press),
+        6 => select(&SIGNS[..]).prop_map(Step::Type),
+        1 => (select(&SIGNS[..]), any::<bool>())
+            .prop_map(|(sign, is_written)| Step::Compose(sign, is_written)),
     ]
 }
 
@@ -101,7 +114,11 @@ impl Drawn {
     fn of(chart: &Chart) -> Self {
         let name = |end| match end {
             End::Box(number) => chart.boxes()[number as usize].name.clone(),
-            End::Subgraph(number) => format!("subgraph {number}"),
+            // One that has lost its last box is drawn as a box with its name.
+            End::Subgraph(number) => {
+                let name = &chart.subgraphs()[number as usize].name;
+                name.clone().expect("the name of an end")
+            }
         };
         let arrows = chart.arrows().iter();
         Self {
@@ -167,6 +184,12 @@ fn seen_parts(rt: &Runtime<State>) -> Vec<ChartPart> {
 }
 
 fn delete(rt: &mut Runtime<State>, key: &Key, repeats: usize) -> Result<(), TestCaseError> {
+    if page(rt).is_text_open() {
+        for _ in 0..=repeats {
+            write(rt, &Act::Press(pressed(key.clone(), false)))?;
+        }
+        return Ok(());
+    }
     let own = page(rt).own_part();
     let before = read_chart(rt);
     let (source, count) = (text(rt).to_owned(), steps(rt, Way::Undo));
@@ -203,13 +226,60 @@ fn delete(rt: &mut Runtime<State>, key: &Key, repeats: usize) -> Result<(), Test
     Ok(())
 }
 
+/// The lines of a text without the blanks around them, and without empty ones at its ends.
+fn lines_of(text: &str) -> Vec<&str> {
+    text.trim().lines().map(str::trim).collect()
+}
+
+/// Makes an act that can change the text of the part that is selected, and nothing else of its chart.
+fn write(rt: &mut Runtime<State>, act: &Act) -> Result<(), TestCaseError> {
+    let own = page(rt).own_part();
+    let before = read_chart(rt);
+    let count = steps(rt, Way::Undo);
+    make(rt, act);
+    let (Some(own), Some((chart, rest))) = (own, before) else {
+        return Ok(());
+    };
+    let (after, rest_after) = read_chart(rt).expect("a chart after");
+    prop_assert_eq!(rest_after, rest, "all around the code stays");
+    prop_assert_eq!(Drawn::of(&after), Drawn::of(&chart));
+    let texts = |chart: &Chart| -> Vec<_> {
+        let boxes = chart.boxes().iter().map(|own| own.text.clone());
+        let arrows = chart.arrows().iter();
+        boxes
+            .chain(arrows.map(|own| own.text.clone().unwrap_or_default()))
+            .collect()
+    };
+    let index = match own.part {
+        ChartPart::Box(number) => number as usize,
+        ChartPart::Arrow(number) => chart.boxes().len() + number as usize,
+    };
+    let (mut old, mut new) = (texts(&chart), texts(&after));
+    let is_same = old == new;
+    let (_, now) = (old.remove(index), new.remove(index));
+    prop_assert_eq!(new, old, "the other texts stay");
+    prop_assert!(
+        !is_same || steps(rt, Way::Undo) == count,
+        "a step without an edit"
+    );
+    if page(rt).is_text_open() {
+        prop_assert_eq!(page(rt).own_part(), Some(own));
+        prop_assert_eq!(lines_of(&page(rt).active.edit.text), lines_of(&now));
+        let elements = rt.elements();
+        let focused = elements.iter().find(|e| e.focused);
+        let key = focused.and_then(|e| e.key.clone());
+        prop_assert_eq!(key, Some(page(rt).active_key()));
+    }
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(24))]
 
     #[test]
     fn parts_are_deleted_and_brought_back(
         source in document(),
-        all in prop::collection::vec(step(), 1..14),
+        all in prop::collection::vec(step(), 1..20),
     ) {
         let mut rt = drawn_in(&source, WINDOW);
         for step in all {
@@ -224,17 +294,25 @@ proptest! {
                 Step::Undo if steps(&rt, Way::Undo) > 0 => go(&mut rt, Way::Undo, false),
                 Step::Redo if steps(&rt, Way::Redo) > 0 => go(&mut rt, Way::Redo, false),
                 Step::Undo | Step::Redo => {}
-                Step::Press(key) => {
-                    make(&mut rt, &Act::Press(pressed(key, false)));
+                Step::Press(key) => write(&mut rt, &Act::Press(pressed(key, false)))?,
+                Step::Type(sign) => {
+                    write(&mut rt, &Act::Press(pressed(Key::Text(sign.to_owned()), false)))?;
+                }
+                Step::Compose(sign, is_written) => {
+                    let written = is_written.then_some(sign);
+                    write(&mut rt, &Act::Compose { draft: "か", written })?;
                 }
             }
             wait(&mut rt);
         }
-        // A new row that is not written yet goes without a step.
-        while steps(&rt, Way::Undo) > 0 || has_open_row(&rt) {
-            let before = (steps(&rt, Way::Undo), has_open_row(&rt));
+        // A new row that is not written yet goes without a step, and so do blanks that wait.
+        let left = |rt: &Runtime<State>| {
+            (steps(rt, Way::Undo), has_open_row(rt), page(rt).has_blanks(text(rt)))
+        };
+        while left(&rt) != (0, false, false) {
+            let before = left(&rt);
             go(&mut rt, Way::Undo, false);
-            prop_assert_ne!((steps(&rt, Way::Undo), has_open_row(&rt)), before);
+            prop_assert_ne!(left(&rt), before);
         }
         prop_assert_eq!(text(&rt), source);
     }

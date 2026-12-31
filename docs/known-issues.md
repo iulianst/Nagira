@@ -1711,13 +1711,13 @@ Entry format:
 ## 220. Mermaid can leave out a `\` that is `#92;` in a box with a line break or a tag
 
 - **Where:** `stays` in `crates/markdown/src/flowchart/edit/text.rs`
-- **Severity:** low: mostly in version 11.12.2, and the bytes of the `#92;` are those of the user
+- **Severity:** low: mostly in version 11.12.2, no text is lost, and the `#92;` is right for newer versions
 - **Found:** 2026-12-26
 - **Problem:** in a box with a `<br>` or a tag, Mermaid 11.12.2 reads `#92;` first, and then drops a `\` before a sign
   such as `.`. In a text with Markdown newer versions do so too. A `#92;` that stays keeps its bytes there, also when
   an edit brings the first line break or puts a sign behind it. Nagira shows the `\`.
 - **Reproduce:** in `A["C:#92;.x y"]`, put a line break in place of the blank. The code is `A["C:#92;.x<br>y"]`, and
-  Mermaid 11.12.2 shows `C:.x`.
+  Mermaid 11.12.2 shows `C:.x`. Or type a `\` at the end of `A[C:]`, then a line break and an `x`.
 - **Suggested fix:** none. With `#92;#8203;` in its place each version shows it, but an edit changes only the bytes
   that it has to, and a `#92;` that was there is not written anew only to be shown.
 
@@ -1901,3 +1901,13 @@ Entry format:
 - **Reproduce:** open a file with the lines ```` >```mermaid ````, `>pie` and ```` >``` ````, and choose "Delete diagram" in the
   right-click menu. What is left is `> `, not `>`.
 - **Suggested fix:** keep the quote marks of the first line as they are, and add the empty line only below a paragraph.
+
+## 238. Older versions of Mermaid draw no flowchart with two formulas in one line of a box
+
+- **Where:** `unclear` in `crates/markdown/src/flowchart/edit/text.rs`
+- **Severity:** low: versions 11.17 and newer draw it, no text is lost, and undo takes it back
+- **Found:** 2026-12-31
+- **Problem:** Mermaid 10.9.8 and 11.12.2 read from the first `$$` of a line to its last. With a second formula in that line,
+  they read text as TeX, and draw nothing. Nagira shows both formulas as they are typed, and writes them without a note.
+- **Reproduce:** in the box `A["$$x$$ and $$y$"]`, type a `$` at the end.
+- **Suggested fix:** none, as newer versions are right. A line break between the formulas helps in the older ones.

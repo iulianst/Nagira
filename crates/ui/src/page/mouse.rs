@@ -65,6 +65,8 @@ pub(super) struct Mouse {
     is_down: bool,
     /// Whether the first of the clicks that follow each other opened a tag. The others leave its name selected.
     has_opened_tag: bool,
+    /// The place in the open text of a box that was pressed.
+    in_text: Option<usize>,
     /// Whether text was composed since the last press.
     has_composed: bool,
     pub(super) cursor: Cursor,
@@ -86,6 +88,8 @@ struct Press {
     selects: bool,
     /// Where the caret goes, unless something is selected.
     aim: Aim,
+    /// Whether it is on the part of a diagram that was selected already. A click there opens its text.
+    is_on_own_part: bool,
 }
 
 /// What a drag selects by.
@@ -128,7 +132,10 @@ impl Mouse {
         match &mut press.aim {
             Aim::At(at) | Aim::In(_, at) => *at = made.moved(*at),
             // The diagram can have other parts now, and the edit can have selected one.
-            Aim::Part(..) => press.aim = Aim::Stay,
+            Aim::Part(..) => {
+                press.aim = Aim::Stay;
+                press.is_on_own_part = false;
+            }
             Aim::End | Aim::Stay => {}
         }
     }
@@ -267,9 +274,14 @@ fn drag(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
     }
     if is_over {
         // Also a question, so that it is answered after the ones before it.
-        let is_click = drag.data == 0.0 && drag.clicks < 2 && !drag.press_mods().shift;
+        let opens = drag.data == 0.0 && !drag.press_mods().shift;
+        let is_click = opens && drag.clicks < 2;
         find(tx, point, move |s, hit, tx| {
             release(s, tx);
+            if opens && s.page.as_ref().is_some_and(Page::is_press_on_own_part) {
+                s.open_text_at(point, tx);
+                return;
+            }
             // The press was in the open formula.
             let is_open = s.page.as_ref().is_some_and(Page::is_formula_open);
             let open_block = |page: &mut Page, doc: &mut Document| {
@@ -350,6 +362,7 @@ fn start_drag(s: &mut State, drag: &Drag, tx: &mut Tx) {
             return;
         }
     }
+    find_in_text(s, tx, point);
     // A click in the drawing with the caret moves that.
     on_drawing(
         s,
@@ -390,12 +403,39 @@ fn on_drawing(
     });
 }
 
+/// Asks where a point is in the open text of a box. The answer comes before those to what is asked next.
+fn find_in_text(s: &mut State, tx: &mut Tx, [x, y]: [f32; 2]) {
+    let Some(page) = &mut s.page else {
+        return;
+    };
+    page.mouse.in_text = None;
+    if !page.is_text_open() {
+        return;
+    }
+    let key = page.active_key();
+    tx.text_offset_at(key.clone(), x, y, |s: &mut State, at, _| {
+        if let Some(page) = &mut s.page {
+            page.mouse.in_text = at;
+        }
+    });
+    // That is the nearest letter, also for a point beside the field.
+    tx.read_layout(key, move |s: &mut State, rect, _| {
+        let is_in = |[left, top, width, height]: [f32; 4]| {
+            left <= x && x < left + width && top <= y && y < top + height
+        };
+        if let Some(page) = s.page.as_mut().filter(|_| !rect.is_some_and(is_in)) {
+            page.mouse.in_text = None;
+        }
+    });
+}
+
 fn press_page(tx: &mut Tx, point: [f32; 2], grain: Grain, has_shift: bool) {
     find_pressed(tx, point, move |s, hit, tx| {
         let mouse = s.page.as_mut().map(|page| &mut page.mouse);
         if mouse.is_some_and(|mouse| std::mem::take(&mut mouse.has_composed)) {
             // The press wrote the composed text, which is not drawn yet. The answer to a question asked
             // now comes after the next frame.
+            find_in_text(s, tx, point);
             find_pressed(tx, point, move |s, hit, tx| {
                 press(s, hit.as_ref(), grain, has_shift, tx);
             });
@@ -421,6 +461,9 @@ fn keep_inside(drag: &Drag, is_over: bool, tx: &mut Tx) -> [f32; 2] {
 
 /// The button went down.
 fn press(s: &mut State, hit: Option<&TextHit>, grain: Grain, has_shift: bool, tx: &mut Tx) {
+    if s.on_page(Page::press_in_text) == Some(true) {
+        return;
+    }
     match s.page.as_ref().and_then(|page| page.mouse.under) {
         Some(Under::Box(id)) => return press_box(s, tx, id),
         Some(Under::Tag(id)) => {
@@ -499,6 +542,17 @@ fn release(s: &mut State, tx: &mut Tx) {
 }
 
 impl Page {
+    /// Puts the caret where the open text of a box was pressed. Returns whether it was.
+    fn press_in_text(&mut self, doc: &mut Document) -> bool {
+        let at = self.mouse.in_text.take();
+        let is_in = at.is_some_and(|_| self.is_text_open());
+        if is_in {
+            self.open_text(doc, at);
+            self.take_focus();
+        }
+        is_in
+    }
+
     /// Opens the `math` block that was clicked. Returns whether it was one.
     fn open_block(&mut self, text: &str) -> bool {
         let is_block = matches!(self.mouse.under, Some(Under::Block(_)));
@@ -509,6 +563,9 @@ impl Page {
         let Some((found, aim)) = self.found(text, hit, grain) else {
             return;
         };
+        let is_on_own_part = self.is_over_own_part();
+        // Beside the open text of a box there is nothing to select to, and the text stays open.
+        let has_shift = has_shift && !(is_on_own_part && self.is_text_open());
         // Several clicks on a part select it, and never the block.
         let grain = if matches!(aim, Aim::Part(..)) {
             Grain::Letter
@@ -527,7 +584,34 @@ impl Page {
             grain,
             selects: !is_click,
             aim,
+            is_on_own_part,
         });
+    }
+
+    fn is_press_on_own_part(&self) -> bool {
+        self.mouse.press.is_some_and(|press| press.is_on_own_part)
+    }
+
+    /// Whether the part of a diagram that is selected is at the point asked about last.
+    fn is_over_own_part(&self) -> bool {
+        self.own_part().is_some_and(|own| {
+            matches!(self.mouse.under, Some(Under::Part(id, part)) if self.ids[own.piece] == id && own.part == part)
+        })
+    }
+
+    /// Whether the diagram whose part is selected is at the point asked about last.
+    fn is_over_own_diagram(&self) -> bool {
+        self.own_part().is_some_and(|own| {
+            matches!(self.mouse.under, Some(Under::Part(id, _) | Under::Block(id)) if self.ids[own.piece] == id)
+        })
+    }
+
+    /// Whether the diagram whose part is selected was pressed. An edit since then can have moved its end, but not its start.
+    fn is_press_on_own_diagram(&self, text: &str) -> bool {
+        let own = self.own_part().and_then(|own| self.bounds(text, own.piece));
+        let press = self.mouse.press;
+        own.zip(press)
+            .is_some_and(|(own, press)| own.start == press.found.start)
     }
 
     /// Whether all of what was pressed is selected.
@@ -568,6 +652,11 @@ impl Page {
 
     /// Selects to what is under the pointer.
     fn extend(&mut self, text: &str, hit: Option<&TextHit>) {
+        // The text of a box stays open until the drag leaves its diagram. A press below the last block leaves it open too, and
+        // a drag from there selects.
+        if self.is_text_open() && self.is_press_on_own_diagram(text) && self.is_over_own_diagram() {
+            return;
+        }
         let grain = self.mouse.press.map(|press| press.grain);
         let found = grain.and_then(|grain| self.found(text, hit, grain));
         if let Some((found, _)) = found {

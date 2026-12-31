@@ -29,7 +29,7 @@ mod vertical;
 use crate::document::undo::Stop;
 use cells::CellPlace;
 use commands::Known;
-use diagram::PartPlace;
+use diagram::{PartPlace, PartState};
 use draw::{Part, Target};
 use fence::Line;
 use float::Float;
@@ -40,7 +40,6 @@ use nagira_core::newline::LineEnding;
 use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_markdown::edit::{Backslashes, Kept, Spot};
-use nagira_markdown::flowchart::Refused;
 use nagira_markdown::{Piece, PieceKind, Place, Split, split};
 use nagira_render::{Field, Unit, UnitKind, field};
 use origin::Origin;
@@ -95,10 +94,7 @@ pub(crate) struct Page {
     has_moved: bool,
     /// Backspace or Delete deleted a drawn block and is still held down. Its repeats do nothing.
     is_press_spent: bool,
-    /// Why the last key did not delete the selected part of a diagram. It goes with the next key.
-    refused: Option<Refused>,
-    /// A deletion selected the part with the caret, which is scrolled to once its diagram is drawn.
-    is_part_awaited: bool,
+    part: PartState,
     /// Counts how often the caret came to another block. The last drawing of a diagram is kept for one of these visits.
     visit: u64,
     float: Float,
@@ -140,7 +136,7 @@ pub(crate) enum Where {
     Cell(CellPlace),
     /// A block that is drawn in place of its code, with a frame. There is no text caret, and text starts a paragraph below.
     On(usize),
-    /// A part of a diagram, which has a frame. What is typed goes nowhere.
+    /// A part of a diagram, which has a frame. What is typed becomes its text.
     Part(PartPlace),
     /// A piece, at a place its field does not show, such as after a `---` just typed. The caret is in a
     /// row below it, and text goes on where it is.
@@ -199,8 +195,7 @@ impl Page {
             edits: 0,
             has_moved: false,
             is_press_spent: false,
-            is_part_awaited: false,
-            refused: None,
+            part: PartState::default(),
             visit: 0,
             float: Float::default(),
             open: None,
@@ -229,6 +224,7 @@ impl Page {
         mut kept: Kept,
     ) {
         self.drop_formula();
+        self.part.is_text_open = false;
         let backslashes = std::mem::take(&mut kept.backslashes);
         let line = self.moved_line(made, typed);
         self.tag = self.tag.take().and_then(|tag| tag.after(made));
@@ -399,6 +395,10 @@ impl Page {
         let id = self.active.id;
         match self.active.place {
             Where::Cell(cell) => cell.target(id),
+            Where::Part(_) => Target {
+                id,
+                part: Part::Diagram,
+            },
             _ => Target {
                 id,
                 part: Part::Text,
@@ -452,9 +452,16 @@ impl Page {
     /// A move of the caret, which changes no id.
     fn go_to(&mut self, text: &str, place: Where, caret: u32) {
         self.drop_formula();
-        self.refused = None;
+        let is_left = match (self.active.place, place) {
+            (Where::Part(own), Where::On(piece)) => own.piece == piece,
+            (Where::On(own), Where::On(piece)) => self.part.is_left && own == piece,
+            _ => false,
+        };
+        self.part = PartState {
+            is_left,
+            ..PartState::default()
+        };
         self.has_moved = true;
-        self.is_part_awaited = false;
         self.selected = None;
         self.started_in = None;
         self.column = None;
@@ -490,6 +497,9 @@ impl Page {
             }
             None => caret,
         };
+        if let Where::Part(_) = place {
+            edit.set_selection(0, field.text.len());
+        }
         edit.focused = focused;
         let before = (row, self.active.id);
         if (self.active.id, self.active.place) != (id, place) {
@@ -532,7 +542,11 @@ impl Page {
                 let start = self.split.pieces[piece].content.start;
                 return (Origin::Document(start), empty_field());
             }
-            Where::Part(_) => return (Origin::Document(caret), empty_field()),
+            Where::Part(own) => {
+                let mut field = empty_field();
+                field.text = self.text_of_part(text, own).unwrap_or_default();
+                return (Origin::Own, field);
+            }
             _ => return (Origin::Own, empty_field()),
         };
         if let (Where::Language(_), Some(range)) = (place, piece.language(text)) {

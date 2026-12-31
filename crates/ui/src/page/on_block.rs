@@ -1,6 +1,7 @@
 //! The caret on a block that is drawn in place of its code: a `math` block or a diagram. It has no text on the page, so the whole
 //! block has the caret, and a frame shows it.
 
+use std::cell::Cell;
 use std::convert::identity;
 
 use nagira_core::{BlockId, ByteRange, newline};
@@ -9,16 +10,16 @@ use nagira_markdown::code_of;
 use nagira_markdown::flowchart::ChartPart;
 use nagira_render::math_row;
 use rune::tok::Theme;
-use rune::{Color, El, Tx, el, row, text};
+use rune::{Align, Color, El, Tx, el, row, text};
 
-use super::diagram::draw::{Own, around_drawing, part_in, top_of};
+use super::diagram::draw::{FieldPlace, Own, around_drawing, part_in, scaled, top_of};
 use super::draw::{Drawn, active_el};
 use super::float::owner;
 use super::mouse::Under;
 use super::selected::Selected;
 use super::{Page, Where};
 use crate::State;
-use crate::diagrams::Seen;
+use crate::diagrams::{Seen, text_font};
 use crate::style::body_font;
 use crate::view::diagrams::{Placed, in_page, top_in_page};
 use crate::view::formulas::alone_el;
@@ -29,6 +30,9 @@ const FRAME_WIDTH: f32 = 2.0;
 
 /// How far the frame is outside the block, in points. It is in the gap between the rows, so it moves nothing.
 const FRAME_GAP: f32 = 3.0;
+
+/// How wide the field of an open text is without a place in the drawing, in points.
+const WITHOUT_PLACE: f32 = 200.0;
 
 /// The least contrast of the frame to the page.
 const FRAME_CONTRAST: f32 = 3.0;
@@ -153,7 +157,8 @@ impl Page {
         if !is_repeat {
             self.is_press_spent = false;
         }
-        let is_on_drawn = self.own_drawn().is_some() || self.own_part().is_some();
+        let has_part = self.own_part().is_some() && !self.is_text_open();
+        let is_on_drawn = self.own_drawn().is_some() || has_part;
         deletes && is_repeat && (self.is_press_spent || is_on_drawn)
     }
 }
@@ -184,6 +189,8 @@ struct Block {
     name: Message,
     /// Its code, for a screen reader.
     code: String,
+    /// Whether the field of the part that is selected is on the drawing.
+    has_field: bool,
 }
 
 impl Drawn<'_> {
@@ -216,9 +223,19 @@ impl Drawn<'_> {
         let code = code_of(self.text, &self.page.split.pieces, self.index);
         let indent = self.piece.levels.len() as f32 * INDENT;
         let to_source = |kind, text| self.to_source(kind, text);
+        let has_field = Cell::new(false);
+        let field = |place: &FieldPlace| {
+            has_field.set(true);
+            let field = self.field_of_part(place, &code);
+            field.absolute(place.left, place.top).w(place.width)
+        };
+        let shown = self.page.shown_text();
         let own = self.has_caret().then(|| Own {
             part: self.own_part(),
             color: frame_color(self.look.link, &self.look.t),
+            text: &shown,
+            is_open: self.page.is_text_open(),
+            field: &field,
         });
         let owner = self.pictures.s.diagram_owner();
         if own.is_none() {
@@ -237,11 +254,57 @@ impl Drawn<'_> {
             owner: own.map(|_| owner),
             around: &around,
         };
+        let drawn = in_page(&code, &placed, &self.look.t, self.pictures, to_source);
         Block {
-            drawn: in_page(&code, &placed, &self.look.t, self.pictures, to_source),
+            drawn,
             name: Message::Diagram,
+            has_field: has_field.get(),
             code,
         }
+    }
+
+    /// The field with the text of the part that is selected. Nothing of it is seen until that is open.
+    fn field_of_part(&self, place: &FieldPlace, code: &str) -> El {
+        let field = active_el(
+            self.page,
+            self.text,
+            place.font,
+            self.look,
+            self.pictures,
+            identity,
+        );
+        let field = if self.page.is_text_open() {
+            field.color(place.color.unwrap_or(self.look.t.text))
+        } else {
+            field
+                .color(Color::TRANSPARENT)
+                .selection_color(Color::TRANSPARENT)
+                .caret_color(Color::TRANSPARENT)
+                .caret_blink(false)
+        };
+        let name = self.pictures.s.localizer.text(Message::Diagram);
+        field
+            .align(Align::Center)
+            // What was clicked is in view.
+            .reveal_caret_on_focus(false)
+            .label(name)
+            .description(code)
+    }
+
+    /// The field of an open text that the drawing has no place for. It is at its upper left.
+    fn field_beside(&self, code: &str, indent: f32) -> El {
+        let font = scaled(text_font(false), self.look.scale);
+        let place = FieldPlace {
+            left: indent,
+            top: 0.0,
+            width: WITHOUT_PLACE * self.look.scale,
+            font,
+            color: None,
+        };
+        self.field_of_part(&place, code)
+            .absolute(place.left, place.top)
+            .w(place.width)
+            .fill(self.look.t.bg)
     }
 
     /// The button `name` that shows the code in Source Edit, at the line to look at.
@@ -275,13 +338,19 @@ impl Drawn<'_> {
             drawn,
             name: Message::Formula,
             code: row.text,
+            has_field: false,
         }
     }
 
     /// A block that is drawn in place of its code, with a frame if it has the caret.
     pub(super) fn block(&self) -> El {
         let is_diagram = self.piece.is_diagram(self.text);
-        let Block { drawn, name, code } = if is_diagram {
+        let Block {
+            drawn,
+            name,
+            code,
+            has_field,
+        } = if is_diagram {
             self.diagram()
         } else {
             self.formula()
@@ -299,6 +368,24 @@ impl Drawn<'_> {
             return place.role("figure").label(name).description(code);
         }
         let indent = self.piece.levels.len() as f32 * INDENT;
+        let top_of_part = self.top_of_part(&code, indent);
+        let color = if top_of_part.is_some() {
+            Color::TRANSPARENT
+        } else {
+            frame_color(self.look.link, &self.look.t)
+        };
+        let edge = Some(-FRAME_GAP);
+        let frame = el()
+            .pin(Some(indent - FRAME_GAP), edge, edge, edge)
+            .border(FRAME_WIDTH, color)
+            .radius(CARD_RADIUS);
+        if has_field {
+            return owner(el().w_full().child(frame).child(drawn));
+        }
+        if self.page.is_text_open() {
+            let field = self.field_beside(&code, indent);
+            return owner(el().w_full().child(frame).child(drawn).child(field));
+        }
         // It has the keyboard, and nothing of it is seen.
         let look = self.look;
         let field = active_el(
@@ -309,26 +396,23 @@ impl Drawn<'_> {
             self.pictures,
             identity,
         )
+        // It has the text of a box that the drawing lacks.
+        .color(Color::TRANSPARENT)
+        .selection_color(Color::TRANSPARENT)
         .caret_color(Color::TRANSPARENT)
         .caret_blink(false)
         // What was clicked is in view, though the caret of the field may not be.
-        .reveal_caret_on_focus(self.own_part().is_none())
+        .reveal_caret_on_focus(self.own_part().is_none() && !self.page.part.is_left)
         .label(name)
         .description(code.as_str())
         .w_full();
-        let (field, color) = match self.top_of_part(&code, indent) {
+        let field = match top_of_part {
             // Rune scrolls to the field when a key or an input method comes to it, and a diagram can be taller than the page.
-            Some(top) => (field.absolute(0.0, FRAME_GAP + top), Color::TRANSPARENT),
-            None => (field, frame_color(self.look.link, &self.look.t)),
+            Some(top) => field.absolute(0.0, FRAME_GAP + top),
+            None => field,
         };
-        let edge = Some(-FRAME_GAP);
-        let frame = el()
-            .pin(Some(indent - FRAME_GAP), edge, edge, edge)
-            .border(FRAME_WIDTH, color)
-            .radius(CARD_RADIUS)
-            .child(field);
         // It is below the block, whose tag and button can be clicked then.
-        owner(el().w_full().child(frame).child(drawn))
+        owner(el().w_full().child(frame.child(field)).child(drawn))
     }
 }
 

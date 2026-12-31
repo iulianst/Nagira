@@ -54,7 +54,9 @@ fn has_step(s: &State, way: Way) -> bool {
 /// Whether [`go`] does anything.
 pub(crate) fn can_go(s: &State, way: Way) -> bool {
     let has_open_row = s.page.as_ref().is_some_and(Page::has_open_row);
-    let has_waiting = s.page.as_ref().is_some_and(Page::has_waiting);
+    let has_blanks = |(page, doc): (&Page, &Document)| page.has_blanks(doc.text());
+    let has_blanks = s.page.as_ref().zip(s.doc.as_ref()).is_some_and(has_blanks);
+    let has_waiting = has_blanks || s.page.as_ref().is_some_and(Page::has_waiting);
     has_step(s, way) || way == Way::Undo && (has_open_row || has_waiting)
 }
 
@@ -74,8 +76,10 @@ pub(crate) fn go(s: &mut State, tx: &mut Tx, way: Way) {
             return;
         }
         let is_closed = way == Way::Undo
-            && s.on_page(|page, doc| page.drop_waiting() || page.close_row(doc.text()))
-                .unwrap_or(false);
+            && s.on_page(|page, doc| {
+                page.drop_waiting() || page.drop_blanks(doc.text()) || page.close_row(doc.text())
+            })
+            .unwrap_or(false);
         if is_closed {
             show_caret(s, tx);
         } else {

@@ -155,6 +155,8 @@ deleted-arrow = Deleted arrow { $from } to { $to }.
 diagram-source-only = This diagram can only be changed in Source Edit.
 delete-refused = This can only be deleted in Source Edit.
 arrows-counted = Arrows cannot be added or deleted while a line of this diagram is not understood.
+text-refused = This text cannot be written in a flowchart.
+grows-too-large = This would make the diagram too large.
 lines-not-shown =
     { $count ->
         [one] { $count } line is not shown.

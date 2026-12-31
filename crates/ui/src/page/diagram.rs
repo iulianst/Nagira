@@ -5,6 +5,7 @@ pub(super) mod draw;
 mod find;
 pub(super) mod keys;
 pub(super) mod note;
+mod typing;
 
 use nagira_core::newline::LineEnding;
 use nagira_core::{BlockId, Replacement};
@@ -18,12 +19,26 @@ use super::{Page, Where};
 use crate::State;
 use crate::diagrams::{LIMITS, Owner};
 use find::part_at;
+use note::Refusal;
 
 /// A part of the diagram that is this piece.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct PartPlace {
     pub(super) piece: usize,
     pub(super) part: ChartPart,
+}
+
+/// What is known of the selected part while the caret stays.
+#[derive(Clone, Debug, Default)]
+pub(super) struct PartState {
+    /// Whether its text is open. Else its field is clear, and all of its text is selected.
+    pub(super) is_text_open: bool,
+    /// Why its last edit was not made. It goes with the next key.
+    pub(super) refused: Option<Refusal>,
+    /// A deletion selected it, and it is scrolled to once its diagram is drawn.
+    pub(super) is_awaited: bool,
+    /// The caret went from it to its diagram, which is in view already.
+    pub(super) is_left: bool,
 }
 
 impl State {
@@ -85,6 +100,10 @@ impl Page {
         let Some(piece) = self.ids.iter().position(|other| *other == id) else {
             return;
         };
+        // Its text stays open.
+        if self.own_part() == Some(PartPlace { piece, part }) {
+            return;
+        }
         match self.place_of_part(text, piece, part) {
             Some(caret) => self.go_to(text, Where::Part(PartPlace { piece, part }), caret),
             None => self.set_caret(text, self.split.pieces[piece].content.start),
@@ -129,3 +148,5 @@ mod open_tests;
 mod random_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod typing_tests;

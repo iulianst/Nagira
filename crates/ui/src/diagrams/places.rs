@@ -35,10 +35,6 @@ pub(crate) struct BoxPlace {
     pub(crate) rect: [f32; 4],
     /// Its outline, or the corners of `rect`.
     pub(crate) outline: Vec<Point>,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the field over it is placed with it later")
-    )]
     pub(crate) text: Option<TextPlace>,
 }
 
@@ -56,10 +52,6 @@ pub(crate) struct ArrowPlace {
 #[derive(Clone, Debug)]
 pub(crate) struct TextPlace {
     pub(crate) rect: [f32; 4],
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the field over it hides them later")
-    )]
     pub(crate) labels: Range<usize>,
 }
 
