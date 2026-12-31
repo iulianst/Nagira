@@ -60,6 +60,16 @@ struct Place {
     /// The size of the text around it before the zoom, as the bits of an `f32`.
     size: u32,
     is_link: bool,
+    /// Whether it is in a quote and no link, which has the color of links everywhere.
+    is_quoted: bool,
+}
+
+/// The text around a formula.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Around {
+    /// Its size before the zoom.
+    pub(crate) size: f32,
+    pub(crate) is_quoted: bool,
 }
 
 /// A formula at a place of the page.
@@ -70,8 +80,7 @@ pub(crate) struct Key {
 }
 
 impl Key {
-    /// `size` is that of the text around the formula, before the zoom.
-    pub(crate) fn new(tex: &str, is_display: bool, size: f32, is_link: bool) -> Self {
+    pub(crate) fn new(tex: &str, is_display: bool, around: Around, is_link: bool) -> Self {
         Self {
             tex: Tex {
                 source: tex.into(),
@@ -79,8 +88,9 @@ impl Key {
                 has_places: false,
             },
             place: Place {
-                size: size.to_bits(),
+                size: around.size.to_bits(),
                 is_link,
+                is_quoted: around.is_quoted && !is_link,
             },
         }
     }

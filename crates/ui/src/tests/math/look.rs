@@ -1,7 +1,11 @@
 //! How the formulas look.
 
 use super::*;
+use crate::math::{Around, Key, Look, Shown};
+use crate::page::tests::state;
+use crate::style::{body_font, text_color, theme};
 use crate::view::code_head::tests::tags;
+use crate::view::formulas::{EM, pixels};
 use crate::view::items::INDENT;
 
 /// The width of the only formula, which other tests of the engine know the size of.
@@ -273,4 +277,28 @@ fn a_link_with_a_formula_can_be_clicked() {
     page.rt.pointer_up(x, y);
     settle(&mut page.rt);
     assert_eq!(page.rt.take_url_requests(), ["https://a.b"]);
+}
+
+#[test]
+fn a_formula_in_a_quote_is_gray_like_its_text() {
+    let source = "$x$\n\n> $x$\n\n[$x$](u)\n\n> [$x$](u)\n";
+    assert_colors_of_text(&drawn(source), "read");
+    let mut edit = window(state(source, 0));
+    edit.wait();
+    assert_colors_of_text(&edit, "edit");
+}
+
+/// Each `$x$` of the page is drawn in the color of the text around it.
+fn assert_colors_of_text(page: &Page, mode: &str) {
+    assert_eq!(page.pictures().len(), 4, "{mode}");
+    let formulas = &page.rt.state.formulas;
+    for is_quoted in [false, true] {
+        let size = body_font(1.0).size;
+        let key = Key::new("x", false, Around { size, is_quoted }, false);
+        let em = size * EM * pixels(env().scale);
+        let look = Look::new(em, text_color(is_quoted, &theme(false)));
+        // One in another color would be drawn anew.
+        let is_drawn = matches!(formulas.get(&key, look), Shown::Drawn(_));
+        assert!(is_drawn && !formulas.is_asking(), "{mode}: {is_quoted}");
+    }
 }

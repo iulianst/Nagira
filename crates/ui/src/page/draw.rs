@@ -5,7 +5,7 @@ use std::convert::identity;
 
 use nagira_core::BlockId;
 use nagira_markdown::{Cell, Level, Piece, PieceKind};
-use nagira_render::{Field, Role, Row, Style, Table, field, item_marker, row_of, table_of};
+use nagira_render::{Field, Quotes, Role, Row, Style, Table, field, item_marker, row_of, table_of};
 use rune::tok::{self, TextStyle};
 use rune::{
     Align, El, GrowthSpec, TextEdit, TextHighlight, Tx, col, edit_access_opt, el, row, text,
@@ -21,13 +21,15 @@ use super::pictures::{Drawings, Showing, edit_of, size_alone};
 use super::{Page, Slot, Where};
 use crate::State;
 use crate::colors::PageText;
-use crate::style::{body_font, code_font, font, selection_fill};
+use crate::math::Around;
+use crate::style::{body_font, code_font, font, selection_fill, text_color};
 use crate::view::formulas::{Inks, PAD_Y};
 use crate::view::items::{
     CellSlot, INDENT, LEAST_ROOM, cell_el, cell_font, in_grid, row_el, rune_decorations,
     rune_spans, table_grid,
 };
 use crate::view::pictures::Pictures;
+use crate::view::quotes::bars;
 use crate::view::{ESTIMATED_ITEM_HEIGHT, ITEM_GAP, PAGE_PAD_Y};
 
 /// The key of the page.
@@ -40,6 +42,8 @@ const END_KEY: &str = "page-end";
 #[derive(Clone, Copy)]
 pub(super) struct Look {
     pub(super) t: tok::Theme,
+    /// The color of the text.
+    ink: rune::Color,
     pub(super) link: rune::Color,
     /// The background of code in a line of text. In a table it is another one, as that has the color of a card.
     code: rune::Color,
@@ -63,6 +67,7 @@ pub(crate) fn page_el(
     s.formulas.page_is_built();
     let look = Look {
         t: *t,
+        ink: t.text,
         link,
         code: t.card,
         scale,
@@ -147,10 +152,16 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
     };
     s.diagrams.row_built();
     let text = text_of(s);
-    match page.slot(text, index) {
+    let slot = page.slot(text, index);
+    let quotes = page.quotes_of(text, slot);
+    match slot {
         Slot::Piece(piece) => {
             let gap = if page.goes_on(piece) { 0.0 } else { ITEM_GAP };
             let id = page.ids[piece];
+            let kind = page.split.pieces[piece].kind;
+            // Code has a card and colors of its own.
+            let is_code = matches!(kind, PieceKind::Code(_) | PieceKind::Html);
+            let look = &look.inked(!is_code && !quotes.is_empty());
             let drawn = Drawn {
                 pictures: Pictures {
                     s,
@@ -165,9 +176,14 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
                 index: piece,
                 piece: &page.split.pieces[piece],
                 id,
+                quotes,
                 look,
             };
-            let row = el().w_full().pb(gap).child(drawn.selectable_el());
+            let row = el()
+                .w_full()
+                .pb(gap)
+                .child(drawn.selectable_el())
+                .children(bars(quotes, gap, 0.0, &look.t));
             if page.is_open_in(piece) && !page.shows_drawing(text, piece) {
                 owner(row)
             } else {
@@ -175,7 +191,9 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
             }
         }
         Slot::Row => {
-            let depth = page.row_depth(text);
+            // Right behind its bar, also where an item is around the quote.
+            let depth = page.row_depth(text).max(quotes.depth() as usize);
+            let look = &look.inked(!quotes.is_empty());
             let pictures = Pictures {
                 s,
                 scale: look.scale,
@@ -196,12 +214,23 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
                 .w_full()
                 .pb(ITEM_GAP)
                 .pl(depth as f32 * INDENT)
-                .child(field);
+                .child(field)
+                .children(bars(quotes, ITEM_GAP, 0.0, &look.t));
             if page.is_formula_open() {
                 owner(row)
             } else {
                 row
             }
+        }
+    }
+}
+
+impl Look {
+    /// The same with the color of text that is in a quote, or not.
+    fn inked(self, is_quoted: bool) -> Self {
+        Self {
+            ink: text_color(is_quoted, &self.t),
+            ..self
         }
     }
 }
@@ -259,6 +288,7 @@ pub(super) struct Drawn<'a> {
     pub(super) index: usize,
     pub(super) piece: &'a Piece,
     pub(super) id: BlockId,
+    pub(super) quotes: Quotes,
     pub(super) look: &'a Look,
 }
 
@@ -366,7 +396,8 @@ impl Drawn<'_> {
         };
         let marker = text(shown)
             .font(style)
-            .color(self.look.t.text)
+            // That of code is gray too.
+            .color(text_color(!self.quotes.is_empty(), &self.look.t))
             .pr(style.size * SPACE_WIDTH)
             // So the mouse finds the text of the item there.
             .unselectable();
@@ -407,18 +438,26 @@ impl Drawn<'_> {
                 &field,
                 selected,
                 target,
-                (style, self.font_at(1.0).size),
+                (style, self.around()),
                 self.look,
                 pictures,
             )))
         })
     }
 
+    /// The text of the piece, for the formulas in it.
+    fn around(&self) -> Around {
+        Around {
+            size: self.font_at(1.0).size,
+            is_quoted: !self.quotes.is_empty(),
+        }
+    }
+
     /// How large the picture of the formula is that is all of this paragraph, whose field is `field`.
     fn size_alone(&self, field: &Field) -> Option<[f32; 2]> {
         let is_paragraph = self.piece.kind == PieceKind::Paragraph;
         let formulas = &self.pictures.s.formulas;
-        let size = is_paragraph.then(|| size_alone(field, self.font_at(1.0).size, formulas));
+        let size = is_paragraph.then(|| size_alone(field, self.around(), formulas));
         size.flatten()
             .map(|size| size.map(|side| side * self.look.scale))
     }
@@ -485,7 +524,7 @@ impl Drawn<'_> {
             &field,
             selected,
             place_of(self.index, cell).target(self.id),
-            (style, cell_font(slot, 1.0).size),
+            (style, slot.around()),
             look,
             pictures,
         )
@@ -502,6 +541,10 @@ impl Drawn<'_> {
             return None;
         }
         let row = row_of(self.text, self.piece, &self.page.split.definitions)?;
+        let row = Row {
+            quotes: self.quotes,
+            ..row
+        };
         let Look { t, link, scale, .. } = *self.look;
         let indent = self.piece.levels.len() as f32 * INDENT;
         let pictures = self.pictures.within(self.pictures.width - indent);
@@ -536,6 +579,7 @@ fn rule(depth: u32) -> Row {
     Row {
         role: Role::ThematicBreak,
         depth,
+        quotes: Quotes::default(),
         text: String::new(),
         spans: Vec::new(),
         images: Vec::new(),
@@ -593,7 +637,7 @@ pub(super) fn active_el(
     fit: impl Fn(El) -> El,
 ) -> El {
     let active = &page.active;
-    let inks = inks(page.size_of_active(), look);
+    let inks = inks(page.around_active(), look);
     // It shows what was there when the field changed. The rest is asked for, and comes into the field when it arrives.
     let (drawings, _) = Drawings::ask(&active.field, Some(&active.showing), inks, pictures);
     let id = active.id;
@@ -632,11 +676,11 @@ fn passive_el(
     field: &Field,
     selected: Option<std::ops::Range<usize>>,
     target: Target,
-    (style, size): (TextStyle, f32),
+    (style, around): (TextStyle, Around),
     look: &Look,
     pictures: Pictures<'_>,
 ) -> El {
-    let (drawings, showing) = Drawings::ask(field, None, inks(size, look), pictures);
+    let (drawings, showing) = Drawings::ask(field, None, inks(around, look), pictures);
     drawings
         .on(field_el(&edit_of(field, &showing), field, style, look))
         .text_highlights(selected.map(|range| highlight(range, look)))
@@ -646,9 +690,9 @@ fn passive_el(
         .focusable(true)
 }
 
-/// The colors and the size of the formulas in a field whose text has this `size` before the zoom.
-fn inks(size: f32, look: &Look) -> Inks {
-    Inks::new(size, &look.t, look.link)
+/// How the formulas are drawn in a field with this text.
+fn inks(around: Around, look: &Look) -> Inks {
+    Inks::new(around, &look.t, look.link)
 }
 
 fn field_el(edit: &TextEdit, field: &Field, style: TextStyle, look: &Look) -> El {
@@ -659,7 +703,8 @@ fn field_el(edit: &TextEdit, field: &Field, style: TextStyle, look: &Look) -> El
         }
     }
     text_input(edit, style)
-        .color(look.t.text)
+        .color(look.ink)
+        .caret_color(look.t.text)
         .spans(spans)
         .text_decorations(rune_decorations(&field.spans))
         .selection_color(selection_fill(&look.t))

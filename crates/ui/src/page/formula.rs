@@ -27,7 +27,7 @@ use super::draw::Target;
 use super::pictures::{formula_around, formulas};
 use super::{Active, Page, Where, fresh};
 use crate::State;
-use crate::math::Key;
+use crate::math::{Around, Key};
 use crate::style::body_font;
 
 use self::drawing::Drawing;
@@ -363,10 +363,14 @@ impl Page {
         let key = if let Where::On(piece) = self.active.place {
             let row = math_row(text, &self.split.pieces[piece]);
             let math = row.math.first()?;
-            Key::new(&math.tex, math.is_display, body_font(1.0).size, false)
+            let around = Around {
+                size: body_font(1.0).size,
+                is_quoted: self.is_quoted(piece),
+            };
+            Key::new(&math.tex, math.is_display, around, false)
         } else {
             let formula = formulas(&self.active.field).nth(open.place.index)?;
-            formula.key(self.size_of_active())
+            formula.key(self.around_active())
         };
         Some((open.id, key.with_places(open.drawing().is_some())))
     }

@@ -102,6 +102,27 @@ pub(crate) fn selection_fill(t: &tok::Theme) -> rune::Color {
     t.text.alpha(SELECTION_ALPHA)
 }
 
+/// The color of text that is not in a quote, or is. In the dark theme, the gray of Rune is close to the color of the text.
+pub(crate) fn text_color(is_quoted: bool, t: &tok::Theme) -> Color {
+    if !is_quoted {
+        t.text
+    } else if is_dark_theme(t) {
+        t.bg.mix(t.text_secondary, QUOTE_TEXT_SHARE_DARK)
+    } else {
+        t.text_secondary
+    }
+}
+
+/// The color of the bar beside a quote. It is opaque: the bars of rows below each other overlap a little.
+pub(crate) fn quote_bar_color(t: &tok::Theme) -> Color {
+    let share = if is_dark_theme(t) {
+        QUOTE_BAR_SHARE_DARK
+    } else {
+        QUOTE_BAR_SHARE_LIGHT
+    };
+    t.bg.mix(text_color(true, t), share)
+}
+
 /// The color of a part of code on a card.
 pub(crate) fn code_color(kind: CodeKind, t: &tok::Theme) -> Color {
     let (light, dark) = match kind {
@@ -150,6 +171,14 @@ pub(crate) const PANEL_RADIUS: f32 = 5.0;
 
 /// Opacity of the selection highlight in the document, over the text color.
 pub(crate) const SELECTION_ALPHA: f32 = 0.16;
+
+/// How far the color of text in a quote is from the background in the dark theme, on the way to the gray of Rune.
+const QUOTE_TEXT_SHARE_DARK: f32 = 0.8;
+
+/// How far the color of the bar beside a quote is from the background, on the way to the color of the text in the quote.
+/// The two themes differ, as the colors are mixed in linear light.
+const QUOTE_BAR_SHARE_LIGHT: f32 = 0.5;
+const QUOTE_BAR_SHARE_DARK: f32 = 0.2;
 
 /// Space between the choices in a row, in points.
 pub(crate) const CHOICE_GAP: f32 = 8.0;

@@ -12,7 +12,7 @@ use super::cells::CellPlace;
 use super::draw::{Part, Target};
 use super::origin::Origin;
 use super::{Active, Page, Where};
-use crate::math::{Drawn, Formulas, Key, Shown};
+use crate::math::{Around, Drawn, Formulas, Key, Shown};
 use crate::style::{body_font, font, table_head_font};
 use crate::view::formulas::{EM, Inks, MOST_IN_TEXT, mark, one_line};
 use crate::view::pictures::Pictures;
@@ -79,13 +79,13 @@ impl Formula<'_> {
         self.signs == Signs::Dollars
     }
 
-    /// What is there for it in a text of this size before the zoom. Asks for nothing.
-    fn there(&self, size: f32, formulas: &Formulas) -> Shown {
-        formulas.there(&self.key(size))
+    /// What is there for it in this text. Asks for nothing.
+    fn there(&self, around: Around, formulas: &Formulas) -> Shown {
+        formulas.there(&self.key(around))
     }
 
-    pub(super) fn key(&self, size: f32) -> Key {
-        Key::new(self.tex, self.is_display(), size, self.is_link)
+    pub(super) fn key(&self, around: Around) -> Key {
+        Key::new(self.tex, self.is_display(), around, self.is_link)
     }
 
     fn math(&self) -> Math {
@@ -106,18 +106,18 @@ impl Formula<'_> {
     }
 }
 
-/// The width and the height of the picture of the formula that is all of `field`, before the zoom, if it is there. The
-/// text has this `size`.
-pub(super) fn size_alone(field: &Field, size: f32, there: &Formulas) -> Option<[f32; 2]> {
+/// The width and the height of the picture of the formula that is all of `field`, before the zoom, if it is there. It is
+/// in the text `around`.
+pub(super) fn size_alone(field: &Field, around: Around, there: &Formulas) -> Option<[f32; 2]> {
     let mut all = formulas(field);
     let formula = all.next().filter(Formula::is_display)?;
     let is_all = all.next().is_none()
         && field.spans.is_empty()
         && !shows(field, &(0..formula.range.start))
         && !shows(field, &(formula.range.end..field.text.len()));
-    match formula.there(size, there) {
+    match formula.there(around, there) {
         Shown::Drawn(Drawn { size: own, .. }) if is_all => {
-            Some([own.width, own.ascent + own.descent].map(|side| side * size * EM))
+            Some([own.width, own.ascent + own.descent].map(|side| side * around.size * EM))
         }
         _ => None,
     }
@@ -334,20 +334,20 @@ impl Page {
 
     /// How each formula of the field with the caret can be shown by now.
     fn showing(&self, there: &Formulas) -> Vec<Showing> {
-        let size = self.size_of_active();
+        let around = self.around_active();
         formulas(&self.active.field)
             .take(MOST_IN_TEXT)
-            .map(|formula| Showing::from(&formula.there(size, there)))
+            .map(|formula| Showing::from(&formula.there(around, there)))
             .collect()
     }
 
-    /// The size of the text of the field with the caret, before the zoom.
-    pub(super) fn size_of_active(&self) -> f32 {
-        self.size_of(self.active_target())
+    /// The text of the field with the caret.
+    pub(super) fn around_active(&self) -> Around {
+        self.around(self.active_target())
     }
 
-    /// The size of the text of a field, before the zoom.
-    fn size_of(&self, target: Target) -> f32 {
+    /// The text of a field.
+    fn around(&self, target: Target) -> Around {
         let piece = self.ids.iter().position(|id| *id == target.id);
         let kind = piece.map(|piece| self.split.pieces[piece].kind);
         let style = match (target.part, kind) {
@@ -355,7 +355,10 @@ impl Page {
             (Part::Text, Some(PieceKind::Heading(level))) => font(Role::Heading(level), 1.0),
             _ => body_font(1.0),
         };
-        style.size
+        Around {
+            size: style.size,
+            is_quoted: piece.is_some_and(|piece| self.is_quoted(piece)),
+        }
     }
 
     /// Moves a caret that Rune put into a formula on to its end, in the direction it came from. A formula with a line of
@@ -426,10 +429,11 @@ impl Page {
         let Some((_, field)) = self.field_of(text, target) else {
             return Vec::new();
         };
-        let size = self.size_of(target);
+        let around = self.around(target);
+        let size = around.size;
         let beside = formulas(&field).filter_map(|formula| {
             let is_before = side(&field, at, &formula.range)?;
-            let width = match formula.there(size, there) {
+            let width = match formula.there(around, there) {
                 Shown::Drawn(drawn) => drawn.size.width * size * EM,
                 _ => {
                     rune::text::measure(

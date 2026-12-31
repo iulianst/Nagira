@@ -1708,6 +1708,27 @@ Entry format:
   Edit and click at its start: its end shows, with the caret in the middle.
 - **Suggested fix:** keep the click as a place in the drawing, as for one that is open, or do not scroll while it waits.
 
+## 209. The bullet of an item that begins with a quote is right of the bar of the quote
+
+- **Where:** `mark_item` in `crates/render/src/lib.rs` for Read mode, `piece_el` in `crates/ui/src/page/draw.rs` for Edit mode
+- **Severity:** low: only the look, and only of a quote right behind a bullet or a number
+- **Found:** 2026-12-31
+- **Problem:** both modes put the bullet in front of the text of the quote, at its indent. So the bar and then the bullet are
+  seen, and the bullet is gray, as in a list in a quote. It belongs left of the bar.
+- **Reproduce:** open a file with the line `- > a`.
+- **Suggested fix:** draw the bullet at the indent of its item, in a place of its own beside the quote.
+
+## 210. In Edit mode, the bar beside a new empty row can reach a little into another quote below it
+
+- **Where:** `row_quotes` in `crates/ui/src/page/quotes.rs`
+- **Severity:** low: only the look, about 7 points of a bar, until text is typed in the row
+- **Found:** 2026-12-31
+- **Problem:** for an empty row that is not written yet, the quotes around it are compared with those of the block below by
+  their level only. If that block is in another quote of the same level, the bar goes on through the space between the two.
+- **Reproduce:** open a file with the three lines `>> # b`, `>>> # b` and `- >a`, set the caret at the end of the second, and
+  press Enter twice.
+- **Suggested fix:** ask the text with the row written which quotes the block below shares with it, not only the row's own piece.
+
 ## 220. Mermaid can leave out a `\` that is `#92;` in a box with a line break or a tag
 
 - **Where:** `stays` in `crates/markdown/src/flowchart/edit/text.rs`
