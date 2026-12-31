@@ -1,7 +1,7 @@
 //! The code of a document, as its field on the page has it and as Markdown reads it.
 
 use nagira_markdown::{Piece, PieceKind, split};
-use rune_markdown::{Event, Parser, Tag, TagEnd};
+use rune_markdown::{Event, Options, Parser, Tag, TagEnd};
 
 /// A place in the code: where it is in the document, and in the field.
 pub type At = (usize, usize);
@@ -32,10 +32,11 @@ fn without_tabs(line: &str, end: usize) -> String {
     out
 }
 
-/// The blocks and texts of a document as Markdown reads them, and its code.
+/// The blocks and texts of a document as Markdown reads them, and its code. Without tables, the rows of one would be a
+/// paragraph, which can go on over a line without the marks around it.
 pub fn read(text: &str) -> (Vec<String>, String) {
     let (mut blocks, mut code, mut is_code) = (Vec::new(), String::new(), false);
-    for event in Parser::new(text) {
+    for event in Parser::new_ext(text, Options::ENABLE_TABLES) {
         match &event {
             Event::Start(Tag::CodeBlock(_)) => is_code = true,
             Event::End(TagEnd::CodeBlock) => is_code = false,

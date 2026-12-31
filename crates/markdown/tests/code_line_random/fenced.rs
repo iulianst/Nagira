@@ -298,7 +298,7 @@ fn reads_as(before: &str, code: &str, after: &str, wanted: &str) -> bool {
     codes(&parse(after), after, &mut shown);
     let (blocks_before, code_before) = read(before);
     let (blocks_after, code_after) = read(after);
-    // Without tables, the parser can say something else.
+    // Without front matter, the parser can say something else.
     let is_block = |block: &&String| block.starts_with("Start(CodeBlock");
     let is_read =
         blocks_before.iter().filter(is_block).count() == 1 && is_code(&code_before, code, true);
