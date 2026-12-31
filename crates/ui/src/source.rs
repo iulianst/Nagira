@@ -10,6 +10,7 @@ use rune::{
 
 use crate::composing::{focus_changed, window_key};
 use crate::document::Document;
+use crate::links::{hear_presses, is_rest_of_click};
 use crate::{State, code_font, selection_fill, undo};
 
 /// The key of the editor, which takes the keyboard focus when Source Edit is chosen.
@@ -17,7 +18,15 @@ pub const EDITOR_KEY: &str = "source";
 
 /// The editor for the shown document's text.
 pub fn editor(doc: &Document, t: &tok::Theme, scale: f32) -> El {
-    text_input(&doc.edit, code_font(scale))
+    let field = text_input(&doc.edit, code_font(scale));
+    // The rest of a double click on what led here would take the caret elsewhere. Rune drags no selection in a field that
+    // is asked about each press, and there is none right after that.
+    let field = if doc.edit.anchor == doc.edit.focus {
+        field.on_input_press(|s: &mut State, _, tx| is_rest_of_click(s, tx))
+    } else {
+        field
+    };
+    hear_presses(field)
         .key(EDITOR_KEY)
         .w_full()
         .color(t.text)

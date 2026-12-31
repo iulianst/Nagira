@@ -130,6 +130,7 @@ diagram-type = Nagira ne sait pas dessiner ce type de diagramme : { $type }.
 diagram-too-large = Ce diagramme est trop grand pour être dessiné.
 diagram-line = La ligne { $line } de ce diagramme est incompréhensible.
 diagram-failed = Ce diagramme ne peut pas être dessiné.
+show-in-source = Afficher dans Édition du code source
 delete-diagram = Supprimer le diagramme
 
 formula = Formule

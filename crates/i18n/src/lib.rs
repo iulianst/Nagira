@@ -128,6 +128,7 @@ pub enum Message {
     DiagramTooLarge,
     DiagramLine,
     DiagramFailed,
+    ShowInSource,
     DeleteDiagram,
     Formula,
     FormulaRefused,
@@ -148,7 +149,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 134] = [
+    pub const ALL: [Self; 135] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -267,6 +268,7 @@ impl Message {
         Self::DiagramTooLarge,
         Self::DiagramLine,
         Self::DiagramFailed,
+        Self::ShowInSource,
         Self::DeleteDiagram,
         Self::Formula,
         Self::FormulaRefused,
@@ -408,6 +410,7 @@ impl Message {
             Self::DiagramTooLarge => "diagram-too-large",
             Self::DiagramLine => "diagram-line",
             Self::DiagramFailed => "diagram-failed",
+            Self::ShowInSource => "show-in-source",
             Self::DeleteDiagram => "delete-diagram",
             Self::Formula => "formula",
             Self::FormulaRefused => "formula-refused",

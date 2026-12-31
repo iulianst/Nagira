@@ -309,3 +309,140 @@ fn no_code_shows_at_any_caret() {
         assert_eq!(text_of(&page), markdown);
     }
 }
+
+/// Clicks the only button that leads to Source Edit.
+fn click_source(page: &mut Page) {
+    let elements = page.rt.elements();
+    let is_button = |key: &str| key.starts_with("source-");
+    let mut buttons = elements
+        .iter()
+        .filter(|e| e.key.as_deref().is_some_and(is_button));
+    let rect = buttons.next().expect("a button").rect;
+    assert!(buttons.next().is_none());
+    // Beside its text is the diagram, and not the button.
+    let label = text_rect(&page.rt, "Show in Source Edit");
+    assert!(is_near(rect[2], label[2]), "{rect:?} {label:?}");
+    let (x, y) = centre(rect);
+    page.rt.pointer_move(x, y);
+    settle(&mut page.rt);
+    assert_eq!(page.rt.cursor(), rune::Cursor::Pointer);
+    page.rt.pointer_down(x, y);
+    page.rt.pointer_up(x, y);
+    settle(&mut page.rt);
+}
+
+/// The text with `|` at the caret of Source Edit.
+fn source_caret(page: &Page) -> String {
+    assert_eq!(page.rt.state.mode, Mode::Source);
+    let doc = page.rt.state.doc.as_ref().expect("a document");
+    let mut text = doc.text().to_owned();
+    let (start, end) = doc.edit.range();
+    assert_eq!(start, end);
+    text.insert(end, '|');
+    text
+}
+
+#[test]
+fn the_reason_has_a_button() {
+    for (markdown, expected) in [
+        (
+            "a\n\n```mermaid\ngraph LR\n%%\n((\n```\n",
+            "a\n\n```mermaid\ngraph LR\n%%\n|((\n```\n",
+        ),
+        (
+            "> a\r\n>\r\n> ```mermaid\r\n> graph LR\r\n> %%\r\n>  ((\r\n> ```\r\n",
+            "> a\r\n>\r\n> ```mermaid\r\n> graph LR\r\n> %%\r\n> | ((\r\n> ```\r\n",
+        ),
+        (
+            "- a\n\n  ```mermaid\n  kanban\n    Todo\n  ```\n",
+            "- a\n\n  ```mermaid\n  |kanban\n    Todo\n  ```\n",
+        ),
+        ("a\n\n```mermaid\n```\n", "a\n\n```mermaid\n|```\n"),
+    ] {
+        let mut page = edited(markdown, WINDOW);
+        page.wait();
+        click_source(&mut page);
+        assert_eq!(source_caret(&page), expected);
+        // The keyboard is there too.
+        press(&mut page, Key::Text("x".to_owned()));
+        assert_eq!(text_of(&page), expected.replace('|', "x"));
+    }
+    // The line is the one that Read mode names.
+    let page = edited("a\n\n```mermaid\ngraph LR\n%%\n((\n```\n", WINDOW);
+    let mut page = page;
+    page.wait();
+    assert!(has_text(&page.rt, "Line 3 of this diagram cannot be read."));
+}
+
+#[test]
+fn a_diagram_that_is_drawn_has_no_button() {
+    let mut page = edited(AROUND, WINDOW);
+    page.wait();
+    let mut elements = page.rt.elements().into_iter();
+    assert!(!elements.any(|e| e.key.is_some_and(|key| key.starts_with("source-"))));
+}
+
+#[test]
+fn the_menu_goes_to_the_line_of_the_reason() {
+    for (code, expected) in [
+        ("graph LR\n%%\n((", "graph LR\n%%\n|(("),
+        ("graph LR\nA", "|graph LR\nA"),
+        ("kanban\n  Todo", "|kanban\n  Todo"),
+    ] {
+        let mut page = edited(&format!("a\n\n```mermaid\n{code}\n```\n"), WINDOW);
+        page.wait();
+        // Whether it has text is asked before the menu opens.
+        page.rt.use_clipboard(&rune::clipboard::memory());
+        press(&mut page, Key::Down);
+        press(&mut page, Key::ContextMenu);
+        assert!(page.rt.popup_menu().is_some(), "{code:?}");
+        page.rt
+            .resolve_popup(Some("show-in-source"))
+            .expect("an item");
+        settle(&mut page.rt);
+        assert_eq!(
+            source_caret(&page),
+            format!("a\n\n```mermaid\n{expected}\n```\n")
+        );
+    }
+}
+
+/// Clicks at a point of the text in Source Edit.
+fn click_text(page: &mut Page, (x, y): (f32, f32)) {
+    page.rt.pointer_down(x, y);
+    page.rt.pointer_up(x, y);
+    settle(&mut page.rt);
+}
+
+#[test]
+fn the_rest_of_a_double_click_leaves_the_caret() {
+    let markdown = format!(
+        "```mermaid\ngraph LR\n%%\n((\n```\n{}",
+        "\nword\n".repeat(20)
+    );
+    let expected = markdown.replace("((", "|((");
+    let below = (400.0, 400.0);
+    for by_menu in [false, true] {
+        let mut page = edited(&markdown, WINDOW);
+        page.wait();
+        // The caret blinks for longer than a double click takes.
+        page.rt.double_click_interval = 5.0;
+        if by_menu {
+            page.rt.use_clipboard(&rune::clipboard::memory());
+            press(&mut page, Key::ContextMenu);
+            page.rt
+                .resolve_popup(Some("show-in-source"))
+                .expect("an item");
+            settle(&mut page.rt);
+        } else {
+            click_source(&mut page);
+        }
+        click_text(&mut page, below);
+        assert_eq!(source_caret(&page), expected, "by the menu: {by_menu}");
+        // A click after that is one of its own.
+        page.rt.advance_wall_time(Duration::from_secs(6));
+        page.rt.frame(6.0);
+        click_text(&mut page, below);
+        assert_ne!(source_caret(&page), expected, "by the menu: {by_menu}");
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "about": "The button under the reason leads to the line of a diagram that cannot be read, in Source Edit",
+  "ends": "source",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "source-2" },
+    { "type": "key", "name": "End" },
+    { "type": "key", "name": "Backspace" },
+    { "type": "key", "name": "Backspace" },
+    { "type": "type", "text": "A[One] --> B((Two))" }
+  ]
+}

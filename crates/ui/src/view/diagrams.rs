@@ -53,13 +53,14 @@ pub(crate) fn diagram_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> E
 
 /// The diagram with this `code` in Edit mode, where that never shows: its drawing with room around it, an empty room until
 /// there is one, or a frame with the reason why there is none. It is `indent` points from the start of the line. The key
-/// of what scrolls has the `id` of the block.
+/// of what scrolls has the `id` of the block. `to_source` makes a button that leads to a line of the code.
 pub(crate) fn in_page(
     code: &str,
     id: BlockId,
     indent: f32,
     t: &tok::Theme,
     pictures: Pictures<'_>,
+    to_source: impl FnOnce(usize) -> El,
 ) -> El {
     let look = look_of(t, pictures.width);
     let pictures = pictures.within(pictures.width - indent - 2.0 * DRAWING_PAD);
@@ -73,13 +74,17 @@ pub(crate) fn in_page(
         Shown::Picture(picture) => drawing(picture.size, Some(&*picture)),
         Shown::Room(size) => drawing(size, None),
         Shown::Working => el().w_full().h(WAITING_HEIGHT),
-        Shown::Failed(failure) => el()
+        Shown::Failed(failure) => col()
             .w_full()
+            // The button is only as wide as its text.
+            .items_start()
+            .gap(REASON_GAP)
             .px(CODE_PAD_X)
             .py(CODE_PAD_Y)
             .border(BORDER_WIDTH, t.card_border)
             .radius(CARD_RADIUS)
-            .child(reason_el(&failure, t, pictures)),
+            .child(reason_el(&failure, t, pictures))
+            .child(to_source(failure.line())),
     })
 }
 

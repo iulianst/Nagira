@@ -90,6 +90,16 @@ pub(crate) enum Failure {
     Other,
 }
 
+impl Failure {
+    /// The line that it is about, or else the first.
+    pub(crate) fn line(&self) -> usize {
+        match self {
+            Self::Line(line) => *line,
+            Self::Type(_) | Self::TooLarge | Self::Other => 1,
+        }
+    }
+}
+
 /// Whether the engine may get `source`.
 pub(super) fn check(source: &str) -> Result<(), Failure> {
     let is_too_long = |line: &str| line.len() > MAX_LINE;

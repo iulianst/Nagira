@@ -66,7 +66,8 @@ inserting a formula from the toolbar, buttons for its parts, names such as `\alp
 the cells of a matrix.
 
 Mermaid diagrams are drawn in Read mode since 2026-12-25 ([spec](../specs/2026-12-24-diagrams.md)). In Edit mode they
-are drawn too since 2026-12-31, and can be deleted, copied and quoted there ([spec](../specs/2026-12-25-diagram-editing.md)).
+are drawn too since 2026-12-31, and can be deleted, copied and quoted there. One that
+cannot be drawn says why and leads to its line in Source Edit ([spec](../specs/2026-12-25-diagram-editing.md)).
 Changing a flowchart on its picture comes next.
 
 Code has colors in Read and Edit mode since 2026-12-25 ([spec](../specs/2026-12-25-code-highlighting.md)).

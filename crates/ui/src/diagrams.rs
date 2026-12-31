@@ -190,6 +190,16 @@ impl Diagrams {
         }
     }
 
+    /// The line of the diagram with the code `source` to look at: the one that cannot be read, or else the first. They count
+    /// from 1.
+    pub(crate) fn line_of(&self, source: &str) -> usize {
+        let entries = self.entries.borrow();
+        match entries.get(source).map(|entry| &entry.drawing) {
+            Some(Drawing::Failed(failure)) => failure.line(),
+            _ => 1,
+        }
+    }
+
     /// Whether a drawing is asked for that is not taken yet.
     pub(crate) fn is_asking(&self) -> bool {
         let entries = self.entries.borrow();

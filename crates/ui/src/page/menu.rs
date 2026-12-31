@@ -6,8 +6,10 @@ use nagira_i18n::Message;
 use rune::{PointerPress, PopupItem, PopupMenu, Shortcut, Tx};
 
 use super::Page;
+use super::on_block::show_source;
 use super::replaced::copy;
 use crate::document::undo::Way;
+use crate::links::expect_rest;
 use crate::undo::{can_go, go, show_caret};
 use crate::view::SELECT_ALL;
 use crate::{State, commands};
@@ -21,26 +23,35 @@ enum Command {
     SelectAll,
     Undo,
     Redo,
+    /// Goes to the code of the diagram with the caret.
+    ShowSource,
+    DeleteDiagram,
 }
 
 impl Command {
     const CLIPBOARD: [Self; 4] = [Self::Cut, Self::Copy, Self::Paste, Self::SelectAll];
     const HISTORY: [Self; 2] = [Self::Undo, Self::Redo];
+    const DIAGRAM: [Self; 2] = [Self::ShowSource, Self::DeleteDiagram];
 
     /// The id of its item, its name, and the shortcut that does the same.
-    const fn shown(self) -> (&'static str, Message, &'static str) {
+    const fn shown(self) -> (&'static str, Message, Option<&'static str>) {
         match self {
-            Self::Cut => ("cut", Message::Cut, "mod+x"),
-            Self::Copy => ("copy", Message::Copy, "mod+c"),
-            Self::Paste => ("paste", Message::Paste, "mod+v"),
-            Self::SelectAll => (SELECT_ALL, Message::SelectAll, "mod+a"),
-            Self::Undo => ("undo", Message::Undo, "mod+z"),
-            Self::Redo => ("redo", Message::Redo, "mod+y"),
+            Self::Cut => ("cut", Message::Cut, Some("mod+x")),
+            Self::Copy => ("copy", Message::Copy, Some("mod+c")),
+            Self::Paste => ("paste", Message::Paste, Some("mod+v")),
+            Self::SelectAll => (SELECT_ALL, Message::SelectAll, Some("mod+a")),
+            Self::Undo => ("undo", Message::Undo, Some("mod+z")),
+            Self::Redo => ("redo", Message::Redo, Some("mod+y")),
+            Self::ShowSource => ("show-in-source", Message::ShowInSource, None),
+            Self::DeleteDiagram => ("delete-diagram", Message::DeleteDiagram, None),
         }
     }
 
     fn from_id(id: &str) -> Option<Self> {
-        let all = Self::CLIPBOARD.into_iter().chain(Self::HISTORY);
+        let all = Self::CLIPBOARD
+            .into_iter()
+            .chain(Self::HISTORY)
+            .chain(Self::DIAGRAM);
         all.into_iter().find(|command| command.shown().0 == id)
     }
 
@@ -50,7 +61,8 @@ impl Command {
         match self {
             Self::Cut | Self::Copy => page.is_some_and(Page::has_selection),
             Self::Paste => can_paste,
-            Self::SelectAll => true,
+            // The last two are only there for a diagram.
+            Self::SelectAll | Self::ShowSource | Self::DeleteDiagram => true,
             Self::Undo => can_go(s, Way::Undo),
             Self::Redo => can_go(s, Way::Redo),
         }
@@ -59,9 +71,9 @@ impl Command {
     fn item(self, s: &State, can_paste: bool) -> PopupItem {
         let (id, name, shortcut) = self.shown();
         let item = PopupItem::new(id, s.localizer.text(name)).enabled(self.is_usable(s, can_paste));
-        match shortcut.parse::<Shortcut>() {
-            Ok(shortcut) => item.key_equivalent(shortcut),
-            Err(_) => item,
+        match shortcut.and_then(|keys| keys.parse::<Shortcut>().ok()) {
+            Some(shortcut) => item.key_equivalent(shortcut),
+            None => item,
         }
     }
 
@@ -82,6 +94,8 @@ impl Command {
             }),
             Self::Undo => s.on_return(tx, |s, tx| go(s, tx, Way::Undo)),
             Self::Redo => s.on_return(tx, |s, tx| go(s, tx, Way::Redo)),
+            Self::ShowSource => show_own_source(s, tx),
+            Self::DeleteDiagram => s.on_return(tx, delete_diagram),
         }
     }
 }
@@ -104,6 +118,13 @@ pub(super) fn open(s: &mut State, at: PointerPress, tx: &mut Tx) {
                 .items(items(&Command::HISTORY))
                 .separator();
             let menu = commands::with_commands(s, menu);
+            let page = s.page.as_ref().zip(s.doc.as_ref());
+            let is_diagram = page.is_some_and(|(page, doc)| page.own_diagram(doc.text()).is_some());
+            let menu = if is_diagram {
+                menu.separator().items(items(&Command::DIAGRAM))
+            } else {
+                menu
+            };
             tx.popup_menu(menu, at, |s: &mut State, picked, tx| {
                 let Some(id) = picked else {
                     return;
@@ -136,6 +157,29 @@ fn is_text(format: &str) -> bool {
 fn cut(s: &mut State, tx: &mut Tx) {
     copy(s, tx);
     s.on_page(|page, doc| page.recorded(doc, StepKind::Cut, Page::delete_selected));
+    show_caret(s, tx);
+}
+
+/// Shows the code of the diagram with the caret in Source Edit, at the line that its reason names if it has one.
+fn show_own_source(s: &mut State, tx: &mut Tx) {
+    let Some((page, doc)) = s.page.as_ref().zip(s.doc.as_ref()) else {
+        return;
+    };
+    if let Some((id, code)) = page.own_code_of_diagram(doc.text()) {
+        let line = s.diagrams.line_of(&code);
+        expect_rest(s, tx);
+        show_source(s, tx, id, line);
+    }
+}
+
+fn delete_diagram(s: &mut State, tx: &mut Tx) {
+    s.on_page(|page, doc| {
+        // The caret can have gone to something else while the menu was open.
+        if page.own_diagram(doc.text()).is_some() {
+            page.recorded(doc, StepKind::DeleteDiagram, Page::delete_selected);
+            doc.end_run();
+        }
+    });
     show_caret(s, tx);
 }
 

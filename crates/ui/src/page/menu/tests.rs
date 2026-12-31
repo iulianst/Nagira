@@ -1,3 +1,4 @@
+use nagira_core::history::StepKind;
 use nagira_markdown::PieceKind;
 use rune::clipboard::MemoryClipboard;
 use rune::{ClipboardOffer, Ime, Key, PointerPress, PopupEntry, Runtime};
@@ -6,6 +7,7 @@ use super::super::keys::tests::{press, press_with, shift};
 use super::super::mouse::tests::selected;
 use super::super::tests::{assert_focused, click_at, field_rect, open, page, shown, text};
 use super::super::{Selected, Where};
+use crate::document::undo::Way;
 use crate::tests::helpers::{centre, primary, settle};
 use crate::{State, commands};
 
@@ -465,4 +467,33 @@ fn the_menu_names_a_link_and_the_language_where_they_are() {
         is("Language of the code", true)
     );
     assert_eq!(find(code, "link"), is("Link", false));
+}
+
+#[test]
+fn the_menu_of_a_diagram() {
+    let source = "a|\n\n```mermaid\ngraph TD\nA\n```\n\nb\n";
+    let (mut rt, _) = open_with(source, "");
+    let before = text(&rt).to_owned();
+    let place = centre(field_rect(&rt, 0));
+    right_click(&mut rt, place);
+    for id in ["show-in-source", "delete-diagram"] {
+        assert!(!usable(&rt).contains(&id), "{id} in text");
+    }
+    close(&mut rt);
+    let place = centre(field_rect(&rt, 1));
+    right_click(&mut rt, place);
+    for id in ["cut", "copy", "show-in-source", "delete-diagram"] {
+        assert!(usable(&rt).contains(&id), "{id}");
+    }
+    pick(&mut rt, "delete-diagram");
+    assert_eq!(shown(&rt), "a\n\n|\n\nb\n");
+    assert_focused(&rt, "after the menu");
+    let doc = rt.state.doc.as_ref().expect("the document");
+    assert_eq!(doc.steps(Way::Undo), [StepKind::DeleteDiagram]);
+    rt.key(primary('z'));
+    settle(&mut rt);
+    assert_eq!(text(&rt), before);
+    // The keys of the frame reach the menu too.
+    press_menu_key(&mut rt);
+    assert!(usable(&rt).contains(&"show-in-source"));
 }

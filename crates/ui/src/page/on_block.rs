@@ -3,17 +3,20 @@
 
 use std::convert::identity;
 
-use nagira_core::ByteRange;
+use nagira_core::{BlockId, ByteRange, newline};
 use nagira_i18n::Message;
 use nagira_markdown::code_of;
 use nagira_render::math_row;
 use rune::tok::Theme;
-use rune::{Color, El, el, text};
+use rune::{Color, El, Tx, el, row, text};
 
 use super::draw::{Drawn, active_el};
 use super::float::owner;
+use super::mouse::Under;
 use super::selected::Selected;
 use super::{Page, Where};
+use crate::State;
+use crate::style::body_font;
 use crate::view::diagrams::in_page;
 use crate::view::formulas::alone_el;
 use crate::view::items::{CARD_RADIUS, INDENT, code_card, indented};
@@ -78,6 +81,24 @@ impl Page {
         self.split.pieces[piece].is_diagram(text).then_some(piece)
     }
 
+    /// The id and the code of the diagram with the caret.
+    pub(super) fn own_code_of_diagram(&self, text: &str) -> Option<(BlockId, String)> {
+        let piece = self.own_diagram(text)?;
+        Some((self.ids[piece], code_of(text, &self.split.pieces, piece)))
+    }
+
+    /// Where a line of the code of a diagram starts, behind the marks and indents around it. The lines count from 1.
+    fn line_of_code(&self, text: &str, id: BlockId, line: usize) -> Option<u32> {
+        let piece = self.ids.iter().position(|other| *other == id)?;
+        let piece = &self.split.pieces[piece];
+        let start = piece.content.start as usize;
+        let content = &text[start..piece.content.end as usize];
+        let above = newline::lines(content).take(line.saturating_sub(1));
+        let above: usize = above.map(|(line, ending)| line.len() + ending.len()).sum();
+        let at = start + above.min(content.len());
+        Some((at + piece.line_prefix(text, at)) as u32)
+    }
+
     /// The code of each diagram of the page.
     pub(crate) fn diagram_codes(&self, text: &str) -> Vec<String> {
         let pieces = &self.split.pieces;
@@ -140,6 +161,16 @@ impl Page {
     }
 }
 
+/// Shows this line of the code of a diagram in Source Edit, once the text being composed is written.
+pub(super) fn show_source(s: &mut State, tx: &mut Tx, id: BlockId, line: usize) {
+    s.when_written(tx, move |s, tx| {
+        let place = s.on_page(|page, doc| page.line_of_code(doc.text(), id, line));
+        if let Some(at) = place.flatten() {
+            s.show_source_at(at, tx);
+        }
+    });
+}
+
 /// A drawn block without what the caret adds to it.
 struct Block {
     drawn: El,
@@ -153,11 +184,38 @@ impl Drawn<'_> {
     fn diagram(&self) -> Block {
         let code = code_of(self.text, &self.page.split.pieces, self.index);
         let indent = self.piece.levels.len() as f32 * INDENT;
+        let to_source = |line| self.to_source(line);
         Block {
-            drawn: in_page(&code, self.id, indent, &self.look.t, self.pictures),
+            drawn: in_page(
+                &code,
+                self.id,
+                indent,
+                &self.look.t,
+                self.pictures,
+                to_source,
+            ),
             name: Message::Diagram,
             code,
         }
+    }
+
+    /// The button that shows this line of the code in Source Edit.
+    fn to_source(&self, line: usize) -> El {
+        let id = self.id;
+        let name = self.pictures.s.localizer.text(Message::ShowInSource);
+        let label = text(name.clone())
+            .font(body_font(self.look.scale))
+            .color(self.look.link)
+            .unselectable()
+            .a11y_hidden();
+        row()
+            .key(format!("source-{id}"))
+            .role("button")
+            .label(name)
+            .child(label)
+            .data(Under::Source(id, line))
+            // The mouse is with the layer over the page. This is for a screen reader.
+            .on_press(move |s: &mut State, tx: &mut Tx| show_source(s, tx, id, line))
     }
 
     fn formula(&self) -> Block {

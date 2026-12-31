@@ -2,7 +2,7 @@
 //! edits and changes on disk.
 
 use super::tests::folder::test_folder;
-use super::tests::helpers::{asked_change, click, env, opened, primary, settle};
+use super::tests::helpers::{asked_change, click, drag, env, opened, primary, settle};
 use super::*;
 use crate::dialog::Next;
 use crate::dialog::{Answer, Prompt};
@@ -320,6 +320,23 @@ pub(crate) fn editor_rect(rt: &Runtime<State>) -> [f32; 4] {
         .find(|e| e.key.as_deref() == Some(source::EDITOR_KEY))
         .expect("the editor is drawn")
         .rect
+}
+
+#[test]
+fn a_selection_made_with_the_mouse_can_be_dragged() {
+    let path = scratch_file("drag-mouse", b"first\nsecond\nthird\n");
+    let mut rt = editing(&path, None);
+    settle(&mut rt);
+    let [x, y, _, h] = editor_rect(&rt);
+    let line = |number: f32| y + h * (0.125 + 0.25 * number);
+    drag(&mut rt, (x + 1.0, line(0.0)), (x + 1.0, line(1.0)));
+    settle(&mut rt);
+    let doc = rt.state.doc.as_ref().expect("a document");
+    assert_eq!(doc.edit.range(), (0, 6));
+    rt.frame(1.0);
+    drag(&mut rt, (x + 12.0, line(0.0)), (x + 1.0, line(2.0)));
+    settle(&mut rt);
+    assert_eq!(text_of(&rt), "second\nfirst\nthird\n");
 }
 
 #[test]

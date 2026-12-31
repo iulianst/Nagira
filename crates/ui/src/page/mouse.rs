@@ -8,6 +8,7 @@ use rune::{Cursor, Drag, El, Phase, Pick, Picked, PointerEvent, PointerPress, Te
 use super::cells::CellPlace;
 use super::draw::{PAGE_KEY, Part, Target};
 use super::formula::drawing::OVER;
+use super::on_block::show_source;
 use super::pictures::{BesideFormula, edit_of};
 use super::reading::whole_units;
 use super::selected::Selected;
@@ -16,7 +17,7 @@ use super::{Page, Where, menu};
 use crate::State;
 use crate::copied::{CodeAt, copy_code};
 use crate::document::Document;
-use crate::links::{hear_presses, is_rest_of_click};
+use crate::links::{hear_presses, is_rest_of_click, remember_click};
 
 /// How far the pointer goes with the button down before it selects, in points.
 const SLOP: f32 = 3.0;
@@ -41,6 +42,8 @@ pub(super) enum Under {
     Tag(BlockId),
     /// The button that copies code.
     Copy(BlockId),
+    /// The button that shows this line of the code of a diagram in Source Edit.
+    Source(BlockId, usize),
     /// The rest of the line at the top of code.
     Head(BlockId),
     /// The space below the last block.
@@ -162,12 +165,12 @@ pub(crate) fn follow_scroll(s: &State, tx: &mut Tx) {
     }
 }
 
-/// The pointer is a hand over what can be pressed: the box of a task, and the tag and the button of code.
+/// The pointer is a hand over what can be pressed: the box of a task, and the tag and the button of code, and the button of a diagram.
 fn show_under(tx: &mut Tx, [x, y]: [f32; 2]) {
     tx.element_at_in_with(PAGE_KEY, x, y, Pick::new(), |s: &mut State, hit, tx| {
         let (cursor, icon) = match under(hit.as_ref()) {
             Some(Under::Copy(id)) => (Cursor::Pointer, Some(id)),
-            Some(Under::Box(_) | Under::Tag(_)) => (Cursor::Pointer, None),
+            Some(Under::Box(_) | Under::Tag(_) | Under::Source(..)) => (Cursor::Pointer, None),
             _ => (Cursor::Text, None),
         };
         let mouse = s.page.as_mut().map(|page| &mut page.mouse);
@@ -411,6 +414,10 @@ fn press(s: &mut State, hit: Option<&TextHit>, grain: Grain, has_shift: bool, tx
             return open_tag(s, tx, id);
         }
         Some(Under::Copy(id)) => return copy_code(s, tx, CodeAt::Block(id)),
+        Some(Under::Source(id, line)) => {
+            remember_click(s, tx);
+            return show_source(s, tx, id, line);
+        }
         _ => {}
     }
     s.on_page(|page, doc| page.start_press(doc.text(), hit, grain, has_shift));
@@ -584,7 +591,7 @@ impl Page {
     /// What is at the point asked about last, and where a click there puts the caret.
     fn found(&self, text: &str, hit: Option<&TextHit>, grain: Grain) -> Option<(ByteRange, Aim)> {
         match self.mouse.under {
-            Some(Under::Block(id)) => {
+            Some(Under::Block(id) | Under::Source(id, _)) => {
                 let piece = self.ids.iter().position(|other| *other == id)?;
                 let block = self.bounds(text, piece)?;
                 return Some((block, Aim::At(self.split.pieces[piece].content.start)));

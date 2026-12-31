@@ -436,6 +436,16 @@ fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
     }
 }
 
+impl State {
+    /// Goes to Source Edit, with the caret at byte `at`.
+    pub(crate) fn show_source_at(&mut self, at: u32, tx: &mut Tx) {
+        show_mode(self, tx, Mode::Source);
+        if let Some(doc) = &mut self.doc {
+            doc.set_selection(at as usize, at as usize);
+        }
+    }
+}
+
 /// Handles the window's shortcuts before any focused element sees the key: Ctrl+S saves the shown
 /// document, and the mode shortcuts choose a mode. A dialog or a menu open over the window takes the
 /// keys instead. A key that was meant for a question that has just gone does nothing.

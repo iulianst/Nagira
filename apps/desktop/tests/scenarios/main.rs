@@ -51,6 +51,7 @@ scenarios! {
     blocks_replaced
     diagram_drawn
     diagram_deleted
+    diagram_broken
 }
 
 /// Runs the scenario, and checks the file that it saves and what is on the screen. Then runs it again, and undoes all of it. Neither run may tell
