@@ -59,6 +59,8 @@ pub struct Run {
     pub saved: Vec<u8>,
     /// The elements on the screen at the end, as Rune writes them.
     pub tree: Value,
+    /// What the app and Rune wrote to stderr.
+    pub log: String,
 }
 
 /// Where the scenarios are.
@@ -227,7 +229,18 @@ pub fn run(before: &[u8], steps: &[Value]) -> Run {
     Run {
         saved: read(&file("doc.md")),
         tree: rune_json::parse_owned(&tree).expect("a tree"),
+        log,
     }
+}
+
+/// The lines of a log that tell of something wrong. Rune's own begin with `rune: `. Those are none, but for a wait that
+/// ran out and a panic that Rune caught. Neither is it one that Windows holds the file for now: the app tries again.
+pub fn errors(log: &str) -> Vec<&str> {
+    let is_error = |line: &&str| {
+        let is_own = line.starts_with("rune: ") || line.contains("cannot replace yet");
+        !is_own || line.contains("--settle timed out") || line.contains("panicked")
+    };
+    log.lines().filter(is_error).collect()
 }
 
 /// Waits until the app ends. One that takes longer than [`LIMIT`] is ended, for `None`.
@@ -288,4 +301,23 @@ fn another_mode_at_the_end_fails() {
     for keys in [&["mode-edit"][..], &["page"], &["doc", "page", "source"]] {
         assert_eq!(mode_of(&tree(keys)), None, "{keys:?}");
     }
+}
+
+#[test]
+fn a_warning_is_an_error() {
+    let own = "rune: 134 frames at 60 fps, gpu init 0.0 ms";
+    let held = "2026-12-31T00:26:23.035480Z  WARN nagira_platform::file::windows: cannot replace yet: Unable to remove \
+                the file to be replaced. (os error 1175); doc.md is open in no program that Windows knows of";
+    let warning = "2026-12-31T00:26:23.035480Z  WARN nagira_ui::files: cannot read a file";
+    let waited =
+        "rune: --settle timed out on frame 29 (t=0.483s) after 10000.2 ms waiting for settle_ready";
+    let panicked = "rune: a callback panicked at src/lib.rs:1:1";
+    let log = [own, held, warning, waited, panicked].join("\n");
+    assert_eq!(errors(&log), [warning, waited, panicked]);
+}
+
+#[test]
+#[should_panic(expected = "no element with key \"nope\"")]
+fn a_missing_element_stops_the_run() {
+    run(b"text\n", &[json!({ "type": "tap", "key": "nope" })]);
 }

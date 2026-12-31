@@ -11,7 +11,7 @@ mod run;
 use std::collections::BTreeSet;
 use std::fs;
 
-use run::{Scenario, folder_of, mode_of, run, scenarios_folder, undone};
+use run::{Scenario, errors, folder_of, mode_of, run, scenarios_folder, undone};
 
 /// Makes a test for each scenario. The folder has the same name, with hyphens.
 macro_rules! scenarios {
@@ -30,7 +30,8 @@ scenarios! {
     text_typed
 }
 
-/// Runs the scenario, and checks the file that it saves. Then runs it again, and undoes all of it.
+/// Runs the scenario, and checks the file that it saves. Then runs it again, and undoes all of it. Neither run may tell
+/// of an error.
 fn check(name: &str) {
     let Scenario {
         before,
@@ -39,6 +40,7 @@ fn check(name: &str) {
         ends,
     } = Scenario::read(name);
     let done = run(&before, &steps);
+    assert_eq!(errors(&done.log), [""; 0], "{name}: errors");
     assert_eq!(
         mode_of(&done.tree),
         Some(ends),
@@ -46,6 +48,7 @@ fn check(name: &str) {
     );
     assert_same(name, "saved", &done.saved, &after);
     let undone = run(&before, &undone(&steps, ends));
+    assert_eq!(errors(&undone.log), [""; 0], "{name}: errors while undoing");
     assert_same(name, "after all is undone", &undone.saved, &before);
 }
 
