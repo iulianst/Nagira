@@ -1735,8 +1735,8 @@ Entry format:
 - **Severity:** low: mostly in version 11.12.2, no text is lost, and the `#92;` is right for newer versions
 - **Found:** 2026-12-26
 - **Problem:** in a box with a `<br>` or a tag, Mermaid 11.12.2 reads `#92;` first, and then drops a `\` before a sign
-  such as `.`. In a text with Markdown, and in `@{ }`, newer versions do so too. A `#92;` that stays keeps its bytes there, also when
-  an edit brings the first line break or puts a sign behind it. Nagira shows the `\`.
+  such as `.`. In a text with Markdown, and in `@{ }`, newer versions do so too. A `#92;` that stays keeps its bytes
+  there, also when an edit brings the first line break or puts a sign behind it. Nagira shows the `\`.
 - **Reproduce:** in `A["C:#92;.x y"]`, put a line break in place of the blank. The code is `A["C:#92;.x<br>y"]`, and
   Mermaid 11.12.2 shows `C:.x`. Or type a `\` at the end of `A[C:]`, then a line break and an `x`.
 - **Suggested fix:** none. With `#92;#8203;` in its place each version shows it, but an edit changes only the bytes
@@ -1928,8 +1928,9 @@ Entry format:
 - **Where:** `unclear` in `crates/markdown/src/flowchart/edit/text.rs`
 - **Severity:** low: versions 11.17 and newer draw it, no text is lost, and undo takes it back
 - **Found:** 2026-12-31
-- **Problem:** Mermaid 10.9.8 and 11.12.2 read from the first `$$` of a line to its last. With a second formula in that line,
-  they read text as TeX, and draw nothing. Nagira shows both formulas as they are typed, and writes them without a note.
+- **Problem:** Mermaid 10.9.8 and 11.12.2 read from the first `$$` of a line to its last. With a second formula in that
+  line, they read text as TeX, and draw nothing. Nagira shows both formulas as they are typed, and writes them without a
+  note.
 - **Reproduce:** in the box `A["$$x$$ and $$y$"]`, type a `$` at the end.
 - **Suggested fix:** none, as newer versions are right. A line break between the formulas helps in the older ones.
 
@@ -1938,8 +1939,8 @@ Entry format:
 - **Where:** the text of a label in `crates/markdown/src/flowchart/label.rs`
 - **Severity:** low: only what is seen differs, and an edit keeps the backticks
 - **Found:** 2026-12-31
-- **Problem:** Nagira takes a pair of backticks around a text without quotes for marks and hides them. Mermaid 11.12.2 does
-  so only within quotes, and draws them here.
+- **Problem:** Nagira takes a pair of backticks around a text without quotes for marks and hides them. Mermaid 11.12.2
+  does so only within quotes, and draws them here.
 - **Reproduce:** ``A -->|`m`| B``. Nagira shows `m`, Mermaid shows `` `m` ``.
 - **Suggested fix:** show them if there are no quotes. What is typed then has to keep its meaning in each version.
 
@@ -1949,8 +1950,8 @@ Entry format:
 - **Severity:** low: only what Mermaid shows differs, and the bytes are what was typed
 - **Found:** 2026-12-31
 - **Problem:** a text such as `fa:fa-car x` is an icon and `x` in Mermaid, and `**b**`, `*a*` or `_i_` can be bold or
-  italic, which depends on its version and on the quotes. Nagira shows the letters and writes them as they are, also when
-  they are typed or pasted.
+  italic, which depends on its version and on the quotes. Nagira shows the letters and writes them as they are, also
+  when they are typed or pasted.
 - **Reproduce:** paste `fa:fa-car x` into a box, and open the file on GitHub.
 - **Suggested fix:** decide whether typed marks should show as letters everywhere. Then write a sign of each as a code.
 
@@ -1967,7 +1968,8 @@ Entry format:
 ## 242. Mermaid can show a code as letters when the same sign before it is deleted
 
 - **Where:** `aligned` in `crates/markdown/src/flowchart/edit/text/old.rs`
-- **Severity:** low: it needs a text that begins with such a sign alone, a line break, and a code with the same first sign
+- **Severity:** low: it needs a text that begins with such a sign alone, a line break, and a code with the same first
+  sign
 - **Found:** 2026-12-31
 - **Problem:** the new text keeps the code of the deleted sign in place of the first sign of the code behind it. Nagira
   shows the same text either way, but Mermaid shows `#9829;` instead of the heart.
