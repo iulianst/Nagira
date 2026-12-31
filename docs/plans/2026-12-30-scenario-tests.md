@@ -205,8 +205,8 @@ pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, an
 | Scenario, and the fault it came from | Before | Steps after `mode-edit` | After |
 |---|---|---|---|
 | `backslash` (`cf5054d`) | `A ⏎` | tap `field-1`, `End`, type `C:\*dir`; allow `A C:\*dir` | `A C:\\*dir⏎` |
-| `escape-deleted` (`8ce655e`) | `a\*b⏎` | tap `field-1`, `End`, `ArrowLeft`, `Backspace` | `ab⏎` |
-| `space-before-break` (`36fee6d`) | `one  ⏎two⏎` | tap `field-1`, `Home`, 3 times `ArrowRight`, type a space, 2 times `Backspace` | `on  ⏎two⏎` |
+| `escape-deleted` (`8ce655e`) | `a\*x**b**c⏎` | tap `field-1`, `Home`, 3 times `ArrowRight`, `Backspace`, `Delete`, `Backspace` | `ac⏎` |
+| `space-before-break` (`36fee6d`) | `one  ⏎two⏎` | tap `field-1`, `Home` with `cmd`, since the tap lands between two lines, 3 times `ArrowRight`, type a space, 2 times `Backspace` | `on  ⏎two⏎` |
 | `bold-with-bom` | a BOM, `# A⏎⏎` with LF, `make bold` with CRLF | tap `field-2`, `End`, 4 times `ArrowLeft` with `shift`, tap `bold` | `make **bold**`, the BOM and both line breaks as before |
 
 **Run** `S`: `35 passed`. **Commit:** `test(desktop): add scenarios for signs, spaces and bold text`

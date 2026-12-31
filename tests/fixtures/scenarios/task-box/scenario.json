@@ -1,0 +1,7 @@
+{
+  "about": "A click on the box of a task in Read mode changes the one character in it",
+  "ends": "read",
+  "steps": [
+    { "type": "tap", "key": "12" }
+  ]
+}

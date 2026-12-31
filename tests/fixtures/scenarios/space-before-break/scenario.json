@@ -3,7 +3,7 @@
   "steps": [
     { "type": "tap", "key": "mode-edit" },
     { "type": "tap", "key": "field-1" },
-    { "type": "key", "name": "Home" },
+    { "type": "key", "name": "Home", "cmd": true },
     { "type": "key", "name": "ArrowRight" },
     { "type": "key", "name": "ArrowRight" },
     { "type": "key", "name": "ArrowRight" },

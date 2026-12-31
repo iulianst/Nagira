@@ -43,6 +43,12 @@ scenarios! {
     escape_deleted
     space_before_break
     bold_with_bom
+    list_with_crlf
+    pipe_in_cell
+    text_above_table
+    code_fence
+    task_box
+    blocks_replaced
 }
 
 /// Runs the scenario, and checks the file that it saves and what is on the screen. Then runs it again, and undoes all of it. Neither run may tell
