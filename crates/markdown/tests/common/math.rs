@@ -20,6 +20,29 @@ pub fn with_math(text: &str) -> String {
     out
 }
 
+/// [`with_plain_formulas`] of both. `None` if that makes or breaks a link: a formula with other signs can be the label of a
+/// definition.
+pub fn both_with_plain_formulas(texts: [&str; 2]) -> Option<[String; 2]> {
+    let plain = texts.map(with_plain_formulas);
+    let is_same = texts
+        .iter()
+        .zip(&plain)
+        .all(|(text, plain)| links(text) == links(plain));
+    is_same.then_some(plain)
+}
+
+/// Where the links of `text` go.
+fn links(text: &str) -> Vec<String> {
+    let split = split(text);
+    let found = |piece| inlines(text, piece, &split.definitions);
+    let all = split.pieces.iter().flat_map(found);
+    all.filter_map(|inline| match inline.kind {
+        InlineKind::Link { dest } => Some(dest),
+        _ => None,
+    })
+    .collect()
+}
+
 /// `text` with `$` around each formula of a paragraph or heading, and only the letters of its TeX. An edit beside one can
 /// change its signs.
 pub fn with_plain_formulas(text: &str) -> String {

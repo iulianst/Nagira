@@ -14,7 +14,7 @@ use checks::no_new_breaks;
 use common::blocks::{Kind, beside};
 use common::{files, nested};
 use events::reads_as;
-use math::with_plain_formulas;
+use math::{both_with_plain_formulas, with_plain_formulas};
 use nagira_core::ByteRange;
 use nagira_core::newline::dominant;
 use nagira_markdown::edit::{
@@ -147,8 +147,8 @@ impl Case<'_> {
             CODE if !state.is_on => &[MARKS[CODE], "Html"][..],
             _ => &MARKS[format..=format],
         };
-        let [after, text] = [&after, text].map(with_plain_formulas);
-        reads_as(&after, &text, left_out)
+        both_with_plain_formulas([&after, text])
+            .map_or(Ok(()), |[after, text]| reads_as(&after, &text, left_out))
     }
 
     /// Checks what a block shows, after the format was taken off if `is_on` is set.
