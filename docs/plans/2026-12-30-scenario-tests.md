@@ -171,7 +171,8 @@ pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, an
 ```
 
 - `seen` gives the icons too, and the ink of each, cut to what clips it. An icon has no `inkBounds`, so its `rect`
-  counts. Some parts of a text have none either and are left out, but `overlaps` panics if no text has any.
+  counts. Some parts of a text have none either and are left out, but `overlaps` panics if no text has any. Rune ends
+  `inkBounds` at the box of the text and warns only of what sticks out to the side, so the height is that of `textSize`.
 - `cut` panics if the tree has no `warnings`.
 - Left out: an element and what is in it (its path with `/` or `#` behind it), and two elements in different layers. A
   layer is a part of the path that ends in `-scrim` or begins with `page-float-`; the page is the one without.
@@ -181,11 +182,11 @@ pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, an
   toolbar of Edit mode has 45 points and ends in `…`, with `textCut`. No scenario meets it, since each ends saved.
   It stays as it is until documents open in tabs, where a dot in place of the close icon takes over from the text.
 
-**Tests** on small trees: `two_texts_on_one_place_overlap`, `a_link_is_a_part_of_its_text`,
-`a_dialog_covers_the_page`, `text_out_of_the_scrolled_part_is_not_seen`, `cut_text_is_found`,
+**Tests** on small trees: `two_texts_on_one_place_overlap`, `text_that_goes_past_its_box_overlaps`,
+`a_link_is_a_part_of_its_text`, `a_dialog_covers_the_page`, `text_out_of_the_scrolled_part_is_not_seen`, `cut_text_is_found`,
 `a_warning_of_unseen_text_is_left_out`. `a_tree_without_text_fails` gets a tree without ink and one without
-`warnings`.
-**Run** `S`: `25 passed`, with no change to a scenario.
+`warnings`. `the_app_tells_of_icons_and_cut_text` runs the app, so that a new name in Rune turns no check off.
+**Run** `S`: `27 passed`, with no change to a scenario.
 **Commit:** `test(desktop): find text that overlaps or is cut off`
 
 ## Task 8: more formulas
@@ -197,7 +198,7 @@ pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, an
 | `formula-in-cell` | a table `a`, `b` with `1`, `$y$` | tap `cell-1-1-0`, `End`, type ` $z^2$ x` | the cell is `1 $z^2$ x` |
 | `chemistry` | `A ⏎` | tap `field-1`, `End`, type `$\ce{H2O}$` | `A $\ce{H2O}$⏎` |
 
-**Run** `S`: `29 passed`. **Commit:** `test(desktop): add scenarios for odd formulas and chemistry`
+**Run** `S`: `31 passed`. **Commit:** `test(desktop): add scenarios for odd formulas and chemistry`
 
 ## Task 9: signs and spaces
 
@@ -208,7 +209,7 @@ pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, an
 | `space-before-break` (`36fee6d`) | `one  ⏎two⏎` | tap `field-1`, `Home`, 3 times `ArrowRight`, type a space, 2 times `Backspace` | `on  ⏎two⏎` |
 | `bold-with-bom` | a BOM, `# A⏎⏎` with LF, `make bold` with CRLF | tap `field-2`, `End`, 4 times `ArrowLeft` with `shift`, tap `bold` | `make **bold**`, the BOM and both line breaks as before |
 
-**Run** `S`: `33 passed`. **Commit:** `test(desktop): add scenarios for signs, spaces and bold text`
+**Run** `S`: `35 passed`. **Commit:** `test(desktop): add scenarios for signs, spaces and bold text`
 
 ## Task 10: lists, tables, code and tasks
 
@@ -224,7 +225,7 @@ pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, an
 In this table `\|` stands for `|`, so the cell is written with one backslash. The key `12` is the byte
 where the box begins, as `tasks.rs` makes it.
 
-**Run** `S`: `39 passed`. **Commit:** `test(desktop): add scenarios for lists, tables, code and tasks`
+**Run** `S`: `41 passed`. **Commit:** `test(desktop): add scenarios for lists, tables, code and tasks`
 
 ## Task 11: the rule, and the other systems
 
@@ -265,8 +266,8 @@ it fails with all 20 names, after the copy it passes, in about 30 s.
   or the rule of 1 point is too strict: look at a picture before changing either.
 - **The time grows with each scenario.** At 100 of them, about 1 min on one PC. Then two runs become one where nothing
   is lost by it.
-- **A new version of Rune names `textCut` in another way.** It is only there when a text is cut, so no check would
-  notice. After an upgrade, look at the tree of a run that ends unsaved: "Unsaved changes" has it.
+- **A new version of Rune names something in the tree in another way.** Then the checks and
+  `the_app_tells_of_icons_and_cut_text` fail, and the new name goes into `screen.rs`.
 - **A new layer over the page** without `-scrim` or `page-float-` in its key fails with overlaps. It joins the rule.
 
 ## Not included

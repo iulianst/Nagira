@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::fs;
 
 use run::{Mode, Scenario, errors, folder_of, mode_of, run, scenarios_folder, undone};
-use screen::code;
+use screen::{code, cut, overlaps};
 
 /// Makes a test for each scenario. The folder has the same name, with hyphens.
 macro_rules! scenarios {
@@ -55,6 +55,8 @@ fn check(name: &str) {
         "{name}: the mode at the end"
     );
     assert_same(name, "saved", &done.saved, &after);
+    assert_eq!(overlaps(&done.tree), [""; 0], "{name}: overlaps");
+    assert_eq!(cut(&done.tree), [""; 0], "{name}: cut off");
     if ends == Mode::Edit {
         assert_eq!(code(&done.tree, &allow), [""; 0], "{name}: code is seen");
     }

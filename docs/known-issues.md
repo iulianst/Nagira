@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 202
+Next number: 203
 
 Entry format:
 
@@ -1640,3 +1640,14 @@ Entry format:
   written as a `\` at the end of the line above, in place of the space.
 - **Reproduce:** in `b ` and `<!A b>` in the line below, select `<!` and press Shift+Enter: `b\` and `A b>`.
 - **Suggested fix:** none needed, unless the space matters to someone.
+
+## 202. In a window of the first size, "Unsaved changes" in the toolbar of Edit mode is cut off
+
+- **Where:** `doc_toolbar` in `crates/ui/src/view.rs`
+- **Severity:** low: the note is still seen, with an ellipsis
+- **Found:** 2026-12-30, while the scenario tests were planned
+- **Problem:** in a window 900 points wide with the panel of files, the buttons leave 45 points for the note, and it
+  needs 92. The tree of a headless run has `textCut` there. No scenario meets it, since each ends saved.
+- **Reproduce:** start the app with a file, choose Edit and type.
+- **Suggested fix:** none for now. Once documents open in tabs, a dot in place of the close icon takes over from the
+  text.

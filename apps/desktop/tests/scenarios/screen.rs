@@ -1,6 +1,8 @@
 //! What is seen on the screen, from the tree of elements that Rune writes, and what of it should not be there.
 
-use rune::rune_json::{Value, json};
+mod tests;
+
+use rune::rune_json::Value;
 
 /// The key of the page with the panel over it.
 const PAGE: &str = "doc-area";
@@ -16,38 +18,139 @@ const SIGNS: [&str; 12] = [
 /// What only Markdown has at the start of a line.
 const STARTS: [&str; 4] = ["#", ">", "- ", "+ "];
 
+/// How many points two texts may share. The boxes of letters are a little larger than what is drawn.
+const TOUCH: f64 = 1.0;
+
+/// How the key of a dialog over the window ends.
+const DIALOG: &str = "-scrim";
+
+/// How the key of a panel over the page begins.
+const PANEL: &str = "page-float-";
+
 /// A place on the screen: `[x, y, width, height]`.
 type Area = [f64; 4];
 
-/// A text on the screen.
+/// A text or an icon on the screen.
 pub struct Seen<'a> {
     path: &'a str,
+    /// Empty for an icon.
     text: &'a str,
+    /// Where it is drawn, without what is clipped. Rune does not tell it of each part of a text.
+    ink: Option<Area>,
+    /// Whether the end of the text is left out.
+    is_cut: bool,
 }
 
-/// The texts that a person can see: in the window, not clipped, and neither transparent nor of size 0. Panics if there
-/// are none or if one has no color, since then the tree has other names than this test knows.
+/// The texts and icons that a person can see: in the window, not clipped, and neither transparent nor of size 0. Panics
+/// if there is no text or if one has no color, since then the tree has other names than this test knows.
 pub fn seen(tree: &Value) -> Vec<Seen<'_>> {
     let [width, height] = numbers(&tree["viewport"]);
     let window = [0.0, 0.0, width, height];
     let elements = elements(tree);
     let is_clip = |element: &&Value| element["clips"] == true;
     let clips: Vec<_> = elements.iter().filter(is_clip).collect();
-    let texts = elements.iter().filter_map(|element| {
-        let text = element.get("text").and_then(Value::as_str)?;
-        let path = path_of(element);
-        if text.is_empty() || !is_drawn(element) {
+    let all = elements.iter().filter_map(|element| {
+        let text = text_of(element);
+        let is_icon = element["role"] == "icon";
+        if text.is_empty() && !is_icon || !is_drawn(element) {
             return None;
         }
-        let ink = element.get("inkBounds").unwrap_or(&element["rect"]);
-        let around = clips.iter().filter(|clip| is_in(path, path_of(clip)));
-        let around = around.map(|clip| numbers(&clip["rect"]));
-        let area = around.fold(shared(numbers(ink), window), shared);
-        is_some(area).then_some(Seen { path, text })
+        let path = path_of(element);
+        let unclipped = |area: Area| {
+            let is_around = |clip: &str| clip == path || is_in(path, clip);
+            let around = clips.iter().filter(|clip| is_around(path_of(clip)));
+            let around = around.map(|clip| numbers(&clip["rect"]));
+            around.fold(shared(area, window), shared)
+        };
+        let rect = unclipped(numbers(&element["rect"]));
+        let ink = if is_icon {
+            Some(rect)
+        } else {
+            let ink = element.get("inkBounds");
+            ink.map(|ink| unclipped(whole(numbers(ink), element)))
+        };
+        is_some(ink.unwrap_or(rect)).then_some(Seen {
+            path,
+            text,
+            ink,
+            is_cut: element["textCut"] == true,
+        })
     });
-    let texts: Vec<_> = texts.collect();
-    assert!(!texts.is_empty(), "no text is seen");
-    texts
+    let all: Vec<_> = all.collect();
+    assert!(
+        all.iter().any(|seen| !seen.text.is_empty()),
+        "no text is seen"
+    );
+    all
+}
+
+impl Seen<'_> {
+    /// What it is and where, for a message.
+    fn name(&self) -> String {
+        match self.text {
+            "" => format!("an icon at {}", self.path),
+            text => format!("{text:?} at {}", self.path),
+        }
+    }
+
+    /// The dialog or the panel that it is in. `None` for the window with the page.
+    fn layer(&self) -> Option<&str> {
+        let is_layer = |key: &&str| key.ends_with(DIALOG) || key.starts_with(PANEL);
+        self.path.split('/').find(is_layer)
+    }
+
+    /// Whether one is a part of the other.
+    fn is_one_with(&self, other: &Self) -> bool {
+        is_in(self.path, other.path) || is_in(other.path, self.path)
+    }
+}
+
+/// The texts and icons that are drawn over each other. A layer may cover what is below it. Panics if no text has ink.
+pub fn overlaps(tree: &Value) -> Vec<String> {
+    let all = seen(tree);
+    let has_ink = |seen: &Seen| !seen.text.is_empty() && seen.ink.is_some();
+    assert!(all.iter().any(has_ink), "no text has ink");
+    let mut found = Vec::new();
+    for (i, one) in all.iter().enumerate() {
+        for other in &all[i + 1..] {
+            let (Some(ink), Some(over)) = (one.ink, other.ink) else {
+                continue;
+            };
+            let area = shared(ink, over);
+            let is_over = area[2] > TOUCH && area[3] > TOUCH;
+            if is_over && one.layer() == other.layer() && !one.is_one_with(other) {
+                found.push(format!(
+                    "{} and {} share {area:.1?}",
+                    one.name(),
+                    other.name()
+                ));
+            }
+        }
+    }
+    found
+}
+
+/// The texts whose end is left out, and what Rune tells of texts that go past their box. Panics if the tree does not say.
+pub fn cut(tree: &Value) -> Vec<String> {
+    let seen = seen(tree);
+    let warnings = tree["warnings"].as_array().expect("no warnings");
+    let is_unseen = |element: &&Value| {
+        let path = path_of(element);
+        !text_of(element).is_empty() && seen.iter().all(|seen| seen.path != path)
+    };
+    let unseen: Vec<_> = elements(tree)
+        .iter()
+        .filter(is_unseen)
+        .map(path_of)
+        .collect();
+    // The path is a word of the message.
+    let is_of_unseen = |warning: &&str| warning.split(' ').any(|word| unseen.contains(&word));
+    let warnings = warnings
+        .iter()
+        .map(|warning| warning.as_str().expect("a text"));
+    let warnings = warnings.filter(|warning| !is_of_unseen(warning));
+    let texts = seen.iter().filter(|seen| seen.is_cut).map(Seen::name);
+    texts.chain(warnings.map(str::to_owned)).collect()
 }
 
 /// The texts of the page that are Markdown, Mermaid or TeX, and those of `allow` that are none. Only for Edit mode: Read
@@ -56,8 +159,9 @@ pub fn code(tree: &Value, allow: &[String]) -> Vec<String> {
     let is_block = |element: &&Value| element["role"] == "code";
     let blocks = elements(tree).iter().filter(is_block).map(path_of);
     let blocks: Vec<_> = blocks.collect();
+    let is_on_page = |seen: &Seen| seen.path.split('/').any(|key| key == PAGE);
     let mut texts = seen(tree);
-    texts.retain(|seen| seen.path.split('/').any(|key| key == PAGE));
+    texts.retain(|seen| !seen.text.is_empty() && is_on_page(seen));
     assert!(!texts.is_empty(), "no text of the page is seen");
     let is_code = |seen: &Seen| {
         if let Some(block) = blocks.iter().find(|block| is_in(seen.path, block)) {
@@ -72,7 +176,7 @@ pub fn code(tree: &Value, allow: &[String]) -> Vec<String> {
     let unused = unused.map(|text| format!("allowed, but not there: {text:?}"));
     let is_allowed = |seen: &&Seen| allow.iter().any(|text| text == seen.text);
     let found = texts.iter().filter(|seen| !is_allowed(seen));
-    let found = found.map(|seen| format!("{:?} at {}", seen.text, seen.path));
+    let found = found.map(Seen::name);
     found.chain(unused).collect()
 }
 
@@ -103,6 +207,12 @@ fn elements(tree: &Value) -> &[Value] {
     tree["elements"].as_array().expect("elements")
 }
 
+/// The text of an element. Empty if it has none.
+fn text_of(element: &Value) -> &str {
+    let text = element.get("text").and_then(Value::as_str);
+    text.unwrap_or_default()
+}
+
 fn path_of(element: &Value) -> &str {
     element["path"].as_str().expect("a path")
 }
@@ -117,15 +227,22 @@ fn number(value: &Value) -> f64 {
     value.as_f64().expect("a number")
 }
 
-/// Whether the text of an element has a color, a size and opacity.
+/// Whether a text or an icon has a color, a size and opacity. An icon has no style of text.
 fn is_drawn(element: &Value) -> bool {
     let color = element["color"].as_str();
-    let color = color.unwrap_or_else(|| panic!("a text without a color: {element}"));
+    let color = color.unwrap_or_else(|| panic!("no color: {element}"));
+    let style = element.get("textStyle");
     // It is `#rrggbbaa`.
     !color.ends_with("00")
-        && number(&element["textStyle"]["size"]) > 0.0
+        && style.is_none_or(|style| number(&style["size"]) > 0.0)
         && number(&element["opacity"]) > 0.0
         && number(&element["layerOpacity"]) > 0.0
+}
+
+/// The ink of a text with what goes past the bottom of its box. Rune ends the ink there, and does not warn of it.
+fn whole([x, y, width, height]: Area, element: &Value) -> Area {
+    let [_, all] = numbers(&element["textSize"]);
+    [x, y, width, height.max(all)]
 }
 
 /// Whether the element at `path` is in the one at `outer`, or a part of its text.
@@ -144,165 +261,4 @@ fn shared(one: Area, other: Area) -> Area {
 
 fn is_some(area: Area) -> bool {
     area[2] > 0.0 && area[3] > 0.0
-}
-
-/// Where a small tree has its page.
-const IN_PAGE: &str = "app/body/doc-area/doc/page";
-
-/// A text as a tree of the app has it, with the fields that are read.
-fn text_at(path: &str, text: &str) -> Value {
-    json!({
-        "path": path,
-        "role": "text",
-        "rect": [268.0, 76.0, 598.0, 18.85],
-        "inkBounds": [268.0, 76.0, 60.2, 18.85],
-        "opacity": 1.0,
-        "layerOpacity": 1.0,
-        "color": "#bbbebfff",
-        "textStyle": { "size": 13.0 },
-        "text": text,
-    })
-}
-
-fn on_page(text: &str) -> Value {
-    text_at(&format!("{IN_PAGE}/field-1"), text)
-}
-
-fn tree_of(elements: impl Into<Vec<Value>>) -> Value {
-    json!({ "viewport": [900.0, 700.0], "elements": elements.into() })
-}
-
-/// The one element with another field.
-fn with(mut element: Value, field: &str, value: impl Into<Value>) -> Value {
-    element[field] = value.into();
-    element
-}
-
-/// The message of the panic of `run`.
-fn panic_of<T>(run: impl FnOnce() -> T) -> String {
-    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
-    let fault = panicked.err().expect("a panic");
-    let text = fault.downcast_ref::<String>().cloned();
-    text.unwrap_or_else(|| (*fault.downcast_ref::<&str>().expect("a text")).to_owned())
-}
-
-#[test]
-fn stars_and_dollars_are_code() {
-    let is_code = |text: &str| !code(&tree_of([on_page(text)]), &[]).is_empty();
-    for text in [
-        "a **b**", "_a_", "`a`", "~a~", "$x$", "a\\b", "x^2", "a{", "b}", "a | b", "a](b", "![a",
-        "# A", "a\n> b", "- a", "+ a", "a\n  - b",
-    ] {
-        assert!(is_code(text), "{text:?}");
-    }
-    for text in [
-        "a # b",
-        "a > b",
-        "a - b",
-        "a+b",
-        "-5",
-        "[a]",
-        "(b)",
-        "\u{1a}",
-        "[image: a]",
-    ] {
-        assert!(!is_code(text), "{text:?}");
-    }
-    // The toolbar and the list of files are not the page.
-    let file = text_at("app/body/panel/file-0", "a_b.md");
-    assert_eq!(code(&tree_of([file, on_page("a")]), &[]), [""; 0]);
-}
-
-#[test]
-fn the_unseen_text_of_a_formula_is_no_code() {
-    let formula = || on_page("\\frac{x}{2}");
-    let others = |element: Value| tree_of([on_page("\u{1a}"), element]);
-    assert_eq!(code(&others(formula()), &[]).len(), 1);
-    let unseen = [
-        with(formula(), "color", "#00000000"),
-        with(formula(), "textStyle", json!({ "size": 0.0 })),
-        with(formula(), "opacity", 0.0),
-        with(formula(), "layerOpacity", 0.0),
-    ];
-    for element in unseen {
-        assert_eq!(code(&others(element), &[]), [""; 0]);
-    }
-}
-
-/// A code block with its tag.
-fn block(tag: &str, text: &str) -> Value {
-    let path = format!("{IN_PAGE}/#0");
-    tree_of([
-        json!({ "path": path.clone(), "role": "code" }),
-        text_at(&format!("{path}/field-1"), text),
-        text_at(&format!("{path}/#1/tag-1/#0"), tag),
-    ])
-}
-
-#[test]
-fn code_in_a_code_block_is_left_out() {
-    assert_eq!(code(&block("rust", "let a = b*c;"), &[]), [""; 0]);
-    // Only the tag counts.
-    assert_eq!(code(&block("text", "mermaid"), &[]), [""; 0]);
-}
-
-#[test]
-fn the_source_of_a_drawn_block_is_code() {
-    let path = format!("{IN_PAGE}/field-1/#0");
-    for key in ["#0", "formula-over/tex-4"] {
-        let source = text_at(&format!("{path}/{key}"), "\\frac{x}{2}");
-        let tree = |source: Value| {
-            let block = json!({ "path": path.clone(), "role": "code" });
-            tree_of([on_page("a"), block, source])
-        };
-        let unseen = with(source.clone(), "color", "#00000000");
-        assert_eq!(code(&tree(unseen), &[]), [""; 0], "{key}");
-        assert_eq!(code(&tree(source), &[]).len(), 1, "{key}");
-    }
-}
-
-#[test]
-fn a_diagram_as_code_is_code() {
-    for tag in ["mermaid", "Mermaid", "math"] {
-        let found = code(&block(tag, "graph TD"), &[]);
-        assert_eq!(found.len(), 1, "{tag}: {found:?}");
-        assert!(found[0].contains(tag));
-    }
-    // With the caret in the tag, that is the field, and the code has another key.
-    let path = format!("{IN_PAGE}/#0");
-    let open = tree_of([
-        json!({ "path": path.clone(), "role": "code" }),
-        text_at(&format!("{path}/code-1"), "graph TD"),
-        text_at(&format!("{path}/#1/#0/field-1"), "mermaid theme=x"),
-    ]);
-    let found = code(&open, &[]);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].contains("mermaid"));
-}
-
-#[test]
-fn a_tree_without_text_fails() {
-    let none = tree_of([with(on_page("a"), "color", "#00000000")]);
-    assert_eq!(panic_of(|| code(&none, &[])), "no text is seen");
-    let toolbar = tree_of([text_at("app/toolbar/#0", "Edit")]);
-    assert_eq!(
-        panic_of(|| code(&toolbar, &[])),
-        "no text of the page is seen"
-    );
-    let colorless = tree_of([on_page("a"), with(on_page("b"), "color", Value::Null)]);
-    assert!(panic_of(|| code(&colorless, &[])).starts_with("a text without a color"));
-}
-
-#[test]
-fn an_allowed_text_that_is_not_there_fails() {
-    let tree = tree_of([on_page("It costs $5"), on_page("no code")]);
-    let allowed = |texts: &[&str]| {
-        let texts: Vec<_> = texts.iter().map(|text| (*text).to_owned()).collect();
-        code(&tree, &texts)
-    };
-    assert_eq!(allowed(&["It costs $5"]), [""; 0]);
-    // Only the whole text counts.
-    assert_eq!(allowed(&["$5"]).len(), 2);
-    let unused = ["allowed, but not there: \"no code\""];
-    assert_eq!(allowed(&["It costs $5", "no code"]), unused);
 }
