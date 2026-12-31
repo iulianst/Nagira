@@ -39,11 +39,11 @@ apps/*             thin shells: desktop binary, Android and iOS projects
 
 | Crate | Folder | Owns |
 |---|---|---|
-| `nagira-core` | `crates/core` | Source buffer (raw bytes, never normalized). `ByteOffset`, `ByteRange`, `BlockId` newtypes. Detection (not conversion) of encoding, BOM and line endings. Load and save. Later: edits, undo, search. |
-| `nagira-markdown` | `crates/markdown` | Wraps `rune-markdown`. Turns parse events into a nested block tree keyed by byte range (nested lists, quotes and code blocks are kept, not flattened). Finds the formulas, for Read mode only. Cuts a document into pieces for the editor's fields, each with the quotes and items around it. Later: incremental re-parse by block. |
-| `nagira-render` | `crates/render` | Framework-free render model: per-block styled spans, hidden or dimmed markers, widgets (image, table, code block), all keyed by byte range. Says what the editor's field for a piece shows and hides. Finds the language of a code block and what each part of its code is. Bounded caches for decoded images. |
+| `nagira-core` | `crates/core` | Source buffer (raw bytes, never normalized). `ByteOffset`, `ByteRange`, `BlockId` newtypes. Detection (not conversion) of encoding, BOM and line endings. Load and save. What the address of a link means, and whether it may open. Later: edits, undo, search. |
+| `nagira-markdown` | `crates/markdown` | Wraps `rune-markdown`. Turns parse events into a nested block tree keyed by byte range (nested lists, quotes and code blocks are kept, not flattened). Finds the plain addresses, for Read mode only, and the formulas, and reads their TeX into parts to edit them. Cuts a document into pieces for the editor's fields, each with the quotes and items around it. Later: incremental re-parse by block. |
+| `nagira-render` | `crates/render` | Framework-free render model: per-block styled spans, hidden or dimmed markers, widgets (image, table, code block), all keyed by byte range. Says what the editor's field for a piece shows and hides. Lists the links of each row and cell, and finds a heading by its name. Finds the language of a code block and what each part of its code is. Bounded caches for decoded images. |
 | `nagira-i18n` | `crates/i18n` | Every text the user reads, as a `Message` enum. Fluent catalogs compiled in, the English one as the source. The system language picks the catalog. |
-| `nagira-ui` | `crates/ui` | Nagira's thin view layer over Rune: virtualized block list, painting of the render model, input to commands, light and dark theme from the system setting. Draws formulas and Mermaid diagrams in the background, and keeps the pictures of the formulas. Gives code its colors, and keeps them as long as a built row shows them. Takes its text from `nagira-i18n`. |
+| `nagira-ui` | `crates/ui` | Nagira's thin view layer over Rune: virtualized block list, painting of the render model, input to commands, light and dark theme from the system setting. Draws formulas and Mermaid diagrams in the background, and keeps the pictures of the formulas. Gives code its colors, and keeps them as long as a built row shows them. Follows links, and shows where they lead. Takes its text from `nagira-i18n`. |
 | `nagira-platform` | `crates/platform` | OS services: today the config folder, the bytes of a path, what a replaced file keeps, downloads and peak memory; later document pickers, app lifecycle and memory-pressure signals. Per-OS implementations live inside it. The only place for `cfg(target_os)` in product code and for `unsafe`. |
 | app shells | `apps/desktop`, `apps/android`, `apps/ios` | Startup, allocator (`mimalloc`), logging setup, packaging. No logic. |
 
@@ -66,6 +66,15 @@ A diagram is worked out on a thread that runs `rune-mermaid` up to its SVG and r
 A second thread gives up a diagram that takes too long. Both run only while a diagram near the visible part has to be
 drawn ([diagrams](specs/2026-12-24-diagrams.md)).
 
+A click on a link in Read mode asks `nagira-core` what its address means (`links.rs`). An address of the web or of mail
+goes to the system, which opens the browser or the mail program. A heading is found by its name, and the page scrolls. A
+Markdown file goes the way of the files in the list (`crates/ui/src/links/open.rs`): it is looked up and read on a
+worker thread, and `request.rs` keeps the one thing that was asked for last. All else is refused with a message, before
+anything looks at it ([links](specs/2026-12-25-links.md)).
+
+Each file has a line of jobs of its own (`crates/ui/src/io/lines.rs`): its reads, its saves and the looks at it after a
+change come one after the other. So what the app learns of a file comes in the order in which it was so.
+
 The app goes online only for the images of a document that are on the web, and only when Settings allows it
 ([images](specs/2026-12-24-images.md)).
 
@@ -77,6 +86,9 @@ The app goes online only for the images of a document that are on the web, and o
   including the 20k+ line stress document.
 - Benchmarks (`criterion`) in each crate's `benches/` folder.
 - Headless UI tests in `crates/ui/tests/`.
+- Scenarios of the whole app in `tests/fixtures/scenarios/`: a file, clicks and keys, and the file that is expected.
+  `apps/desktop/tests/scenarios/` starts the app for each, without a window
+  ([scenario tests](specs/2026-12-30-scenario-tests.md)).
 
 ## Folder layout
 
@@ -93,4 +105,5 @@ crates/ui/
 crates/platform/
 docs/                   all documentation (specs/ and plans/ inside)
 tests/fixtures/roundtrip/
+tests/fixtures/scenarios/
 ```

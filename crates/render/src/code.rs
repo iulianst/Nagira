@@ -3,7 +3,7 @@
 mod kinds;
 
 use nagira_core::{ByteRange, newline};
-use nagira_markdown::{Piece, PieceKind, Place};
+use nagira_markdown::{Piece, PieceKind, Place, language_name};
 use rune_highlights::{Highlighter, Lang};
 
 use kinds::kind_of;
@@ -43,14 +43,14 @@ const ADDED: [(&str, &str); 23] = [
 /// They are names and not languages, since the first two are names of the shell, and `sh` is code.
 const NOT_CODE: [&str; 5] = ["console", "shellsession", "csv", "tsv", "log"];
 
+/// How many characters of a name a tag has.
+const TAG_CHARS: usize = 64;
+
 impl Language {
     /// The language that the info string of a code block names.
     #[must_use]
     pub fn of_info(info: &str) -> Option<Self> {
-        let word = info.trim_start().trim_start_matches(['{', '.']);
-        let is_in_name = |c: char| c.is_ascii_alphanumeric() || "+#-_.".contains(c);
-        let end = word.find(|c| !is_in_name(c)).unwrap_or(word.len());
-        let name = &word[..end];
+        let name = &info[language_name(info)?];
         if NOT_CODE
             .iter()
             .any(|other| other.eq_ignore_ascii_case(name))
@@ -84,6 +84,27 @@ impl Language {
         };
         Self::of_info(info)
     }
+}
+
+/// The name in `info` for a tag: its first characters, and `…` if there are more. Empty if it names no language.
+#[must_use]
+pub(crate) fn tag_of(info: &str) -> String {
+    let name = language_name(info).map_or("", |name| &info[name]);
+    match name.char_indices().nth(TAG_CHARS) {
+        Some((end, _)) => format!("{}…", &name[..end]),
+        None => name.to_owned(),
+    }
+}
+
+/// The tag of the block of code that starts with `piece` of `text`. `None` without a fence. The line of the fence can be
+/// long, so it is only looked at as far as for the colors.
+#[must_use]
+pub fn tag_of_piece(text: &str, piece: &Piece) -> Option<String> {
+    let start = piece.range.start as usize;
+    let fence = start + text[start..piece.content.start as usize].find(['`', '~'])?;
+    let seen = &text[..text.floor_char_boundary(fence + SEEN_OF_LINE)];
+    let info = piece.language(seen)?;
+    Some(tag_of(&seen[info.start as usize..info.end as usize]))
 }
 
 /// What a part of code is. The view layer maps this to a color.

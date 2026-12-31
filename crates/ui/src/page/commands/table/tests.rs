@@ -144,7 +144,7 @@ fn what_cannot_be_is_greyed() {
 
 fn select(rt: &mut Runtime<State>, anchor: u32, caret: u32) {
     rt.update(move |s: &mut State, _| {
-        s.on_page(|page, _| page.select(Selected { anchor, caret }));
+        s.on_page(|page, doc| page.select(doc.text(), Selected { anchor, caret }));
     });
 }
 

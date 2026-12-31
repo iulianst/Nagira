@@ -17,7 +17,7 @@ use crate::edit_tests::{
 use crate::mode::Mode;
 use crate::page::tests::{open, page, shown, text};
 use crate::tests::helpers::{click, primary, settle};
-use crate::{edits, io, load_file};
+use crate::{edits, io};
 
 fn key_of(key: Key) -> KeyEvent {
     let mods = Mods::default();
@@ -295,10 +295,7 @@ fn the_buttons_keep_the_line_endings_an_undo_brings_back() {
 
 /// What the watcher reports, as read from the disk now.
 fn disk_reports(rt: &mut Runtime<State>, path: &Path) {
-    let loaded = load_file(path).expect("loads");
-    rt.update(|s, _| {
-        edits::apply_disk(s, loaded);
-    });
+    rt.update(|s, tx| io::arrive(s, tx, io::look(path)));
     settle(rt);
 }
 
@@ -363,10 +360,12 @@ fn cancel_stops_a_reload_that_has_not_arrived() {
     io::hold(&mut rt.state);
     hit(&mut rt, typed("1"));
     fs::write(&path, "theirs").expect("write");
-    for answer in [Answer::Reload, Answer::Cancel] {
-        disk_reports(&mut rt, &path);
-        rt.update(move |s, tx| edits::answer(s, tx, answer));
-    }
+    disk_reports(&mut rt, &path);
+    rt.update(|s, tx| edits::answer(s, tx, Answer::Reload));
+    rt.update(|s, tx| {
+        edits::quit_request(s, tx);
+        edits::answer(s, tx, Answer::Cancel);
+    });
     rt.update(io::run_held);
     assert_eq!(text_of(&rt), "a1");
 }

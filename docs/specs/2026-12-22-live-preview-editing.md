@@ -28,8 +28,8 @@ button.
 ## Non-goals (M3)
 
 - Editing images, math and diagrams (M4). Here images and math show as in Read mode, but an image in a line with other
-  text shows its alt text. The caret goes past them, and they can be selected, copied and deleted whole. Their content
-  is changed in Source Edit. Diagrams show as code here until a later step, and Read mode draws them
+  text shows its alt text. The caret goes past them, and they can be selected, copied and deleted whole. The content of
+  an image is changed in Source Edit. Formulas came later, with [a spec of their own](2026-12-25-formula-editing.md). Diagrams show as code here until a later step, and Read mode draws them
   ([spec](2026-12-24-diagrams.md)). Tables came later, with [a spec of their own](2026-12-24-tables.md).
 - Editing on Android and iOS. Phones stay read-only until M5 brings touch selection.
 - A faster Source Edit. It keeps its single field, so it still takes about 3 s to show 20k lines
@@ -146,18 +146,29 @@ What is hidden is still in the document, so each edit has a rule for it:
   not bold in Markdown. When a letter follows, the space moves inside with it.
 - **Spaces that Markdown cannot hold** are not written: at the start of a block, after a shown line break, and a second
   one before a shown line break, which would make it a hard break. The space that completes a marker, as in `# ` and
-  `- `, is written.
+  `- `, is written. One space before a shown line break is written but not seen, as in Read mode. Delete takes it as a
+  character of its own, and so does Backspace if it was typed since the page was opened. Backspace goes past one that was
+  in the file, to the last letter.
 - **Deleting** removes the characters that can be seen, and keeps the marks in pairs. Marks with nothing left
   between them go too, and so does a space or line break left where it could not be typed. Text typed in the same
   place gets the format of the first character deleted, and that space or line break back.
 - **Marks are never exchanged and nothing is escaped.** An edit does not write `*` for `_`, or a `\` the person did
-  not type. So a few edits lose format: see below.
+  not type. So a few edits lose format: see below. The one exception: a typed `\` is always written `\\`, so that it is
+  seen whatever comes behind it: `C:\new` is written `C:\\new`. So `\*` typed here shows both signs, and escaping by hand is
+  for Source Edit. In code, in a formula, in a plain web address and in what shows as source, a typed `\` stays
+  single. When a sign makes one of these of what was typed before it, the backslashes typed there become single in the same step: `$\\alpha` and
+  a `$` give `$\alpha$`. When it is none any more, they are written twice again, so `$HOME\*:$PATH` keeps its `\`. That goes as long as
+  the caret stays in the paragraph or cell and nothing but text is typed, pasted or deleted there. A `\` that is already in the
+  file does not change. Pasted text is Markdown and stays as it is, but for a `\` at its end that would escape what comes
+  after it: that one is written `\\` too.
 - **Typing Markdown** works: `**word**` or `# ` formats as soon as it is complete, and its symbols are then
-  hidden. Until then the characters show as typed.
+  hidden. Until then the characters show as typed. The fence of a code block makes code of all below it, up to the
+  next fence, until Enter adds its end.
 - **Links:** Ctrl+K on a link, or Edit link in its context menu, opens a small form with its text and address. An
   empty address takes the link off. Text with a single bracket cannot be written without a `\`, so it is not taken.
-- **Code blocks:** the fence lines are hidden. The context menu of the block sets its language. It can be typed
-  too: with the caret on the line of an opening fence, the field shows what follows the fence, and never the fence.
+- **Code blocks:** the fence lines are hidden. A tag at the top of the block shows its language. A click on it, or the
+  context menu, makes it a field with what follows the fence, and never the fence. Its keys are in
+  [the spec of the tag](2026-12-26-code-block-header.md#changing-the-language-in-edit-mode).
 - **Task boxes** are drawn, and a click changes `[ ]` to `[x]` and back.
 - **Escapes and entities** (`\*`, `&amp;`) show the character they stand for, and are deleted whole.
 
@@ -200,7 +211,17 @@ Markdown reads `**x.**b` as plain text with four stars, so showing it as bold wo
   - In a quote it starts a new paragraph in the quote, or opens a row in it.
   - On an empty item or an empty row in a quote it goes out one level. What is nested in the item goes out with it. On
     any other empty row it does nothing.
-  - In a code block, raw HTML and source it adds one line. On the line of an opening fence it goes to the code.
+  - In a code block, raw HTML and source it adds one line. In the tag of code it goes to the start of the code.
+  - On the line of an opening fence that was just typed, it writes an empty line of code and the closing fence below it,
+    in one step. So the text below is what it was before. The caret goes to the empty line. A fence is just typed as
+    long as the caret has not left its line. One that is in the file, was pasted with other lines, or came back with an
+    undo is not: it can have code below it. If the line right below is its end already, there is no second one.
+    Shift+Enter does the same there.
+  - A closing fence that is typed, composed or pasted on the last line of code that has an end already ends the code
+    too. Its line goes, the end that was there stays as it is, and the caret is behind it. With both, the second one
+    would make code of the text below. A paste can have a line break behind the fence. Undo brings the line back as it
+    was before the last key. Backspace does not: it deletes from the end that is left, as in code that had none.
+    Where that end was meant to open other code, both are wanted. A blank line of code between the two keeps both.
   - In a link or inline code it ends it before the break and starts it again after, as for bold.
   - In a heading an underline and closing `#`s stay with the heading.
   - At the end of an item with others nested in it, those go with the new item.

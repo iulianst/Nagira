@@ -1,8 +1,7 @@
 //! Where the text of a field comes from. A place in it is only sometimes one in the document.
 
-use std::ops::Range;
-
 use nagira_core::ByteRange;
+use nagira_render::Field;
 
 /// Where the text of a field comes from. Its bytes are `usize` and those of the document `u32`. Only this goes from the
 /// one to the other.
@@ -24,9 +23,14 @@ impl Origin {
     }
 
     /// Where these bytes of the field are in the document.
-    pub(super) fn range(self, range: Range<usize>) -> Option<ByteRange> {
-        let (start, end) = self.place(range.start).zip(self.place(range.end))?;
-        Some(ByteRange::new(start, end))
+    pub(super) fn range(self, range: ByteRange) -> Option<ByteRange> {
+        let ends = [range.start, range.end].map(|at| self.place(at as usize));
+        Some(ByteRange::new(ends[0]?, ends[1]?))
+    }
+
+    /// Where all of the text of the field is in the document.
+    pub(super) fn whole(self, field: &Field) -> Option<ByteRange> {
+        self.range(ByteRange::new(0, field.text.len() as u32))
     }
 
     /// The byte of the field, which has `len` of them, that is at `place` in the document.
@@ -54,8 +58,11 @@ mod tests {
         }
         assert_eq!(field.byte(9, 5), None);
         assert_eq!(field.byte(16, 5), None);
-        assert_eq!(field.range(0..5), Some(ByteRange::new(10, 15)));
-        assert_eq!(Origin::Own.range(0..0), None);
+        assert_eq!(
+            field.range(ByteRange::new(0, 5)),
+            Some(ByteRange::new(10, 15))
+        );
+        assert_eq!(Origin::Own.range(ByteRange::new(0, 0)), None);
         assert_eq!(Origin::Own.byte(0, 0), None);
     }
 }

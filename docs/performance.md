@@ -337,3 +337,55 @@ found on the PC took 0.22 ms at most for each 16 KB.
 
 The Windows release binary has 52,756,480 bytes, and had 51,723,264 without colors. A phone and the GPU were not
 measured.
+
+## The header of code blocks (2026-12-26)
+
+Method: release builds of the harness before and after [the header](specs/2026-12-26-code-block-header.md), on the dev
+PC, three runs each, in turns, with other work taking about 15 % of the processor. "Before" has the code that the branch
+started from. The peak memory is the one that Windows keeps for a process. `stress-20k.md`, which has 620 short blocks of
+Rust:
+
+| Measure | Before | After | Budget |
+| --- | --- | --- | --- |
+| Read mode: load | 16.8 to 18.0 ms | 18.4 to 20.3 ms | not budgeted |
+| Read mode: first frame, including setup | 32.5 to 33.8 ms | 33.4 to 35.7 ms | 500 ms |
+| Read mode: drawn idle frame, p50 / p95 | 0.03 / 0.06 ms | 0.03 / 0.14 ms | 1 ms |
+| Read mode: steady scroll, p50 / p95 | 0.46 / 0.60 ms | 0.49 / 0.66 to 0.69 ms | p95 8 ms |
+| Read mode: fling, p50 / p95 | 1.12 to 1.15 / 1.34 to 1.37 ms | 1.07 to 1.11 / 1.24 to 1.30 ms | not budgeted |
+| Read mode: peak memory | 33.2 to 34.2 MB | 33.8 to 34.4 MB | 250 MB |
+| Edit mode: first frame, including the split | 26.2 to 29.1 ms | 27.5 to 28.7 ms | 500 ms |
+| Edit mode: drawn idle frame, p50 / p95 | 0.22 to 0.23 / 0.26 to 0.27 ms | 0.22 to 0.24 / 0.42 to 0.51 ms | 1 ms |
+| Edit mode: steady scroll, p50 / p95 | 1.08 to 1.12 / 1.30 to 1.55 ms | 1.10 to 1.13 / 1.30 to 1.35 ms | p95 8 ms |
+| Edit mode: a letter in the middle, p50 / p95 | 2.05 to 2.09 / 2.17 to 2.82 ms | 2.09 to 2.23 / 2.20 to 2.60 ms | 16 ms |
+| Edit mode: peak memory | 80.0 to 80.9 MB | 81.7 to 82.0 MB | 250 MB |
+
+All budgets are met. In Read mode the load takes up to 2.3 ms more, and the scroll up to 0.09 ms at p95. A drawn idle
+frame at p95 takes 0.08 ms more there, and up to 0.25 ms in Edit mode. The harness has 41,581,056 bytes, and had
+41,537,536. A phone and the GPU were not measured.
+
+## Links (2026-12-27)
+
+The document of 20,000 lines, which has 620 plain addresses, before Read mode knew addresses and links and after. The
+median of five runs in turns on the dev PC, with the harness above:
+
+| Measure | Before | After | Budget |
+| --- | --- | --- | --- |
+| Load (parse and build the items) | 16.8 ms | 23.2 ms | not budgeted |
+| First frame, including setup | 31.1 ms | 37.8 ms | 500 ms |
+| Drawn idle frame, p50 / p95 | 0.03 / 0.06 ms | 0.03 / 0.06 ms | 1 ms |
+| Steady scroll, p50 / p95 | 0.46 / 0.60 ms | 0.47 / 0.60 ms | p95 8 ms |
+| Fling, p50 / p95 | 1.11 / 1.33 ms | 1.13 / 1.34 ms | not budgeted |
+
+Finding the addresses is half of what the load takes longer: `cargo bench -p nagira-markdown --bench parse` gives 18.1 ms
+for Read mode, before 14.8 ms. For the other modes, which look for none, it gives 11.9 ms, before 14.7 ms. 20,000
+paragraphs with three addresses each take 110.9 ms.
+
+`cargo run --release -p nagira-ui --example measure --features measure -- --links` has a paragraph of 10,000 links, the
+most that work in one, and 2,000 headings. Each time includes the frame:
+
+| Measure | p50 | p95 |
+| --- | --- | --- |
+| A move of the mouse over the paragraph | 4.65 ms | 5.02 ms |
+| A jump to the heading in the middle | 4.80 ms | 5.04 ms |
+
+A phone was not measured.

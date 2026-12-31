@@ -215,8 +215,11 @@ fn touched(at: Spot<'_>, range: ByteRange) -> impl Iterator<Item = Range<usize>>
 fn is_in(at: Spot<'_>, range: ByteRange) -> bool {
     let content = at.piece().content;
     let is_whole = range.start <= content.start && content.end <= range.end;
+    // A formula is selected whole or not at all from outside of it, but its own text can be selected in part.
+    let is_inside = content.start <= range.start && range.end <= content.end;
+    let is_in_formula = is_inside && at.piece().is_math(at.text);
     // What shows does not have to be read when all of it is in there.
-    is_whole && !content.is_empty() || is_touched(at, range)
+    is_whole && !content.is_empty() || is_in_formula || is_touched(at, range)
 }
 
 /// The pieces of the block that `piece` was cut from.
@@ -235,7 +238,13 @@ fn changeable(at: Spot<'_>, range: ByteRange, to: BlockType) -> impl Iterator<It
     blocks.filter(move |block| match block.piece().kind {
         PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty => true,
         PieceKind::Code(_) => {
-            !is_front_matter(*block) && !matches!(to, BlockType::Heading(_) | BlockType::TaskList)
+            let can_be = match to {
+                BlockType::Heading(_) | BlockType::TaskList => false,
+                // The TeX of a formula is no text.
+                BlockType::Paragraph => !block.piece().is_math(block.text),
+                _ => true,
+            };
+            can_be && !is_front_matter(*block)
         }
         PieceKind::Html
         | PieceKind::Table
@@ -255,9 +264,6 @@ fn is_front_matter(at: Spot<'_>) -> bool {
 /// Where the text of the block starts, after its levels and the box of a task. It can be on a line below the marker of
 /// its item.
 fn own_start(at: Spot<'_>) -> usize {
-    if at.block_start() > at.block_start() {
-        return at.piece().content.start as usize;
-    }
     let start = text_start(at);
     let mut line = line_end(at.text, start);
     let end = at.piece().range.end as usize;

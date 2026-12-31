@@ -14,8 +14,12 @@ use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use rune::{App, AppSpec};
+
+/// How long a run without a window waits for what is under way, each time that it does.
+const SETTLE_TIME: Duration = Duration::from_secs(10);
 
 /// How long the log can be when the app starts.
 const LOG_BYTES: u64 = 256 * 1024;
@@ -39,6 +43,7 @@ fn main() {
     .on_key_capture(nagira_ui::key)
     .on_quit_request(nagira_ui::quit_request)
     .on_popup_menu(nagira_ui::open_menu)
+    .settle_ready(SETTLE_TIME, nagira_ui::is_settled)
     .run();
 }
 
@@ -72,6 +77,10 @@ fn file_arg() -> Option<PathBuf> {
         .find(|arg| !arg.starts_with('-'))
         .map(PathBuf::from)
 }
+
+#[cfg(test)]
+#[path = "../../../crates/core/tests/common/folder.rs"]
+mod folder;
 
 #[cfg(test)]
 mod tests {
@@ -122,8 +131,8 @@ mod tests {
 
     #[test]
     fn the_log_goes_on_until_it_is_long() {
-        let folder = std::env::temp_dir().join(format!("nagira-log-{}", std::process::id()));
-        let path = folder.join("nagira.log");
+        // Its folder is made with it.
+        let path = folder::test_folder("log").join("new").join("nagira.log");
         let length = || fs::metadata(&path).expect("the log").len();
         for _ in 0..2 {
             let mut log = open_log(&path).expect("the log opens");
@@ -133,7 +142,6 @@ mod tests {
         fs::write(&path, vec![b'a'; LOG_BYTES as usize + 1]).expect("a long log");
         open_log(&path).expect("the log opens");
         assert_eq!(length(), 0);
-        fs::remove_dir_all(&folder).expect("the folder goes");
     }
 
     #[test]

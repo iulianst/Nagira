@@ -1,0 +1,10 @@
+{
+  "about": "A pipe typed in a cell is escaped, so that it does not end the cell",
+  "allow": ["1|3"],
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "cell-1-1-0" },
+    { "type": "key", "name": "End" },
+    { "type": "type", "text": "|3" }
+  ]
+}

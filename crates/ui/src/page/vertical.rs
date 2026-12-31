@@ -1,15 +1,16 @@
 //! The keys that go up and down. They keep their place across the page, which only what is drawn can tell.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use nagira_core::BlockId;
+use nagira_core::{BlockId, ByteRange};
 use rune::text::Affinity;
 use rune::{Key, KeyEvent, TextLine, Tx};
 
 use super::draw::{PAGE_KEY, Target};
+use super::pictures::{concealed, is_drawn, shows};
 use super::selected::Selected;
-use super::{Page, Where};
+use super::{Active, Page, Where};
 use crate::State;
 
 /// How often a block that is not built yet is looked for again. It is built in a frame after the page
@@ -18,6 +19,9 @@ const TRIES: u32 = 4;
 
 /// How much of what is in view Page Up and Page Down scroll.
 const PAGE_PART: f32 = 0.9;
+
+/// Further to the side than any field reaches.
+const FAR: f32 = 1.0e6;
 
 /// Where the caret goes across the page, and what it takes along.
 #[derive(Clone, Copy, Debug)]
@@ -64,6 +68,66 @@ impl Page {
             .column
             .insert(self.column.map_or(x, |column| column + by))
     }
+
+    /// A byte of the field that is on the line with the caret. Where a line wraps, its end is at the same byte as the start
+    /// of the next one, so it is the sign before the caret then, but not a mark that is hidden.
+    fn byte_on_line(&self) -> usize {
+        let edit = &self.active.edit;
+        let mut byte = edit.focus;
+        if edit.affinity != Affinity::Upstream {
+            return byte;
+        }
+        let hidden = concealed(&self.active.field);
+        let is_behind = |range: &&ByteRange, byte: usize| {
+            (range.start as usize) < byte && byte <= range.end as usize
+        };
+        while let Some(range) = hidden.iter().find(|range| is_behind(range, byte)) {
+            byte = range.start as usize;
+        }
+        let before = edit.text[..byte].chars().next_back();
+        byte - before.map_or(0, char::len_utf8)
+    }
+
+    /// Whether nothing is seen between two bytes of the field.
+    fn is_nothing_between(&self, one: usize, other: usize) -> bool {
+        let between = one.min(other)..one.max(other);
+        between.is_empty() || !shows(&self.active.field, &between)
+    }
+
+    /// The other end of the image or formula that holds the caret, and whether it is the start of a line. The next line can be in the
+    /// image too, where the caret has no place, so the hit at `offset` does not take it onward. `None` if it does.
+    /// `line_break` is where the line with the caret ends, or starts for Up.
+    fn past_image(
+        &self,
+        offset: usize,
+        is_line_start: bool,
+        line_break: Option<usize>,
+        down: bool,
+    ) -> Option<(usize, bool)> {
+        let Active { edit, field, .. } = &self.active;
+        let goes_on = if self.is_nothing_between(offset, edit.focus) {
+            // Only a line break has two sides at one place, and the caret has to get to the other one.
+            let was_line_start = edit.affinity != Affinity::Upstream;
+            is_line_start == down
+                && was_line_start != down
+                && line_break.is_some_and(|at| self.is_nothing_between(at, edit.focus))
+        } else {
+            (offset > edit.focus) == down
+        };
+        if goes_on {
+            return None;
+        }
+        let mut images = field.units.iter().filter(|unit| is_drawn(unit));
+        let (near, far) = if down {
+            let image = images.find(|image| image.range.end as usize > edit.focus)?;
+            (image.range.start as usize, image.range.end as usize)
+        } else {
+            let image = images.rfind(|image| (image.range.start as usize) < edit.focus)?;
+            (image.range.end as usize, image.range.start as usize)
+        };
+        self.is_nothing_between(near, edit.focus)
+            .then_some((far, !down))
+    }
 }
 
 /// Goes to the line above or below, at the place across the page where the first of these keys was
@@ -101,6 +165,10 @@ pub(super) fn go_vertically(s: &mut State, tx: &mut Tx, arrow: KeyEvent) -> bool
                     find_row(tx, cell.target(page.ids[piece]), column, down, TRIES);
                 }
             }
+            Some(piece) if page.shows_drawing(doc.text(), piece) => {
+                page.go_into(doc.text(), piece, down);
+                page.column = Some(column.x);
+            }
             Some(piece) => {
                 // Such code has no field of its own while the caret is on the line of its fence.
                 let is_hidden = page.active.place == Where::Language(piece)
@@ -117,16 +185,37 @@ pub(super) fn go_vertically(s: &mut State, tx: &mut Tx, arrow: KeyEvent) -> bool
         }
         return true;
     }
-    // The field keeps the column itself, unless the caret came from another block to a shorter line.
-    if (column.x - x).abs() < 1.0 {
-        return false;
-    }
+    let byte = page.byte_on_line();
+    // The answers come in the order of the questions.
+    let start = Rc::new(Cell::new(None));
+    let own = Rc::new(Cell::new(None));
+    let (found, found_own) = (Rc::clone(&start), Rc::clone(&own));
+    tx.text_line(key.clone(), byte, move |_: &mut State, line, _| {
+        found.set(line.and_then(|line| if down { line.next } else { line.prev }));
+        found_own.set(line.map(|line| line.start));
+    });
+    // Rune counts an image that wraps and what is beside it as one line. Then only the ends of the line tell its start.
+    // These questions also find a line that is out of view.
     let y = y + if down { height * 1.5 } else { height * -0.5 };
-    tx.text_at_in(key, column.x, y, true, move |s: &mut State, hit, _| {
-        if let Some(hit) = hit {
-            let [left, _, width, _] = hit.rect();
-            let is_line_end = column.x > left + width / 2.0;
-            go_to_column(s, active, hit.offset(), column, is_line_end);
+    let first = Rc::new(Cell::new(None));
+    for edge in [-FAR, FAR] {
+        let first = Rc::clone(&first);
+        tx.text_offset_at(key.clone(), edge, y, move |_: &mut State, offset, _| {
+            first.set(first.get().into_iter().chain(offset).min());
+        });
+    }
+    tx.text_offset_at(key, column.x, y, move |s: &mut State, offset, _| {
+        if let (Some(offset), Some(page)) = (offset, &s.page) {
+            let offset = page.past_formula(offset, down);
+            // Marks that are hidden can be between the start of the line and what was hit.
+            let is_same = |start| page.is_nothing_between(start, offset);
+            let is_line_start =
+                start.get().is_some_and(is_same) || first.get().is_some_and(is_same);
+            let line_break = if down { start.get() } else { own.get() };
+            let (offset, is_line_start) = page
+                .past_image(offset, is_line_start, line_break, down)
+                .unwrap_or((offset, is_line_start));
+            go_to_column(s, active, offset, column, !is_line_start);
         }
     });
     true
@@ -162,12 +251,22 @@ pub(super) fn extend_by_page(s: &mut State, tx: &mut Tx, down: KeyEvent) {
     let y = y + height / 2.0 + sign * (far - scrolled);
     // The rows that come into view are built in the next frame.
     tx.text_at_in(PAGE_KEY, x, y, true, move |_: &mut State, _, tx| {
-        tx.text_at_in(PAGE_KEY, column.x, y, true, move |s: &mut State, hit, _| {
-            let hit = hit.and_then(|hit| Some((Target::of_key(hit.key()?)?, hit.offset())));
-            if let Some((target, offset)) = hit {
-                go_to_column(s, target, offset, column, is_down);
-            }
-        });
+        tx.text_at_in(
+            PAGE_KEY,
+            column.x,
+            y,
+            true,
+            move |_: &mut State, hit, tx| {
+                let hit = hit.and_then(|hit| Some((Target::of_key(hit.key()?)?, hit.offset())));
+                if let Some((target, offset)) = hit {
+                    // The line that starts there is below the point if the end of the one above was found.
+                    tx.text_line(target.key(), offset, move |s: &mut State, line, _| {
+                        let is_line_end = line.is_some_and(|line| y < line.rect[1]);
+                        go_to_column(s, target, offset, column, is_line_end);
+                    });
+                }
+            },
+        );
     });
 }
 
@@ -272,16 +371,21 @@ fn go_to_column(s: &mut State, target: Target, offset: usize, column: Column, is
         let selected = column
             .anchor
             .map(|anchor| page.with_whole_tables(doc.text(), Selected { anchor, caret }));
+        let started_in = page.start_block();
         page.go_to_target(doc.text(), target, caret);
+        if let Some(selected) = selected {
+            page.select(doc.text(), selected);
+            page.started_in = started_in;
+        }
         page.active.edit.affinity = if is_line_end {
             Affinity::Upstream
         } else {
             Affinity::Downstream
         };
-        if let Some(selected) = selected {
-            page.select(selected);
-        }
         page.column = Some(column.x);
         page.take_focus();
     });
 }
+
+#[cfg(test)]
+mod tests;

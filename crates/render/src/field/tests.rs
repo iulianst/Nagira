@@ -152,6 +152,54 @@ fn an_image_is_one_unit() {
 }
 
 #[test]
+fn a_formula_is_one_unit() {
+    let math = |field: &Field| -> Vec<(u32, u32, String, bool)> {
+        let units = field.units.iter();
+        let math = units.filter_map(|unit| match &unit.kind {
+            UnitKind::Math { tex, is_apart, .. } => {
+                Some((unit.range.start, unit.range.end, tex.clone(), *is_apart))
+            }
+            _ => None,
+        });
+        math.collect()
+    };
+    let is = |text: &str, wanted: &str, formulas: &[(u32, u32, &str, bool)]| {
+        let field = first(text);
+        assert_eq!(shown(&field), wanted, "{text:?}");
+        let formulas = formulas.iter();
+        let formulas: Vec<_> = formulas
+            .map(|&(a, b, tex, own)| (a, b, tex.to_owned(), own))
+            .collect();
+        assert_eq!(math(&field), formulas, "{text:?}");
+    };
+    is("a $x$", "a ", &[(2, 5, "x", false)]);
+    is("a **$`x`$** b", "a  b", &[(4, 9, "x", false)]);
+    is("> $$\n> x\n> $$", "", &[(0, 11, "\nx\n", false)]);
+    is("a $$x$$ b", "a  b", &[(2, 7, "x", true)]);
+    is("a *$$x$$* b", "a  b", &[(3, 8, "x", false)]);
+    is("# a $$x$$", "a ", &[(2, 7, "x", false)]);
+    is("costs $5-$10", "costs $5-$10", &[]);
+    for (text, wanted) in [
+        ("[a $x$](u)", 1..6),
+        ("[$x$ a](u)", 1..6),
+        ("[$x$](u)", 1..4),
+        ("[a](u) $x$", 1..2),
+    ] {
+        let spans = first(text).spans;
+        let link = spans.first().expect("a link");
+        assert_eq!(
+            (link.range.start, link.range.end),
+            (wanted.start, wanted.end),
+            "{text:?}"
+        );
+    }
+    let text = "| $a\\|b$ |\n|---|";
+    let definitions = split(text).definitions;
+    let field = cell_field(text, ByteRange::new(2, 8), &definitions);
+    assert_eq!(math(&field), [(0, 6, "a|b".to_owned(), false)]);
+}
+
+#[test]
 fn a_piece_without_text_shows_nothing() {
     for text in [
         "```\n```\n",

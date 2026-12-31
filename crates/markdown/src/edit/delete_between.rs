@@ -10,8 +10,8 @@ use super::code_line::Lines;
 use super::join::text_start;
 use super::levels::runs_on;
 use super::paragraph::Paragraph;
-use super::{Edited, Kept, Spot, changed, delete, is_blank, push_apart};
-use crate::indent::Walk;
+use super::{Edited, Kept, Spot, changed, delete_alone, is_blank, push_apart};
+use crate::indent::{CODE_INDENT, Walk};
 use crate::pieces::{
     Level, Piece, PieceKind, Place, Split, line_end, line_start, split as split_text, trim_break,
 };
@@ -35,6 +35,34 @@ pub fn delete_between(
     split: &Split,
     range: ByteRange,
 ) -> Option<Edited> {
+    let first = split
+        .pieces
+        .partition_point(|piece| piece.range.end < range.start);
+    let last = split
+        .pieces
+        .partition_point(|piece| piece.range.start <= range.end);
+    let at = Spot {
+        text,
+        ending,
+        split,
+        piece: 0,
+    };
+    let kept = Kept::default();
+    at.keeping(
+        first..last.max(first),
+        (range, ""),
+        &kept,
+        |_, at, range| delete_blocks(at.text, ending, at.split, range),
+    )
+}
+
+/// As [`delete_between`], in a text whose formulas hold.
+fn delete_blocks(
+    text: &str,
+    ending: LineEnding,
+    split: &Split,
+    range: ByteRange,
+) -> Option<Edited> {
     let split = with_whole_blocks(split, range);
     let spot = |piece| Spot {
         text,
@@ -44,11 +72,15 @@ pub fn delete_between(
     };
     let (first, last) = ends(spot(0), range)?;
     let (first, last) = (spot(first), spot(last));
-    if first.piece == last.piece && !is_bare(first.piece()) {
+    if first.piece == last.piece && !first.is_bare() {
         let content = first.piece().content;
         let start = range.start.max(content.start);
         let end = range.end.min(content.end).max(start);
-        return Some(delete(first, ByteRange::new(start, end), &Kept::default()));
+        return Some(delete_alone(
+            first,
+            ByteRange::new(start, end),
+            &Kept::default(),
+        ));
     }
     let start = range.start as usize;
     let end = range.end as usize;
@@ -73,7 +105,7 @@ fn ends(at: Spot<'_>, range: ByteRange) -> Option<(usize, usize)> {
     let first = pieces.partition_point(|piece| piece.range.end <= range.start);
     let first = first.min(pieces.len().checked_sub(1)?);
     let spot = at.at_piece(first);
-    let is_in_first = if is_bare(spot.piece()) {
+    let is_in_first = if spot.is_bare() {
         start <= spot.block_start()
     } else {
         start <= spot.piece().content.end as usize
@@ -81,7 +113,7 @@ fn ends(at: Spot<'_>, range: ByteRange) -> Option<(usize, usize)> {
     let last = pieces.partition_point(|piece| piece.range.start <= range.end);
     let last = last.checked_sub(1)?;
     let spot = at.at_piece(last);
-    let is_in_last = if is_bare(spot.piece()) {
+    let is_in_last = if spot.is_bare() {
         spot.block_end() <= end
     } else {
         spot.piece().content.start as usize <= end
@@ -95,9 +127,12 @@ fn ends(at: Spot<'_>, range: ByteRange) -> Option<(usize, usize)> {
     (first <= last).then_some((first, last))
 }
 
-/// Whether the piece has no text to edit.
-fn is_bare(piece: &Piece) -> bool {
-    matches!(piece.kind, PieceKind::Table | PieceKind::Rule)
+impl Spot<'_> {
+    /// Whether the piece has no text of its own to edit, so that it is selected whole or not at all.
+    pub(super) fn is_bare(self) -> bool {
+        let piece = self.piece();
+        matches!(piece.kind, PieceKind::Table | PieceKind::Rule) || piece.is_math(self.text)
+    }
 }
 
 fn has_words(piece: &Piece) -> bool {
@@ -112,7 +147,7 @@ fn is_gone(at: Spot<'_>, range: ByteRange) -> bool {
     let piece = at.piece();
     let content = piece.content;
     let range = ByteRange::new(range.start.max(content.start), range.end.min(content.end));
-    if is_bare(piece) || content.is_empty() {
+    if at.is_bare() || content.is_empty() {
         return true;
     }
     if range.start >= range.end {
@@ -216,7 +251,7 @@ impl Cut<'_> {
         let own = Own::of(first, start);
         let Some(end) = end else {
             let is_fenced = matches!(first.piece().kind, PieceKind::Code(Some(_)));
-            let has_no_text = own.is_empty && !is_fenced;
+            let has_no_text = own.is_empty && (first.is_bare() || !is_fenced);
             return if has_no_text {
                 self.keep_empty(&own)
             } else {
@@ -288,7 +323,7 @@ impl Cut<'_> {
         let is_underlined =
             matches!(piece.kind, PieceKind::Heading(_)) && !first.has_heading_marker();
         // Alone, the underline of a heading would be text.
-        if is_bare(piece) || own.is_empty && is_underlined {
+        if first.is_bare() || own.is_empty && is_underlined {
             return "";
         }
         // Code without any line has its text below its block.
@@ -351,7 +386,7 @@ impl Cut<'_> {
                 ..Lines::default()
             };
         }
-        let made = delete(last, ByteRange::new(content.start, end), &Kept::default());
+        let made = delete_alone(last, ByteRange::new(content.start, end), &Kept::default());
         let caret = new.len() + made.caret as usize - start;
         new.push_str(&applied(last, &made, start..last.block_end()));
         Lines {
@@ -422,9 +457,23 @@ fn shared_between(at: Spot<'_>, from: usize, to: usize) -> usize {
     })
 }
 
-/// Whether the last line of `text`, which ends with a rule or with text in its place, is the rule.
-fn ends_in_rule(text: &str) -> bool {
-    text.trim_end().ends_with(['*', '-', '_'])
+/// Whether the last line of `text`, which ends with a rule, with a fence or with text in the place of its block, is no
+/// text.
+fn ends_in_marks(text: &str) -> bool {
+    text.trim_end().ends_with(['*', '-', '_', '`', '~'])
+}
+
+/// Whether the last line of `above`, which ends in the text of `piece` and maybe a line break, is still code by its
+/// indent. Without its indent it is text, which goes on in the next line.
+fn ends_in_indent(piece: &Piece, above: &str) -> bool {
+    let end = trim_break(above, above.len());
+    let line = &above[line_start(above, end)..end];
+    let is_code = |opening| {
+        let mut walk = Walk::new(line);
+        walk.levels(piece.levels.iter().copied(), opening)
+            && walk.indent(CODE_INDENT) == CODE_INDENT
+    };
+    is_code(false) || piece.has_marker() && is_code(true)
 }
 
 /// The blank line that keeps `block` out of the piece of `at`, when it comes right below `above`, which
@@ -434,10 +483,11 @@ fn line_between(at: Spot<'_>, above: &str, block: &str, shared: usize, is_item: 
     let piece = at.piece();
     let is_apart = is_line_above_blank(above, above.len());
     let is_closed = match piece.kind {
+        // Text can be in the place of the rule or formula now.
+        PieceKind::Rule => ends_in_marks(above),
+        PieceKind::Code(Some(_)) if at.is_bare() => ends_in_marks(above),
         PieceKind::Code(Some(fence)) => fence.closed,
-        // Text can be in the place of the rule now.
-        PieceKind::Rule => ends_in_rule(above),
-        PieceKind::Code(None) => true,
+        PieceKind::Code(None) => ends_in_indent(piece, above),
         _ => at.has_heading_marker(),
     };
     let is_next_item = is_item && matches!(piece.levels.get(shared), Some(Level::Item(_)));
@@ -500,7 +550,7 @@ fn emptied(at: Spot<'_>, edited: &Edited, kept: &Kept) -> Option<Edited> {
     let split = split_text(&text);
     let spot = Spot::find(&text, at.ending, &split, caret)?;
     let letter = ByteRange::new(caret, caret + 1);
-    let last = delete(spot, letter, &Kept::default());
+    let last = delete_alone(spot, letter, &Kept::default());
     let (made, caret) = last.made.apart_at(&text, last.caret);
     let after = made.apply(&text)?;
     Some(Edited {

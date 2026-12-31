@@ -7,11 +7,10 @@ use nagira_markdown::edit::{CodeChange, Fenced, Spot};
 use nagira_markdown::{Block, Piece, Split, parse, split};
 use proptest::prelude::*;
 
+use super::common::blocks::ENDINGS;
 use super::common::{files, nested};
 use super::document::{Document, document};
 use super::field::{is_code, read, with_newlines};
-
-const ENDINGS: [&str; 3] = ["\n", "\r\n", "\r"];
 
 /// The closed blocks of `text`.
 fn blocks<'a>(text: &'a str, split: &'a Split) -> impl Iterator<Item = Fenced<'a>> {
@@ -35,6 +34,7 @@ fn codes(blocks: &[Block<'_>], text: &str, out: &mut Vec<String>) {
                 text: code,
                 range,
                 info: Some(_),
+                ..
             } if text[range.start as usize..].starts_with(['`', '~', ' ', '\t']) => {
                 out.push(with_newlines(code));
             }

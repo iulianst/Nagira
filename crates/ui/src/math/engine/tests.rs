@@ -1,3 +1,7 @@
+pub(super) mod build;
+mod grid;
+pub(super) mod scripts;
+
 use std::thread;
 
 use proptest::prelude::*;
@@ -351,6 +355,77 @@ fn an_alignat_cannot_have_more_than_99_columns() {
     ] {
         refused(tex);
     }
+}
+
+#[test]
+fn a_last_row_that_ends_with_an_empty_cell_is_drawn() {
+    for (tex, same) in [
+        (
+            r"\begin{pmatrix}a&b\\c&\end{pmatrix}",
+            r"\begin{pmatrix}a&b\\c&{}\end{pmatrix}",
+        ),
+        (
+            "\\begin{cases}a&b\\\\c& % d\n\\end{cases}",
+            r"\begin{cases}a&b\\c&{}\end{cases}",
+        ),
+        (
+            r"\begin{aligned}a&b\\&\end{aligned}",
+            r"\begin{aligned}a&b\\{}&{}\end{aligned}",
+        ),
+        (
+            r"\begin{matrix}a&\begin{matrix}b&\end{matrix}\end{matrix}",
+            r"\begin{matrix}a&\begin{matrix}b&{}\end{matrix}\end{matrix}",
+        ),
+        // A label is nothing to see.
+        (
+            r"\begin{align}a&=b\\c&\label{eq:1}\end{align}",
+            r"\begin{align}a&=b\\c&{}\end{align}",
+        ),
+        // These have no comment in them.
+        (
+            r"\begin{matrix}\verb|%|&b\\c&\end{matrix}",
+            r"\begin{matrix}\verb|%|&b\\c&{}\end{matrix}",
+        ),
+        (
+            r"\begin{matrix}\href{https://a.b/c%20d}{a}&b\\c&\end{matrix}",
+            r"\begin{matrix}a&b\\c&{}\end{matrix}",
+        ),
+        // Braces can be in the braces.
+        (
+            r"\begin{align}a&=b\\c&\label{x{y}z}\end{align}",
+            r"\begin{align}a&=b\\c&{}\end{align}",
+        ),
+        (
+            r"\begin{matrix}\href{https://a.b/{c}\}%20d}{a}&b\\c&\end{matrix}",
+            r"\begin{matrix}a&b\\c&{}\end{matrix}",
+        ),
+        // Nor can these be seen.
+        (
+            r"\begin{matrix}a&b\\c&\relax\end{matrix}",
+            r"\begin{matrix}a&b\\c&{}\end{matrix}",
+        ),
+        (
+            r"\begin{matrix}a&b\\c&\ce{} \pu { {} }\end{matrix}",
+            r"\begin{matrix}a&b\\c&{}\end{matrix}",
+        ),
+    ] {
+        assert!(drawn(tex).rgba == drawn(same).rgba, "{tex}");
+    }
+    // Without a `&` it is only a line break too many. The last one here is in a comment.
+    let one = drawn(r"\begin{matrix}a\end{matrix}");
+    for tex in [
+        r"\begin{matrix}a\\\end{matrix}",
+        "\\begin{matrix}a\\\\ % &\n\\end{matrix}",
+    ] {
+        assert!(drawn(tex).rgba == one.rgba, "{tex}");
+    }
+    // Code is drawn as it is written.
+    let code = drawn(r"\verb|&\end{matrix}|");
+    let same = drawn(r"\verb|&|\verb|\end{matrix}|");
+    assert!(code.rgba == same.rgba, "it has no braces of its own");
+    let tex = r"\begin{matrix}a\\\&\end{matrix}";
+    let same = drawn(r"\begin{matrix}a\\{\&}\end{matrix}");
+    assert!(drawn(tex).rgba == same.rgba, "{tex}");
 }
 
 /// `RaTeX` compares the names of an environment only after it has made the columns, so these have to fail before that.

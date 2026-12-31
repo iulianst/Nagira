@@ -4,10 +4,13 @@
 use nagira_core::history::StepKind;
 use nagira_core::{BlockId, Replacement};
 use nagira_markdown::edit::{Kept, toggle_task};
+use nagira_markdown::tex;
 
+use super::fence::Fence;
 use super::left::Left;
 use super::row::NewRow;
 use super::selected::Selected;
+use super::tag::Tag;
 use super::{Page, Where};
 use crate::document::Document;
 use crate::document::undo::Stop;
@@ -25,6 +28,12 @@ pub(crate) struct Held {
     kept: Kept,
     left: Left,
     row: Option<NewRow>,
+    fence: Fence,
+    tag: Option<Tag>,
+    /// What is selected of the TeX of the formula that is open, unless that is not in the document.
+    tex: Option<(usize, usize)>,
+    /// Where the caret is in the drawing of that formula, if it is there.
+    place_in_tex: Option<tex::Place>,
 }
 
 impl Page {
@@ -54,8 +63,12 @@ impl Page {
                 selected: directed(active.from, active.placed),
                 across: self.selected,
                 kept: self.kept.clone(),
-                left: self.left.clone(),
+                left: self.left.undone(),
                 row: self.row.clone(),
+                fence: self.fence_undone(),
+                tag: self.tag.clone(),
+                tex: self.selected_in_tex(),
+                place_in_tex: self.place_in_tex(),
             }),
         }
     }
@@ -72,7 +85,11 @@ impl Page {
             doc.end_run();
         }
         let before = self.before_composing.take();
-        let before = before.unwrap_or_else(|| self.stop());
+        let mut before = before.unwrap_or_else(|| self.stop());
+        // Enter leaves the line of a fence as it is, so after an undo of that a new one is still new.
+        if let Some(held) = before.held.as_mut().filter(|_| kind == StepKind::LineBreak) {
+            held.fence = self.fence();
+        }
         let made = edit(self, doc);
         doc.record_between(kind, before, self.stop());
         self.has_moved = false;
@@ -83,22 +100,31 @@ impl Page {
     /// was in.
     pub(crate) fn restore(&mut self, text: &str, made: &Replacement, stop: Stop) {
         let (anchor, caret) = stop.selection;
+        self.line = None;
+        let open = self.drop_formula();
         self.update(text, made, caret as u32);
         let count = self.split.pieces.len();
         let is_there = |held: &Held| held.place.piece().is_none_or(|piece| piece < count);
         let Some(held) = stop.held.filter(is_there) else {
-            self.select_source(text, anchor, caret);
+            if anchor == caret {
+                self.set_caret(text, self.past_fence(text, caret as u32));
+            } else {
+                self.select_source(text, anchor, caret);
+            }
             return;
         };
         self.go_to(text, held.place, held.caret);
         self.kept = held.kept;
         self.left = held.left;
         self.row = held.row;
+        self.set_fence(text, held.fence);
+        self.tag = held.tag;
         let (from, to) = held.selected;
-        self.active.edit.set_selection(from, to);
-        (self.active.from, self.active.placed) = self.active.edit.range();
-        self.active.is_backward = from > to;
+        self.active.select(from, to);
         self.selected = held.across;
+        if let Some(selected) = held.tex {
+            self.restore_tex(text, open, selected, held.place_in_tex);
+        }
     }
 
     /// Closes the row with the caret if it is not in the document. Returns whether it was open.
@@ -121,7 +147,13 @@ impl Page {
         let piece = self.ids.iter().position(|other| *other == id);
         let spot = piece.and_then(|piece| self.spot(doc.text(), piece));
         let made = spot.and_then(toggle_task);
-        let Some(made) = made.and_then(|made| doc.replace(made)) else {
+        if let Some(made) = made {
+            self.keep_tag(doc, |page, doc| page.make_in_box(doc, made));
+        }
+    }
+
+    fn make_in_box(&mut self, doc: &mut Document, made: Replacement) {
+        let Some(made) = doc.replace(made) else {
             return;
         };
         let at = made.range.start as usize;
@@ -133,6 +165,7 @@ impl Page {
         let caret = made.moved(self.caret());
         let place = self.active.place;
         let row = self.row.clone();
+        let kept = self.kept.clone();
         // The mark in the box keeps its length, so what is selected stays where it was.
         let selected = self.ends();
         self.update(doc.text(), &made, caret);
@@ -151,8 +184,10 @@ impl Page {
             }
             _ => {}
         }
+        // Text typed next goes on as before. No place moved.
+        self.kept = kept;
         if !selected.range().is_empty() {
-            self.select(selected);
+            self.select(doc.text(), selected);
         }
     }
 }

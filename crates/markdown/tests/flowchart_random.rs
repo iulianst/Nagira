@@ -9,8 +9,11 @@ use nagira_markdown::flowchart::{
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
 
+#[allow(dead_code, reason = "only what is around a block is used")]
 #[path = "common/blocks.rs"]
 mod blocks;
+#[path = "common/chart_documents.rs"]
+mod chart_documents;
 #[path = "common/charts.rs"]
 mod charts;
 #[path = "common/loops.rs"]
@@ -18,7 +21,7 @@ mod loops;
 #[path = "common/texts.rs"]
 mod texts;
 
-use blocks::{applied, blocks_of, check, document};
+use chart_documents::{applied, blocks_of, check, document};
 use charts::{changed_charts, charts};
 use loops::has_loop;
 use texts::text;

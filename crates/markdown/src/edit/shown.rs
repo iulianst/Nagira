@@ -6,7 +6,7 @@ use std::ops::Range;
 use crate::inline::{InlineKind, InlineRange, inlines};
 use crate::pieces::{Definitions, Piece};
 
-/// Stands for an image, which shows no text of its own.
+/// Stands for an image or a formula, which show no text of their own.
 pub const IMAGE: &str = "\u{fffc}";
 
 /// How many formats there are: bold, italic and struck.
@@ -116,17 +116,19 @@ pub fn read<'a>(text: &'a str, piece: &Piece, definitions: &Definitions) -> Read
                 push_characters(&mut shown, text, range);
             }
             InlineKind::Character(character) => shown.push((range, character.clone().into())),
-            InlineKind::Image { .. } => shown.push((range, IMAGE.into())),
-            InlineKind::SoftBreak => {
+            InlineKind::Image { .. } | InlineKind::Math { .. } => {
+                shown.push((range, IMAGE.into()));
+            }
+            InlineKind::SoftBreak | InlineKind::HardBreak => {
                 let end = shown.last().map_or(content.start, |(range, _)| range.end);
                 if let Some(before) = text.get(end..range.start) {
                     let spaces = before.len() - before.trim_end_matches([' ', '\t']).len();
                     let start = range.start - spaces;
                     shown.extend((start..range.start).map(|at| (at..at + 1, "".into())));
                 }
-                push_break(&mut shown, range, " ");
+                let is_hard = inline.kind == InlineKind::HardBreak;
+                push_break(&mut shown, range, if is_hard { "\n" } else { " " });
             }
-            InlineKind::HardBreak => push_break(&mut shown, range, "\n"),
             InlineKind::Emphasis
             | InlineKind::Strong
             | InlineKind::Strikethrough
@@ -229,7 +231,8 @@ fn push_break(
     shown.splice(first..last.max(first), [(range, text.into())]);
 }
 
-fn marks(text: &str, inlines: &[InlineRange]) -> Vec<Marks> {
+/// The marks of `inlines`, which are those of `text`, outer ones before the ones inside them.
+pub(super) fn marks(text: &str, inlines: &[InlineRange]) -> Vec<Marks> {
     let mut out = Vec::new();
     for (index, inline) in inlines.iter().enumerate() {
         let whole = usize_range(inline.range);

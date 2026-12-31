@@ -9,6 +9,7 @@ use std::ops::Range;
 
 use nagira_core::ByteRange;
 
+use super::beside::Own;
 use super::paragraph::Paragraph;
 use super::shown::{MarkKind, Reading, Shown};
 use super::{Formats, Kept, Shifted, Spot, State};
@@ -118,14 +119,16 @@ pub(super) fn set_format_like(range: ByteRange, mut near: Near<'_>) -> Option<Sh
     let turn = if state.is_on { Turn::Off } else { Turn::On };
     let mut new = Rewritten::new(text, range);
     for piece in words_in(split, target) {
-        let paragraph = Paragraph::of(text, split, piece);
-        let start = paragraph.start;
-        let end = start + paragraph.source.len();
-        let selected = paragraph.characters(target);
-        let restyle = Restyle::new(paragraph, selected, format);
-        if let Some(written) = restyle.turn(turn, piece, &mut near) {
-            new.replace(start..end, &written.source, |at, is_start| {
-                restyle.place(&written, at, is_start)
+        let own = Own::new(text, split, piece, target);
+        let restyle = restyle(&own, target, format);
+        let written = restyle.turn(turn, piece, &mut near);
+        let settled = written.and_then(|written| Some((own.settle(&written.source)?, written)));
+        if let Some(((source, moves), written)) = settled {
+            let Piece { range, .. } = &split.pieces[piece];
+            let lines = range.start as usize..range.end as usize;
+            new.replace(lines.clone(), &source, |at, is_start| {
+                let at = own.place(lines.start + at, is_start);
+                moves.at(restyle.place(&written, at, is_start))
             });
         }
         near.pass(restyle.last_mark());
@@ -226,15 +229,11 @@ fn state(
     format: Format,
     near: &mut Near<'_>,
 ) -> State {
-    let restyle = |piece| {
-        let paragraph = Paragraph::of(text, split, piece);
-        let selected = paragraph.characters(range);
-        Restyle::new(paragraph, selected, format)
-    };
     let mut has_some = false;
     let mut lacks_some = false;
     for piece in words_in(split, range) {
-        let restyle = restyle(piece);
+        let own = Own::new(text, split, piece, range);
+        let restyle = restyle(&own, range, format);
         let coverage = restyle.coverage();
         has_some |= coverage.has_some;
         lacks_some |= coverage.lacks_some;
@@ -246,12 +245,23 @@ fn state(
         }
     }
     let mut pieces = words_in(split, range);
-    let can_apply = has_some && pieces.any(|piece| restyle(piece).can_turn(Turn::Off, piece, near));
+    let can_apply = has_some
+        && pieces.any(|piece| {
+            let own = Own::new(text, split, piece, range);
+            restyle(&own, range, format).can_turn(Turn::Off, piece, near)
+        });
     State {
         // What has no form with the format does not keep the rest from losing it.
         is_on: has_some && (can_apply || !lacks_some),
         can_apply,
     }
+}
+
+/// The paragraph `own` with what of it is in `range` of the document to change.
+fn restyle<'a>(own: &'a Own<'_>, range: ByteRange, format: Format) -> Restyle<'a> {
+    let paragraph = own.paragraph();
+    let selected = paragraph.characters(own.range(range));
+    Restyle::new(paragraph, selected, format)
 }
 
 /// The paragraphs and headings with text in `range`.

@@ -5,11 +5,14 @@ mod bare;
 mod common;
 #[path = "common/cuts.rs"]
 mod cuts;
+#[path = "common/math.rs"]
+mod math;
 #[path = "common/shown.rs"]
 mod reading;
 
 use common::{files, nested, nested_with};
 use cuts::{NONE, places, plain, wrong_around};
+use math::with_math;
 use nagira_core::ByteRange;
 use nagira_core::newline::dominant;
 use nagira_markdown::edit::delete_between;
@@ -39,6 +42,31 @@ fn check(cases: &[(&str, &str)]) {
             "{marked:?}"
         );
     }
+}
+
+#[test]
+fn text_below_code_by_indent_stays_below_it() {
+    check(&[
+        ("«    c\n\n# a»\n  z\n", "|\n\n  z\n"),
+        ("    b«\n    c\n\n# a»\n  z\n", "    b|\n  z\n"),
+        ("    b\n    «c\n\n# a»\n  z\n", "    b\n    |\n  z\n"),
+        ("    b«\n\n# a»\n# z\n", "    b|\n# z\n"),
+    ]);
+}
+
+#[test]
+fn text_below_code_by_indent_gets_no_blank_line_that_it_does_not_need() {
+    check(&[
+        ("    b\n«# a\n\nz»y\n", "    b\n|y\n"),
+        ("    b«c\n# a\nz»y\n", "    b|\ny\n"),
+        ("    b«c\n# a»\nz\n", "    b|\nz\n"),
+        ("\tb\n«***\nz»y\n", "\tb\n|y\n"),
+        (">     b\n> «# a\n> z»y\n", ">     b\n> |y\n"),
+        ("- x\n\n      b\n  «# a\n  z»y\n", "- x\n\n      b\n  |y\n"),
+        // The code starts right after the marker.
+        ("x\n\n-     b\n  «# a\n  z»y\n", "x\n\n-     b\n  |y\n"),
+        ("> -     b«c\n>   # a»\n>   z\n", "> -     b|\n>   z\n"),
+    ]);
 }
 
 #[test]
@@ -87,6 +115,11 @@ fn text_joins_and_the_first_block_keeps_its_type() {
         ("> on«e\n\nt»wo\nthree\n", "> on|wo\n> three\n"),
         ("on«e\n\n> t»wo\n> three\n", "on|wo\nthree\n"),
     ]);
+}
+
+#[test]
+fn text_that_becomes_a_formula_stays() {
+    check(&[("It is $5« or\n\nso» 6$ now", "It is $5| 6$ now")]);
 }
 
 #[test]
@@ -314,6 +347,7 @@ proptest! {
     fn deleting_keeps_all_the_rest(text in nested_with(NONE), from in 0..5000_usize, to in 0..5000_usize) {
         let text = plain(&text);
         prop_assert_eq!(wrong(&text, from, to), None);
+        prop_assert_eq!(wrong(&with_math(&text), from, to), None);
     }
 
     #[test]

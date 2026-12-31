@@ -175,6 +175,7 @@ fn seen_alone(text: &str, piece: &Piece, definitions: &nagira_markdown::Definiti
             InlineKind::Strikethrough => "strike".into(),
             InlineKind::Link { dest } => format!("link {dest}"),
             InlineKind::Image { alt } => format!("image {alt}"),
+            InlineKind::Math { tex, .. } => format!("math {tex}"),
         };
         seen.push(Seen::Construct(name, range));
     }
@@ -236,7 +237,11 @@ fn seen_whole(text: &str, pieces: &[Piece]) -> Vec<Vec<Seen>> {
                 continue;
             }
             Event::HardBreak => {
-                seen[at].push(Seen::Break("hard", range.start));
+                // Spaces before the two that make it are no part of it.
+                let own = &text[range.start as usize..range.end as usize];
+                let spaces = own.len() - own.trim_start_matches(' ').len();
+                let start = range.start + spaces.saturating_sub(2) as u32;
+                seen[at].push(Seen::Break("hard", start));
                 continue;
             }
             Event::Start(Tag::Image { .. }) => {
@@ -266,6 +271,12 @@ fn check_inlines(text: &str) -> Result<(), String> {
             continue;
         }
         let alone = seen_alone(text, piece, &split.definitions);
+        // The parser knows no formula. The tests of formulas read those.
+        let is_formula =
+            |seen: &Seen| matches!(seen, Seen::Construct(name, _) if name.starts_with("math"));
+        if alone.iter().any(is_formula) {
+            continue;
+        }
         if alone != whole {
             return Err(format!(
                 "{piece:?}\nalone {alone:?}\nwhole {whole:?}\nof {text:?}"

@@ -2,19 +2,24 @@
 //! each edit has to leave them in a form that keeps the format of the text around it.
 //!
 //! A rule takes the text and a place, and gives one replacement of a byte range. It never exchanges
-//! `*` and `_`, and adds no backslash but the one of a `|` in a table: see the fidelity rule in
-//! `docs/round-trip-fidelity.md`.
+//! `*` and `_`, and adds no backslash but the one of a `|` in a table, that of a typed or pasted `\`, and that of a sign
+//! which TeX uses itself, typed in a drawn formula: see the fidelity rule in `docs/round-trip-fidelity.md`.
 
 mod alone;
+mod backslash;
+mod beside;
 mod between;
 mod block;
 mod cell;
 mod code_line;
 mod copy;
 mod delete_between;
+mod end_code;
 mod enter;
 mod fenced;
+mod fences;
 mod format;
+mod formula;
 mod join;
 mod levels;
 mod link;
@@ -25,9 +30,12 @@ mod paragraph;
 mod rows;
 mod shift;
 mod shown;
+mod signs;
 mod state;
 mod table;
+mod typed;
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use nagira_core::newline::LineEnding;
@@ -35,7 +43,10 @@ use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{ByteRange, Replacement};
 
 use crate::indent::{TAB, Walk};
-use crate::pieces::{Piece, PieceKind, Split, line_end, line_start, trim_break};
+use crate::pieces::{PIECE_BYTES, Piece, PieceKind, Split, line_end, line_start, trim_break};
+use backslash::{ends_in_bare, insert_apart};
+use beside::{Ground, Made, Plan, has_formulas, keep_formulas};
+use end_code::insert_end;
 use marks::code_marks;
 use paragraph::{Paragraph, blank_lines};
 
@@ -44,9 +55,11 @@ pub use block::{BlockType, block_state, block_type, set_block, set_block_on_row}
 pub use cell::CellSpot;
 pub use copy::source;
 pub use delete_between::delete_between;
+pub use end_code::end_code;
 pub use enter::{enter, hard_break, row_above, row_below};
 pub use fenced::{CodeChange, Fenced};
 pub use format::{Format, format_state, formats_at, has_word_at, set_format};
+pub use formula::{FormulaSpot, Written, write_new};
 pub use join::{backspace_at_start, delete_at_end};
 pub use link::{LinkParts, link_at, set_link};
 pub use lists::{indent, indent_item, leave_item, toggle_task, unindent, unindent_item};
@@ -57,6 +70,7 @@ pub use shift::{Shifted, indent_between, unindent_between};
 pub use shown::{IMAGE, MarkKind, Marks, Reading, Shown, read};
 pub use state::State;
 pub use table::{ChangedTable, NEW_TABLE, TableEdit, change_table};
+pub use typed::{Backslashes, insert_typed};
 
 /// Where an edit is made.
 #[derive(Clone, Copy, Debug)]
@@ -105,6 +119,10 @@ pub struct Kept {
     pub is_row: bool,
     /// Set when Enter split text and the spaces there went.
     pub gap: Option<Gap>,
+    /// A formula that the edits made out of text starts here. It can be text again, if what is typed next needs that.
+    pub new_formula: Option<u32>,
+    /// The backslashes typed in the paragraph with the caret, after [`insert_typed`]. All other edits leave none.
+    pub backslashes: Backslashes,
 }
 
 /// The spaces that went where text was split. They come back when it is joined again.
@@ -186,7 +204,8 @@ impl Formats {
             } else {
                 Default::default()
             };
-            out.extend([&open, &open_code, paragraph]);
+            let marks = [&*close_code, &close].concat();
+            out.extend([&open, &open_code, &*apart_from_mark(paragraph, &marks)]);
             end = out.len();
             out.extend([&close_code, &close, blank]);
         };
@@ -201,6 +220,69 @@ impl Formats {
 }
 
 impl<'a> Spot<'a> {
+    /// Makes an edit of the text of `pieces`, which are here, so that their formulas stay formulas. `gone` goes, and `typed`
+    /// comes.
+    fn keeping(
+        self,
+        pieces: Range<usize>,
+        (gone, typed): (ByteRange, &str),
+        kept: &Kept,
+        rule: impl Fn(&Ground<'_>, Spot<'_>, ByteRange) -> Option<Edited>,
+    ) -> Option<Edited> {
+        let plan = Plan {
+            pieces: self.with_beside(pieces),
+            gone,
+            linked: None,
+            typed: &[typed],
+            kept,
+            made: Made::Always,
+        };
+        let shifted = keep_formulas(self.text, self.split, &plan, &|ground| {
+            let edited = rule(ground, ground.spot(self), ground.range(gone))?;
+            let range = ByteRange::new(edited.caret, edited.caret);
+            Some(Shifted { edited, range })
+        })?;
+        Some(shifted.edited)
+    }
+
+    /// `pieces`, and the ones right above and below them that have a `$`: without a blank line between, an edit can make one
+    /// block of two. Below, that can go on over blocks that would be text then.
+    fn with_beside(self, pieces: Range<usize>) -> Range<usize> {
+        let all = &self.split.pieces;
+        let has_dollar = |piece: usize| {
+            let Piece { kind, range, .. } = &all[piece];
+            has_formulas(*kind) && self.text[range.start as usize..range.end as usize].contains('$')
+        };
+        let is_right_above = |piece: usize| {
+            let above = self.at_piece(piece);
+            let kind = above.piece().kind;
+            let can_be_text = matches!(
+                kind,
+                PieceKind::Empty | PieceKind::Html | PieceKind::Source | PieceKind::Code(None)
+            );
+            let is_text = has_formulas(kind) || can_be_text;
+            is_text && above.has_text_below(above.block_end())
+        };
+        let first = pieces.start.checked_sub(1);
+        let first = first.filter(|&above| has_dollar(above) && is_right_above(above));
+        let mut end = pieces.end;
+        if !pieces.is_empty() {
+            let start = all[pieces.end - 1].range.end;
+            let is_near = |piece: &usize| all[*piece].range.end - start <= PIECE_BYTES as u32;
+            let goes_on = |piece: &usize| {
+                let can_go_on = || !self.at_piece(piece - 1).line_before_next().is_empty();
+                is_right_above(piece - 1) && (*piece == pieces.end || is_near(piece) && can_go_on())
+            };
+            let below = pieces.end..all.len();
+            let below = below.take_while(goes_on);
+            end = below
+                .filter(|piece| has_dollar(*piece))
+                .last()
+                .map_or(end, |last| last + 1);
+        }
+        first.unwrap_or(pieces.start)..end
+    }
+
     /// The piece whose text or syntax the caret is in. `None` when it is in blank lines, which are in
     /// no block.
     #[must_use]
@@ -251,9 +333,27 @@ impl<'a> Spot<'a> {
     }
 }
 
-/// Puts `new` in place of `range`. `None` for a space that Markdown cannot hold.
+/// Puts `new`, which is Markdown, in place of `range`. A formula beside it stays one. `None` for a space that Markdown cannot
+/// hold.
 #[must_use]
 pub fn insert(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option<Edited> {
+    let insert = |new: &str| {
+        at.keeping(
+            at.piece..at.piece + 1,
+            (range, new),
+            kept,
+            |ground, at, range| insert_alone(at, range, &ground.typed(new), &ground.kept),
+        )
+    };
+    if ends_in_bare(new) {
+        insert_apart(at.text, at.split, new, insert)
+    } else {
+        insert(new)
+    }
+}
+
+/// As [`insert`], in a text whose formulas hold.
+fn insert_alone(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option<Edited> {
     let edited = insert_text(at, range, new, kept)?;
     // The blank line is for the first line of the item, not for text further down in it.
     let is_right_below = kept.blank.is_some_and(|blank| {
@@ -276,8 +376,14 @@ fn insert_text(at: Spot<'_>, range: ByteRange, new: &str, kept: &Kept) -> Option
         let prefix = at.prefix_below(above.at as usize);
         return insert_above(above, at.ending, &prefix, new, kept);
     }
+    // The line right above a table is not there yet. It cannot start with a space.
+    let is_above_table = piece.kind == PieceKind::Table && kept.after.contains(['\r', '\n']);
+    if is_above_table && new.trim_matches(' ').is_empty() {
+        return None;
+    }
     if !is_in_words(piece, range) {
-        return Some(insert_plain(at, range, new, kept));
+        let ended = insert_end(at, range, new, kept);
+        return Some(ended.unwrap_or_else(|| insert_plain(at, range, new, kept)));
     }
     if piece.content.is_empty() {
         return insert_first(at, range.start, new, kept);
@@ -317,9 +423,20 @@ fn apart_from_below(at: Spot<'_>, edited: Edited) -> Edited {
 }
 
 /// Deletes the characters shown in `range`, and whole units it touches. `kept` is what the edit before
-/// left.
+/// left. The formulas beside them stay formulas.
 #[must_use]
 pub fn delete(at: Spot<'_>, range: ByteRange, kept: &Kept) -> Edited {
+    let edited = at.keeping(
+        at.piece..at.piece + 1,
+        (range, ""),
+        kept,
+        |ground, at, range| Some(delete_alone(at, range, &ground.kept)),
+    );
+    edited.unwrap_or_else(|| delete_alone(at, range, kept))
+}
+
+/// As [`delete`], in a text whose formulas hold.
+fn delete_alone(at: Spot<'_>, range: ByteRange, kept: &Kept) -> Edited {
     let piece = at.piece();
     if is_in_words(piece, range) && !range.is_empty() {
         let paragraph = Paragraph::new(at);
@@ -609,6 +726,16 @@ fn with_prefix(text: &str, ending: LineEnding, prefix: &str) -> String {
         out.push_str(line);
     }
     out
+}
+
+/// `text`, with another `\` where it ends with one that would escape the first of `marks`, right after it. A tick there
+/// ends inline code, which has no escapes.
+fn apart_from_mark<'a>(text: &'a str, marks: &str) -> Cow<'a, str> {
+    if ends_in_bare(text) && !marks.is_empty() && !marks.starts_with('`') {
+        [text, "\\"].concat().into()
+    } else {
+        text.into()
+    }
 }
 
 /// Adds `part` to `text`. Two line breaks that meet stay two, as in `Replacement::apart`.

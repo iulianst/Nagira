@@ -1,4 +1,4 @@
-//! The small forms over the page of Edit mode: the text and the address of a link, and the language of code.
+//! The small form over the page of Edit mode, with the text and the address of a link.
 
 use nagira_i18n::Message;
 use rune::tok::{self, type_};
@@ -19,20 +19,11 @@ const FIELD_GAP: f32 = 4.0;
 /// A form that is open.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Form {
-    about: About,
+    /// Whether the link is there already.
+    is_link: bool,
     fields: Vec<Input>,
     /// Whether Markdown had no form for what was filled in.
     is_refused: bool,
-}
-
-/// What a form changes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum About {
-    Link {
-        /// Whether the link is there already.
-        is_link: bool,
-    },
-    Language,
 }
 
 /// A field of a form.
@@ -66,29 +57,17 @@ impl Form {
         let mut address = Input::new(Message::LinkAddress, link.address);
         address.can_change = link.has_own_address;
         Some(Self {
-            about: About::Link {
-                is_link: link.is_link,
-            },
+            is_link: link.is_link,
             fields: vec![Input::new(Message::LinkText, link.text), address],
             is_refused: false,
         })
     }
 
-    /// The form of the language of the code with the caret.
-    pub(crate) fn for_language(page: &Page, text: &str) -> Option<Self> {
-        let language = page.language(text)?.to_owned();
-        Some(Self {
-            about: About::Language,
-            fields: vec![Input::new(Message::CodeLanguage, language)],
-            is_refused: false,
-        })
-    }
-
     const fn title(&self) -> Message {
-        match self.about {
-            About::Link { is_link: true } => Message::EditLink,
-            About::Link { is_link: false } => Message::Link,
-            About::Language => Message::CodeLanguage,
+        if self.is_link {
+            Message::EditLink
+        } else {
+            Message::Link
         }
     }
 
@@ -102,16 +81,12 @@ impl Form {
 
     /// Whether there is nothing to write: nothing was changed, or a new link has no address.
     fn is_idle(&self) -> bool {
-        let is_same = |input: &Input| input.edit.text == input.before;
-        let has_no_address = self.about == About::Link { is_link: false }
-            && self
-                .fields
-                .last()
-                .is_some_and(|address| address.edit.text.trim().is_empty());
-        // The text of a new link is the same, and the link is not.
-        let is_same =
-            self.about != About::Link { is_link: false } && self.fields.iter().all(is_same);
-        has_no_address || is_same
+        if self.is_link {
+            let is_same = |input: &Input| input.edit.text == input.before;
+            return self.fields.iter().all(is_same);
+        }
+        let address = self.fields.last();
+        address.is_some_and(|address| address.edit.text.trim().is_empty())
     }
 }
 
@@ -134,20 +109,14 @@ fn apply(s: &mut State, tx: &mut Tx) {
         .iter()
         .map(|input| input.edit.text.clone())
         .collect();
-    let about = form.about;
     let is_done = form.is_idle()
-        || s.on_page(|page, doc| match (about, values.as_slice()) {
-            (About::Link { .. }, [label, address]) => {
-                page.recorded(doc, Command::Link.step(), |page, doc| {
-                    page.set_link(doc, label, address)
-                })
-            }
-            (About::Language, [name]) => {
-                page.recorded(doc, Command::Language.step(), |page, doc| {
-                    page.set_language(doc, name)
-                })
-            }
-            _ => true,
+        || s.on_page(|page, doc| {
+            let [label, address] = values.as_slice() else {
+                return true;
+            };
+            page.recorded(doc, Command::Link.step(), |page, doc| {
+                page.set_link(doc, label, address)
+            })
         })
         .unwrap_or(true);
     if is_done {

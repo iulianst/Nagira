@@ -5,6 +5,7 @@ use std::mem;
 use nagira_core::newline::is_break;
 use nagira_core::{ByteRange, Replacement};
 
+use super::fences::with_longer_fences;
 use super::levels::{Relevel, runs_on, starts};
 use super::shift::{nest, raise};
 use super::shown::read;
@@ -198,6 +199,7 @@ fn unindent_code(at: Spot<'_>, caret: usize) -> Option<Edited> {
     }
     let mut edited = at.changed(line..line + count, "", 0);
     edited.caret = caret.saturating_sub(count).max(line) as u32;
+    let edited = with_longer_fences(at, edited);
     keeps_the_blocks(at, &edited).then_some(edited)
 }
 

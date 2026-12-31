@@ -98,8 +98,10 @@ impl Reach {
                 let [anchor, caret] = [from, to].map(|at| places[at % places.len()]);
                 rt.update(move |s: &mut State, _| {
                     s.on_page(|page, doc| {
-                        page.select(Selected { anchor, caret });
+                        page.select_whole(doc.text(), Selected { anchor, caret });
                         page.settle(doc.text());
+                        // Nothing else puts a caret inside a formula that is not open.
+                        page.leave_closed(doc.text());
                         page.take_focus();
                     });
                 });

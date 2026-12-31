@@ -54,7 +54,8 @@ fn has_step(s: &State, way: Way) -> bool {
 /// Whether [`go`] does anything.
 pub(crate) fn can_go(s: &State, way: Way) -> bool {
     let has_open_row = s.page.as_ref().is_some_and(Page::has_open_row);
-    has_step(s, way) || way == Way::Undo && has_open_row
+    let has_waiting = s.page.as_ref().is_some_and(Page::has_waiting);
+    has_step(s, way) || way == Way::Undo && (has_open_row || has_waiting)
 }
 
 /// Goes one step in the history. In a row that is not written yet, an undo only closes it.
@@ -73,7 +74,7 @@ pub(crate) fn go(s: &mut State, tx: &mut Tx, way: Way) {
             return;
         }
         let is_closed = way == Way::Undo
-            && s.on_page(|page, doc| page.close_row(doc.text()))
+            && s.on_page(|page, doc| page.drop_waiting() || page.close_row(doc.text()))
                 .unwrap_or(false);
         if is_closed {
             show_caret(s, tx);
@@ -92,6 +93,7 @@ pub(crate) fn travel(s: &mut State, tx: &mut Tx, way: Way, steps: usize) {
         && let Some(page) = &mut s.page
     {
         page.restore(doc.text(), &made, stop);
+        s.take_drawings();
     }
     show_caret(s, tx);
     // Text typed is there at once, and so is text that comes back or goes.

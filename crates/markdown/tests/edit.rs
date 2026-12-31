@@ -2,7 +2,11 @@
 
 use nagira_core::ByteRange;
 use nagira_core::newline::dominant;
-use nagira_markdown::edit::{Edited, Kept, Reading, Shown, Spot, delete, insert, read};
+use nagira_markdown::PieceKind;
+use nagira_markdown::edit::{
+    Edited, IMAGE, Kept, MarkKind, Marks, Reading, Shown, Spot, delete, insert, insert_on_row,
+    insert_typed, read,
+};
 use nagira_markdown::split;
 use proptest::prelude::*;
 
@@ -113,6 +117,13 @@ impl Edit<'_> {
         self.with_spot(|spot| insert(spot, range, new, &self.kept))
     }
 
+    fn type_text(&self, range: ByteRange, new: &str) -> Option<Edited> {
+        let typed = self.kept.backslashes.clone();
+        insert_typed(self.text, &split(self.text), range, new, &typed, |new| {
+            self.insert(range, new)
+        })
+    }
+
     fn delete(&self, range: ByteRange) -> Edited {
         self.with_spot(|spot| delete(spot, range, &self.kept))
     }
@@ -146,7 +157,8 @@ fn check(text: &str, edited: &Edited, wanted: &[Character], name: &str) -> Resul
             }
         }
     }
-    if after.matches('\\').count() > text.matches('\\').count() {
+    let is_backslash = name.starts_with("backslash");
+    if !is_backslash && after.matches('\\').count() > text.matches('\\').count() {
         return problem("a new backslash");
     }
     Ok(after)
@@ -195,6 +207,45 @@ fn check_space(text: &str, reading: &Reading<'_>, at: usize) -> Result<(), Strin
     if restarts(&after) > restarts(text) {
         return Err(format!("marks start again: {text:?} -> {after:?}"));
     }
+    Ok(())
+}
+
+/// Types a `\` and a letter or sign, which show in this order. Then deletes the `\` again.
+fn check_backslash(
+    edit: &Edit<'_>,
+    characters: &[Character],
+    at: usize,
+    start: usize,
+) -> Result<(), String> {
+    let place = ByteRange::new(start as u32, start as u32);
+    let first = edit.type_text(place, "\\").ok_or("no backslash")?;
+    let mut wanted = characters.to_vec();
+    wanted.insert(at, ("\\".to_owned(), NO_MARKS));
+    let text = check(edit.text, &first, &wanted, &format!("backslash at {at}"))?;
+    let second = Edit {
+        text: &text,
+        kept: first.kept.clone(),
+    };
+    let place = ByteRange::new(first.caret, first.caret);
+    let letter = second.insert(place, "x").ok_or("no letter")?;
+    wanted.insert(at + 1, ("x".to_owned(), NO_MARKS));
+    check(&text, &letter, &wanted, &format!("backslash and x at {at}"))?;
+    let written = with_reading(&text, |reading| {
+        let is_it = |shown: &&Shown<'_>| shown.range.end == first.caret as usize;
+        reading
+            .shown
+            .iter()
+            .find(is_it)
+            .map(|shown| shown.range.clone())
+    });
+    let Some(Some(range)) = written else {
+        return Err(format!(
+            "the caret is wrong: {:?} -> {text:?} {first:?}",
+            edit.text
+        ));
+    };
+    let gone = second.delete(ByteRange::new(range.start as u32, range.end as u32));
+    check(&text, &gone, characters, &format!("backslash gone at {at}"))?;
     Ok(())
 }
 
@@ -268,6 +319,7 @@ fn check_all(text: &str) -> Result<(), String> {
                     ));
                 }
             }
+            check_backslash(&edit, &characters, at, start)?;
             check_removals(&edit, reading, &characters, at)?;
             check_space(text, reading, at)?;
         }
@@ -276,8 +328,126 @@ fn check_all(text: &str) -> Result<(), String> {
     with_reading(text, check_reading).unwrap_or(Ok(()))
 }
 
+/// The places that [`check_typed`] types in. The caret is at the `|`.
+const PLACES: [&str; 14] = [
+    "a|",
+    "a|b",
+    "a | b",
+    "a|\nb",
+    "|a",
+    "**a|b** c",
+    "**a|**",
+    "[a|b](.)",
+    "- a|\n- b",
+    "- |\n- b",
+    "> 1. a|\n>    b",
+    "# a|\n\nb",
+    "a|\n===",
+    "a\n\n|b\n\nc",
+];
+const KEYS: [&str; 25] = [
+    "\\", "\\", "\\", "\\", "\\", "w", "y", " ", ".", "*", "_", "~", "[", "]", "(", ")", "#", "-",
+    "+", ">", "&", ";", "!", "{", "|",
+];
+
+/// Types `keys` one by one. All letters and backslashes are seen, in the order they were typed, and all signs that are seen
+/// were typed there. A sign that makes marks, such as the second `*` of `\*a*`, is not seen, as behind any other text.
+/// What is in a link's address or shows as source is left out: there it depends on what the text has become.
+fn check_typed(place: &str, keys: &[&str]) -> Result<(), String> {
+    let caret = place.find('|').ok_or("no caret")?;
+    let mut text = place.replacen('|', "", 1);
+    let ending = dominant(&text);
+    let (mut caret, mut kept) = (caret as u32, Kept::default());
+    let seen = |text: &str| -> Option<Vec<String>> {
+        let split = split(text);
+        let mut all = Vec::new();
+        for piece in &split.pieces {
+            let reading = read(text, piece, &split.definitions);
+            let is_marks = |marks: &Marks| {
+                marks.kind == MarkKind::Link && &text[marks.close.clone()] != "](.)"
+            };
+            let is_image = |shown: &Shown<'_>| shown.text == IMAGE;
+            if reading.marks.iter().any(is_marks)
+                || reading.shown.iter().any(is_image)
+                || !reading.html.is_empty()
+                || !matches!(
+                    piece.kind,
+                    PieceKind::Paragraph | PieceKind::Heading(_) | PieceKind::Empty
+                )
+            {
+                return None;
+            }
+            all.extend(reading.shown.iter().map(|shown| shown.text.to_string()));
+        }
+        Some(all)
+    };
+    let is_word = |text: &&String| {
+        let mut characters = text.chars();
+        characters.all(|c| c.is_alphanumeric() || c == '\\')
+    };
+    let before = seen(&text).ok_or("the place shows no text")?;
+    let words = |all: &[String]| all.iter().filter(is_word).cloned().collect::<String>();
+    // How much of it is behind the caret.
+    let behind = {
+        let split = split(&text);
+        let mut after = 0;
+        for piece in &split.pieces {
+            let reading = read(&text, piece, &split.definitions);
+            let shown = reading.shown.iter();
+            after += shown
+                .filter(|shown| shown.range.start >= caret as usize)
+                .filter(|shown| is_word(&&shown.text.to_string()))
+                .count();
+        }
+        after
+    };
+    let old = words(&before);
+    let (start, end) = old.split_at(old.len() - behind);
+    let mut typed = String::new();
+    for key in keys {
+        let pieces = split(&text);
+        let backslashes = kept.backslashes.clone();
+        let at = ByteRange::new(caret, caret);
+        let edited = insert_typed(
+            &text,
+            &pieces,
+            at,
+            key,
+            &backslashes,
+            |new| match Spot::find(&text, ending, &pieces, caret) {
+                Some(spot) => insert(spot, at, new, &kept),
+                None => insert_on_row(&text, ending, &pieces, caret, new, &kept),
+            },
+        );
+        let Some(edited) = edited else {
+            continue;
+        };
+        let was = text.clone();
+        text = edited.made.apply(&text).ok_or("the range does not fit")?;
+        (caret, kept) = (edited.caret, edited.kept);
+        typed.push_str(key);
+        let Some(all) = seen(&text) else {
+            return Ok(());
+        };
+        let new: String = typed.chars().filter(|c| is_word(&&c.to_string())).collect();
+        if words(&all) != [start, &new, end].concat() {
+            return Err(format!("{place:?}, {typed:?}: {was:?} -> {text:?}"));
+        }
+    }
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1_000))]
+
+    #[test]
+    fn typed_backslashes_are_seen(
+        place in prop::sample::select(PLACES.to_vec()),
+        ending in prop::sample::select(vec!["\n", "\r\n", "\r"]),
+        keys in prop::collection::vec(prop::sample::select(KEYS.to_vec()), 1..10),
+    ) {
+        prop_assert_eq!(check_typed(&place.replace('\n', ending), &keys), Ok(()));
+    }
 
     #[test]
     fn edits_beside_marks_show_the_right_characters(text in paragraph()) {

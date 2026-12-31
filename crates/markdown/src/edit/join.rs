@@ -15,6 +15,30 @@ use crate::pieces::{Level, Piece, PieceKind, Place, line_end, line_start, trim_b
 /// the block above. `gap` is what the last split of text left.
 #[must_use]
 pub fn backspace_at_start(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
+    keep_both(at, at.piece.saturating_sub(1), gap, delete_before)
+}
+
+/// Makes an edit at `at` that can join the pieces `first` and the one after it. Their formulas stay formulas.
+fn keep_both(
+    at: Spot<'_>,
+    first: usize,
+    gap: Option<&Gap>,
+    rule: impl Fn(Spot<'_>, Option<&Gap>) -> Option<Edited>,
+) -> Option<Edited> {
+    let pieces = first..(first + 2).min(at.split.pieces.len());
+    let kept = Kept {
+        gap: gap.cloned(),
+        ..Kept::default()
+    };
+    at.keeping(
+        pieces,
+        (ByteRange::default(), ""),
+        &kept,
+        |ground, at, _| rule(at, ground.kept.gap.as_ref()),
+    )
+}
+
+fn delete_before(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
     let piece = at.piece();
     match piece.kind {
         PieceKind::Table | PieceKind::Cell | PieceKind::Rule => return None,
@@ -54,6 +78,10 @@ pub fn backspace_at_start(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
 /// split of text left.
 #[must_use]
 pub fn delete_at_end(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
+    keep_both(at, at.piece, gap, delete_after)
+}
+
+fn delete_after(at: Spot<'_>, gap: Option<&Gap>) -> Option<Edited> {
     let next = at.piece + 1;
     let after = at.at_piece(next);
     let next = at.split.pieces.get(next)?;
@@ -279,8 +307,16 @@ pub(super) fn joined(at: Spot<'_>, text: &str, gap: Option<&Gap>) -> (String, us
     let paragraph = Paragraph::from_source(&source, whole, &at.split.definitions);
     let space = ByteRange::new(own.len() as u32, own.len() as u32 + 1);
     let edited = paragraph.delete(space, &Kept::default());
-    let mut joined = edited.made.apply(&source).unwrap_or(source);
-    let caret = edited.caret as usize;
+    let mut joined = edited.made.apply(&source).unwrap_or_default();
+    let mut caret = edited.caret as usize;
+    // Together, the texts can be a formula, an image or a link that goes with the space. Only marks can go with it.
+    let letters = |text: &str| {
+        let letters = text.chars().filter(|char| !" *_~`".contains(*char));
+        letters.count()
+    };
+    if letters(&joined) != letters(&source) {
+        (joined, caret) = ([own, text].concat(), own.len());
+    }
     // Two pieces of code with other marks: right beside each other, neither would be code.
     let before_text = joined.strip_suffix(text);
     let between_code = before_text
@@ -336,6 +372,11 @@ pub(super) fn lines_of(before: Spot<'_>, after: Spot<'_>) -> String {
     let is_line = matches!(before.piece().kind, PieceKind::Heading(_))
         && heading_start(before) < before.piece().content.start as usize;
     let prefix = before.piece().prefix(before.text);
+    let breaks = if is_line {
+        Paragraph::new(after).breaks()
+    } else {
+        Vec::new()
+    };
     let end = piece.content.end as usize;
     let mut at = piece.content.start as usize;
     let mut out = String::new();
@@ -345,8 +386,10 @@ pub(super) fn lines_of(before: Spot<'_>, after: Spot<'_>) -> String {
         let line = &after.text[start..next];
         let words = line.trim_end_matches(is_break);
         if is_line && words.len() < line.len() {
-            let words = words.trim_end_matches([' ', '\t']);
-            out.push_str(words.strip_suffix('\\').unwrap_or(words));
+            let is_break =
+                words.ends_with('\\') && breaks.binary_search(&(start + words.len() - 1)).is_ok();
+            let words = &words[..words.len() - usize::from(is_break)];
+            out.push_str(words.trim_end_matches([' ', '\t']));
             out.push(' ');
         } else {
             out.push_str(line);

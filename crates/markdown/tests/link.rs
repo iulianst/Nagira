@@ -228,3 +228,9 @@ fn the_text_of_a_task_becomes_a_link() {
     );
     links("- [x] [«a»](u)\n", "a", "", "- [x] «a»\n");
 }
+
+#[test]
+fn text_behind_a_price_gets_no_link() {
+    // It would make a formula of `$5-$`.
+    stays("From $5-$«10» a day", "10", "u");
+}

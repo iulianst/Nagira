@@ -14,7 +14,7 @@ use super::*;
 use crate::edit_tests::typed;
 use crate::mode::Mode;
 use crate::tests::helpers::{click, config_folder, env, has_text, opened, settle};
-use crate::{SETTINGS_FILE, set_mode, startup, view};
+use crate::{SETTINGS_FILE, is_settled, set_mode, startup, view};
 
 /// An image of `width` by `height` pixels.
 fn svg(width: u32, height: u32) -> String {
@@ -45,14 +45,8 @@ fn run(mut s: State) -> Runtime<State> {
 /// Lets the images that are asked for arrive.
 fn wait(rt: &mut Runtime<State>) {
     let end = Instant::now() + Duration::from_secs(20);
-    let is_loading = |s: &State| {
-        let entries = s.images.entries.borrow();
-        entries
-            .values()
-            .any(|entry| matches!(entry.picture, Picture::Loading))
-    };
     settle(rt);
-    while is_loading(&rt.state) {
+    while rt.state.images.is_asking() {
         assert!(Instant::now() < end, "the images do not arrive");
         thread::sleep(Duration::from_millis(5));
         rt.update(|s, _| {
@@ -193,7 +187,6 @@ fn the_web_is_asked_only_when_it_is_allowed() {
     assert_eq!(images(&rt), [], "they go at once");
     assert_eq!(count.load(Ordering::SeqCst), 2);
     assert!(!saved().web_images);
-    let _ = fs::remove_dir_all(&config);
 }
 
 #[test]
@@ -358,4 +351,12 @@ fn an_svg_shows_its_text_at_its_own_size() {
     assert!(painted > 100, "{painted}");
     // This one is drawn with fewer pixels than two for a point.
     assert_eq!(shown("tall-text", &svg(200, 5000)).0, [200.0, 5000.0]);
+}
+
+#[test]
+fn an_image_that_is_there_is_settled() {
+    let mut rt = run(opened(&folder("settled", "![a](a%20b.svg)\n")));
+    assert!(!is_settled(&rt.state));
+    wait(&mut rt);
+    assert!(is_settled(&rt.state));
 }

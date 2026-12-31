@@ -9,7 +9,7 @@ use nagira_core::{ByteRange, Replacement};
 use super::{Edited, Kept, Spot, changed, push_apart};
 use crate::front_matter;
 use crate::indent::Walk;
-use crate::pieces::{Fence, PieceKind, Place, is_closing_fence, line_end, trim_break};
+use crate::pieces::{Fence, PieceKind, Place, closing_marks, line_end, trim_break};
 
 /// Bytes of the code of a block, and what comes in their place.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -80,7 +80,7 @@ impl Code {
             let walk = at.line_of_code(line)?;
             let mut levels = Walk::new(line);
             levels.levels(piece.levels.iter().copied(), false);
-            if is_closing_fence(line, levels, fence) {
+            if closing_marks(line, levels).is_some_and(|marks| marks.starts_with(fence)) {
                 return None;
             }
             let columns = walk.columns_left();
@@ -351,7 +351,7 @@ impl<'a> Fenced<'a> {
             place = line.source;
         }
         let range = ByteRange::new(self.code.place(start) as u32, place as u32);
-        self.at.write_code(range, &text, "").made
+        self.at.with_starts(range, &text, "").made
     }
 }
 

@@ -6,19 +6,21 @@ use nagira_render::{Math, Role, Row, Span, Style};
 use rune::{Color, DecorationStyle, El, InlineImage, TextDecoration, TextStyle, el, text, tok};
 
 use crate::math::{Drawn, Key, Look, MARGIN, Shown};
-use crate::style::{body_font, code_font, font, selection_fill};
+use crate::mode::Mode;
+use crate::page::{over, over_block};
+use crate::style::{body_font, code_font, font, line_height, selection_fill};
 use crate::view::items::{INDENT, code_card, in_colors, indented};
 use crate::view::pictures::Pictures;
 
 /// The size of the text of a formula, for the size of the text around it: that of `KaTeX`.
-const EM: f32 = 1.21;
+pub(crate) const EM: f32 = 1.21;
 
 /// How many formulas of one text are drawn. Rune's time for a text grows faster than the square of their number: 300 took
 /// 70 ms, and 3,000 12 seconds. The rest show their source.
-const MOST_IN_TEXT: usize = 200;
+pub(crate) const MOST_IN_TEXT: usize = 200;
 
 /// The space above and below a formula with a line of its own, in points.
-const PAD_Y: f32 = 4.0;
+pub(crate) const PAD_Y: f32 = 4.0;
 
 /// The size of a text that is not seen, in points.
 const UNSEEN: f32 = 0.0001;
@@ -27,7 +29,7 @@ const UNSEEN: f32 = 0.0001;
 const ONE_LETTER: f32 = 1.01;
 
 /// How many pixels a formula gets for a point at the least, as on a screen of a scale of 2. With fewer, thin lines blur.
-pub(crate) const FEWEST_PIXELS: f32 = 2.0;
+const FEWEST_PIXELS: f32 = 2.0;
 
 /// How many at the most.
 const MOST_PIXELS: f32 = 4.0;
@@ -56,6 +58,34 @@ impl Inks {
             link,
             mark: t.text_secondary,
         }
+    }
+
+    /// What to show for a formula, which is asked for.
+    pub(crate) fn shown(self, math: &Math, is_link: bool, pictures: Pictures<'_>) -> Shown {
+        shown(math, self, is_link, pictures)
+    }
+
+    /// The picture of a formula in a line of text, made smaller if it is wider than there is room.
+    pub(crate) fn picture(
+        self,
+        formula: &Drawn,
+        math: &Math,
+        pictures: Pictures<'_>,
+    ) -> InlineImage {
+        let em = self.em_of(formula, pictures);
+        picture(formula, em, &one_line(&math.tex))
+    }
+
+    /// One em of the picture of a formula in a line of text, in points.
+    pub(crate) fn em_of(self, formula: &Drawn, pictures: Pictures<'_>) -> f32 {
+        let em = em(self.size, pictures);
+        let share = pictures.width.max(1.0) / (formula.size.width * em);
+        em * share.min(1.0)
+    }
+
+    /// The color of the mark on a formula that cannot be drawn.
+    pub(crate) fn mark(self) -> Color {
+        self.mark
     }
 }
 
@@ -101,12 +131,10 @@ pub(crate) fn in_text(
         match shown(math, inks, is_link, pictures) {
             Shown::Drawn(formula) => {
                 places.push(range.clone());
-                let em = em(inks.size, pictures);
-                let share = pictures.width.max(1.0) / (formula.size.width * em);
-                drawn.inline_image(range, picture(&formula, em * share.min(1.0), &math.tex))
+                drawn.inline_image(range, inks.picture(&formula, math, pictures))
             }
             Shown::Failed => drawn.text_decoration(mark(range, inks.mark)),
-            Shown::Waiting => drawn,
+            Shown::NoRoom | Shown::Waiting => drawn,
         }
     });
     pictures.s.formulas.texts.set(pictures.at, content, places);
@@ -119,43 +147,71 @@ pub(crate) fn alone(row: &Row) -> Option<&Math> {
     row.math.first().filter(|_| is_alone)
 }
 
-/// `row`, which is the formula `math` alone: its drawing or, until there is one, its source.
-pub(crate) fn alone_el(row: &Row, math: &Math, t: &tok::Theme, pictures: Pictures<'_>) -> El {
+/// `row`, which is the formula `math` alone: its drawing or, until there is one, its source. Edit mode has an empty room
+/// while it is being drawn, since it shows the source only of what gets no drawing. In a build without the feature `math`
+/// nothing does. `with_head` puts the line with the language on the card of the source.
+pub(crate) fn alone_el(
+    row: &Row,
+    math: &Math,
+    t: &tok::Theme,
+    pictures: Pictures<'_>,
+    with_head: impl FnOnce(El) -> El,
+) -> El {
     // Such a row has no links.
     let inks = Inks::new(body_font(1.0).size, t, t.text);
     let drawn = match shown(math, inks, false, pictures) {
-        Shown::Drawn(formula) => drawn_el(row, math, &formula, t, pictures),
-        Shown::Failed => source_el(row, t, pictures, Some(inks.mark)),
-        Shown::Waiting => source_el(row, t, pictures, None),
+        Shown::Drawn(formula) => return indented(drawn_el(row, math, &formula, t, pictures), row),
+        Shown::Failed => source_el(row, t, pictures, Some(inks.mark), with_head),
+        Shown::Waiting if cfg!(feature = "math") && pictures.s.mode == Mode::Edit => el()
+            .w_full()
+            .h(line_height(body_font(pictures.scale).size) + 2.0 * PAD_Y),
+        Shown::NoRoom | Shown::Waiting => source_el(row, t, pictures, None, with_head),
     };
-    indented(drawn, row)
+    // Keys come before the first drawing too.
+    let middle = (pictures.width - row.depth as f32 * INDENT) / 2.0;
+    let over = over_open(row, middle, t, pictures);
+    indented(drawn.children(over), row)
 }
 
 /// The source of the formula that `row` is, as code if it is written as code, and with a mark if there is a color for it.
-fn source_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>, mark_ink: Option<Color>) -> El {
+fn source_el(
+    row: &Row,
+    t: &tok::Theme,
+    pictures: Pictures<'_>,
+    mark_ink: Option<Color>,
+    with_head: impl FnOnce(El) -> El,
+) -> El {
     let texts = &pictures.s.formulas.texts;
     texts.set(pictures.at, &row.text, Vec::new());
-    let (place, font) = match row.role {
-        Role::CodeBlock => (code_card(t), code_font(pictures.scale)),
-        _ => (el().w_full(), body_font(pictures.scale)),
-    };
-    let source = source(row, t).w_full().font(font).wrap();
+    let is_code = row.role == Role::CodeBlock;
+    let font = if is_code { code_font } else { body_font };
+    let source = source(row, t, pictures);
+    let source = source.w_full().font(font(pictures.scale)).wrap();
     // Only a row of code has a language.
     let source = in_colors(source, &row.text, row.language, t, &pictures.s.colors);
     let source = match mark_ink {
         Some(ink) => source.text_decoration(mark(0..row.text.len(), ink)),
         None => source,
     };
-    place.child(source)
+    if is_code {
+        with_head(code_card(t).child(source))
+    } else {
+        el().w_full().child(source)
+    }
 }
 
 /// The text that `row` has, also when its formula is drawn. If it were another one then, or at another place in the row,
-/// Rune would drop a selection over it.
-fn source(row: &Row, t: &tok::Theme) -> El {
-    text(row.text.as_str())
+/// Rune would drop a selection over it. In Edit mode a selection takes the row as a whole, so nothing finds the text.
+fn source(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> El {
+    let source = text(row.text.as_str())
         .color(t.text)
         .selectable(true)
-        .selection_color(selection_fill(t))
+        .selection_color(selection_fill(t));
+    if pictures.s.mode == Mode::Edit {
+        source.inert()
+    } else {
+        source
+    }
 }
 
 /// The formula that `row` is, centred, or in a place that scrolls sideways if there is no room for it.
@@ -171,7 +227,7 @@ fn drawn_el(row: &Row, math: &Math, formula: &Drawn, t: &tok::Theme, pictures: P
     // Without a width all letters would fit, and without a height a copy would leave the text out.
     let (letter, line) = (width.max(1.0), height.max(1.0));
     let whole = 0..row.text.len();
-    let source = source(row, t)
+    let source = source(row, t, pictures)
         .font(TextStyle {
             tracking: letter,
             ..TextStyle::new(UNSEEN, 400.0).lh(line)
@@ -199,7 +255,19 @@ fn drawn_el(row: &Row, math: &Math, formula: &Drawn, t: &tok::Theme, pictures: P
     } else {
         place.justify_center()
     };
-    place.child(source).child(picture)
+    let over = over_open(row, left, t, pictures);
+    place.child(source).child(picture).children(over)
+}
+
+/// The field for the caret in the drawing of `row`, which begins at `left`, if it is open in Edit mode.
+fn over_open(row: &Row, left: f32, t: &tok::Theme, pictures: Pictures<'_>) -> Option<El> {
+    let page = pictures.s.page.as_ref()?;
+    if !page.is_open_at(row.source) {
+        return None;
+    }
+    let em = em(body_font(1.0).size, pictures);
+    let over = over(pictures.s, em, t)?;
+    Some(over_block(over, [left, PAD_Y]))
 }
 
 /// What to show for a formula in a text with these `inks`.
@@ -207,7 +275,7 @@ fn shown(math: &Math, inks: Inks, is_link: bool, pictures: Pictures<'_>) -> Show
     let ink = if is_link { inks.link } else { inks.text };
     let look = Look::new(em(inks.size, pictures) * pictures.pixels, ink);
     let key = Key::new(&math.tex, math.is_display, inks.size, is_link);
-    pictures.s.formulas.get(key, look)
+    pictures.s.formulas.get(&key, look)
 }
 
 /// One em of a formula, in points, in a text of this `size` before the zoom.
@@ -227,7 +295,13 @@ fn picture(formula: &Drawn, em: f32, tex: &str) -> InlineImage {
         .label(tex)
 }
 
-fn mark(range: Range<usize>, ink: Color) -> TextDecoration {
+/// The TeX of a formula in a field, as it shows and as assistive tools read it.
+pub(crate) fn one_line(tex: &str) -> String {
+    tex.trim().replace(['\r', '\n'], " ")
+}
+
+/// The dotted line under a formula that cannot be drawn.
+pub(crate) fn mark(range: Range<usize>, ink: Color) -> TextDecoration {
     TextDecoration::underline(range)
         .style(DecorationStyle::Dotted)
         .color(ink)

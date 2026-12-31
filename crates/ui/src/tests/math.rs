@@ -1,8 +1,11 @@
 //! Headless tests of the formulas on the page of Read mode.
 
+mod edit_mode;
+mod fields;
 mod loading;
 mod look;
 mod selection;
+mod together;
 
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
@@ -15,7 +18,7 @@ use super::helpers::*;
 use crate::changes::poll;
 use crate::files::{Loaded, show_opened};
 use crate::mode::Mode;
-use crate::{State, show_mode, view};
+use crate::{State, is_settled, show_mode, view};
 
 /// Beside the file panel, this leaves [`TEXT`] for the text.
 const WINDOW: (f32, f32) = (900.0, 700.0);
@@ -90,6 +93,20 @@ impl Page {
             self.take_next();
             settle(&mut self.rt);
         }
+    }
+
+    /// Lets the page come to rest. A formula that had no room is asked for again once there is some, and its picture can
+    /// come at any time.
+    fn rest(&mut self) {
+        for _ in 0..20 {
+            self.wait();
+            let is_changed = self.poll();
+            settle(&mut self.rt);
+            if !is_changed && !self.rt.state.formulas.is_asking() {
+                return;
+            }
+        }
+        panic!("nothing runs while the app is idle");
     }
 
     /// Shows another document, as opening a file does.

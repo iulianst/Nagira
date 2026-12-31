@@ -1,13 +1,15 @@
 //! Making paragraphs and headings of each other.
 
-use nagira_core::newline::is_break;
+use nagira_core::newline::{LineEnding, is_break};
 
 use super::super::Spot;
 use super::super::enter::heading_start;
-use super::super::shown::{Shown, read};
+use super::super::shown::{IMAGE, Shown, read};
+use super::super::signs::Tex;
 use super::BlockType;
 use super::draft::{Becomes, Part, Step};
 use super::items::without_marker;
+use crate::inline::{InlineKind, inlines};
 use crate::pieces::{Level, PieceKind, line_end, split, trim_break};
 
 /// The highest level that an underline can make.
@@ -61,12 +63,12 @@ pub(super) fn heading(at: Spot<'_>, level: u8) -> Option<Step> {
         PieceKind::Heading(was) if at.has_heading_marker() => with_other_marker(at, was, level),
         PieceKind::Heading(_) if level <= UNDERLINED => vec![other_underline(at, level)?],
         PieceKind::Heading(_) => {
-            let mut parts = with_marker(at, level);
+            let mut parts = with_marker(at, level)?;
             parts.extend(without_marks(at));
             parts
         }
         _ if level <= UNDERLINED && at.has_breaks() => vec![underline(at, level)],
-        _ => with_marker(at, level),
+        _ => with_marker(at, level)?,
     };
     Some(words(at, parts, PieceKind::Heading(level)))
 }
@@ -129,8 +131,9 @@ fn underline(at: Spot<'_>, level: u8) -> Part {
     Part::after(at.piece().content.end as usize, line)
 }
 
-/// Puts a marker before the text, which becomes one line.
-fn with_marker(at: Spot<'_>, level: u8) -> Vec<Part> {
+/// Puts a marker before the text, which becomes one line. `None` if a comment in a formula would take the lines below it
+/// along.
+fn with_marker(at: Spot<'_>, level: u8) -> Option<Vec<Part>> {
     let start = at.piece().content.start as usize;
     // The marker of an item or quote without text can be without a space after it.
     let is_bare = at.piece().kind == PieceKind::Empty
@@ -139,9 +142,21 @@ fn with_marker(at: Spot<'_>, level: u8) -> Vec<Part> {
     let gap = if is_bare { " " } else { "" };
     let mut parts = vec![Part::new(start..start, [gap, &marker(level)].concat())];
     if at.has_breaks() {
+        if has_comment_above(at) {
+            return None;
+        }
         parts.extend(in_one_line(at));
     }
-    parts
+    Some(parts)
+}
+
+/// Whether a formula in the piece has a comment on a line above its last one.
+fn has_comment_above(at: Spot<'_>) -> bool {
+    let inlines = inlines(at.text, at.piece(), &at.split.definitions);
+    inlines.iter().any(|inline| match &inline.kind {
+        InlineKind::Math { tex, .. } => Tex::new(tex, LineEnding::Lf, "", 0).has_comment_above(),
+        _ => false,
+    })
 }
 
 /// Makes a space of each line break in the text of the piece.
@@ -164,10 +179,11 @@ fn in_one_line(at: Spot<'_>) -> Vec<Part> {
 }
 
 /// Where what makes the line break at byte `at` starts: at the backslash or spaces of a hard one, or at the spaces
-/// that do not show before a soft one.
+/// that do not show before a soft one. One in a formula or image has nothing more.
 fn break_start(shown: &[Shown<'_>], at: usize) -> usize {
     let index = shown.partition_point(|shown| shown.range.end <= at);
-    let Some(own) = shown.get(index).filter(|shown| shown.range.start <= at) else {
+    let own = shown.get(index).filter(|shown| shown.range.start <= at);
+    let Some(own) = own.filter(|own| own.text != IMAGE) else {
         return at;
     };
     let hidden = shown[..index].iter().rev();

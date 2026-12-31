@@ -1,0 +1,14 @@
+{
+  "about": "Between an escaped sign and bold text, Delete takes the bold letter, and Backspace the sign with its backslash (8ce655e)",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "Home" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "Backspace" },
+    { "type": "key", "name": "Delete" },
+    { "type": "key", "name": "Backspace" }
+  ]
+}

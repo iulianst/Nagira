@@ -21,11 +21,14 @@ mod acts;
 mod bare;
 #[path = "../../../markdown/tests/common/cuts.rs"]
 mod cuts;
+#[path = "../../../markdown/tests/common/math.rs"]
+pub(super) mod math;
 #[path = "../../../markdown/tests/common/shown.rs"]
 mod reading;
 
 use acts::{Act, Reach, act, command, go, reach};
 use cuts::{NONE, plain, wrong_around};
+use math::with_math;
 
 /// The document with what is selected, and what the caret is in.
 fn place(rt: &Runtime<State>) -> (String, Where) {
@@ -48,6 +51,8 @@ struct Before {
     text: String,
     place: (String, Where),
     range: ByteRange,
+    /// The drawn block with the caret.
+    on_block: Option<ByteRange>,
     is_across: bool,
     kind: Option<PieceKind>,
     /// What the block is that the selection starts in.
@@ -69,6 +74,7 @@ impl Before {
             text: text(rt).to_owned(),
             place: place(rt),
             range,
+            on_block: page.own_bounds(text(rt)),
             is_across: page.selected.is_some(),
             kind: kind(rt),
             first: first.map(|piece| piece.kind),
@@ -99,7 +105,13 @@ impl Before {
             return Ok(());
         }
         let before = split(&self.text);
-        let wrong = wrong_around(&self.text, &before, self.range, act.new_text(), after);
+        // A drawn block is cut whole, and text is written below it.
+        let range = match (self.on_block, act) {
+            (Some(block), Act::Cut) => block,
+            (Some(block), _) => ByteRange::new(block.end, block.end),
+            _ => self.range,
+        };
+        let wrong = wrong_around(&self.text, &before, range, act.new_text(), after);
         prop_assert_eq!(wrong, None);
         Ok(())
     }
@@ -130,8 +142,14 @@ impl Before {
             Act::Press(Key::Enter, true) => is_same,
             // Known issue 32: the rest of an item goes out of it while its first text is empty. HTML that is none any more
             // is in the paragraph above it, which Enter splits there.
+            // Known issue 90: text like a marker is one at the start of the new paragraph.
             Act::Press(Key::Enter, false) => {
-                self.has_blank
+                let below = &self.text[self.range.end as usize..];
+                let word = below.split([' ', '\t', '\r', '\n']).next();
+                let is_like_marker =
+                    |word| is_marker_alone(word, "") || word.starts_with(['#', '>']);
+                word.is_some_and(is_like_marker)
+                    || self.has_blank
                     || kind(rt) == Some(PieceKind::Empty)
                     || self.first == Some(PieceKind::Html)
             }
@@ -219,15 +237,21 @@ fn make_and_check(rt: &mut Runtime<State>, act: &Act, stays: bool) -> Result<(),
     Ok(())
 }
 
-/// Any documents, and more of those that all checks are made for, also with several line endings in one.
+/// Any documents, and more of those that all checks are made for, also with several line endings in one. A third has
+/// formulas in place of code.
 fn source() -> impl Strategy<Value = String> {
     let endings = prop::collection::vec(prop::sample::select(vec!["\n", "\r\n", "\r"]), 1..6);
     let checked = || nested_with(NONE).prop_map(|text| without_odd(&plain(&text)));
-    prop_oneof![
+    let source = prop_oneof![
         3 => checked(),
         2 => nested(),
         2 => (checked(), endings).prop_map(|(text, endings)| with_endings(&text, &endings)),
-    ]
+    ];
+    (source, prop::bool::weighted(0.33)).prop_map(
+        |(text, has_math)| {
+            if has_math { with_math(&text) } else { text }
+        },
+    )
 }
 
 /// `text` with something like it in place of most of what the check of the letters leaves out.
@@ -339,7 +363,7 @@ fn a_change_of_mode_does_not_select_a_block_that_the_selection_only_touches() {
             let mut rt = open_at(source, 0);
             rt.update(move |s: &mut State, _| {
                 s.on_page(|page, doc| {
-                    page.select(Selected { anchor, caret });
+                    page.select(doc.text(), Selected { anchor, caret });
                     page.settle(doc.text());
                     page.take_focus();
                 });
@@ -353,4 +377,22 @@ fn a_change_of_mode_does_not_select_a_block_that_the_selection_only_touches() {
             );
         }
     }
+}
+
+#[test]
+fn a_selection_closes_the_open_formula() {
+    let source = "a $x$ b";
+    let mut rt = open_at(source, 5);
+    let select = |rt: &mut Runtime<State>, anchor, caret| {
+        rt.update(move |s: &mut State, _| {
+            s.on_page(|page, doc| page.select(doc.text(), Selected { anchor, caret }));
+        });
+    };
+    select(&mut rt, 2, 5);
+    Act::Press(Key::Enter, false).make(&mut rt);
+    assert!(page(&rt).is_formula_open());
+    select(&mut rt, 7, 7);
+    assert!(!page(&rt).is_formula_open());
+    Act::Press(Key::Backspace, false).make(&mut rt);
+    assert_eq!(text(&rt), "a $x$ ");
 }

@@ -178,8 +178,6 @@ pub enum StepKind {
     CodeBlock,
     /// The items of a list got other numbers.
     Numbering,
-    /// The language of a code block changed.
-    CodeLanguage,
     /// A table was put in.
     InsertTable,
     /// A row of a table came or went.

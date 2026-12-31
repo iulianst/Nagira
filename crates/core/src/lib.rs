@@ -17,11 +17,14 @@ use thiserror::Error;
 pub mod file_modes;
 pub mod history;
 pub mod images;
+pub mod links;
 pub mod newline;
 pub mod open_files;
+mod paths;
 pub mod replacement;
 pub mod save;
 pub mod settings;
+pub mod signs;
 
 pub use replacement::Replacement;
 
@@ -204,6 +207,10 @@ impl Source {
 }
 
 #[cfg(test)]
+#[path = "../tests/common/folder.rs"]
+mod folder;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -215,9 +222,7 @@ mod tests {
     }
 
     fn temp_file(name: &str, bytes: &[u8]) -> PathBuf {
-        let dir = std::env::temp_dir().join("nagira-core-tests");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(name);
+        let path = folder::test_folder("core").join(name);
         std::fs::write(&path, bytes).unwrap();
         path
     }

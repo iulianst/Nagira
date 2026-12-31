@@ -179,3 +179,37 @@ fn an_undo_puts_the_blocks_below_in_place_at_once() {
     }
     assert!(frames < 120, "{frames} frames, so {} s", frames / 120);
 }
+
+#[test]
+fn a_backslash_and_a_letter_show_as_typed() {
+    for (before, after) in [
+        ("a|\nb\n", "a\\\\x|\nb\n"),
+        ("a|\r\nb\r\n", "a\\\\x|\r\nb\r\n"),
+        ("a|*b", "a\\\\x|*b"),
+        ("a|", "a\\\\x|"),
+        ("- a|\n- b\n", "- a\\\\x|\n- b\n"),
+        ("> a|\n> b\n", "> a\\\\x|\n> b\n"),
+        ("| a| |\n|---|\n", "| a\\\\x| |\n|---|\n"),
+        ("| a|*b |\n|---|\n", "| a\\\\x|*b |\n|---|\n"),
+        ("| a|\\|b |\n|---|\n", "| a\\\\x|\\|b |\n|---|\n"),
+        ("```\na|\nb\n```\n", "```\na\\x|\nb\n```\n"),
+    ] {
+        let caret =
+            after.find("x|").expect("the caret") as u32 - after.matches("\\\\x").count() as u32 - 1;
+        let source = [&before[..caret as usize], &before[caret as usize + 1..]].concat();
+        let mut rt = open_at(&source, caret);
+        types(&mut rt, "\\");
+        let typed = text(&rt).to_owned();
+        press(&mut rt, Key::Backspace);
+        assert_eq!(text(&rt), source, "deleted from {typed:?}");
+        types(&mut rt, "\\");
+        hit(&mut rt, 'z');
+        assert_eq!(text(&rt), source, "undone from {typed:?}");
+        types(&mut rt, "\\x");
+        assert_eq!(shown(&rt), after, "from {before:?}");
+    }
+    // The sign that ends the cell would be escaped too.
+    let mut rt = open_at("|a|\n|---|\n", 2);
+    types(&mut rt, "\\x");
+    assert_eq!(shown(&rt), "|a\\\\x| |\n|---|\n");
+}

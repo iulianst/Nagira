@@ -1,16 +1,26 @@
 //! The command that makes links, on random ranges of random documents.
 
+#[path = "common/checks.rs"]
+mod checks;
 mod common;
+#[path = "common/events.rs"]
+mod events;
+#[path = "common/math.rs"]
+mod math;
 #[path = "common/words.rs"]
 mod words;
 
+use checks::{no_new_breaks, same_blocks_but};
+use common::blocks::beside;
 use common::{files, nested};
+use events::reads_as;
+use math::with_plain_formulas;
 use nagira_core::ByteRange;
 use nagira_core::newline::dominant;
 use nagira_markdown::edit::{Shifted, link_at, read, set_link};
-use nagira_markdown::{Split, split};
+use nagira_markdown::{InlineKind, Split, inlines, split};
 use proptest::prelude::*;
-use words::{Look, is_words, looks, place, words};
+use words::{Look, is_words, looks, paragraph, place, same_source, words};
 
 /// Where a link is in what [`looks`] gives.
 const LINK: usize = 4;
@@ -32,11 +42,24 @@ fn set(
     set_link(text, dominant(text), split, range, label, to)
 }
 
+fn is_in_formula(text: &str, split: &Split, at: u32) -> bool {
+    let inlines = |piece| inlines(text, piece, &split.definitions);
+    let mut inlines = split.pieces.iter().flat_map(inlines);
+    inlines.any(|inline| {
+        let is_formula = matches!(inline.kind, InlineKind::Math { .. });
+        is_formula && inline.range.start < at && at < inline.range.end
+    })
+}
+
 fn check(text: &str, range: (usize, usize), label: usize, to: usize) -> Result<(), String> {
     let before = split(text);
     let (start, end) = (place(text, range.0), place(text, range.1));
     let range = ByteRange::new(start.min(end), start.max(end));
     let (label, to) = (LABELS[label], ADDRESSES[to]);
+    // The caret is never within the source of a formula.
+    if is_in_formula(text, &before, start) || is_in_formula(text, &before, end) {
+        return Ok(());
+    }
     let is_put_in = link_at(text, &before, range).is_some_and(|parts| parts.text.is_empty());
     let Some(shifted) = set(text, &before, range, label, to) else {
         return Ok(());
@@ -63,34 +86,45 @@ fn check(text: &str, range: (usize, usize), label: usize, to: usize) -> Result<(
     if split.pieces.len() != before.pieces.len() || split.definitions != before.definitions {
         return fail("other blocks");
     }
-    let mut changed = 0;
-    for (was, is) in before.pieces.iter().zip(&split.pieces) {
+    let mut changed = Vec::new();
+    for (index, (was, is)) in before.pieces.iter().zip(&split.pieces).enumerate() {
         let source = &text[was.range.start as usize..was.range.end as usize];
         if source == &after[is.range.start as usize..is.range.end as usize] {
             continue;
         }
-        changed += 1;
+        changed.push(index);
         if !is_words(was) {
             continue;
         }
         if (was.kind, &was.levels) != (is.kind, &is.levels) {
             return fail("another kind of block");
         }
-        let old = looks(&read(text, was, &before.definitions));
-        let new = looks(&read(&after, is, &split.definitions));
+        let old_reading = read(text, was, &before.definitions);
+        let new_reading = read(&after, is, &split.definitions);
         if label.is_none() {
+            let (old, new) = (looks(&old_reading), looks(&new_reading));
             let is_same = |(old, new): (&Look, &Look)| {
                 old.0 == new.0 && (old.0.trim().is_empty() || old.1[..LINK] == new.1[..LINK])
             };
             if old.len() != new.len() || !old.iter().zip(&new).all(is_same) {
                 return fail("another text or format");
             }
+            same_source((text, &old_reading), (&after, &new_reading))
+                .or_else(|what| fail(&what))?;
         }
     }
-    if changed != 1 {
+    let [changed] = changed[..] else {
         return fail("another number of blocks changed");
+    };
+    same_blocks_but(text, &after, changed..changed + 1)?;
+    no_new_breaks(text, &after)?;
+    match label {
+        None => {
+            let [after, text] = [&after, text].map(with_plain_formulas);
+            reads_as(&after, &text, &["Link"])
+        }
+        Some(_) => Ok(()),
     }
-    Ok(())
 }
 
 /// Makes text without links and other marks a link, and takes it off again.
@@ -124,7 +158,7 @@ fn only_the_link_changes_in_the_fixtures() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(2000))]
+    #![proptest_config(ProptestConfig::with_cases(3_000))]
 
     #[test]
     fn only_the_link_changes(
@@ -145,6 +179,18 @@ proptest! {
         to in 0usize..6,
     ) {
         check(&text, (start, start + length), label, to).map_err(TestCaseError::fail)?;
+    }
+
+    #[test]
+    fn only_the_link_changes_beside_every_block(
+        doc in beside(paragraph()),
+        range in (0usize..100, 0usize..100),
+        label in 0usize..5,
+        to in 0usize..6,
+    ) {
+        let (start, length) = (doc.block.start as usize, doc.block.len() as usize + 1);
+        let range = (start + range.0 % length, start + range.1 % length);
+        check(&doc.text, range, label, to).map_err(TestCaseError::fail)?;
     }
 
     #[test]

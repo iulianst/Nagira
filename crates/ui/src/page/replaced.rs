@@ -1,4 +1,4 @@
-//! What the keys do with a selection over several blocks.
+//! What the keys do with a selection over several blocks, and with a drawn block that has the caret.
 
 use nagira_core::ByteRange;
 use nagira_core::history::StepKind;
@@ -8,13 +8,14 @@ use nagira_markdown::edit::{
 use rune::{Chord, Key, KeyEvent, Tx};
 
 use super::Page;
+use super::input::Input;
 use super::keys::Press;
 use super::selected::Selected;
 use crate::State;
 use crate::document::Document;
 
-/// Handles a key that copies or deletes a selection over several blocks. The field has none of it selected,
-/// so Rune does not do it. Returns whether the key was one.
+/// Handles a key that copies or deletes a selection over several blocks, or the drawn block with the caret. The field
+/// has none of it selected, so Rune does not do it. Returns whether the key was one.
 pub(super) fn edit_selection(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let is = |keys: &str| Chord::parse(keys).is_ok_and(|chord| chord.matches_tx(ev, tx));
     if is("mod+c") || is("ctrl+insert") {
@@ -31,7 +32,14 @@ pub(super) fn edit_selection(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool 
     if kind == StepKind::Cut {
         copy(s, tx);
     }
-    s.on_page(|page, doc| page.recorded(doc, kind, Page::delete_selected));
+    s.on_page(|page, doc| {
+        page.is_press_spent = page.takes_drawn(doc.text());
+        page.recorded(doc, kind, Page::delete_selected);
+        if page.is_press_spent {
+            // The next press deletes something else, which is a step of its own.
+            doc.end_run();
+        }
+    });
     // The caret can be in the same field as before, and that out of view.
     s.reveal_page_caret(tx);
     true
@@ -48,15 +56,28 @@ pub(super) fn copy(s: &mut State, tx: &mut Tx) {
 impl Page {
     /// Deletes what is selected, in one block or over several.
     pub(super) fn delete_selected(&mut self, doc: &mut Document) {
+        if self.is_formula_open() {
+            self.replace_tex(doc, "");
+            return;
+        }
+        if self.selected.is_none() && self.own_drawn().is_none() {
+            self.write(doc, self.selection(), "", Input::Set);
+            return;
+        }
         let deletion = self.deletion(doc);
         self.make(doc, deletion);
     }
 
-    /// Puts `new` in place of what is selected, or at the caret.
-    pub(super) fn replace_selected(&mut self, doc: &mut Document, new: &str) {
+    /// Puts `new` in place of what is selected, or at the caret, as [`Page::write`] does.
+    pub(super) fn replace_selected(&mut self, doc: &mut Document, new: &str, input: Input) {
+        let is_across = self.selected.is_some();
         self.clear_selected(doc);
         // Also where there was nothing to delete, so that no text typed is lost.
-        self.write(doc, self.selection(), new);
+        if is_across {
+            self.put(doc, self.selection(), new, input);
+        } else {
+            self.write(doc, self.selection(), new, input);
+        }
     }
 
     /// Deletes what is selected over several blocks, for what comes in its place at the caret.
@@ -76,8 +97,9 @@ impl Page {
     /// The edit that deletes what is selected.
     pub(super) fn deletion(&self, doc: &Document) -> Option<Edited> {
         let (text, ending) = (doc.text(), doc.ending());
-        match self.selected {
-            Some(selected) => delete_between(text, ending, &self.split, selected.range()),
+        let whole = self.selected.map(Selected::range);
+        match whole.or_else(|| self.own_bounds(text)) {
+            Some(range) => delete_between(text, ending, &self.split, range),
             None => self.edited(text, ending, self.selection(), ""),
         }
     }

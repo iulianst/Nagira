@@ -18,14 +18,24 @@ pub struct OpenFile {
 }
 
 /// The one name a file is listed and watched under: absolute, so it means the same from any
-/// working folder, and, for a file that exists, with links followed and the letter case the file
-/// system reports. A path that cannot be made absolute is kept as given.
+/// working folder, with links followed and the letter case the file system reports. Of a file that
+/// is gone, that goes for its folder. A path that cannot be made absolute is kept as given.
 #[must_use]
 pub fn resolve(path: &Path) -> PathBuf {
     fs::canonicalize(path)
+        .or_else(|err| canonical_gone(path).ok_or(err))
         .map(without_verbatim)
         .or_else(|_| std::path::absolute(path))
         .unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The canonical path of a file that is not in its folder.
+fn canonical_gone(path: &Path) -> Option<PathBuf> {
+    let folder = path
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty());
+    let folder = fs::canonicalize(folder.unwrap_or(Path::new("."))).ok()?;
+    Some(folder.join(path.file_name()?))
 }
 
 /// Windows canonical paths start with `\\?\`, which is noise to read. It goes when the rest is a
@@ -143,6 +153,7 @@ pub fn save(path: &Path, files: &[OpenFile], paths: PathBytes) -> Result<(), Cor
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::folder::test_folder;
 
     const UTF8_PATHS: PathBytes = PathBytes {
         encode: |path| path.to_string_lossy().into_owned().into_bytes(),
@@ -192,23 +203,26 @@ mod tests {
 
     #[test]
     fn a_missing_file_loads_an_empty_list() {
-        let path = std::env::temp_dir()
-            .join(format!("nagira-open-files-{}-missing", std::process::id()))
-            .join("open-files.txt");
-        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+        let path = test_folder("open-files").join("new").join("open-files.txt");
         assert_eq!(load(&path, UTF8_PATHS).expect("loads"), Vec::new());
     }
 
     #[test]
     fn a_resolved_path_is_absolute_and_names_a_file_one_way() {
         assert!(resolve(Path::new("missing.md")).is_absolute());
-        let dir = std::env::temp_dir().join(format!("nagira-resolve-{}", std::process::id()));
-        fs::create_dir_all(dir.join("sub")).expect("folder");
+        let dir = test_folder("resolve");
+        fs::create_dir(dir.join("sub")).expect("folder");
         fs::write(dir.join("a.md"), "a").expect("write");
         let direct = resolve(&dir.join("a.md"));
         assert_eq!(resolve(&dir.join("sub").join("..").join("a.md")), direct);
         assert!(!direct.to_string_lossy().starts_with(r"\\?\"));
-        let _ = fs::remove_dir_all(&dir);
+        // A file that is gone has the name that it had.
+        fs::remove_file(dir.join("a.md")).expect("it goes");
+        assert_eq!(resolve(&dir.join("sub").join("..").join("a.md")), direct);
+        if cfg!(windows) {
+            let sub = resolve(&dir.join("sub"));
+            assert_eq!(resolve(&dir.join("SUB").join("b.md")), sub.join("b.md"));
+        }
     }
 
     #[test]
@@ -227,12 +241,10 @@ mod tests {
 
     #[test]
     fn a_saved_list_loads_back() {
-        let dir =
-            std::env::temp_dir().join(format!("nagira-open-files-{}-saved", std::process::id()));
-        let path = dir.join("open-files.txt");
+        // Its folder is made with it.
+        let path = test_folder("open-files").join("new").join("open-files.txt");
         let files = [file("/a.md", 1)];
         save(&path, &files, UTF8_PATHS).expect("saves");
         assert_eq!(load(&path, UTF8_PATHS).expect("loads"), files);
-        let _ = fs::remove_dir_all(&dir);
     }
 }

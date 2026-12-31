@@ -1,21 +1,27 @@
 //! Tests of what happens between asking for file work and its result arriving.
 
+mod bytes;
+mod leaving;
+mod order;
+mod unreadable;
+
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use nagira_core::open_files;
 use rune::{QuitResponse, Runtime};
 
-use super::tests::helpers::{env, opened, settle};
+use super::tests::helpers::{asked_change, env, opened, settle};
 use super::*;
 use crate::dialog::{Answer, Dialog, Next, Prompt};
+use crate::document::Seen;
 use crate::files::drop_open;
+use crate::watch::Watch;
 
-/// Two Markdown files, `a.md` and `b.md`, in a folder unique to `name`.
+/// Two Markdown files, `a.md` and `b.md`, in a folder of their own.
 fn two_files(name: &str) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("nagira-io-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("scratch folder");
+    let dir = super::tests::folder::test_folder(name);
     let make = |file: &str, text: &str| {
         let path = dir.join(file);
         fs::write(&path, text).expect("write");
@@ -90,13 +96,13 @@ fn the_watcher_seeing_the_save_in_flight_asks_nothing() {
     save(&mut rt);
     append(&mut rt, "2");
     // The worker has written; its answer has not arrived yet.
-    rt.update(|s, _| {
+    rt.update(|s, tx| {
         let loaded = Loaded {
             text: "a1".to_owned(),
             has_bom: false,
             items: Vec::new(),
         };
-        edits::apply_disk(s, loaded);
+        io::arrive(s, tx, io::look_with(&a, loaded));
     });
     assert_eq!(rt.state.dialog, None);
 }
@@ -187,13 +193,21 @@ fn unsaved(next: Next) -> Dialog {
     Dialog::Prompt(Prompt::Unsaved(next))
 }
 
-/// Has the watcher report that another program wrote `text` to the shown file.
+/// Another program writes `text` to the shown file, and a look at it ends at once.
 fn changed_outside(rt: &mut Runtime<State>, path: &Path, text: &str) {
     fs::write(path, text).expect("write");
-    let loaded = load_file(path).expect("loads");
-    rt.update(|s, _| {
-        edits::apply_disk(s, loaded);
-    });
+    rt.update(|s, tx| is_told(s, tx, path));
+}
+
+/// A watch whose looks the test takes itself. All tests have the same one.
+fn silent_watch() -> Watch {
+    static WATCH: LazyLock<Watch> = LazyLock::new(|| Watch::spawn(|_, _| {}).expect("a watch"));
+    WATCH.clone()
+}
+
+/// A look at `path` ends before the jobs that wait, and the app takes what it found at its next poll.
+fn is_told(s: &mut State, tx: &mut Tx, path: &Path) {
+    io::arrive(s, tx, io::look(path));
 }
 
 #[test]
@@ -376,4 +390,44 @@ fn an_undo_never_goes_back_past_a_reload_or_into_another_file() {
 fn has_undo(rt: &Runtime<State>) -> bool {
     let doc = rt.state.doc.as_ref().expect("a document");
     !doc.recent(crate::document::undo::Way::Undo, 1).is_empty()
+}
+
+#[test]
+fn a_page_that_is_saved_is_settled() {
+    let (a, _) = two_files("settled");
+    let mut rt = held(&a);
+    assert!(is_settled(&rt.state));
+    append(&mut rt, "1");
+    assert!(is_settled(&rt.state), "an unsaved edit waits for the user");
+    save(&mut rt);
+    assert!(!is_settled(&rt.state), "the write waits");
+    append(&mut rt, "2");
+    save(&mut rt);
+    let written = io::end_one_held(&rt.state).expect("the first save");
+    assert!(!is_settled(&rt.state), "the write has not arrived");
+    rt.update(|s, tx| io::arrive(s, tx, written));
+    assert!(!is_settled(&rt.state), "the second write waits");
+    run_jobs(&mut rt);
+    assert!(is_settled(&rt.state));
+    assert_eq!(fs::read(&a).expect("reads"), b"a12");
+}
+
+#[test]
+fn what_was_found_and_a_file_that_is_awaited_are_not_settled() {
+    let (a, b) = two_files("awaited");
+    let mut rt = held(&a);
+    let found = io::look(&a);
+    rt.state.done.lock().expect("the inbox").push_back(found);
+    assert!(!is_settled(&rt.state), "what was found is not applied");
+    rt.update(|s, tx| {
+        io::apply_arrived(s, tx);
+    });
+    assert!(is_settled(&rt.state));
+    leave(&mut rt, Next::Open(b.clone()));
+    let read = io::end_one_held(&rt.state).expect("the file");
+    assert!(!is_settled(&rt.state), "the file is not shown");
+    rt.update(|s, tx| io::arrive(s, tx, read));
+    run_jobs(&mut rt);
+    assert_eq!(rt.state.shown_path(), Some(b.as_path()));
+    assert!(is_settled(&rt.state));
 }

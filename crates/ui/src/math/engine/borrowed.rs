@@ -23,6 +23,9 @@ const REGULAR: u16 = 400;
 /// A letter whose font also has the signs that go with Chinese and Japanese, such as `（` and `、`.
 const CHINESE: char = '日';
 
+/// The space of Chinese and Japanese, which is as wide as their letters.
+pub(super) const WIDE_SPACE: char = '\u{3000}';
+
 /// The letters that a formula has from the fonts of the system. They are upright and not bold, as the engine does not
 /// say what they should be.
 #[derive(Default)]
@@ -65,7 +68,7 @@ impl Borrowed {
         self.0.get(&char_code)
     }
 
-    /// How much room each letter takes, in em.
+    /// How much room each letter takes, in em. The engine does not know how wide the space of Chinese and Japanese is.
     pub(super) fn sizes(&self) -> Arc<HashMap<char, FallbackGlyphMetrics>> {
         let sizes = self.0.iter().filter_map(|(char_code, outline)| {
             let (bottom, top) = outline.bounds.y;
@@ -77,7 +80,12 @@ impl Borrowed {
             };
             Some((char::from_u32(*char_code)?, size))
         });
-        Arc::new(sizes.collect())
+        let space = FallbackGlyphMetrics {
+            width: 1.0,
+            height: 0.0,
+            depth: 0.0,
+        };
+        Arc::new(sizes.chain([(WIDE_SPACE, space)]).collect())
     }
 }
 

@@ -6,15 +6,17 @@ use nagira_core::newline::LineEnding;
 use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::edit::{
     Above, Edited, Kept, Spot, backspace_at_start, backspace_on_row, delete, delete_at_end,
-    delete_on_row, enter, enter_on_row, hard_break, indent, indent_item, leave_item, unindent,
-    unindent_item,
+    delete_on_row, end_code, enter, enter_on_row, hard_break, indent, indent_item, leave_item,
+    unindent, unindent_item,
 };
 use nagira_markdown::{Piece, PieceKind};
-use nagira_render::{Field, UnitKind};
-use rune::{Chord, Key, KeyEvent, KeyPlatform, Tx};
+use rune::{Chord, Key, KeyEvent, KeyPlatform, Mods, Tx};
 
 use super::cells::CellPlace;
 use super::draw::Target;
+use super::formula::keys::formula_key;
+use super::input::Input;
+use super::pictures::shows;
 use super::replaced::edit_selection;
 use super::vertical::{extend_by_page, find_caret, go_vertically};
 use super::{Page, Where};
@@ -45,8 +47,15 @@ impl Press {
 
 /// Handles a key before the field with the caret does. Returns whether it was taken.
 pub(super) fn page_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.page.as_ref().is_some_and(Page::is_formula_open) {
+        return formula_key(s, ev, tx);
+    }
+    if ev.key == Key::Enter && ev.mods == Mods::default() && !tx.key_repeat() && s.open_formula() {
+        return true;
+    }
     let active = |s: &State| s.page.as_ref().map(Page::active_target);
     let before = active(s);
+    s.leave_closed();
     let is_taken = take_key(s, ev, tx);
     if let Some(target) = active(s).filter(|_| active(s) != before) {
         reveal(tx, target);
@@ -65,6 +74,60 @@ fn reveal(tx: &mut Tx, target: Target) {
 }
 
 impl State {
+    fn select_formula(&mut self, forward: bool) -> bool {
+        self.on_page(|page, doc| page.select_formula(doc.text(), forward))
+            .unwrap_or(false)
+    }
+
+    /// Opens the formula that is selected, or the block with the caret. Returns whether there is one.
+    fn open_formula(&mut self) -> bool {
+        !self.is_composing()
+            && self.on_page(|page, doc| page.open_selected(doc.text())) == Some(true)
+    }
+
+    fn is_at_edge(&self, forward: bool) -> bool {
+        let page = self.page.as_ref();
+        page.is_some_and(|page| page.is_at_edge(forward))
+    }
+
+    /// Puts the caret beside a formula that is not open. Only right behind the `$` that made one, it is inside.
+    fn leave_closed(&mut self) {
+        self.on_page(|page, doc| {
+            if page.kept.new_formula.is_none() && !page.is_composing() {
+                page.leave_closed(doc.text());
+            }
+        });
+    }
+
+    /// Whether the caret is inside a formula that is not open, as behind a `$` that made one.
+    fn is_in_closed(&self) -> bool {
+        self.page.as_ref().is_some_and(Page::is_in_closed)
+    }
+
+    /// Deletes what is seen before or after the caret, for a key of that. Returns whether it did.
+    fn delete_shown(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let platform = tx.key_platform();
+        let forward = match (&ev.key, ev.control_binding_on(platform)) {
+            (Key::Delete, _) | (_, Some('d')) => true,
+            (Key::Backspace, _) | (_, Some('h')) => false,
+            _ => return false,
+        };
+        let made = self.on_page(|page, doc| {
+            let range = page.next_shown(doc.text(), ev, forward, platform)?;
+            let kind = StepKind::Deletion;
+            page.recorded(doc, kind, |page, doc| {
+                page.write(doc, range, "", Input::Deleted);
+            });
+            Some(())
+        });
+        let is_made = made.flatten().is_some();
+        if is_made {
+            // As when Rune deletes: a block that becomes another one is there at once.
+            tx.instant();
+        }
+        is_made
+    }
+
     /// The key of the row with the caret.
     pub(crate) fn caret_row_key(&self) -> String {
         let id = self.page.as_ref().map(|page| page.active.id);
@@ -88,6 +151,11 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     let mods = ev.mods;
+    let is_cut = Chord::parse("mod+x").is_ok_and(|chord| chord.matches_tx(ev, tx));
+    let deletes = is_cut || matches!(ev.key, Key::Backspace | Key::Delete);
+    if page.is_spent(tx.key_repeat(), deletes) {
+        return true;
+    }
     let is_plain = !mods.cmd && !mods.ctrl && !mods.alt;
     let is_vertical = matches!(ev.key, Key::Up | Key::Down);
     let is_page = matches!(ev.key, Key::PageUp | Key::PageDown);
@@ -101,14 +169,22 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ => is_vertical && is_mac_end,
     };
     let is_all = Chord::parse("mod+a").is_ok_and(|chord| chord.matches_tx(ev, tx));
+    if s.on_page(|page, doc| page.tag_key(doc, ev, is_all)) == Some(true) {
+        return true;
+    }
     if is_all {
         return s.on_page(|page, doc| page.select_all(doc.text())).is_some();
     }
     if ev.key == Key::Escape {
-        return page.unselect();
+        return s
+            .on_page(|page, doc| page.unselect(doc.text()))
+            .unwrap_or(false);
     }
-    let has_blocks = page.selected.is_some();
-    if has_blocks && edit_selection(s, ev, tx) {
+    let page = s.page.as_ref();
+    let has_blocks = page.is_some_and(|page| page.selected.is_some());
+    if (has_blocks || page.is_some_and(|page| page.own_drawn().is_some()))
+        && edit_selection(s, ev, tx)
+    {
         return true;
     }
     let is_motion =
@@ -131,8 +207,12 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Enter if mods.shift => Press::HardBreak,
         Key::Enter => Press::Enter,
         _ if has_selection => return false,
-        Key::Backspace if page.is_at_edge(false) => Press::Backspace,
-        Key::Delete if page.is_at_edge(true) => Press::Delete,
+        // The next press deletes it.
+        Key::Backspace | Key::Delete if s.select_formula(ev.key == Key::Delete) => return true,
+        // The `$` that made a formula is not seen before the caret.
+        Key::Backspace if s.is_at_edge(false) && !s.is_in_closed() => Press::Backspace,
+        Key::Delete if s.is_at_edge(true) => Press::Delete,
+        _ if s.delete_shown(ev, tx) => return true,
         _ if mods.shift => return false,
         _ if is_far => {
             let to_end = matches!(ev.key, Key::End | Key::Down);
@@ -148,6 +228,15 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ if is_vertical => return go_vertically(s, tx, ev.clone()),
         _ => return false,
     };
+    let on_new_fence = |(page, doc): (&Page, &Document)| page.is_on_new_fence(doc.text());
+    if s.page
+        .as_ref()
+        .zip(s.doc.as_ref())
+        .is_some_and(on_new_fence)
+    {
+        // What the fence made code of comes back at once, and does not slide up from below that code.
+        tx.instant();
+    }
     s.on_page(|page, doc| {
         // In a table, the only edit of these keys is the row that Tab adds.
         let step = if page.active_cell().is_some() {
@@ -194,7 +283,7 @@ fn leave_selection(s: &mut State, ev: &KeyEvent, tx: &mut Tx, is_mac_end: bool) 
     let has_mods = ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || is_mac_end;
     s.on_page(|page, doc| {
         if is_end || has_mods {
-            page.unselect();
+            page.unselect(doc.text());
         } else {
             page.leave_selection(doc.text(), to_end);
         }
@@ -232,8 +321,19 @@ fn on_empty_item(at: Spot<'_>, above: &Above, press: Press) -> Option<Edited> {
 impl Page {
     /// Makes the edit of a key, if there is one here.
     pub(super) fn press(&mut self, doc: &mut Document, press: Press) {
+        if matches!(press, Press::Indent | Press::Unindent) {
+            self.keep_tag(doc, |page, doc| page.make_press(doc, press));
+        } else {
+            self.make_press(doc, press);
+        }
+    }
+
+    fn make_press(&mut self, doc: &mut Document, press: Press) {
         if let Some(cell) = self.active_cell() {
             self.press_in_cell(doc, cell, press);
+            return;
+        }
+        if self.own_drawn().is_some() {
             return;
         }
         let is_break = matches!(press, Press::Enter | Press::HardBreak);
@@ -304,7 +404,7 @@ impl Page {
         breaks().is_some()
     }
 
-    fn is_in_code(&self) -> bool {
+    pub(super) fn is_in_code(&self) -> bool {
         let piece = self.active.place.field_piece();
         piece.is_some_and(|piece| matches!(self.split.pieces[piece].kind, PieceKind::Code(_)))
     }
@@ -322,7 +422,15 @@ impl Page {
     pub(super) fn pressed(&self, text: &str, ending: LineEnding, press: Press) -> Option<Edited> {
         let caret = self.caret();
         let piece = match self.active.place {
-            Where::Cell(_) | Where::New(_) => return None,
+            Where::Cell(_) | Where::New(_) | Where::On(_) => return None,
+            // Nothing is on the line above the table yet, not even an item of its own.
+            Where::After(piece)
+                if self.is_table(piece)
+                    && self.kept.above.is_none()
+                    && caret <= self.split.pieces[piece].content.start =>
+            {
+                return None;
+            }
             Where::Row => {
                 return match press {
                     Press::Enter => enter_on_row(text, ending, caret),
@@ -365,6 +473,9 @@ impl Page {
         let (text, caret) = (at.text, self.caret());
         match (self.active.place, press) {
             (Where::End, Press::Enter) | (Where::End | Where::Language(_), Press::Delete) => None,
+            (_, Press::Enter | Press::HardBreak) if self.is_on_new_fence(text) => {
+                end_code(at).or_else(|| enter(at, caret))
+            }
             (_, Press::Enter) => enter(at, caret),
             (Where::End | Where::Below(_), Press::Backspace) => self.backspace_below(at),
             (Where::After(_) | Where::Language(_), Press::Backspace) => {
@@ -401,13 +512,13 @@ impl Page {
     /// Whether nothing shows in the field before the caret, or after it.
     pub(super) fn is_at_edge(&self, forward: bool) -> bool {
         let field = &self.active.field;
-        let caret = self.active.edit.focus as u32;
+        let caret = self.active.edit.focus;
         let range = if forward {
-            ByteRange::new(caret, field.text.len() as u32)
+            caret..field.text.len()
         } else {
-            ByteRange::new(0, caret)
+            0..caret
         };
-        self.active.place.field_piece().is_none() || !shows(field, range)
+        self.active.place.field_piece().is_none() || !shows(field, &range)
     }
 
     /// Goes to the next block at the end of one, or to the one before at the start. Returns whether the
@@ -435,7 +546,7 @@ impl Page {
             self.set_caret_at_end(text);
             return;
         }
-        let first = (0..self.split.pieces.len()).find(|&piece| self.has_field(text, piece));
+        let first = (0..self.split.pieces.len()).find(|&piece| self.has_stop(text, piece));
         match first {
             Some(piece) => self.go_into(text, piece, true),
             None => self.set_caret(text, 0),
@@ -461,7 +572,7 @@ impl Page {
 
     /// The nearest block after or before the caret that the caret can be in.
     pub(super) fn beside(&self, text: &str, forward: bool) -> Option<usize> {
-        self.beside_with(text, forward, |piece| self.has_field(text, piece))
+        self.beside_with(text, forward, |piece| self.has_stop(text, piece))
     }
 
     /// The nearest block after or before the caret for which `is_wanted` holds.
@@ -474,10 +585,13 @@ impl Page {
         let count = self.split.pieces.len();
         let row = self.row_index(text);
         let (before, after) = match self.active.place {
-            Where::Piece(piece) | Where::Cell(CellPlace { piece, .. }) => (piece, piece + 1),
+            Where::Piece(piece) | Where::On(piece) | Where::Cell(CellPlace { piece, .. }) => {
+                (piece, piece + 1)
+            }
             Where::Language(piece) => {
                 let start = self.split.pieces[piece].content.start;
-                let has_code = self.place_of(text, start) == Where::Piece(piece);
+                let place = self.place_of(text, start);
+                let has_code = place == Where::Piece(piece) || place == Where::On(piece);
                 (piece, if has_code { piece } else { piece + 1 })
             }
             _ => (row.unwrap_or(count), row.unwrap_or(count)),
@@ -497,18 +611,6 @@ impl Page {
         }
         self.column = column;
     }
-}
-
-/// Whether anything in `range` of a field is seen. An image is.
-fn shows(field: &Field, range: ByteRange) -> bool {
-    let shared = |other: &ByteRange| {
-        let start = other.start.max(range.start);
-        other.end.min(range.end).saturating_sub(start)
-    };
-    let is_image = |kind: &UnitKind| matches!(kind, UnitKind::Image { .. });
-    let mut images = field.units.iter().filter(|unit| is_image(&unit.kind));
-    let hidden: u32 = field.hidden.iter().map(shared).sum();
-    hidden < range.end - range.start || images.any(|unit| shared(&unit.range) > 0)
 }
 
 /// Whether a text runs from right to left, by its first letter: Hebrew, Arabic and the scripts

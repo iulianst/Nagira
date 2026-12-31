@@ -18,12 +18,15 @@ styles and table padding stay as they were. See [round-trip fidelity](docs/round
 - Opens a `.md` file from the command line, a file dialog, or by dropping it on the window.
 - Renders headings, emphasis, strikethrough, inline code, links, lists, task-list checkboxes, block quotes, fenced
   code blocks, horizontal rules and GFM tables with alignment.
+- Follows links to the web, to headings and to other Markdown files when you read a document, and shows where each one
+  leads before you click.
 - Shows code blocks in colors, for over 180 languages.
 - Checks and clears the boxes of task lists with a click, and saves the file.
 - Stays smooth on large documents: only the visible part is laid out. Zoom with Ctrl+wheel or a trackpad pinch.
 - **Edit** mode edits the formatted page, without showing Markdown symbols. Format text and blocks from the toolbar, the
   context menu or the keyboard.
 - Edits tables there too: the text of the cells, rows, columns and whole tables.
+- Edits formulas there in their drawing: click one and type. Matrices and chemistry open a line with their LaTeX.
 - **Source Edit** mode shows and edits the Markdown text. Ctrl+S saves in both.
 - Opens each file in the mode it was last shown in.
 - Saves safely: a new file is written and then swapped in, keeping the permissions and attributes of the old one.

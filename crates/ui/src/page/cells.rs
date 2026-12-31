@@ -129,7 +129,7 @@ impl Page {
         let cell = Cell {
             row: place.row,
             column: place.column,
-            content: self.active.origin.range(0..self.active.field.text.len())?,
+            content: self.active.origin.whole(&self.active.field)?,
         };
         Some(act(&CellSpot::new(at, &grid, cell)))
     }
@@ -189,6 +189,13 @@ impl Page {
 
     /// Goes back to the block or cell that had the caret before an edit of what is selected over it.
     pub(super) fn go_back_to(&mut self, text: &str, place: Where) {
+        // The start of the text of code is not in its tag.
+        if let Where::Language(piece) = place
+            && let Some(info) = self.info(text, piece)
+        {
+            self.go_to(text, place, info.start);
+            return;
+        }
         match place {
             Where::Cell(cell) if self.grid(text, cell.piece).is_some() => {
                 self.go_to_cell(text, cell, true);
@@ -316,25 +323,29 @@ impl Page {
         }
     }
 
-    /// Selects as [`Page::select`] does, with whole tables.
+    /// Selects as [`Page::select`] does, with whole tables and formulas.
     pub(super) fn select_whole(&mut self, text: &str, selected: Selected) {
-        self.select(self.with_whole_tables(text, selected));
+        self.select(text, self.with_whole_tables(text, selected));
     }
 
-    /// `selected`, with all of a table where it leaves a cell. It has to be asked before the caret goes out of the cell
-    /// that the selection starts in.
+    /// `selected`, with all of a table where it leaves a cell, and with all of a formula that it touches. It has
+    /// to be asked before the caret goes out of the cell that the selection starts in.
     pub(super) fn with_whole_tables(&self, text: &str, selected: Selected) -> Selected {
+        let selected = self.with_start_block(text, selected);
         let range = selected.range();
-        let whole = match (range.is_empty(), self.cell_of_range(text, range)) {
-            (false, None) => {
-                let start = self.table_edge(text, range.start, false);
-                let end = self.table_edge(text, range.end, true);
-                let own = self.table_of_anchor(text, selected.anchor);
-                own.map_or(ByteRange::new(start, end), |own| {
-                    ByteRange::new(start.min(own.start), end.max(own.end))
-                })
-            }
-            _ => range,
+        let active = self.active.place.piece();
+        let is_inside = range.is_empty()
+            || self.cell_of_range(text, range).is_some()
+            || active.is_some_and(|piece| self.is_in_language(text, piece, range));
+        let whole = if is_inside {
+            range
+        } else {
+            let start = self.table_edge(text, range.start, false);
+            let end = self.table_edge(text, range.end, true);
+            let own = self.table_of_anchor(text, selected.anchor);
+            own.map_or(ByteRange::new(start, end), |own| {
+                ByteRange::new(start.min(own.start), end.max(own.end))
+            })
         };
         let is_backward = selected.caret < selected.anchor;
         Selected {
@@ -361,12 +372,17 @@ impl Page {
         self.bounds(text, own.piece)
     }
 
-    /// The end or start of the table that `at` is inside of, or `at` elsewhere.
+    /// The end or start of the table or formula that `at` is inside of, or `at` elsewhere. An end in the empty item above
+    /// a formula takes nothing of it.
     fn table_edge(&self, text: &str, at: u32, is_end: bool) -> u32 {
-        let table = self.piece_before(at).filter(|piece| self.is_table(*piece));
-        match table.and_then(|table| self.bounds(text, table)) {
+        let whole = self
+            .piece_before(at)
+            .filter(|piece| self.is_whole(text, *piece));
+        match whole.and_then(|piece| self.bounds(text, piece)) {
             Some(block) if block.start < at && at < block.end => {
-                if is_end {
+                if is_end && whole.is_some_and(|piece| self.is_above_fence(text, piece, at)) {
+                    at
+                } else if is_end {
                     block.end
                 } else {
                     block.start
@@ -382,49 +398,67 @@ impl Page {
         self.split.pieces.partition_point(starts).checked_sub(1)
     }
 
-    /// Selects all of the table when the selection leaves the cell with the caret. Returns whether it did.
+    /// Selects all of the table when the selection leaves the cell with the caret, or all of the drawn block with it.
+    /// Returns whether it did.
     pub(super) fn select_table(&mut self, text: &str, forward: bool) -> bool {
-        let block = self.active_cell().map(|own| self.bounds(text, own.piece));
-        let Some(ByteRange { start, end }) = block.flatten() else {
+        let cell = self.active_cell();
+        let table = cell.and_then(|own| self.bounds(text, own.piece));
+        let Some(ByteRange { start, end }) = table.or_else(|| self.own_bounds(text)) else {
             return false;
         };
-        self.select(Selected {
-            anchor: if forward { start } else { end },
-            caret: if forward { end } else { start },
-        });
+        self.select(
+            text,
+            Selected {
+                anchor: if forward { start } else { end },
+                caret: if forward { end } else { start },
+            },
+        );
         true
     }
 
-    /// Takes back the end of a selection that was started with a whole table: first to the table, and from there to
-    /// a cell. Returns whether it did.
+    /// Takes back the end of a selection that was started with a whole table or drawn block: first to that, and from
+    /// there to a cell or onto the block. Returns whether it did.
     pub(super) fn back_to_table(&mut self, text: &str, forward: bool) -> bool {
         let Some(selected) = self.selected else {
             return false;
         };
         let is_growing = forward == (selected.caret > selected.anchor);
-        let Some((table, far)) = self.table_from(text, selected).filter(|_| !is_growing) else {
+        if is_growing {
+            return false;
+        }
+        let next = self.next_text(text, forward, true);
+        let is_past = |piece: usize| next.is_none_or(|next| (next > piece) == forward);
+        let own = self.piece_before(selected.anchor);
+        // From an item just emptied it goes back to that, and not over the block that is left in the item.
+        if own.is_some_and(|own| self.is_above_fence(text, own, selected.anchor) && is_past(own)) {
+            self.set_caret(text, selected.anchor);
+            return true;
+        }
+        let Some((table, far)) = self.table_from(text, selected) else {
             return false;
         };
         if selected.caret == far {
-            if matches!(self.active.place, Where::Cell(own) if own.piece == table) {
+            if self.active.place.piece() == Some(table) {
                 self.selected = None;
             } else {
                 self.go_into(text, table, forward);
             }
             return true;
         }
-        let next = self.next_text(text, forward, true);
-        let is_past = next.is_none_or(|next| (next > table) == forward);
+        let is_past = is_past(table);
         if is_past {
-            self.select(Selected {
-                caret: far,
-                ..selected
-            });
+            self.select(
+                text,
+                Selected {
+                    caret: far,
+                    ..selected
+                },
+            );
         }
         is_past
     }
 
-    /// The table that a selection was started with, and its other end.
+    /// The table or drawn block that a selection was started with, and its other end.
     fn table_from(&self, text: &str, selected: Selected) -> Option<(usize, u32)> {
         let Selected { anchor, caret } = selected;
         let starts = |piece: &nagira_markdown::Piece| piece.range.start < anchor;
@@ -433,7 +467,9 @@ impl Page {
         } else {
             self.split.pieces.partition_point(starts).checked_sub(1)?
         };
-        let block = self.bounds(text, table).filter(|_| self.is_table(table))?;
+        let block = self
+            .bounds(text, table)
+            .filter(|_| self.is_whole(text, table))?;
         let (near, far) = if caret > anchor {
             (block.start, block.end)
         } else {

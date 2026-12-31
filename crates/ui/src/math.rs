@@ -14,7 +14,7 @@ use rune::color::srgb_encode;
 
 #[cfg(all(test, feature = "math"))]
 pub(crate) use cache::LET_GO_AFTER;
-pub(crate) use cache::{Drawn, Formulas, Key, Shown};
+pub(crate) use cache::{Drawn, Formulas, Key, OwnPlaces, Shown};
 pub(crate) use texts::TextAt;
 
 /// The clear margin around a formula in its picture, in em. Some letters reach beyond the room they take.
@@ -54,6 +54,38 @@ pub(super) struct Bitmap {
     height: u32,
     rgba: Vec<u8>,
     size: Size,
+}
+
+/// A rectangle in a drawn formula, in em from its left and its baseline, y down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Rect {
+    pub(crate) left: f32,
+    pub(crate) top: f32,
+    pub(crate) right: f32,
+    pub(crate) bottom: f32,
+}
+
+/// Where the parts and boxes of a drawn formula are, by their numbers. A part has no place if nothing is drawn for it,
+/// such as a space, or if it cannot be told from others.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Places {
+    pub(crate) parts: Vec<Option<Rect>>,
+    pub(crate) boxes: Vec<Rect>,
+}
+
+/// The pixels of a drawn formula, and how many are in a row. `None` if it cannot be drawn.
+#[cfg(all(test, feature = "math"))]
+pub(crate) fn pixels(tex: &str) -> Option<(u32, Vec<u8>)> {
+    let drawn = engine::draw(tex, false, Look::new(12.0, Color::BLACK)).ok()?;
+    Some((drawn.width, drawn.rgba))
+}
+
+/// Where the parts of `tex` are in its drawing.
+#[cfg(all(test, feature = "math"))]
+pub(crate) fn places_of(tex: &str) -> Option<Places> {
+    let read = nagira_markdown::tex::Tex::read(tex);
+    let look = Look::new(16.0, Color::BLACK);
+    engine::draw_open(tex, read.as_ref(), true, look).ok()?.1
 }
 
 /// The formulas of these display items, each with whether it is a display formula.

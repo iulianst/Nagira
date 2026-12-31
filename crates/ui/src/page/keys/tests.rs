@@ -89,7 +89,7 @@ fn check_walk(source: &str) {
             continue;
         }
         assert!(!stops.is_empty(), "piece {piece} is passed over");
-        let range = |from, to| nagira_core::ByteRange::new(from, to);
+        let shows = |from: u32, to: u32| shows(&field, &(from as usize..to as usize));
         // In text of both directions the caret follows what is seen.
         let is_mixed = field.text.chars().any(|c| {
             super::is_right_to_left(&c.to_string())
@@ -97,11 +97,11 @@ fn check_walk(source: &str) {
         });
         for pair in stops.windows(2).filter(|_| !is_mixed) {
             assert!(pair[0] < pair[1], "piece {piece} goes back: {pair:?}");
-            assert!(shows(&field, range(pair[0], pair[1])), "{piece}: {pair:?}");
+            assert!(shows(pair[0], pair[1]), "{piece}: {pair:?}");
         }
         let end = field.text.len() as u32;
-        assert!(!shows(&field, range(0, stops[0])));
-        assert!(!shows(&field, range(stops.pop().unwrap_or(end), end)));
+        assert!(!shows(0, stops[0]));
+        assert!(!shows(stops.pop().unwrap_or(end), end));
     }
     let back = walk(&mut rt, &Key::Left);
     // The row below a table or an image that a document starts with is not on the way back.
@@ -422,7 +422,8 @@ fn shift_enter_over_a_selection_deletes_only_where_it_breaks() {
     let mut rt = open("```rust|\na\n```");
     select(&mut rt, 0, 4);
     press_with(&mut rt, Key::Enter, shift());
-    assert_eq!(shown(&rt), "```rust|\na\n```");
+    // In the tag of code, it goes to the code.
+    assert_eq!(shown(&rt), "```rust\n|a\n```");
 }
 
 #[test]
@@ -630,6 +631,63 @@ fn code_without_a_line_does_not_take_the_next_quote() {
         let mut rt = open("> ```|\n\n> b");
         press(&mut rt, key);
         assert_eq!(page(&rt).active.place, Where::Piece(1), "in the paragraph");
+    }
+}
+
+#[test]
+fn text_typed_above_a_table_stays_out_of_it() {
+    // The text right above is one block with the table's lines, which are a table without it.
+    for (before, after) in [
+        ("- a|\n  | t |\n  |---|\n", "- cd|\n  | t |\n  |---|\n"),
+        ("a|\n| t |\n|---|\n", "cd|\n| t |\n|---|\n"),
+        ("- a|\n\n  | t |\n  |---|\n", "- cd|\n\n  | t |\n  |---|\n"),
+    ] {
+        let mut rt = open(before);
+        press(&mut rt, Key::Backspace);
+        assert!(
+            matches!(page(&rt).active.place, Where::After(_)),
+            "{before:?}"
+        );
+        for letter in ["c", "d"] {
+            press(&mut rt, Key::Text(letter.into()));
+        }
+        assert_eq!(shown(&rt), after);
+        let mut rt = open(before);
+        press(&mut rt, Key::Backspace);
+        press(&mut rt, Key::Down);
+        assert!(
+            matches!(page(&rt).active.place, Where::Cell(_)),
+            "{before:?}"
+        );
+        press(&mut rt, Key::Text("x".into()));
+        assert!(text(&rt).contains("| xt |\n"), "{:?}", text(&rt));
+    }
+    for (before, after) in [
+        ("- a|\n  | t |\n  |---|\n", "- c|\n  | t |\n  |---|\n"),
+        (
+            "1. a|\r\n   | t |\r\n   |---|",
+            "1. c|\r\n   | t |\r\n   |---|",
+        ),
+        (
+            "- > a|\n  > | t |\n  > |---|",
+            "- > c|\n  > | t |\n  > |---|",
+        ),
+    ] {
+        let mut rt = open(before);
+        press(&mut rt, Key::Backspace);
+        for letter in [" ", " ", "c"] {
+            press(&mut rt, Key::Text(letter.into()));
+        }
+        assert_eq!(shown(&rt), after);
+    }
+    for before in ["- a|\n  | t |\n  |---|\n", "a|\n| t |\n|---|\n"] {
+        let mut rt = open(before);
+        press(&mut rt, Key::Backspace);
+        let emptied = shown(&rt);
+        for key in [Key::Enter, Key::Backspace, Key::Delete, Key::Tab] {
+            press(&mut rt, key);
+            assert_eq!(shown(&rt), emptied);
+        }
     }
 }
 
@@ -849,4 +907,32 @@ fn a_blank_line_that_the_item_needs_stays() {
     move_away_and_back(&mut rt);
     press_all(&mut rt, "y");
     assert_eq!(shown(&rt), "- a\n\n  - xy|");
+}
+
+#[test]
+fn what_a_deletion_makes_of_a_block_is_there_at_once() {
+    for (source, key) in [
+        ("x|```\none\n\n# two\n\n- three\n", Key::Backspace),
+        ("|x# one\n\ntwo\n", Key::Delete),
+        ("one\nx|===\n\ntwo\n", Key::Backspace),
+    ] {
+        let mut rt = open(source);
+        // The title bar has a button that comes with the first edit.
+        press(&mut rt, Key::Text("y".to_owned()));
+        press(&mut rt, Key::Backspace);
+        let places = |rt: &Runtime<State>| {
+            let elements = rt.elements().into_iter();
+            elements.map(|e| e.rect).collect::<Vec<_>>()
+        };
+        let before = places(&rt);
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 120.0);
+        let first = places(&rt);
+        settle(&mut rt);
+        assert_ne!(before, first, "{source:?}");
+        assert_eq!(first, places(&rt), "{source:?}");
+    }
 }

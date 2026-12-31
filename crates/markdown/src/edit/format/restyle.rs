@@ -294,8 +294,17 @@ impl<'a> Restyle<'a> {
         let links: &[Links] = if self.format == Format::Code {
             &[Links::Inside]
         } else {
-            let trim = |wanted| self.without_punctuation(wanted, &form.wanted, !styles.is_empty());
-            let trimmed: Vec<Wanted<'a>> = ways.iter().map(trim).collect();
+            let keeps = !styles.is_empty();
+            // A formula at the edge stays in the marks if they work so. Beside a letter they do not.
+            let trimmed: Vec<Wanted<'a>> = [true, false]
+                .into_iter()
+                .flat_map(|with_formulas| {
+                    let ways = ways.iter();
+                    ways.map(move |way| {
+                        self.without_punctuation(way, &form.wanted, keeps, with_formulas)
+                    })
+                })
+                .collect();
             ways.extend(trimmed);
             &[Links::Around, Links::Inside]
         };
@@ -389,17 +398,20 @@ impl<'a> Restyle<'a> {
 
     /// `wanted` with the punctuation and inline code at the edges of changed marks left out of them. Next to
     /// a letter, marks do not work with them inside. `keeps` is whether text that has the format in `before`
-    /// keeps it.
+    /// keeps it, and `with_formulas` whether a formula at an edge stays in them.
     fn without_punctuation(
         &self,
         wanted: &Wanted<'a>,
         before: &Wanted<'a>,
         keeps: bool,
+        with_formulas: bool,
     ) -> Wanted<'a> {
         let mut out = wanted.clone();
         let stays = |at: usize| {
             let shown = &self.shown()[at];
-            (keeps && before[at].is_some()) || (shown.code.is_none() && is_word_part(shown))
+            (keeps && before[at].is_some())
+                || (shown.code.is_none() && is_word_part(shown))
+                || (with_formulas && self.layout.is_formula(at))
         };
         for (run, mark) in runs(wanted) {
             if self.layout.is_as_before(&run, mark) {

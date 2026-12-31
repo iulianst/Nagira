@@ -1,0 +1,10 @@
+{
+  "about": "A percent sign typed into an emptied formula is written so that it shows",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "End" },
+    { "type": "key", "name": "Backspace" },
+    { "type": "type", "text": "%" }
+  ]
+}

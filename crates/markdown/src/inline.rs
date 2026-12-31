@@ -4,10 +4,10 @@
 use std::ops::Range;
 
 use nagira_core::ByteRange;
-use rune_markdown::{Event, Parser, Tag, TagEnd};
+use rune_markdown::{Event, Tag, TagEnd};
 
-use crate::options;
 use crate::pieces::{Definitions, Piece, PieceKind, line_end};
+use crate::{Part, math};
 
 /// An inline construct and its source, delimiters included.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -27,7 +27,7 @@ pub enum InlineKind {
     Character(String),
     /// A line break that shows as a space, with the prefix of the next line.
     SoftBreak,
-    /// A line break that shows as one, with the spaces or backslash that make it and the prefix of
+    /// A line break that shows as one, with the two spaces or the backslash that make it and the prefix of
     /// the next line.
     HardBreak,
     /// Raw HTML.
@@ -53,26 +53,60 @@ pub enum InlineKind {
         /// Its text, for when it is not shown.
         alt: String,
     },
+    /// A formula. The parser knows none: [`inlines`] finds them.
+    Math {
+        /// Its LaTeX, without the signs around it and the prefixes of its lines.
+        tex: String,
+        /// The signs around it.
+        signs: Signs,
+    },
+}
+
+/// The signs around a formula.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Signs {
+    /// `$…$`
+    Dollar,
+    /// `$$…$$`
+    Dollars,
+    /// `` $`…`$ ``, with this many backticks on each side.
+    Ticks(u32),
 }
 
 /// The inline constructs of `piece`, a paragraph, heading or cell of `text`, each before the ones inside
-/// it. Other pieces have none. The breaks in code and HTML come after it.
+/// it. Other pieces have none. The breaks in code and HTML come after it. What is inside a formula is not listed.
 #[must_use]
 pub fn inlines(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<InlineRange> {
     if !piece.kind.has_words() {
         return Vec::new();
     }
     let joined = Joined::new(text, piece);
+    list(&joined, math::find(&joined.text, definitions).into_iter())
+}
+
+/// The constructs that `parts` of `joined` are.
+fn list<'a>(
+    joined: &Joined,
+    parts: impl Iterator<Item = (Part<'a>, Range<usize>)>,
+) -> Vec<InlineRange> {
     let mut found = Found {
-        joined: &joined,
+        joined,
         out: Vec::new(),
         covered: 0,
     };
     let mut alt: Option<(usize, String)> = None;
     let mut images = 0;
-    for (event, range) in
-        Parser::new_inline_with_refs(&joined.text, options(), &definitions.0).into_offset_iter()
-    {
+    for (part, range) in parts {
+        let event = match part {
+            Part::Event(event) => event,
+            Part::Formula { tex, source, signs } => {
+                match &mut alt {
+                    Some((_, words)) => words.push_str(&source.replace('\n', " ")),
+                    None => found.push(range, InlineKind::Math { tex, signs }),
+                }
+                continue;
+            }
+        };
         if let Some((start, words)) = &mut alt {
             match event {
                 Event::Start(Tag::Image { .. }) => images += 1,
@@ -99,6 +133,13 @@ pub fn inlines(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<Inli
         }
     }
     found.out
+}
+
+/// Where the formulas, with their signs, and the plain web addresses are in `piece`, a paragraph, heading or cell of `text`.
+pub(crate) fn literals(text: &str, piece: &Piece, definitions: &Definitions) -> Vec<Range<usize>> {
+    let joined = Joined::new(text, piece);
+    let ranges = math::literals(&joined.text, definitions);
+    ranges.iter().map(|range| joined.range(range)).collect()
 }
 
 /// The content of `piece` with the prefix of every line removed.
@@ -223,6 +264,10 @@ impl Found<'_> {
 
     fn line_break(&mut self, range: &Range<usize>, kind: InlineKind) {
         self.covered = range.end;
+        let own = &self.joined.text[range.clone()];
+        let spaces = own.len() - own.trim_start_matches(' ').len();
+        // Two spaces make a hard break. More of them are no part of it, as one before a soft break.
+        let range = range.start + spaces.saturating_sub(2)..range.end;
         let place = self.joined.start(range.start)..self.joined.start(range.end);
         self.add(&place, kind);
     }

@@ -1,17 +1,18 @@
 use nagira_markdown::PieceKind;
 use rune::{Key, Runtime};
 
-use super::super::keys::tests::press;
+use super::super::keys::tests::{press, press_with, shift};
 use super::super::replaced::tests::open_selected;
-use super::super::tests::{SAMPLE, click_box, field_rect, open_at, page, text};
+use super::super::tests::{SAMPLE, click_box, field_rect, open, open_at, page, text};
 use super::{Selected, Where};
 use crate::State;
 use crate::tests::helpers::{primary, settle};
 
 fn select(rt: &mut Runtime<State>, anchor: u32, caret: u32) {
     rt.update(move |s: &mut State, _| {
+        let text = s.doc.as_ref().expect("the document").text();
         let page = s.page.as_mut().expect("the page");
-        page.select(Selected { anchor, caret });
+        page.select(text, Selected { anchor, caret });
     });
     settle(rt);
 }
@@ -161,9 +162,29 @@ fn the_language_of_code_is_marked_when_delete_takes_it() {
     ] {
         let (mut rt, _board) = open_selected(source);
         assert!(matches!(page(&rt).active.place, Where::Language(_)));
-        let marked = page(&rt).selected_in_active();
+        let marked = page(&rt).selected_in_active(text(&rt));
         assert_eq!(marked, goes.then_some(0..4), "{source:?}");
         press(&mut rt, Key::Delete);
         assert_eq!(!text(&rt).contains("rust"), goes, "{source:?}");
+    }
+}
+
+#[test]
+fn the_language_of_a_formula_is_marked_when_all_of_it_is_selected() {
+    for (source, key, is_whole) in [
+        ("```mat|\nx\n```\n", Key::Right, true),
+        ("one\n\n```mat|\nx\n```\n", Key::Down, true),
+        ("> ```mat|\n> x\n> ```\n", Key::Down, true),
+        ("```mat|\nx\n```\n", Key::Left, false),
+    ] {
+        let mut rt = open(source);
+        // While it is typed, the caret stays in it.
+        press(&mut rt, Key::Text("h".into()));
+        press_with(&mut rt, key, shift());
+        assert!(matches!(page(&rt).active.place, Where::Language(_)));
+        let marked = page(&rt).selected_in_active(text(&rt));
+        assert_eq!(marked, is_whole.then_some(0..4), "{source:?}");
+        press(&mut rt, Key::Delete);
+        assert_eq!(!text(&rt).contains("mat"), is_whole, "{source:?}");
     }
 }

@@ -1,0 +1,13 @@
+{
+  "about": "Bold changes only the selected word, in a file with a byte order mark and mixed line breaks",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-2" },
+    { "type": "key", "name": "End" },
+    { "type": "key", "name": "ArrowLeft", "shift": true },
+    { "type": "key", "name": "ArrowLeft", "shift": true },
+    { "type": "key", "name": "ArrowLeft", "shift": true },
+    { "type": "key", "name": "ArrowLeft", "shift": true },
+    { "type": "tap", "key": "bold" }
+  ]
+}

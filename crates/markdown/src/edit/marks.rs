@@ -3,6 +3,7 @@
 use std::cmp::Reverse;
 use std::ops::Range;
 
+use super::beside::DOLLARS;
 use super::paragraph::Wanted;
 use super::shown::FORMATS;
 
@@ -192,10 +193,9 @@ fn without_format<'a>(characters: &[Wanted<'a>], range: Range<usize>) -> Vec<Wan
 /// outside do not work with punctuation inside them.
 fn without_punctuation<'a>(characters: &[Wanted<'a>]) -> Vec<Wanted<'a>> {
     let mut out = characters.to_vec();
+    let is_sign = |c: char| c.is_ascii_punctuation() || DOLLARS.contains(&c);
     let is_edge = |character: &Wanted<'_>| {
-        character.is_gap()
-            || (character.code.is_none()
-                && character.text.chars().all(|c| c.is_ascii_punctuation()))
+        character.is_gap() || (character.code.is_none() && character.text.chars().all(is_sign))
     };
     for format in 0..FORMATS {
         for run in runs(&out, |character| character.formats[format]) {

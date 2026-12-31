@@ -2,8 +2,10 @@
 
 use nagira_core::ByteRange;
 use nagira_markdown::edit::{IMAGE, read};
-use nagira_markdown::{Block, InlineKind, Piece, PieceKind, Place, Split, inlines, parse, split};
-use nagira_render::{Field, Item, Span, UnitKind, field, items};
+use nagira_markdown::{
+    Block, InlineKind, Piece, PieceKind, Place, Split, inlines, parse, parse_for_reading, split,
+};
+use nagira_render::{Field, Item, Role, Span, UnitKind, field, items};
 use proptest::prelude::*;
 
 #[path = "../../markdown/tests/common/mod.rs"]
@@ -168,7 +170,13 @@ fn code(shown: &Shown, tabs: bool) -> String {
 fn check(text: &str) -> Result<(), String> {
     let split = split(text);
     let mut blocks = Vec::new();
-    leaves(&parse(text), &mut blocks);
+    // Only Read mode has links for plain addresses.
+    let has_addresses = text.contains("://") || text.contains("www.") || text.contains('@');
+    if has_addresses && !text.contains('$') {
+        leaves(&parse(text), &mut blocks);
+    } else {
+        leaves(&parse_for_reading(text), &mut blocks);
+    }
     let mut blocks = blocks.iter();
     let mut whole = Shown::new();
     let mut skip = false;
@@ -193,17 +201,40 @@ fn check(text: &str) -> Result<(), String> {
             continue;
         }
         let block = blocks.next().ok_or("a piece without a block")?;
-        let Item::Row(row) = &items(std::slice::from_ref(block))[0] else {
+        let items = items(std::slice::from_ref(block));
+        let rows: Option<Vec<_>> = items
+            .iter()
+            .map(|item| match item {
+                Item::Row(row) => Some(row),
+                Item::Table(_) => None,
+            })
+            .collect();
+        let Some(rows) = rows else {
             continue;
         };
         if skip {
             continue;
         }
-        let read = shown(&row.text, &[], &row.spans);
+        // Both hide the formulas. One with a line of its own cuts the text, and has no blanks beside it.
+        let is_cut = rows.len() > 1;
+        let read = rows.iter().flat_map(|row| {
+            // The field of a `math` block has its code.
+            let formulas = row.math.iter().filter(|_| row.role != Role::CodeBlock);
+            let formulas: Vec<_> = formulas.map(|math| math.range).collect();
+            shown(&row.text, &formulas, &row.spans)
+        });
+        let read: Shown = read.collect();
         let tabs = text.contains('\t');
         let same = match piece.kind {
             PieceKind::Paragraph | PieceKind::Heading(_) => {
-                trim(whole.clone()) == trim(without_images(read, &field))
+                let (mut whole, mut read) =
+                    (trim(whole.clone()), trim(without_images(read, &field)));
+                if is_cut {
+                    for shown in [&mut whole, &mut read] {
+                        shown.retain(|(character, _)| !character.is_whitespace());
+                    }
+                }
+                whole == read
             }
             _ => {
                 let (whole, read) = (code(&whole, tabs), code(&read, tabs));
@@ -214,7 +245,7 @@ fn check(text: &str) -> Result<(), String> {
         };
         if !same {
             return Err(format!(
-                "{piece:?}\nfield {field:?}\nread {row:?}\nof {text:?}"
+                "{piece:?}\nfield {field:?}\nread {rows:?}\nof {text:?}"
             ));
         }
     }

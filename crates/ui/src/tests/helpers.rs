@@ -1,12 +1,22 @@
 //! What the view's tests share.
 
-use crate::changes::*;
+use super::folder::test_folder;
+use crate::dialog::{Next, Prompt};
 use crate::view::panel::*;
 use crate::*;
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, Key, KeyEvent, Mods, Runtime, Waker};
 use std::fs;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
+
+/// What waits for the answer to the question about a change of the file. An error is what is up in its place.
+pub(crate) fn asked_change(s: &State) -> Result<Option<Next>, Option<Dialog>> {
+    match &s.dialog {
+        Some(Dialog::Prompt(Prompt::Changed(asked))) => Ok(asked.next.clone()),
+        other => Err(other.clone()),
+    }
+}
 
 pub(crate) fn state_of(markdown: &str) -> State {
     State::new(reading_items(markdown))
@@ -115,22 +125,27 @@ pub(crate) fn panel_files(rt: &Runtime<State>) -> Vec<String> {
         .collect()
 }
 
-/// A copy of the sample document in a folder unique to `name`, so a test can change it.
+/// A copy of the sample document in a folder of its own, so a test can change it.
 pub(crate) fn scratch_copy(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nagira-ui-{}-{name}", std::process::id()));
-    fs::create_dir_all(&dir).expect("scratch folder");
-    let file = dir.join("sample.md");
+    let file = test_folder(name).join("sample.md");
     fs::copy(fixture(), &file).expect("copy the sample");
     open_files::resolve(&file)
 }
 
 /// Saves `file` with new content until the watcher's reload of it is shown. The watch starts
 /// asynchronously, so each save is repeated a second later in case it landed before the watch.
-pub(crate) fn save_until_shown(s: &mut State, file: &Path) {
+pub(crate) fn save_until_shown(rt: &mut Runtime<State>, file: &Path) {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut next_save = Instant::now();
     let mut n = 0;
-    while !apply_pending(s) {
+    let has_come = |rt: &mut Runtime<State>| {
+        let before = rt.state.items_revision;
+        rt.update(|s, tx| {
+            io::apply_arrived(s, tx);
+        });
+        rt.state.items_revision != before
+    };
+    while !has_come(rt) {
         assert!(Instant::now() < deadline, "the saved file was not shown");
         if Instant::now() >= next_save {
             n += 1;
@@ -146,11 +161,9 @@ pub(crate) fn opened(path: &Path) -> State {
     startup(Some(path), None, None)
 }
 
-/// A config folder unique to `name`, emptied first.
+/// Where a config folder can be. It is not there yet, since the app makes it.
 pub(crate) fn config_folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nagira-ui-config-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    dir
+    test_folder(name).join("config")
 }
 
 /// The primary-modifier shortcut for `c`: Cmd on macOS, Ctrl elsewhere, as Rune takes it.
@@ -235,4 +248,22 @@ pub(crate) fn settle(rt: &mut Runtime<State>) {
     while frames < 240 && rt.frame(1.0 / 120.0) {
         frames += 1;
     }
+}
+
+/// The window of `state`, whose page has one diagram or formula, once it is known what comes of it.
+pub(crate) fn answered(mut state: State, height: f32) -> Runtime<State> {
+    let (woken, wakes) = mpsc::channel();
+    let wake: Waker = Arc::new(move || {
+        // The test waits for the first only.
+        let _ = woken.send(());
+    });
+    state.diagrams.start(wake.clone());
+    state.formulas.start(wake);
+    let mut rt = Runtime::new(state, view, (900.0, height), env());
+    rt.poll = Some(poll);
+    settle(&mut rt);
+    let answer = wakes.recv_timeout(Duration::from_secs(20));
+    answer.expect("the work ends");
+    settle(&mut rt);
+    rt
 }

@@ -117,6 +117,7 @@ pub fn save(path: &Path, modes: &FileModes, paths: PathBytes) -> Result<(), Core
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::folder::test_folder;
 
     const UTF8_PATHS: PathBytes = PathBytes {
         encode: |path| path.to_string_lossy().into_owned().into_bytes(),
@@ -167,8 +168,8 @@ mod tests {
 
     #[test]
     fn saved_modes_load_back() {
-        let dir = std::env::temp_dir().join(format!("nagira-file-modes-{}", std::process::id()));
-        let path = dir.join("file-modes.txt");
+        // Its folder is made with it.
+        let path = test_folder("file-modes").join("new").join("file-modes.txt");
         assert_eq!(
             load(&path, UTF8_PATHS).expect("no file yet"),
             FileModes::default()
@@ -177,6 +178,5 @@ mod tests {
         modes.set(Path::new("/a.md"), Mode::Edit);
         save(&path, &modes, UTF8_PATHS).expect("saves");
         assert_eq!(load(&path, UTF8_PATHS).expect("loads"), modes);
-        let _ = fs::remove_dir_all(&dir);
     }
 }

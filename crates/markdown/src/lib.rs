@@ -9,12 +9,16 @@
 
 mod build;
 pub mod edit;
+mod fenced_text;
 pub mod flowchart;
 mod indent;
 mod inline;
+mod mail;
 mod math;
 mod pieces;
 mod table;
+pub mod tex;
+mod web;
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -24,10 +28,11 @@ use rune_markdown::{Event, Options, Parser};
 
 use build::{Frame, end, mark_task, push_block, push_inline, push_text, start};
 
-pub use inline::{InlineKind, InlineRange, inlines};
+pub use fenced_text::{code_of, language_name};
+pub use inline::{InlineKind, InlineRange, Signs, inlines};
 pub use pieces::{
     Definitions, Fence, Item, Level, PIECE_BYTES, PIECE_LINES, Piece, PieceKind, Place, Resplit,
-    Split, split,
+    Split, is_math, split,
 };
 pub use rune_markdown::Alignment;
 pub use table::{Cell, CellText, Grid};
@@ -57,6 +62,8 @@ pub enum Block<'a> {
         range: ByteRange,
         /// The fence's info string, when fenced.
         info: Option<Cow<'a, str>>,
+        /// What follows the opening fence on its line, as it is written. `None` without a fence.
+        written: Option<&'a str>,
         /// Whether a closing fence ends it. Indented code and HTML have none.
         closed: bool,
         /// The code text, borrowed from the parsed text.
@@ -121,6 +128,8 @@ pub struct Task {
 pub enum Inline<'a> {
     /// Literal text.
     Text(Cow<'a, str>),
+    /// An HTML tag in a text, as it is written. The viewer renders none, so it is shown.
+    Html(Cow<'a, str>),
     /// An inline backtick code span, delimiters stripped.
     Code(Cow<'a, str>),
     /// `*em*` or `_em_`.
@@ -152,7 +161,7 @@ pub enum Inline<'a> {
         /// The image's alt text, flattened.
         alt: Cow<'a, str>,
     },
-    /// A formula. Only [`parse_with_math`] finds them; [`parse`] leaves them as text.
+    /// A formula. Only [`parse_for_reading`] finds them; [`parse`] leaves them as text.
     Math {
         /// Its LaTeX, without the signs around it.
         tex: String,
@@ -164,12 +173,13 @@ pub enum Inline<'a> {
 }
 
 /// What the block tree is built from: an event of the parser, or a formula.
+#[derive(Clone)]
 enum Part<'a> {
     Event(Event<'a>),
     Formula {
         tex: String,
         source: String,
-        is_display: bool,
+        signs: Signs,
     },
 }
 
@@ -186,14 +196,20 @@ pub fn parse(text: &str) -> Vec<Block<'_>> {
     )
 }
 
-/// Parses `text` with its formulas, for Read mode.
+/// Parses `text` for Read mode: with its formulas, and with links for the web and mail addresses in its texts.
 #[must_use]
-pub fn parse_with_math(text: &str) -> Vec<Block<'_>> {
-    if !text.contains('$') {
-        return parse(text);
+pub fn parse_for_reading(text: &str) -> Vec<Block<'_>> {
+    let mut blocks = if text.contains('$') || web::may_have_address(text) {
+        let (root, body) = opening(text);
+        build(text, root, body, math::parts(&text[body..]).into_iter())
+    } else {
+        parse(text)
+    };
+    // The `@` can be written as an entity.
+    if text.contains(['@', '&']) {
+        mail::link_mails(&mut blocks);
     }
-    let (root, body) = opening(text);
-    build(text, root, body, math::parts(&text[body..]).into_iter())
+    blocks
 }
 
 /// The front matter as a block, if there is one, and where the Markdown after it starts.
@@ -213,16 +229,12 @@ fn build<'a>(
         let range = ByteRange::from_range(range.start + body..range.end + body).unwrap_or_default();
         let event = match part {
             Part::Event(event) => event,
-            Part::Formula {
-                tex,
-                source,
-                is_display,
-            } => {
+            Part::Formula { tex, source, signs } => {
                 push_inline(
                     Inline::Math {
                         tex,
                         source,
-                        is_display,
+                        is_display: signs == Signs::Dollars,
                     },
                     range,
                     &mut stack,
@@ -241,7 +253,7 @@ fn build<'a>(
             Event::Rule => push_block(Block::ThematicBreak { range }, &mut stack, &mut root),
             // The viewer renders no HTML, so it is shown as source.
             Event::Html(html) => push_text(html, range, &mut stack),
-            Event::InlineHtml(html) => push_inline(Inline::Text(html), range, &mut stack),
+            Event::InlineHtml(html) => push_inline(Inline::Html(html), range, &mut stack),
             // Formulas are parts of their own: the options leave them as text.
             Event::InlineMath(_) | Event::DisplayMath(_) | Event::FootnoteReference(_) => {}
             Event::TaskListMarker(checked) => mark_task(Task { checked, range }, &mut stack),
@@ -269,11 +281,17 @@ fn front_matter(text: &str) -> Option<(Block<'_>, usize)> {
         if line.trim_end() == fence {
             let body = end + line.len();
             let range = ByteRange::from_range(0..body).ok()?;
+            let mut code = Cow::Borrowed(&text[start..end]);
+            // As the parser reads it in other code.
+            if code.contains('\0') {
+                code = Cow::Owned(code.replace('\0', "\u{fffd}"));
+            }
             let block = Block::CodeBlock {
                 range,
                 info: Some(Cow::Borrowed(info)),
+                written: None,
                 closed: true,
-                text: Cow::Borrowed(&text[start..end]),
+                text: code,
             };
             return keyed.then_some((block, body));
         }
@@ -331,7 +349,7 @@ fn flatten_text<'a>(inlines: &[Inline<'a>]) -> Cow<'a, str> {
     let mut out = String::new();
     for inline in inlines {
         match inline {
-            Inline::Text(text) | Inline::Code(text) => out.push_str(text),
+            Inline::Text(text) | Inline::Html(text) | Inline::Code(text) => out.push_str(text),
             Inline::Emphasis { inlines }
             | Inline::Strong { inlines }
             | Inline::Strikethrough { inlines }

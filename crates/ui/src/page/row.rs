@@ -43,11 +43,11 @@ impl Page {
         }
     }
 
-    /// The row with the caret, if it is not in the document.
+    /// The row with the caret, if it is not in the document. For a drawn block with the caret, it is the one below.
     fn new_row(&self, text: &str, ending: LineEnding) -> Option<NewRow> {
         match self.active.place {
             Where::New(_) => self.row.clone(),
-            Where::Below(piece) => {
+            Where::Below(piece) | Where::On(piece) => {
                 let mut at = self.spot(text, piece)?;
                 at.ending = ending;
                 let Edited { made, caret, .. } = row_below(at);

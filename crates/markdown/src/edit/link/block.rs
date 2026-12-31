@@ -264,6 +264,16 @@ impl<'a> Block<'a> {
         Some(())
     }
 
+    /// Where the part of the text is in the source that goes when it becomes `label`.
+    pub fn gone(&self, label: &str) -> Range<usize> {
+        let paragraph = self.paragraph();
+        let shown = &paragraph.reading.shown[self.text.clone()];
+        let (before, after) = in_common(shown, label);
+        let gone = &shown[before..shown.len() - after];
+        let ends = gone.first().zip(gone.last());
+        ends.map_or(0..0, |(first, last)| first.range.start..last.range.end)
+    }
+
     /// The text as it shows, in one line.
     pub fn label(&self) -> String {
         let paragraph = self.paragraph();

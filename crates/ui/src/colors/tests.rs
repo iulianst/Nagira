@@ -4,7 +4,6 @@ mod edit;
 mod time;
 
 use std::path::PathBuf;
-use std::sync::mpsc;
 
 use nagira_i18n::Message;
 use nagira_markdown::parse;
@@ -16,7 +15,7 @@ use crate::document::Document;
 use crate::files::{Loaded, close_file};
 use crate::mode::Mode;
 use crate::style::theme;
-use crate::tests::helpers::{copying_runtime, env, has_text, primary, settle, state_of};
+use crate::tests::helpers::{answered, copying_runtime, env, has_text, primary, settle, state_of};
 use crate::{State, poll, set_mode, view};
 
 /// How long a frame takes, in seconds.
@@ -27,9 +26,6 @@ const FADED: usize = 40;
 
 /// How many blocks the long documents have.
 const MANY: usize = 300;
-
-/// How long a test waits for a diagram or a formula.
-const LONG: Duration = Duration::from_secs(20);
 
 /// A diagram with a second line that cannot be read.
 const DIAGRAM: &str = "```mermaid\ngraph LR\n???\n```\n";
@@ -84,11 +80,17 @@ fn reads(rt: &Runtime<State>) -> usize {
     rt.state.colors.reads.get()
 }
 
-/// The role, place, text and text size of all elements, and the tree for screen readers.
+/// A language with colors, and one as long without.
+const COLORED: &str = "rust";
+const NO_COLORS: &str = "rusx";
+
+/// The role, place, text and text size of all elements, and the tree for screen readers. The tag of a block says its
+/// language, and [`NO_COLORS`] is there as [`COLORED`].
 fn shape(rt: &Runtime<State>) -> (Vec<impl PartialEq + std::fmt::Debug + use<>>, String) {
     let elements = rt.elements().into_iter();
-    let shapes = elements.map(|e| (e.role, e.rect, e.text, e.text_size));
-    (shapes.collect(), rt.a11y_json())
+    let same = |text: String| text.replace(NO_COLORS, COLORED);
+    let shapes = elements.map(|e| (e.role, e.rect, e.text.map(same), e.text_size));
+    (shapes.collect(), same(rt.a11y_json()))
 }
 
 /// Different blocks of code.
@@ -121,29 +123,13 @@ fn code_has_its_colors() {
     assert_eq!(ink(&mut rt, "\"e\""), code_color(CodeKind::String, &t));
 }
 
-/// The page of `markdown`, which is one diagram or formula, once it is known what comes of it.
-fn answered(markdown: &str) -> Runtime<State> {
-    let (woken, wakes) = mpsc::channel();
-    let wake: Waker = Arc::new(move || {
-        // The test waits for the first only.
-        let _ = woken.send(());
-    });
-    let mut state = state_of(markdown);
-    state.diagrams.start(wake.clone());
-    state.formulas.start(wake);
-    let mut rt = polled(state);
-    wakes.recv_timeout(LONG).expect("the work ends");
-    settle(&mut rt);
-    rt
-}
-
 #[test]
 fn a_diagram_that_is_not_drawn_has_the_colors_of_code() {
     let keyword = code_color(CodeKind::Keyword, &theme(false));
     // It waits as long as the app has not started.
     let mut rt = runtime(DIAGRAM);
     assert_eq!(ink(&mut rt, "graph"), keyword);
-    let mut rt = answered(DIAGRAM);
+    let mut rt = answered(state_of(DIAGRAM), 500.0);
     let localizer = &rt.state.localizer;
     let why = localizer.text_with(Message::DiagramLine, &[("line", "2")]);
     assert!(has_text(&rt, &why));
@@ -159,7 +145,7 @@ fn a_formula_that_cannot_be_drawn_has_the_colors_of_code() {
     // A build that draws no formulas leaves it so.
     if cfg!(feature = "math") {
         let waiting = rt.instances().len();
-        let mut rt = answered(FORMULA);
+        let mut rt = answered(state_of(FORMULA), 500.0);
         assert!(rt.instances().len() > waiting, "no mark is drawn");
         assert_eq!(ink(&mut rt, "\\frac"), function);
     }
@@ -229,8 +215,8 @@ fn nothing_moves() {
         let copied = (copied.text().to_owned(), copied.html().map(str::to_owned));
         (shape, copied, reads(&rt))
     };
-    let (shape, copied, read) = of_language("rust");
-    let (plain_shape, plain_copied, plain_read) = of_language("rusx");
+    let (shape, copied, read) = of_language(COLORED);
+    let (plain_shape, plain_copied, plain_read) = of_language(NO_COLORS);
     assert_eq!((read, plain_read), (1, 0));
     assert_eq!(shape, plain_shape);
     assert!(copied.1.is_some());

@@ -1,11 +1,11 @@
 //! What is selected from one block to another. Inside one block the selection is the one of its field.
 
-use nagira_core::ByteRange;
+use nagira_core::{BlockId, ByteRange};
 use nagira_markdown::{Piece, PieceKind, Place};
 
 use super::keys::is_right_to_left;
 use super::origin::Origin;
-use super::{Page, Where};
+use super::{CellPlace, Page, Where};
 
 /// A selection over several blocks, as places in the document.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -23,9 +23,11 @@ impl Selected {
 
 impl Page {
     /// Selects, and leaves the caret in the block that has it. So no row opens or closes, and nothing
-    /// moves under the pointer.
-    pub(super) fn select(&mut self, selected: Selected) {
+    /// moves under the pointer. An open formula closes, or it would keep the keys.
+    pub(super) fn select(&mut self, text: &str, selected: Selected) {
+        self.drop_formula();
         self.has_moved = true;
+        self.started_in = self.start_block();
         let active = &mut self.active;
         let (origin, len) = (active.origin, active.field.text.len());
         let place = |at: u32| origin.byte(at, len);
@@ -33,9 +35,7 @@ impl Page {
         let own = place(selected.anchor).zip(caret);
         let stays = caret.unwrap_or(active.edit.focus);
         let (from, to) = own.unwrap_or((stays, stays));
-        active.edit.set_selection(from, to);
-        (active.from, active.placed) = active.edit.range();
-        active.is_backward = from > to;
+        active.select(from, to);
         if own.is_some() {
             active.caret = selected.range().end;
         } else if caret.is_some() {
@@ -43,17 +43,54 @@ impl Page {
         }
         let is_empty = selected.anchor == selected.caret;
         self.selected = (own.is_none() && !is_empty).then_some(selected);
+        self.see_line(text, self.same_line());
+        self.see_tag(text);
+    }
+
+    /// The table or drawn block that the selection started in, or that it would start in now.
+    pub(super) fn start_block(&self) -> Option<BlockId> {
+        match self.active.place {
+            _ if self.selected.is_some() => self.started_in,
+            Where::Cell(CellPlace { piece, .. }) | Where::On(piece) => Some(self.ids[piece]),
+            _ => None,
+        }
+    }
+
+    /// `selected`, with the block that the selection started in on its side: it starts at the far edge of that, seen from
+    /// the caret.
+    pub(super) fn with_start_block(&self, text: &str, selected: Selected) -> Selected {
+        let start = self.started_in.filter(|_| self.selected.is_some());
+        let piece = start.and_then(|start| self.ids.iter().position(|id| *id == start));
+        let Some(block) = piece.and_then(|piece| self.bounds(text, piece)) else {
+            return selected;
+        };
+        let Selected { anchor, caret } = selected;
+        let is_at_edge = anchor == block.start || anchor == block.end;
+        let anchor = if is_at_edge && caret < block.start {
+            block.end
+        } else if is_at_edge && caret > block.end {
+            block.start
+        } else {
+            anchor
+        };
+        Selected { anchor, caret }
     }
 
     /// Gives the caret to the block where the selection ends, or to the nearest one in it that has text.
     pub(super) fn settle(&mut self, text: &str) {
+        let started_in = self.start_block();
+        self.give_caret(text);
+        self.started_in = started_in;
+    }
+
+    fn give_caret(&mut self, text: &str) {
         let Some(selected) = self.selected else {
             return;
         };
         let range = selected.range();
         if let Some(cell) = self.cell_of_range(text, range) {
             self.go_to(text, Where::Cell(cell), selected.caret);
-            self.select(selected);
+            self.select(text, selected);
             return;
         }
         let is_backward = selected.caret < selected.anchor;
@@ -77,7 +114,7 @@ impl Page {
         let content = self.split.pieces[piece].content;
         let caret = selected.caret.clamp(content.start, content.end);
         self.set_caret(text, self.caret_in(text, piece, caret));
-        self.select(selected);
+        self.select(text, selected);
     }
 
     /// Where the selection was started and where the caret is, which are the same without one.
@@ -95,7 +132,7 @@ impl Page {
     /// Selects all of the page. The caret stays in its block, so that the page does not scroll.
     pub(super) fn select_all(&mut self, text: &str) {
         let (anchor, caret) = (self.far_end(text, false), self.far_end(text, true));
-        self.select(Selected { anchor, caret });
+        self.select(text, Selected { anchor, caret });
     }
 
     /// Puts the caret at `caret`, and selects what the source editor has selected from `anchor` to there. A
@@ -105,9 +142,9 @@ impl Page {
             self.set_caret(text, at as u32);
             let bounds = match self.active.place {
                 Where::Below(piece) => self.bounds(text, piece),
-                // In a cell the caret is where it is.
-                Where::Cell(cell) => self
-                    .bounds(text, cell.piece)
+                // In a cell or on a drawn block the caret is where it is.
+                Where::Cell(CellPlace { piece, .. }) | Where::On(piece) => self
+                    .bounds(text, piece)
                     .filter(|block| at <= block.start as usize || block.end as usize <= at),
                 _ => None,
             };
@@ -132,9 +169,14 @@ impl Page {
         }
     }
 
-    /// Whether a piece has text that a selection can end in. It takes a table whole.
+    /// Whether a selection that goes over an edge of a piece takes all of it: a table or a formula.
+    pub(super) fn is_whole(&self, text: &str, piece: usize) -> bool {
+        self.is_table(piece) || self.is_drawn(text, piece)
+    }
+
+    /// Whether a piece has text that a selection from outside of it can end in.
     fn has_line(&self, text: &str, piece: usize) -> bool {
-        !self.is_table(piece) && self.has_field(text, piece)
+        !self.is_whole(text, piece) && self.has_field(text, piece)
     }
 
     /// Where the text of the page ends, or starts.
@@ -153,13 +195,16 @@ impl Page {
     }
 
     /// Ends the selection and leaves the caret where it is. Returns whether there was one.
-    pub(super) fn unselect(&mut self) -> bool {
+    pub(super) fn unselect(&mut self, text: &str) -> bool {
         let Selected { anchor, caret } = self.ends();
         if self.selected.take().is_none() && anchor != caret {
-            self.select(Selected {
-                anchor: caret,
-                caret,
-            });
+            self.select(
+                text,
+                Selected {
+                    anchor: caret,
+                    caret,
+                },
+            );
         }
         anchor != caret
     }
@@ -167,17 +212,25 @@ impl Page {
     /// Ends the selection with the caret at its start or its end.
     pub(super) fn leave_selection(&mut self, text: &str, to_end: bool) {
         let range = self.ends().range();
-        let last = self
-            .split
-            .pieces
-            .partition_point(|piece| piece.range.start < range.end);
-        let table = last.checked_sub(1).filter(|_| to_end);
-        let table = table.filter(|table| {
-            self.is_table(*table)
-                && self.bounds(text, *table).map(|block| block.end) == Some(range.end)
+        let pieces = &self.split.pieces;
+        let after = if to_end {
+            pieces.partition_point(|piece| piece.range.start < range.end)
+        } else {
+            pieces.partition_point(|piece| piece.range.start <= range.start)
+        };
+        let whole = after.checked_sub(1).filter(|piece| {
+            let block = self.bounds(text, *piece);
+            let is_at_edge = block.is_some_and(|block| {
+                if to_end {
+                    block.end == range.end
+                } else {
+                    block.start == range.start
+                }
+            });
+            is_at_edge && self.is_whole(text, *piece)
         });
-        match table {
-            Some(table) => self.go_into(text, table, false),
+        match whole {
+            Some(piece) => self.go_into(text, piece, !to_end),
             None => self.set_caret(text, if to_end { range.end } else { range.start }),
         }
     }
@@ -185,8 +238,9 @@ impl Page {
     /// Whether the selection ends at a block that the caret is not in, or at a table, which it takes whole.
     pub(super) fn is_beyond(&self) -> bool {
         self.selected.is_some_and(|selected| {
-            // The field has what is selected inside its cell. This is the table, which can end where the cell does.
-            if matches!(self.active.place, Where::Cell(_)) {
+            // The field has what is selected inside its cell. This is the table, which can end where the cell does. A drawn
+            // block has no text to select.
+            if matches!(self.active.place, Where::Cell(_) | Where::On(_)) {
                 return true;
             }
             let active = &self.active;
@@ -198,7 +252,7 @@ impl Page {
     }
 
     /// The nearest block with text after or before the caret, or after or before the end of the selection. That
-    /// passes tables, which it takes whole.
+    /// passes tables and formulas, which it takes whole.
     pub(super) fn next_text(&self, text: &str, forward: bool, is_extending: bool) -> Option<usize> {
         if !is_extending {
             return self.beside(text, forward);
@@ -227,11 +281,13 @@ impl Page {
             return true;
         }
         let anchor = self.ends().anchor;
+        let started_in = self.start_block();
         match self.next_text(text, forward, true) {
             Some(piece) => {
                 self.go_into(text, piece, forward);
                 let caret = self.caret();
-                self.select(Selected { anchor, caret });
+                self.select_whole(text, Selected { anchor, caret });
+                self.started_in = started_in;
             }
             None => self.extend_far(text, forward),
         }
@@ -241,7 +297,15 @@ impl Page {
     /// Takes the end of the selection to the end of the page, or to its start.
     pub(super) fn extend_far(&mut self, text: &str, to_end: bool) {
         let anchor = self.ends().anchor;
-        let caret = self.far_end(text, to_end);
+        let far = self.far_end(text, to_end);
+        let caret = match self.active.place {
+            // The tag of code at the top of the page is above the text of the page.
+            Where::Language(_) if !to_end => {
+                let start = self.active.origin.place(0);
+                start.map_or(far, |start| far.min(start))
+            }
+            _ => far,
+        };
         if caret == anchor {
             self.set_caret(text, caret);
             return;
@@ -259,23 +323,29 @@ impl Page {
     }
 
     /// What is selected of the field with the caret. The language of code is, if Delete takes it: with all of
-    /// the code, when the selection goes on in the next block. A cell shows nothing, as the tint over its table does.
-    pub(super) fn selected_in_active(&self) -> Option<std::ops::Range<usize>> {
+    /// the code, when the selection goes on in the next block, and with a formula, which it takes whole. A cell shows
+    /// nothing, as the tint over its table does.
+    pub(super) fn selected_in_active(&self, text: &str) -> Option<std::ops::Range<usize>> {
         let len = self.active.field.text.len();
-        let own = self.active.origin.range(0..len)?;
+        let own = self.active.origin.whole(&self.active.field)?;
         let piece = match self.active.place {
             Where::Language(piece) => piece,
             Where::Cell(_) => return None,
             _ => return self.selected_in(own.start, len),
         };
         let range = self.selected?.range();
-        let mut below = self.split.pieces[piece + 1..].iter();
-        let next = below.find(|piece| matches!(piece.place, Place::Only | Place::First))?;
-        let is_taken = range.start <= own.end && next.content.start <= range.end;
+        let is_taken = if self.is_whole(text, piece) {
+            let block = self.bounds(text, piece)?;
+            range.start <= block.start && block.end <= range.end
+        } else {
+            let mut below = self.split.pieces[piece + 1..].iter();
+            let next = below.find(|piece| matches!(piece.place, Place::Only | Place::First))?;
+            range.start <= own.end && next.content.start <= range.end
+        };
         (is_taken && len > 0).then_some(0..len)
     }
 
-    /// Whether all of a piece is selected that has no text to show it on: a table, a rule or an empty
+    /// Whether all of a piece is selected that has no text to show it on: a table, a rule, a drawing or an empty
     /// block.
     pub(super) fn is_whole_selected(&self, text: &str, piece: usize) -> bool {
         let Some(range) = self.selected.map(Selected::range) else {
@@ -284,6 +354,7 @@ impl Page {
         let Piece { kind, content, .. } = self.split.pieces[piece];
         let covered = match kind {
             PieceKind::Table | PieceKind::Rule => self.bounds(text, piece),
+            _ if self.shows_drawing(text, piece) => self.bounds(text, piece),
             _ => content.is_empty().then_some(content),
         };
         covered.is_some_and(|block| range.start <= block.start && block.end <= range.end)

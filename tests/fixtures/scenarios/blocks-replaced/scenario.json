@@ -1,0 +1,10 @@
+{
+  "about": "What is typed over all blocks of a document replaces them",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "Home" },
+    { "type": "key", "name": "End", "shift": true, "cmd": true },
+    { "type": "type", "text": "x" }
+  ]
+}

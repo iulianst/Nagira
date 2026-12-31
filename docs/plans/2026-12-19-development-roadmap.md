@@ -59,13 +59,24 @@ with other text still show their alt text.
 Tables are edited on the page in Edit mode, cell by cell, since 2026-12-24 ([spec](../specs/2026-12-24-tables.md)). The
 alignment of a column is not changed there yet.
 
-Formulas and chemistry are drawn in Read mode since 2026-12-25 ([spec](../specs/2026-12-24-math.md)). In Edit mode they
-show as their source.
+Formulas and chemistry are drawn in Read mode since 2026-12-25 ([spec](../specs/2026-12-24-math.md)). In Edit
+mode they are drawn too since 2026-12-30, and a click opens one to change it in its drawing
+([spec](../specs/2026-12-25-formula-editing.md)). Matrices and chemistry open a line with their TeX. Still to come:
+inserting a formula from the toolbar, buttons for its parts, names such as `\alpha` in the drawing, selecting in it, and
+the cells of a matrix.
 
 Mermaid diagrams are drawn in Read mode since 2026-12-25 ([spec](../specs/2026-12-24-diagrams.md)). In Edit mode they
 show as code.
 
 Code has colors in Read and Edit mode since 2026-12-25 ([spec](../specs/2026-12-25-code-highlighting.md)).
+
+Each code block shows its language and has a button to copy its code since 2026-12-26
+([spec](../specs/2026-12-26-code-block-header.md)). In Edit mode the language is changed there.
+
+Links can be followed in Read mode since 2026-12-27 ([spec](../specs/2026-12-25-links.md)). In Edit mode they cannot.
+
+Since 2026-12-31 scenarios test the whole app: it opens a file without a window, gets clicks and keys, and saves
+([spec](../specs/2026-12-30-scenario-tests.md)). Still to come: pictures, compared on one PC.
 
 ## M5: Editor features
 

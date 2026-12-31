@@ -1,6 +1,7 @@
 //! What is drawn when the pictures of the page take more memory than they can have.
 
 use super::*;
+use crate::State;
 
 #[test]
 fn a_formula_without_room_waits() {
@@ -17,6 +18,9 @@ fn a_formula_without_room_waits() {
         assert!(!t.is_woken() && !t.is_asking());
     }
     assert_eq!(t.formulas.revision, revision);
+    // Edit mode shows its source then, and not an empty place that stays.
+    let shown = t.formulas.get(&key("b"), look(50));
+    assert!(matches!(shown, Shown::NoRoom));
     // Another size is drawn once to find out how large it is.
     assert_eq!(t.settle(&[("a", 100), ("b", 20)]), 1);
     assert_eq!(t.page(&[("a", 100), ("b", 20)]), [Some(100), Some(20)]);
@@ -36,7 +40,7 @@ fn the_old_picture_of_a_formula_does_not_count() {
     let light = look_in(130, LIGHT);
     let build = |t: &Trial| {
         t.formulas.page_is_built();
-        mib(&t.formulas.get(key("a"), light))
+        mib(&t.formulas.get(&key("a"), light))
     };
     assert_eq!(build(&t), None);
     t.settle_with(|t| {
@@ -74,6 +78,33 @@ fn a_row_that_goes_makes_room() {
     assert_eq!(t.page(&[("b", 50)]), [Some(50)]);
     assert!(!t.formulas.is_crowded);
     t.nothing_else_begins();
+}
+
+#[test]
+fn room_that_is_not_filled_yet_is_not_settled() {
+    let mut t = trial();
+    t.settle(&[("a", 100)]);
+    t.settle(&[("a", 100), ("b", 50)]);
+    let is_settled = |t: &mut Trial| {
+        let formulas = mem::take(&mut t.formulas);
+        let s = State {
+            formulas,
+            ..State::default()
+        };
+        let is_settled = crate::is_settled(&s);
+        t.formulas = s.formulas;
+        is_settled
+    };
+    assert!(is_settled(&mut t), "without room there is nothing to do");
+    t.page(&[("b", 50)]);
+    assert!(!t.is_asking());
+    assert!(!is_settled(&mut t), "it has room now");
+    t.formulas.take_arrived();
+    assert!(!is_settled(&mut t), "it is drawn again");
+    t.next();
+    assert_eq!(t.page(&[("b", 50)]), [Some(50)]);
+    assert!(!t.formulas.take_arrived(), "the page stays as it is");
+    assert!(is_settled(&mut t));
 }
 
 #[test]

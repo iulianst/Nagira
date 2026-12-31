@@ -1,11 +1,11 @@
 //! Headless tests of the keys that select over blocks.
 
-use rune::{Key, KeyEvent, Mods, Runtime};
+use rune::{Key, KeyEvent, KeyPlatform, Mods, PhysicalInput, Runtime};
 
 use super::Where;
 use super::keys::tests::{press, press_with, shift};
 use super::mouse::tests::selected;
-use super::tests::{open, open_at, page, shown, state, text};
+use super::tests::{click_at, field_rect, open, open_at, page, shown, state, text};
 use crate::tests::helpers::{env, primary, settle};
 use crate::{State, view};
 
@@ -104,19 +104,63 @@ fn the_far_keys_select_to_the_ends_of_the_page() {
 }
 
 #[test]
-fn words_go_on_in_the_next_block() {
-    let word = Mods {
+fn a_far_jump_over_the_block_it_started_in_keeps_that() {
+    let ctrl_shift = Mods {
         ctrl: true,
         ..shift()
     };
-    let mut rt = open("one |two\n\nthree four\n");
-    for expected in ["one [two|\n\nthree four\n", "one [two\n\n|three four\n"] {
-        press_with(&mut rt, Key::Right, word);
-        assert_eq!(selected(&rt), expected);
+    for block in ["| a |\n|---|", "```math\nx\n```"] {
+        let source = format!("one\n\n{block}\n\nend\n");
+        let inside = source.find("a |").or(source.find("x\n")).expect("a letter") as u32;
+        let jump = |first: Key, count: usize, then: Key, mods: Mods| {
+            let mut rt = open_at(&source, inside);
+            for _ in 0..count {
+                press_with(&mut rt, first.clone(), shift());
+            }
+            press_with(&mut rt, then, mods);
+            selected(&rt)
+        };
+        let up = format!("|one\n\n{block}[\n\nend\n");
+        let down = format!("one\n\n[{block}\n\nend|\n");
+        assert_eq!(jump(Key::Down, 2, Key::Home, ctrl_shift), up);
+        assert_eq!(jump(Key::Up, 2, Key::End, ctrl_shift), down);
+        assert_eq!(jump(Key::Down, 2, Key::PageUp, shift()), up);
+        assert_eq!(jump(Key::Up, 2, Key::PageDown, shift()), down);
+        for (first, piece, wanted) in [(Key::Down, 0, &up), (Key::Up, 2, &down)] {
+            let mut rt = open_at(&source, inside);
+            for _ in 0..2 {
+                press_with(&mut rt, first.clone(), shift());
+            }
+            let [x, y, w, h] = field_rect(&rt, piece);
+            let x = if piece == 0 { x + 1.0 } else { x + w - 1.0 };
+            rt.physical_input(PhysicalInput::Modifiers(shift()));
+            click_at(&mut rt, x, y + h / 2.0);
+            assert_eq!(&selected(&rt), wanted);
+        }
     }
-    press_with(&mut rt, Key::Right, word);
-    let held = page(&rt).selected.expect("a selection");
-    assert!(held.caret >= 14, "{held:?}");
+}
+
+#[test]
+fn words_go_on_in_the_next_block() {
+    let control = Mods {
+        ctrl: true,
+        ..shift()
+    };
+    let option = Mods {
+        alt: true,
+        ..shift()
+    };
+    for (platform, word) in [(KeyPlatform::Windows, control), (KeyPlatform::Mac, option)] {
+        let mut rt = open("one |two\n\nthree four\n");
+        rt.set_key_platform(platform);
+        for expected in ["one [two|\n\nthree four\n", "one [two\n\n|three four\n"] {
+            press_with(&mut rt, Key::Right, word);
+            assert_eq!(selected(&rt), expected, "{platform:?}");
+        }
+        press_with(&mut rt, Key::Right, word);
+        let held = page(&rt).selected.expect("a selection");
+        assert!(held.caret >= 14, "{platform:?}: {held:?}");
+    }
 }
 
 #[test]
@@ -156,6 +200,154 @@ fn select_all_does_not_scroll() {
     assert_eq!(page(&rt).active.place, Where::Piece(0));
     press(&mut rt, Key::Escape);
     assert_eq!(shown(&rt), format!("|{source}"));
+}
+
+#[test]
+fn select_all_takes_a_math_block_at_an_end_of_the_page() {
+    for source in [
+        "one\n\n```math\nx\n```\n",
+        "```math\nx\n```\n\none\n",
+        "> ```math\n> x\n> ```\n",
+    ] {
+        let mut rt = open_at(source, 0);
+        let board = rune::clipboard::memory();
+        rt.use_clipboard(&board);
+        select_all(&mut rt);
+        rt.key(primary('c'));
+        settle(&mut rt);
+        let copied = board.text().as_deref().cloned();
+        let wanted = source
+            .trim_end()
+            .trim_start_matches("> ")
+            .replace("\n> ", "\n");
+        assert_eq!(copied, Some(wanted), "{source:?}");
+        press(&mut rt, Key::Delete);
+        assert!(
+            !text(&rt).contains(['`', 'x', 'o']),
+            "{source:?}: {}",
+            shown(&rt)
+        );
+    }
+}
+
+#[test]
+fn a_selection_over_an_edge_of_a_math_block_takes_it_whole() {
+    let block = "```math\nxy\n```";
+    extends(
+        &format!("one|\n\n{block}\n\nend\n"),
+        &[
+            (Key::Down, &format!("one[\n\n{block}\n\nend|\n")),
+            (Key::Up, "one|[\n\n```math\nxy\n```\n\nend\n"),
+        ],
+    );
+    // From the block itself, the first key takes it, and the next one goes on.
+    for (before, keys, after) in [
+        (
+            "```math\nx|y\n```\n\nend\n",
+            &[Key::Down][..],
+            "a|\n\nend\n",
+        ),
+        ("```math\nx|y\n```\n\nend\n", &[Key::Right], "a|\n\nend\n"),
+        (
+            "```math\nx|y\n```\n\nend\n",
+            &[Key::Right, Key::Right],
+            "a|end\n",
+        ),
+        (
+            "one\n\n```math\n|xy\n```\n",
+            &[Key::Left, Key::Left],
+            "onea|\n",
+        ),
+        (
+            "> ```math\n> x|y\n> ```\n>\n> end\n",
+            &[Key::Right, Key::Right],
+            "> a|end\n",
+        ),
+        ("one|\n\n```math\nxy\n```\n", &[Key::Down], "onea|\n"),
+    ] {
+        let mut rt = open(before);
+        for key in keys {
+            press_with(&mut rt, key.clone(), shift());
+        }
+        press(&mut rt, Key::Text("a".into()));
+        assert_eq!(shown(&rt), after, "{before:?}");
+    }
+}
+
+#[test]
+fn a_selection_goes_back_onto_the_math_block_it_started_on() {
+    let source = "one\n\n```math\nxy\n```\n\nend\n";
+    let after = "one\n\n[```math\nxy\n```|\n\nend\n";
+    let before = "one\n\n|```math\nxy\n```[\n\nend\n";
+    for (key, key_back, whole) in [
+        (Key::Right, Key::Left, after),
+        (Key::Down, Key::Up, after),
+        (Key::Left, Key::Right, before),
+        (Key::Up, Key::Down, before),
+    ] {
+        let mut rt = open_at(source, 14);
+        press_with(&mut rt, key.clone(), shift());
+        assert_eq!(selected(&rt), whole, "{key:?}");
+        press_with(&mut rt, key, shift());
+        assert_ne!(selected(&rt), whole);
+        press_with(&mut rt, key_back.clone(), shift());
+        assert_eq!(selected(&rt), whole, "{key_back:?}");
+        press_with(&mut rt, key_back.clone(), shift());
+        assert!(page(&rt).ends().range().is_empty(), "{key_back:?}");
+        assert_eq!(page(&rt).active.place, Where::On(1));
+    }
+}
+
+#[test]
+fn a_plain_arrow_from_a_selected_math_block_goes_onto_it() {
+    for source in [
+        "```math\nx|\n```\n\nend\n",
+        "> ```math\n> x|\n> ```\n\nend\n",
+        "- ```math\n  x|\n  ```\n- end\n",
+    ] {
+        let mut rt = open(source);
+        press_with(&mut rt, Key::Down, shift());
+        press_with(&mut rt, Key::Down, shift());
+        press(&mut rt, Key::Left);
+        assert!(page(&rt).ends().range().is_empty(), "{source:?}");
+        assert_eq!(page(&rt).active.place, Where::On(0), "{source:?}");
+    }
+}
+
+#[test]
+fn a_selection_of_the_source_that_touches_a_math_block_leaves_it() {
+    for (source, before) in [
+        ("one\n\n```math\nx\n```\n", "one\n\n"),
+        ("> one\n>\n> ```math\n> x\n> ```\n", "> one\n>\n"),
+    ] {
+        let mut rt = open_at(source, 0);
+        rt.update(move |s: &mut State, _| {
+            let page = s.page.as_mut().expect("the page");
+            page.select_source(source, 0, before.len());
+        });
+        settle(&mut rt);
+        press(&mut rt, Key::Delete);
+        assert!(!text(&rt).contains("one"), "{source:?}: {}", shown(&rt));
+        assert!(text(&rt).contains("```math"), "{source:?}: {}", shown(&rt));
+    }
+}
+
+#[test]
+fn a_selection_of_the_source_takes_a_math_block_at_its_start() {
+    for source in ["```math\nx\n```\n\none\n", "> ```math\n> x\n> ```\n\none\n"] {
+        let mut rt = open_at(source, 0);
+        rt.update(move |s: &mut State, _| {
+            let page = s.page.as_mut().expect("the page");
+            page.select_source(source, 0, source.len());
+        });
+        settle(&mut rt);
+        press(&mut rt, Key::Delete);
+        assert!(
+            !text(&rt).contains(['`', 'x', 'o']),
+            "{source:?}: {}",
+            shown(&rt)
+        );
+    }
 }
 
 #[test]

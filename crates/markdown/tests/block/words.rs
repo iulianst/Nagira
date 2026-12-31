@@ -66,6 +66,9 @@ fn text_of_several_lines_gets_an_underline_or_one_line() {
         "> ### «a b c d»\n",
     );
     makes(Heading(3), "«a \nb»\n", "### «a b»\n");
+    makes(Heading(3), "«$$\nx\n$$»\n", "### «$$ x $$»\n");
+    makes(Heading(3), "«a $x\ny$ b»\n", "### «a $x y$ b»\n");
+    makes(Heading(3), "«![a\nb](u) c»\n", "### «![a b](u) c»\n");
     // A backslash in code shows.
     makes(Heading(3), "«`a\\\nb`»\n", "### «`a\\ b`»\n");
     makes(Heading(3), "«[a](b\n\"c\")»\n", "### «[a](b \"c\")»\n");

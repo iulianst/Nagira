@@ -20,7 +20,7 @@ use crate::tests::helpers::{
     centre, config_folder, drag, env, fixture, has_text, long_document, opened, primary, settle,
     state_of, text_rect,
 };
-use crate::{State, show_mode, view};
+use crate::{State, is_settled, show_mode, view};
 
 mod reasons;
 
@@ -177,6 +177,19 @@ fn file(name: &str, content: &str) -> PathBuf {
     let path = folder.join("doc.md");
     fs::write(&path, content).expect("a document");
     path
+}
+
+#[test]
+fn a_drawn_diagram_has_no_line() {
+    let lines = |page: &Page| crate::view::code_head::tests::tags(&page.rt);
+    let mut page = shown(BETWEEN);
+    assert_eq!(lines(&page), [Some("mermaid".to_owned())]);
+    page.wait();
+    assert_eq!(page.figures().len(), 1);
+    assert_eq!(lines(&page), []);
+    let buttons =
+        |e: &rune::ElementInfo| e.key.as_deref().is_some_and(|key| key.starts_with("copy-"));
+    assert!(!page.rt.elements().iter().any(buttons));
 }
 
 #[test]
@@ -404,7 +417,7 @@ fn a_document_without_diagrams_takes_all_away() {
     page.wait();
     assert!(has_text(&page.rt, "One"));
     page.rt.update(|s, tx| {
-        let number = s.load_number;
+        let number = s.request.look_up();
         picked(s, tx, number, "b.md".to_owned(), Ok(loaded("text")));
     });
     settle(&mut page.rt);
@@ -567,4 +580,12 @@ fn a_screen_reader_hears_one_figure() {
     assert_eq!(figures[0].description(), Some(CODE));
     let is_label = |text: Option<&str>| text.is_some_and(|text| ["One", "Two"].contains(&text));
     assert!(!nodes().any(|n| is_label(n.label()) || is_label(n.value())));
+}
+
+#[test]
+fn a_diagram_that_is_drawn_is_settled() {
+    let mut page = shown(FENCE);
+    assert!(!is_settled(&page.rt.state));
+    page.wait();
+    assert!(is_settled(&page.rt.state));
 }

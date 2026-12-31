@@ -32,10 +32,13 @@ impl Page {
             Command::InsertTable => self.insert_table(doc),
             Command::DeleteTable => {
                 if let Some(table) = self.own_table(doc.text()) {
-                    self.select(Selected {
-                        anchor: table.start,
-                        caret: table.end,
-                    });
+                    self.select(
+                        doc.text(),
+                        Selected {
+                            anchor: table.start,
+                            caret: table.end,
+                        },
+                    );
                     self.delete_selected(doc);
                 }
             }
@@ -120,7 +123,7 @@ impl Page {
             Where::New(_) | Where::Below(_) | Where::End => {
                 return self.in_new_row(text, ending, write);
             }
-            Where::Language(_) | Where::After(_) | Where::Cell(_) => false,
+            Where::Language(_) | Where::After(_) | Where::Cell(_) | Where::On(_) => false,
         };
         if is_free {
             return write(self, text, self.caret());

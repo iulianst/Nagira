@@ -1,0 +1,12 @@
+{
+  "about": "A typed code fence closes itself on Enter",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "End" },
+    { "type": "key", "name": "Enter" },
+    { "type": "type", "text": "```rust" },
+    { "type": "key", "name": "Enter" },
+    { "type": "type", "text": "let a = 1;" }
+  ]
+}

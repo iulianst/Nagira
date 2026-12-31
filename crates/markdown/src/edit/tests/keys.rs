@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Clone, Copy, Debug)]
-enum Key {
+pub(super) enum Key {
     Enter,
     HardBreak,
     Backspace,
@@ -76,7 +76,7 @@ fn before(at: Spot<'_>, caret: u32) -> Option<ByteRange> {
     Some(ByteRange::new(caret - length as u32, caret))
 }
 
-fn presses(key: Key, before: &str, after: &str) {
+pub(super) fn presses(key: Key, before: &str, after: &str) {
     check(
         before,
         |page| assert!(page.press(key), "{key:?} in {before:?}"),
@@ -305,6 +305,26 @@ fn backspace_joins_blocks() {
     presses(Backspace, "a\n\n|b", "a|b");
     presses(Backspace, "\n\n|b", "|b");
     presses(Backspace, "# a\n\n|b\nc", "# a|b c");
+    presses(Backspace, "# a\n\n|b\\\nc", "# a|b c");
+    presses(Backspace, "# a\n\n|b\\\\\nc", "# a|b\\\\ c");
+    // One that was typed does not hide the sign that comes behind it.
+    presses(Delete, "# a\\\\|\n\n*b*", "# a\\\\|*b*");
+    presses(Backspace, "a\\\\\n\n|\\*b", "a\\\\|\\*b");
+    // Before a space, and in code, one is text too.
+    presses(Backspace, "# a\n\n|b\\ \nc", "# a|b\\ c");
+    presses(Backspace, "# a\n\n|`b\\\nc`", "# a|`b\\ c`");
+    presses(Backspace, "# a\n\n|![b\\\nc](u)", "# a|![b c](u)");
+    presses(
+        Delete,
+        "# a|\n\n> ![b\\\n> c][d]\n\n[d]: u",
+        "# a|![b c][d]\n\n[d]: u",
+    );
+    presses(Backspace, "# a\n\n|![`b\\\nc`](u)", "# a|![`b\\ c`](u)");
+    presses(
+        Backspace,
+        "# a\n\n|![b](u \"b\\\nc\")",
+        "# a|![b](u \"b\\ c\")",
+    );
     presses(Backspace, "a\n===\n\n|b\nc", "a|b\nc\n===");
     presses(Backspace, "# a #\n\n|b", "# a|b #");
     presses(Backspace, "**a**\n\n**|b**", "**a|b**");
@@ -312,6 +332,17 @@ fn backspace_joins_blocks() {
     presses(Backspace, "> a\n>\n> |b", "> a|b");
     presses(Backspace, "> a\n\n|b\nc", "> a|b\n> c");
     presses(Backspace, "a\n\n|b\n\nc", "a|b\n\nc");
+}
+
+#[test]
+fn joined_text_that_becomes_a_formula_or_an_image_stays() {
+    presses(Backspace, "$5\n\n|6$", "$5|6$");
+    presses(Backspace, "It is $5\n\n|or 6$ now", "It is $5|or 6$ now");
+    presses(Backspace, "a *b $5\n\n|6$* c", "a *b $5|6$* c");
+    presses(Backspace, "![a\n\n|b](u)", "![a|b](u)");
+    presses(Backspace, "[a\n\n|](u)", "[a|](u)");
+    presses(Backspace, "[\n\n|](u)", "[|](u)");
+    presses(Delete, "# $a|\n# b$", "# $a|b$");
 }
 
 #[test]

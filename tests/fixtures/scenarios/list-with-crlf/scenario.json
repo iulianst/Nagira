@@ -1,0 +1,11 @@
+{
+  "about": "Enter in a list with CRLF writes CRLF, and Tab puts the new item below the last one",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-2" },
+    { "type": "key", "name": "End" },
+    { "type": "key", "name": "Enter" },
+    { "type": "type", "text": "c" },
+    { "type": "key", "name": "Tab" }
+  ]
+}

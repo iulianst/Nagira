@@ -397,3 +397,17 @@ fn a_paragraph_does_not_grow_out_of_being_one() {
         .collect();
     assert_eq!(kinds, [PieceKind::Paragraph]);
 }
+
+#[test]
+fn text_behind_a_price_gets_no_marks() {
+    // They would make a formula of `$5-$`.
+    for format in [
+        Format::Strong,
+        Format::Emphasis,
+        Format::Strikethrough,
+        Format::Code,
+    ] {
+        stays(format, "From $5-$«10» a day");
+        stays(format, "Set $HOME/$«USER» now");
+    }
+}

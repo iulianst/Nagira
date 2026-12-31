@@ -1,5 +1,6 @@
 //! The window: the toolbar, the file panel, the document area and any dialog over them.
 
+pub(crate) mod code_head;
 pub(crate) mod diagrams;
 pub(crate) mod formulas;
 pub(crate) mod items;
@@ -12,6 +13,8 @@ use std::borrow::Cow;
 use crate::dialog::Dialog;
 use crate::document::Document;
 use crate::files::drop_open;
+use crate::links::menu::{copy_item, pick_of_text};
+use crate::links::{hear_presses, shown};
 use crate::mode::Mode;
 use crate::preferences::{accent_color, is_dark};
 use crate::style::{ICON_BUTTON, PANEL_PAD_X, PANEL_PAD_Y, icon_button, theme, toolbar_font};
@@ -21,7 +24,7 @@ use crate::view::panel::{PANEL_WIDTH, panel_col, panel_fill, toggle_col};
 use crate::view::pictures::Pictures;
 use crate::zoom::{SCROLL_BAR_WIDTH, magnify_zoom, scroll_track, track_scroll, wheel_zoom};
 use crate::{State, open_settings};
-use crate::{commands, dialog, form, icons, mode, page, picker, popup, source, tasks, undo};
+use crate::{commands, dialog, form, icons, mode, page, picker, popup, source, undo};
 use nagira_i18n::Message;
 use rune::tok;
 use rune::{
@@ -73,7 +76,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         Some(Dialog::Form(form)) => root = root.child(form::scrim_of(s, form, &t, link)),
         Some(Dialog::Error(failure)) => {
-            root = root.child(dialog::error_scrim(s, failure, &t, link));
+            let height = cx.window_height() - top - bottom;
+            root = root.child(dialog::error_scrim(s, failure, &t, link, height));
         }
         None => {}
     }
@@ -137,7 +141,7 @@ pub(crate) fn doc_area(
                 .grow(1.0)
                 .h_full()
                 .child(
-                    col()
+                    pointed_area(s)
                         .key("doc-area")
                         // Not wider than that either, whatever a table with many columns would need.
                         .min_w(0.0)
@@ -145,10 +149,26 @@ pub(crate) fn doc_area(
                         .h_full()
                         .items_center()
                         .child(doc_viewport(s, t, link, scale, text_width(width), pixels))
-                        .child(s.page.as_ref().map_or_else(el, page::mouse::layer)),
+                        .child(s.page.as_ref().map_or_else(el, page::mouse::layer))
+                        .children(page::float::layer(s, t))
+                        .children(shown::box_el(s, t)),
                 )
                 .child(scroll_track(s, t)),
         )
+}
+
+/// Whether the page shows where its links lead.
+fn has_link_box(s: &State) -> bool {
+    s.mode == Mode::Read && s.phone.is_none()
+}
+
+/// An empty column, which follows the mouse where links are clicked.
+fn pointed_area(s: &State) -> El {
+    if has_link_box(s) {
+        col().on_pointer_move_local(shown::track_mouse)
+    } else {
+        col()
+    }
 }
 
 /// The toolbar of the document area, which is `width` points wide: the mode buttons, Undo and Redo, the commands of
@@ -198,10 +218,16 @@ pub(crate) fn doc_viewport(
     let content = match (s.mode, &s.doc) {
         (Mode::Source, Some(doc)) => source::editor(doc, t, scale),
         (Mode::Edit, Some(_)) => match &s.page {
-            Some(page) => page::draw::page_el(s, page, t, link, scale, width),
+            Some(page) => page::draw::page_el(s, page, t, link, scale, width, pixels),
             None => el(),
         },
         _ => rendered_items(s, t, link, scale, width, pixels),
+    };
+    // A link that Tab brings into view stops above the box.
+    let margin = if has_link_box(s) {
+        shown::CORNER_HEIGHT
+    } else {
+        0.0
     };
     col()
         .key("doc")
@@ -212,6 +238,7 @@ pub(crate) fn doc_viewport(
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_margin(margin)
         .on_scroll_offset_state(track_scroll)
         .selection_group(true)
         .selection_menu(doc_menu, doc_menu_pick)
@@ -220,9 +247,13 @@ pub(crate) fn doc_viewport(
         .child(content)
 }
 
+/// The key of the row of Read mode for this item. Another document or a zoom measures the rows again.
+pub(crate) fn item_key(s: &State, item: usize) -> String {
+    format!("{}-{}-{item}", s.items_revision, s.font_scale().to_bits())
+}
+
 /// The rendered page's items, built only near the viewport: the rest is spacing that Rune sizes
-/// from the estimate, then the measured heights. A row's key carries the items revision and the
-/// zoom, so a new document or a zoom measures the rows again.
+/// from the estimate, then the measured heights.
 pub(crate) fn rendered_items(
     s: &State,
     t: &tok::Theme,
@@ -232,10 +263,9 @@ pub(crate) fn rendered_items(
     pixels: f32,
 ) -> El {
     let t = *t;
-    let prefix = format!("{}-{}-", s.items_revision, scale.to_bits());
     s.formulas.page_is_built();
     let texts = s.formulas.texts.clone();
-    col()
+    hear_presses(col())
         .w_full()
         .growth(GrowthSpec::default())
         .gap(ITEM_GAP)
@@ -257,7 +287,7 @@ pub(crate) fn rendered_items(
         .virtual_rows(
             s.items.len(),
             ESTIMATED_ITEM_HEIGHT * scale,
-            move |_: &State, i| Cow::Owned(format!("{prefix}{i}")),
+            move |s: &State, i| Cow::Owned(item_key(s, i)),
             move |s: &State, i| {
                 s.diagrams.row_built();
                 let pictures = Pictures {
@@ -266,8 +296,9 @@ pub(crate) fn rendered_items(
                     width,
                     pixels,
                     at: (i, None),
+                    are_links_followed: true,
                 };
-                tasks::with_boxes(s, &s.items[i], item_el(&s.items[i], &t, link, pictures))
+                item_el(&s.items[i], &t, link, pictures)
             },
         )
 }
@@ -275,16 +306,21 @@ pub(crate) fn rendered_items(
 /// The pick id of the context menu's Select All item.
 pub(crate) const SELECT_ALL: &str = "select-all";
 
-/// Adds Select All below Rune's Copy item in the menu it opens on the document's text.
-pub(crate) fn doc_menu(_s: &State, _ctx: &SelectionMenuContext, menu: PopupMenu) -> PopupMenu {
+/// The menu on the text of Read mode: Copy and Select All. A phone shows it as a bar of its own system, which knows
+/// Rune's Copy item only.
+pub(crate) fn doc_menu(s: &State, _ctx: &SelectionMenuContext, menu: PopupMenu) -> PopupMenu {
+    let menu = if s.phone.is_some() {
+        menu
+    } else {
+        let has_selection = menu.find("copy").is_some_and(PopupItem::is_enabled);
+        PopupMenu::new().item(copy_item(has_selection))
+    };
     menu.separator().item(select_all_item())
 }
 
-/// Selects the whole document when Select All is picked. Copy is Rune's own item.
-pub(crate) fn doc_menu_pick(_s: &mut State, id: &str, _ctx: &SelectionMenuContext, tx: &mut Tx) {
-    if id == SELECT_ALL {
-        tx.select_all_text("doc");
-    }
+/// Does what was picked in the menu on the text.
+pub(crate) fn doc_menu_pick(s: &mut State, id: &str, _ctx: &SelectionMenuContext, tx: &mut Tx) {
+    pick_of_text(s, id, tx);
 }
 
 /// The Select All item, with its keyboard shortcut shown beside it.

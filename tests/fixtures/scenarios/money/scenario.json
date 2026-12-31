@@ -1,0 +1,10 @@
+{
+  "about": "Amounts of money stay text, with the dollar signs as they were typed",
+  "allow": ["It costs $5-$10"],
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "End" },
+    { "type": "type", "text": "$5-$10" }
+  ]
+}

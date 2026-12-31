@@ -1,0 +1,9 @@
+{
+  "about": "Text typed at the end of a paragraph, the simplest edit",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-2" },
+    { "type": "key", "name": "End" },
+    { "type": "type", "text": " Added" }
+  ]
+}

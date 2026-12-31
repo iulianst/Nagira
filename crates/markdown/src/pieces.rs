@@ -9,18 +9,18 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use nagira_core::ByteRange;
-use rune_markdown::{LinkDef, Parser, ReferenceDefinitions};
+use rune_markdown::{CodeBlockKind, Event, LinkDef, Parser, ReferenceDefinitions, Tag};
 
+use crate::fenced_text::after_fence;
 use crate::indent::{CODE_INDENT, TAB, Walk};
 use crate::{front_matter, options};
 use splitter::Splitter;
-pub(crate) use splitter::is_closing_fence;
 
 /// The most lines of code, HTML or source in one piece.
 pub const PIECE_LINES: usize = 64;
 
 /// The most bytes of code, HTML or source in one piece, unless one line is longer. A paragraph with
-/// more is shown as source.
+/// more is shown as source, and a formula with more as code.
 pub const PIECE_BYTES: usize = 16 * 1024;
 
 /// A document cut into pieces.
@@ -94,6 +94,18 @@ pub struct Piece {
 }
 
 impl Piece {
+    /// The piece that `text`, the text of a cell, is by itself.
+    pub(crate) fn of_cell(text: &str) -> Self {
+        let whole = ByteRange::new(0, text.len() as u32);
+        Self {
+            range: whole,
+            content: whole,
+            kind: PieceKind::Cell,
+            levels: Vec::new(),
+            place: Place::Only,
+        }
+    }
+
     /// How many bytes of the line of `content` that starts at `at` belong to the quotes and items
     /// around the piece, or are the indent that code loses. A tab that is only partly indent does
     /// not count.
@@ -119,13 +131,19 @@ impl Piece {
         if !is_first || !matches!(self.kind, PieceKind::Code(Some(_))) {
             return None;
         }
-        // Before the fence are only blanks and markers. What follows it can be long, so it is not looked at from its end.
-        let start = self.range.start as usize;
-        let before = &text[start..text.len().min(self.content.start as usize)];
-        let fence = start + before.find(['`', '~'])?;
-        let end = trim_break(text, line_end(text, fence));
-        let info = text[fence..end].trim_start_matches(&text[fence..=fence]);
-        Some(ByteRange::new((end - info.len()) as u32, end as u32))
+        let end = text.len().min(self.content.start as usize);
+        after_fence(text, self.range.start as usize, end)
+    }
+
+    /// Whether the piece is a whole `math` block with a closing fence, which has a formula and no text to edit.
+    #[must_use]
+    pub fn is_math(&self, text: &str) -> bool {
+        matches!(self.kind, PieceKind::Code(Some(fence)) if fence.closed)
+            && self.place == Place::Only
+            && self.content.len() as usize <= PIECE_BYTES
+            && self
+                .language(text)
+                .is_some_and(|info| is_math_source(&text[info.start as usize..info.end as usize]))
     }
 
     /// The content of the piece without what the quotes and items around it add to its lines.
@@ -356,6 +374,17 @@ impl Definitions {
         out
     }
 
+    /// These, and for each pair of `labels` the second one with the address of the first. One that has none is left out.
+    pub(crate) fn with_labels(&self, labels: &[(String, String)]) -> Self {
+        let mut out = self.clone();
+        for (old, new) in labels {
+            if let Some(link) = self.0.get(old) {
+                Arc::make_mut(&mut out.0).insert(new, link.clone());
+            }
+        }
+        out
+    }
+
     fn of(found: &ReferenceDefinitions<'_>) -> Self {
         let mut owned = ReferenceDefinitions::new();
         for (label, link) in found.iter() {
@@ -423,6 +452,41 @@ fn is_open_html(html: &str) -> bool {
         return false;
     };
     !ends.iter().any(|end| html.contains(end))
+}
+
+/// Whether code with this info string is a formula, as the parser reads it. Read mode and Edit mode ask the same.
+#[must_use]
+pub fn is_math(info: &str) -> bool {
+    info.split_whitespace().next() == Some("math")
+}
+
+/// The same for an info string as the document has it, which can have character references.
+fn is_math_source(info: &str) -> bool {
+    if !info.contains('&') {
+        return is_math(info);
+    }
+    let fence = format!("~~~ {info}\n");
+    let start = Parser::new(&fence).next();
+    matches!(start, Some(Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info)))) if is_math(&info))
+}
+
+/// The run of fence characters `line` starts with.
+fn fence_marks(line: &str) -> &str {
+    let rest = match line.chars().next() {
+        Some(mark @ ('`' | '~')) => line.trim_start_matches(mark),
+        _ => line,
+    };
+    &line[..line.len() - rest.len()]
+}
+
+/// The fence characters of `line`, which has the quotes and items around a block up to `walk`. `None` if something else is
+/// on it.
+pub(crate) fn closing_marks<'a>(line: &'a str, mut walk: Walk<'_>) -> Option<&'a str> {
+    walk.indent(CODE_INDENT - 1);
+    let rest = &line[walk.bytes()..];
+    let marks = fence_marks(rest);
+    let after = rest[marks.len()..].trim_matches([' ', '\t', '\r', '\n']);
+    after.is_empty().then_some(marks)
 }
 
 /// Where the line that byte `at` is in starts.

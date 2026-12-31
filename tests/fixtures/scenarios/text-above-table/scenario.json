@@ -1,0 +1,13 @@
+{
+  "about": "Text above a table is deleted and typed again, and the table stays one",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "End" },
+    { "type": "key", "name": "Backspace" },
+    { "type": "key", "name": "Backspace" },
+    { "type": "key", "name": "Backspace" },
+    { "type": "key", "name": "Backspace" },
+    { "type": "type", "text": "new" }
+  ]
+}

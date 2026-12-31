@@ -3,11 +3,14 @@
 #[path = "common/bare.rs"]
 mod bare;
 mod common;
+#[path = "common/math.rs"]
+mod math;
 #[path = "common/shown.rs"]
 mod reading;
 
-use bare::has_bare_line;
+use bare::{has_bare_line, is_bare};
 use common::{files, nested, nested_with};
+use math::with_math;
 use nagira_core::ByteRange;
 use nagira_core::newline::{LineEnding, dominant};
 use nagira_core::replacement::is_inside_crlf;
@@ -105,8 +108,19 @@ fn lost(text: &str, from: usize, to: usize) -> Option<String> {
         .filter(|&at| text.is_char_boundary(at) && !is_inside_crlf(text, at))
         .collect();
     let (from, to) = (places[from % places.len()], places[to % places.len()]);
-    let range = ByteRange::new(from.min(to) as u32, from.max(to) as u32);
+    let (mut from, mut to) = (from.min(to) as u32, from.max(to) as u32);
     let pieces = split(text);
+    // The caret is never in a formula.
+    for piece in pieces.pieces.iter().filter(|piece| piece.is_math(text)) {
+        let ByteRange { start, end } = piece.range;
+        from = if start < from && from < end {
+            end
+        } else {
+            from
+        };
+        to = if start < to && to < end { start } else { to };
+    }
+    let range = ByteRange::new(from.min(to), to);
     let copy = source_between(text, dominant(text), &pieces, range);
     let odd = ["]: ", "<", "open", "===", "```>", "|", "~~~"];
     // Nothing is escaped, so text that looks like a marker is one when it comes first. A block that is cut comes without
@@ -118,7 +132,8 @@ fn lost(text: &str, from: usize, to: usize) -> Option<String> {
             && piece.content.end <= range.end
     };
     let is_marker = first.trim_start_matches(|char: char| char.is_ascii_digit());
-    let is_marker = ["+", "*", "-", "#", "##", ">", "."].contains(&is_marker);
+    let is_marker =
+        ["+", "*", "-", "#", "##", ">", "."].contains(&is_marker) || first.starts_with("```");
     if is_marker && !pieces.pieces.iter().any(is_start) {
         return None;
     }
@@ -176,7 +191,8 @@ fn difference(text: &str, from: usize, to: usize) -> Option<String> {
     // Nothing is escaped, so text that looks like a marker can become one.
     let is_like_marker = |piece: &Piece| {
         let words = &text[piece.content.start as usize..];
-        piece.kind == PieceKind::Paragraph && words.starts_with(['+', '-', '*', '1', '<'])
+        piece.kind == PieceKind::Paragraph
+            && (words.starts_with(['+', '-', '*', '1', '<']) || words.starts_with("~~~"))
     };
     let is_odd = |piece: &Piece| has_bare_line(text, piece) || is_like_marker(piece);
     if selected.iter().any(is_odd) {
@@ -198,7 +214,7 @@ fn difference(text: &str, from: usize, to: usize) -> Option<String> {
 /// What reads differently when the blocks from one piece to another are copied and pasted into an empty
 /// document.
 fn compared(text: &str, pieces: &Split, from: usize, to: usize) -> Option<String> {
-    let has_text = |piece: &Piece| !matches!(piece.kind, PieceKind::Table | PieceKind::Rule);
+    let has_text = |piece: &Piece| !is_bare(text, piece);
     let (first, last) = (&pieces.pieces[from], &pieces.pieces[to]);
     let whole = ByteRange::new(
         if has_text(first) {
@@ -281,12 +297,14 @@ proptest! {
     #[test]
     fn whole_blocks_read_the_same(text in nested_with(NONE), from in any::<usize>(), to in any::<usize>()) {
         prop_assert_eq!(difference(&text, from, to), None);
+        prop_assert_eq!(difference(&with_math(&text), from, to), None);
     }
 
     /// Exactly the letters that are selected are copied, wherever the selection starts and ends.
     #[test]
     fn a_cut_block_keeps_its_letters(text in nested_with(NONE), from in any::<usize>(), to in any::<usize>()) {
         prop_assert_eq!(lost(&text, from, to), None);
+        prop_assert_eq!(lost(&with_math(&text), from, to), None);
     }
 
     /// Any document can be cut anywhere.

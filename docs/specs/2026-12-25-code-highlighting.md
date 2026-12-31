@@ -18,14 +18,16 @@ what a copy has stay as they are.
 - The colors are there when the block first shows, and nothing moves. Only a page with a lot of code that is slow to
   read shows some of it plain at first ([Limits](#limits)).
 - In Edit mode the colors follow each key in the same frame, also below the caret when a comment or a string is opened.
-  They follow the language too, while it is typed on the line of the fence.
+  They follow the language too, while it is typed in [the tag](2026-12-26-code-block-header.md) of the block.
 - A block without a known language looks as today, and nothing says that a language is not known.
-- There is no setting and no new text for the user.
+- The colors have no setting and no text for the user.
 
 ## Which language
 
-The language is the first word of the info string, in any case. Of that word, `{` and `.` at the start are left out, and
-it ends before the first character that is not an ASCII letter, a digit or one of `+ # - _ .`:
+The language is the name in the tag of the block, in any case. It is the first word of the info string, without `{` and
+`.` at its start, and ends before the first character that is not a letter, a digit or one of `+ # - _ .`. The whole
+rule, and four odd cases that have no colors since the tag is there, are in
+[its spec](2026-12-26-code-block-header.md#what-the-tag-says):
 
 | Info string | Language |
 |---|---|
@@ -311,8 +313,7 @@ memory stay within the spread of three runs before the change.
   read the whole document and hand over the colors of all of it. It is best done when Source Edit gets the fields of
   Edit mode, and then needs the code blocks in it colored by their own language too.
 - Colors beyond 16 KB, for sessions in a shell (`console`), and for inline code.
-- Line numbers, marked lines (`{1,3}` is ignored), a name of the language on the card, a button to copy, a choice of
-  themes, and copying with colors.
+- Line numbers, marked lines (`{1,3}` is ignored), a choice of themes, and copying with colors.
 
 ## Open questions
 

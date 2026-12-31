@@ -1,7 +1,7 @@
 //! Headless timings of the viewer on one document, defaulting to the stress document. Run in release:
 //! `cargo run --release -p nagira-ui --example measure --features measure -- <file.md>`. With `--edit` after
 //! the file it times Edit mode, and with `--diagrams` the diagrams. `--worst` followed by `links`, `labels` or
-//! `branches` times one of the slowest diagrams known, which needs no file.
+//! `branches` times one of the slowest diagrams known, and `--links` a page with many links. These need no file.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -18,6 +18,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 .join("../../tests/fixtures/stress/stress-20k.md");
             measure::run(&path.display().to_string(), || open(&path))?;
         }
+        ["--links"] => measure::run_links(),
         ["--worst", name] => {
             let code = worst(name).ok_or("--worst needs links, labels or branches")?;
             measure::run_diagrams(name, || Ok::<_, String>(page_of(&code)))?;
