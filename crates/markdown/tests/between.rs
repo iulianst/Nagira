@@ -110,8 +110,8 @@ fn lost(text: &str, from: usize, to: usize) -> Option<String> {
     let (from, to) = (places[from % places.len()], places[to % places.len()]);
     let (mut from, mut to) = (from.min(to) as u32, from.max(to) as u32);
     let pieces = split(text);
-    // The caret is never in a formula.
-    for piece in pieces.pieces.iter().filter(|piece| piece.is_math(text)) {
+    // The caret is never in a drawn block.
+    for piece in pieces.pieces.iter().filter(|piece| piece.is_drawn(text)) {
         let ByteRange { start, end } = piece.range;
         from = if start < from && from < end {
             end

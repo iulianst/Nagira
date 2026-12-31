@@ -559,7 +559,7 @@ impl Page {
         let piece = &self.split.pieces[piece];
         match piece.kind {
             PieceKind::Rule => false,
-            PieceKind::Code(_) => !piece.is_math(text),
+            PieceKind::Code(_) => !piece.is_drawn(text),
             PieceKind::Paragraph | PieceKind::Heading(_) if !piece.content.is_empty() => {
                 has_letters(&field(text, piece, &self.split.definitions))
             }

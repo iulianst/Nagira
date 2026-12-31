@@ -131,7 +131,7 @@ impl Spot<'_> {
     /// Whether the piece has no text of its own to edit, so that it is selected whole or not at all.
     pub(super) fn is_bare(self) -> bool {
         let piece = self.piece();
-        matches!(piece.kind, PieceKind::Table | PieceKind::Rule) || piece.is_math(self.text)
+        matches!(piece.kind, PieceKind::Table | PieceKind::Rule) || piece.is_drawn(self.text)
     }
 }
 

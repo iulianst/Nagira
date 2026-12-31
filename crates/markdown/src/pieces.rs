@@ -146,6 +146,12 @@ impl Piece {
                 .is_some_and(|info| is_math_source(&text[info.start as usize..info.end as usize]))
     }
 
+    /// Whether Edit mode shows the block as a picture in place of its code.
+    #[must_use]
+    pub fn is_drawn(&self, text: &str) -> bool {
+        self.is_math(text)
+    }
+
     /// The content of the piece without what the quotes and items around it add to its lines.
     #[must_use]
     pub fn unprefixed(&self, text: &str) -> String {

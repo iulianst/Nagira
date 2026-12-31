@@ -4,7 +4,7 @@ use nagira_markdown::{Level, Piece, PieceKind};
 
 /// Whether the piece has no text to edit, and is selected whole or not at all.
 pub fn is_bare(text: &str, piece: &Piece) -> bool {
-    matches!(piece.kind, PieceKind::Table | PieceKind::Rule) || piece.is_math(text)
+    matches!(piece.kind, PieceKind::Table | PieceKind::Rule) || piece.is_drawn(text)
 }
 
 /// Whether a line of the piece is without some of the markers and indent around it. What it is then depends

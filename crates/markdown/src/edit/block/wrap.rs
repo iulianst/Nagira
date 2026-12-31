@@ -106,11 +106,11 @@ fn quote_step(first: usize, last: usize, level: usize, into: Option<Level>) -> S
     }
 }
 
-/// Whether the piece is code that is no front matter and no formula.
+/// Whether the piece is code that is no front matter and not drawn.
 pub(super) fn is_code(at: Spot<'_>) -> bool {
     matches!(at.piece().kind, PieceKind::Code(_))
         && !is_front_matter(at)
-        && !at.piece().is_math(at.text)
+        && !at.piece().is_drawn(at.text)
 }
 
 /// Puts fences around `blocks` and what is between them. When all of them are code, makes text of them.

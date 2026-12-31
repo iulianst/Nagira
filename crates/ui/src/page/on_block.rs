@@ -40,7 +40,7 @@ fn contrast(a: Color, b: Color) -> f32 {
 impl Page {
     /// Whether a piece is drawn in place of its code.
     pub(super) fn is_drawn(&self, text: &str, piece: usize) -> bool {
-        self.split.pieces[piece].is_math(text)
+        self.split.pieces[piece].is_drawn(text)
     }
 
     /// Whether the page shows the drawing of a piece. While its language is typed, it shows the code.
@@ -102,7 +102,7 @@ impl Page {
         };
         let holds = |own: ByteRange| range.start <= own.start && own.end <= range.end;
         let mut pieces = self.split.pieces.iter();
-        pieces.any(|piece| holds(piece.content) && piece.is_math(text))
+        pieces.any(|piece| holds(piece.content) && piece.is_drawn(text))
     }
 
     /// Whether a drawn block is exactly at `range`.
