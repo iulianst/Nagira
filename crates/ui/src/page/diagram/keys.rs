@@ -1,41 +1,45 @@
-//! The keys on a part that is selected.
+//! The keys on a part that is selected, and the one that goes into a diagram.
 
 use rune::{Chord, Key, KeyEvent, Mods, Tx};
 
+use super::find::Side;
 use crate::State;
 use crate::page::Page;
 
-/// Handles a key while a part is selected. `deletes` and `is_all` say that it deletes or cuts, and that it selects all.
-/// `None`: there is no part, or the key goes on from its diagram.
+/// Handles a key while a part is selected, and Enter on a diagram. `deletes`, `is_all` and `is_far` say that it deletes or
+/// cuts, that it selects all, and that it goes to an end of the document. `None`: there is no part, or the key goes on from
+/// its diagram.
 pub(in crate::page) fn part_key(
     s: &mut State,
     ev: &KeyEvent,
     deletes: bool,
     is_all: bool,
+    is_far: bool,
     tx: &mut Tx,
 ) -> Option<bool> {
+    let is_plain = ev.mods == Mods::default();
+    let is_enter = ev.key == Key::Enter && is_plain && !tx.key_repeat();
     let page = s.page.as_ref()?;
-    page.own_part()?;
+    if page.own_part().is_none() {
+        return (is_enter && s.enter_diagram(tx)).then_some(true);
+    }
     if page.is_text_open() {
         return Some(text_key(s, ev, is_all, tx));
     }
-    let is_motion = matches!(
-        ev.key,
-        Key::Left
-            | Key::Right
-            | Key::Up
-            | Key::Down
-            | Key::Home
-            | Key::End
-            | Key::PageUp
-            | Key::PageDown
-    );
+    let side = match ev.key {
+        Key::Left => Some(Side::Left),
+        Key::Right => Some(Side::Right),
+        Key::Up => Some(Side::Up),
+        Key::Down => Some(Side::Down),
+        _ => None,
+    };
+    let is_past = is_far || matches!(ev.key, Key::Home | Key::End | Key::PageUp | Key::PageDown);
     if is_all || ev.key == Key::Escape {
-        s.on_page(|page, doc| page.leave_part(doc.text()));
+        s.go_on_diagram(tx);
         return Some(true);
     }
-    if ev.mods.shift && is_motion {
-        // The selection is of blocks, and starts with the diagram.
+    if is_past || ev.mods.shift && side.is_some() {
+        // It goes on from the diagram, and a selection of blocks starts with that.
         s.on_page(|page, doc| page.leave_part(doc.text()));
         return None;
     }
@@ -43,22 +47,43 @@ pub(in crate::page) fn part_key(
         s.delete_part(tx);
         return Some(true);
     }
-    if ev.key == Key::Enter && ev.mods == Mods::default() && !tx.key_repeat() {
+    if is_enter {
         s.open_text();
         return Some(true);
     }
-    // On a Mac, Control with one of these letters moves the caret too.
+    if let Some(side) = side {
+        if is_plain {
+            s.go_to_side(side, tx);
+        }
+        return Some(true);
+    }
+    if ev.key == Key::Tab {
+        tab(s, ev, tx);
+        return Some(true);
+    }
+    // On a Mac, Control with one of these letters moves the caret.
     let control = ev.control_binding_on(tx.key_platform());
-    let is_motion = is_motion || matches!(control, Some('a' | 'b' | 'e' | 'f' | 'n' | 'p'));
+    let is_motion = matches!(control, Some('a' | 'b' | 'e' | 'f' | 'n' | 'p'));
     // These do nothing, and neither do those that copy and cut. Any other is left to the field, where a letter takes the
     // place of the text.
     let is_copy = COPY.iter().any(|keys| is_chord(keys, ev, tx));
-    Some(is_motion || deletes || is_copy || matches!(ev.key, Key::Enter | Key::Tab))
+    Some(is_motion || deletes || is_copy || ev.key == Key::Enter)
+}
+
+/// Tab and Shift with Tab go to the next part and the one before.
+fn tab(s: &mut State, ev: &KeyEvent, tx: &mut Tx) {
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    if ev.mods == Mods::default() || ev.mods == shift {
+        s.go_to_next_part(!ev.mods.shift, tx);
+    }
 }
 
 /// Handles a key in an open text. `is_all` says that it selects all. Returns whether nothing is left to do: the field moves
 /// its caret by itself, and does not leave its text.
-fn text_key(s: &mut State, ev: &KeyEvent, is_all: bool, tx: &Tx) -> bool {
+fn text_key(s: &mut State, ev: &KeyEvent, is_all: bool, tx: &mut Tx) -> bool {
     match ev.key {
         _ if is_all => {
             s.on_page(|page, doc| {
@@ -72,7 +97,11 @@ fn text_key(s: &mut State, ev: &KeyEvent, is_all: bool, tx: &Tx) -> bool {
             s.on_page(Page::close_text);
             true
         }
-        Key::Escape | Key::Enter | Key::Tab | Key::PageUp | Key::PageDown => true,
+        Key::Tab => {
+            tab(s, ev, tx);
+            true
+        }
+        Key::Escape | Key::Enter | Key::PageUp | Key::PageDown => true,
         _ => COPY.iter().any(|keys| is_chord(keys, ev, tx)),
     }
 }

@@ -1,7 +1,7 @@
 //! What the caret adds to the drawing of a diagram: the frame of the part that is selected, and the field with its text.
 
 use nagira_core::BlockId;
-use nagira_markdown::flowchart::{Arrow, ChartPart, read};
+use nagira_markdown::flowchart::{Arrow, Chart, ChartPart, read};
 use rune::text::measure;
 use rune::{Color, El, Shape, TextStyle, canvas, el};
 
@@ -21,7 +21,7 @@ const FRAME_RADIUS: f32 = 4.0;
 /// How wide a selected line is, in points.
 const LINE_WIDTH: f32 = 6.0;
 
-/// The size of the place that stands for an arrow, in points.
+/// The size of the place that stands for an arrow without a text, in points.
 const ARROW_PLACE: f32 = 8.0;
 
 /// The room for the caret behind a text, in points.
@@ -145,7 +145,14 @@ pub(in crate::page) fn part_in(seen: &Seen, part: ChartPart, code: &str) -> Opti
     if !seen.is_old {
         return Some(part);
     }
-    let chart = read(code, &LIMITS).ok()?;
+    drawn_part(seen, part, &read(code, &LIMITS).ok()?)
+}
+
+/// The same for the chart of that code.
+pub(super) fn drawn_part(seen: &Seen, part: ChartPart, chart: &Chart) -> Option<ChartPart> {
+    if !seen.is_old {
+        return Some(part);
+    }
     let places = seen.picture.places.as_ref()?;
     match part {
         ChartPart::Box(number) => {
@@ -155,7 +162,7 @@ pub(in crate::page) fn part_in(seen: &Seen, part: ChartPart, code: &str) -> Opti
             own.map(|(number, _)| ChartPart::Box(number))
         }
         ChartPart::Arrow(number) => {
-            let ends = |own: &Arrow| [own.from, own.to].map(|end| end_name(&chart, end));
+            let ends = |own: &Arrow| [own.from, own.to].map(|end| end_name(chart, end));
             let arrows = chart.arrows();
             let own = ends(arrows.get(number as usize)?);
             let count = |arrows: &[Arrow]| arrows.iter().filter(|other| ends(other) == own).count();
@@ -235,12 +242,15 @@ fn text_of(places: &Places, part: ChartPart) -> Option<&TextPlace> {
     text.as_ref()
 }
 
-/// The name of the place of a box.
-pub(super) fn box_key(id: BlockId, number: u32) -> String {
-    format!("chart-{id}-box-{number}")
+/// The name of the place of a part.
+pub(super) fn part_key(id: BlockId, part: ChartPart) -> String {
+    match part {
+        ChartPart::Box(number) => format!("chart-{id}-box-{number}"),
+        ChartPart::Arrow(number) => format!("chart-{id}-arrow-{number}"),
+    }
 }
 
-/// A place with a name for each part, by which the page scrolls to a box, and tests find it.
+/// A place with a name for each part, by which the page scrolls to it, and tests find it.
 fn places_of(id: BlockId, places: &Places, scale: f32) -> Vec<El> {
     let named = |key: String, [left, top, width, height]: [f32; 4]| {
         el().key(key).absolute(left, top).size(width, height)
@@ -248,16 +258,20 @@ fn places_of(id: BlockId, places: &Places, scale: f32) -> Vec<El> {
     let boxes = (0..).zip(&places.boxes);
     let boxes = boxes.filter_map(|(number, place)| {
         let rect = place.as_ref()?.rect;
-        Some(named(box_key(id, number), rect.map(|side| side * scale)))
+        let key = part_key(id, ChartPart::Box(number));
+        Some(named(key, rect.map(|side| side * scale)))
     });
-    let arrows = places.arrows.iter().enumerate();
+    let arrows = (0..).zip(&places.arrows);
     let arrows = arrows.filter_map(|(number, place)| {
-        let [x, y] = middle(&place.line)?.map(|side| side * scale);
-        let [left, top] = [x, y].map(|side| side - ARROW_PLACE / 2.0);
-        Some(named(
-            format!("chart-{id}-arrow-{number}"),
-            [left, top, ARROW_PLACE, ARROW_PLACE],
-        ))
+        let part = ChartPart::Arrow(number);
+        let rect = if let Some(text) = &place.text {
+            text.rect.map(|side| side * scale)
+        } else {
+            let at = middle(&place.line)?;
+            let [left, top] = at.map(|side| side * scale - ARROW_PLACE / 2.0);
+            [left, top, ARROW_PLACE, ARROW_PLACE]
+        };
+        Some(named(part_key(id, part), rect))
     });
     boxes.chain(arrows).collect()
 }

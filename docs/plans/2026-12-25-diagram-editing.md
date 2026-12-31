@@ -1,7 +1,7 @@
 # Plan: diagrams in Edit mode
 
 Date: 2026-12-25. Spec: [diagrams in Edit mode](../specs/2026-12-25-diagram-editing.md). Status: **S1 to
-S7 of the first version are built**.
+S8 of the first version are built**.
 
 **Goal:** Edit mode shows diagrams as Read mode does, and a flowchart is changed on its picture: click a box and type,
 pull an arrow, delete. This plan has stages 1 to 4 of the spec. What is built next, and in which order, is in

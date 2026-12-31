@@ -45,8 +45,8 @@ pub enum Unread {
     Open(u32),
 }
 
-/// A box or an arrow, by its number in the chart.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+/// A box or an arrow, by its number in the chart. In the order of [`Chart::parts`].
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ChartPart {
     /// A box, by its place in [`Chart::boxes`].
     Box(u32),

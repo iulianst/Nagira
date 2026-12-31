@@ -4,7 +4,7 @@ use nagira_i18n::{Localizer, Message};
 use nagira_markdown::flowchart::ChartPart::{Arrow, Box};
 use rune::{Key, Runtime};
 
-use super::super::keys::tests::press;
+use super::super::keys::tests::{press, press_with, shift};
 use super::super::on_block::tests::{go, place};
 use super::super::tests::{click_at, field_rect, page, text};
 use super::tests::{click_part, drawn, part_of, wait};
@@ -158,7 +158,7 @@ fn a_refused_edit_says_why() {
             assert_eq!(text(&rt), source);
         }
         // It goes with the next key, and with a click.
-        press(&mut rt, Key::Left);
+        press_with(&mut rt, Key::Enter, shift());
         assert!(!has_text(&rt, note), "{code}");
         assert_eq!(part_of(&rt, 1), Some(part));
         press(&mut rt, Key::Delete);

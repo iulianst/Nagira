@@ -9,7 +9,7 @@ use nagira_markdown::flowchart::{Action, Changed, Chart, ChartPart, End, Refused
 use rune::{LiveRegion, Tx};
 
 use super::PartPlace;
-use super::draw::{box_key, part_in, top_of};
+use super::draw::{part_in, part_key, top_of};
 use super::find::{middle_of, nearest};
 use super::note::Refusal;
 use crate::State;
@@ -88,8 +88,8 @@ impl State {
         }
     }
 
-    /// Scrolls to the box that a deletion selected, once the drawing of the new code is there. The caret of the page is only
-    /// as high up as the box, and a wide diagram scrolls sideways.
+    /// Scrolls to the part that a key selected, once the drawing of the code of now is there. The caret of the page is only
+    /// as high up as the part, and a wide diagram scrolls sideways.
     pub(crate) fn reveal_part(&mut self, tx: &mut Tx) {
         let (Some(page), Some(doc)) = (&mut self.page, &self.doc) else {
             return;
@@ -106,9 +106,14 @@ impl State {
             return;
         }
         page.part.is_awaited = false;
-        if let ChartPart::Box(number) = part {
-            tx.scroll_into_view(box_key(id, number));
-        }
+        let row = self.page_row_key(id);
+        tx.read_layout(row.clone(), move |_: &mut Self, place, tx| {
+            // Far out of view, the row is not built, and the part has no place before it is.
+            if place.is_none() {
+                tx.scroll_into_view(row);
+            }
+            tx.scroll_into_view(part_key(id, part));
+        });
     }
 
     /// The drawing in which the selected part is seen. `None` if it is not: nobody would see what an edit changes. So it is
@@ -124,7 +129,7 @@ impl State {
 }
 
 impl Page {
-    /// Does not scroll to the part that a deletion selected any more.
+    /// Does not scroll to the part that a key selected any more.
     pub(crate) fn forget_awaited_part(&mut self) {
         self.part.is_awaited = false;
     }
@@ -145,7 +150,7 @@ impl Page {
                 deleted = Deleted::of(code, before, part);
                 let places = seen.picture.places.as_ref()?;
                 let from = middle_of(places, part_in(seen, part, code)?)?;
-                let next = nearest(places, from, |name| number_of(after, name).is_some())?;
+                let next = nearest(places, from, None, |name| number_of(after, name).is_some())?;
                 number_of(after, next).map(ChartPart::Box)
             },
         )?;
@@ -194,7 +199,7 @@ impl Page {
     }
 }
 
-fn number_of(chart: &Chart, name: &str) -> Option<u32> {
+pub(super) fn number_of(chart: &Chart, name: &str) -> Option<u32> {
     let mut boxes = (0..).zip(chart.boxes());
     boxes.find_map(|(number, own)| (own.name == name).then_some(number))
 }

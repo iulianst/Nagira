@@ -474,13 +474,12 @@ fn each_key_in_an_open_text() {
     let both = [KeyPlatform::Windows, KeyPlatform::Mac];
     let [windows, mac] = both.map(|platform| [platform]);
     // On a Mac, Home and End go to the ends of the text, and Command with an arrow to those of the line.
-    let ways: [(&[KeyPlatform], Key, rune::Mods, &str); 20] = [
+    let ways: [(&[KeyPlatform], Key, rune::Mods, &str); 19] = [
         (&both, Key::Left, plain, "One\nTw|o"),
         (&both, Key::Right, plain, "One\nTwo|"),
         (&both, Key::Up, plain, "One|\nTwo"),
         (&both, Key::Down, plain, "One\nTwo|"),
         (&both, Key::End, plain, "One\nTwo|"),
-        (&both, Key::Tab, plain, "One\nTwo|"),
         (&both, Key::PageUp, plain, "One\nTwo|"),
         (&both, Key::PageDown, plain, "One\nTwo|"),
         (&both, Key::Delete, plain, "One\nTwo|"),

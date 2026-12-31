@@ -1,0 +1,22 @@
+{
+  "about": "The keys go into a flowchart and from box to box, and two boxes and an arrow get a text without the mouse",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "key", "name": "Enter" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "key", "name": "ArrowLeft" },
+    { "type": "type", "text": "West" },
+    { "type": "key", "name": "Tab" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "type", "text": "Done" },
+    { "type": "key", "name": "Enter" },
+    { "type": "key", "name": "Tab" },
+    { "type": "key", "name": "Tab" },
+    { "type": "key", "name": "Tab" },
+    { "type": "key", "name": "Tab" },
+    { "type": "type", "text": "then" },
+    { "type": "key", "name": "Tab" },
+    { "type": "key", "name": "ArrowDown" }
+  ]
+}

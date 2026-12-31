@@ -81,7 +81,7 @@ pub(in crate::page) fn click_part(rt: &mut Runtime<State>, piece: usize, part: C
     click_at(rt, x, y);
 }
 
-fn go_onto(rt: &mut Runtime<State>, piece: usize) {
+pub(in crate::page) fn go_onto(rt: &mut Runtime<State>, piece: usize) {
     rt.update(move |s: &mut State, _| {
         s.on_page(|page, doc| page.go_into(doc.text(), piece, true));
     });
@@ -468,30 +468,14 @@ fn what_a_part_does_not_take_yet() {
             assert_focused(rt, what);
             assert_eq!(board.text().expect("a text").as_str(), "held", "{what}");
         };
-        for key in [
-            Key::Tab,
-            Key::Left,
-            Key::Right,
-            Key::Up,
-            Key::Down,
-            Key::Home,
-            Key::End,
-            Key::PageUp,
-            Key::PageDown,
-        ] {
-            press(&mut rt, key.clone());
-            check(&rt, &format!("{key:?}"));
-        }
-        for key in [Key::Enter, Key::Tab] {
-            press_with(&mut rt, key.clone(), shift());
-            check(&rt, &format!("Shift and {key:?}"));
-        }
+        press_with(&mut rt, Key::Enter, shift());
+        check(&rt, "Shift and Enter");
         for key in ['x', 'c', 'v', 'b', 'i', 'k', 'z', 'y'] {
             rt.key(primary(key));
             settle(&mut rt);
             check(&rt, &format!("Ctrl and {key}"));
         }
-        for key in [Key::Home, Key::End, Key::Left, Key::Up] {
+        for key in [Key::Tab, Key::Left, Key::Up] {
             let mods = Mods {
                 ctrl: true,
                 ..Mods::default()

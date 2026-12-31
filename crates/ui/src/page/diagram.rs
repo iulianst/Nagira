@@ -6,6 +6,7 @@ mod find;
 pub(super) mod keys;
 pub(super) mod note;
 mod typing;
+mod walk;
 
 use nagira_core::newline::LineEnding;
 use nagira_core::{BlockId, Replacement};
@@ -35,7 +36,7 @@ pub(super) struct PartState {
     pub(super) is_text_open: bool,
     /// Why its last edit was not made. It goes with the next key.
     pub(super) refused: Option<Refusal>,
-    /// A deletion selected it, and it is scrolled to once its diagram is drawn.
+    /// A key selected it, and it is scrolled to once its diagram is drawn.
     pub(super) is_awaited: bool,
     /// The caret went from it to its diagram, which is in view already.
     pub(super) is_left: bool,
@@ -150,3 +151,5 @@ mod random_tests;
 mod tests;
 #[cfg(test)]
 mod typing_tests;
+#[cfg(test)]
+mod walk_tests;

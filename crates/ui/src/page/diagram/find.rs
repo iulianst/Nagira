@@ -7,7 +7,20 @@ use crate::diagrams::{BoxPlace, Places};
 /// How far from a line a click still hits it, in points of the screen.
 const REACH: f32 = 6.0;
 
+/// How far off a box is at least to be on a side, in points of the drawing. The middles of boxes in one column or row can
+/// differ by less.
+const LEAST_OFF: f32 = 1.0;
+
 type Point = [f32; 2];
+
+/// Where to look from a part.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Side {
+    Up,
+    Down,
+    Left,
+    Right,
+}
 
 /// What is at a point of the drawing, which is scaled by `scale`: a box, else the text of an arrow, else the nearest line
 /// of one within reach.
@@ -91,10 +104,12 @@ pub(super) fn middle_of(places: &Places, part: ChartPart) -> Option<Point> {
     }
 }
 
-/// The name of the box that is nearest to `from`, of those for which `is_left` holds.
+/// The name of the box that is nearest to `from`, of those on that side, or of all, for which `is_left` holds. On a side,
+/// what a box is off the straight way counts twice.
 pub(super) fn nearest(
     places: &Places,
     from: Point,
+    side: Option<Side>,
     is_left: impl Fn(&str) -> bool,
 ) -> Option<&str> {
     let left = places
@@ -104,10 +119,19 @@ pub(super) fn nearest(
         .filter(|own| is_left(&own.name));
     let far = |own: &BoxPlace| {
         let [x, y] = own.middle();
-        (x - from[0]).hypot(y - from[1])
+        let [x, y] = [x - from[0], y - from[1]];
+        let (along, across) = match side {
+            None => return Some(x.hypot(y)),
+            Some(Side::Up) => (-y, x),
+            Some(Side::Down) => (y, x),
+            Some(Side::Left) => (-x, y),
+            Some(Side::Right) => (x, y),
+        };
+        (along > LEAST_OFF).then(|| along + 2.0 * across.abs())
     };
-    let nearest = left.min_by(|a, b| far(a).total_cmp(&far(b)));
-    nearest.map(|own| &*own.name)
+    let left = left.filter_map(|own| Some((own, far(own)?)));
+    let nearest = left.min_by(|a, b| a.1.total_cmp(&b.1));
+    nearest.map(|(own, _)| &*own.name)
 }
 
 pub(super) fn middle_of_rect([left, top, width, height]: [f32; 4]) -> Point {
@@ -200,6 +224,44 @@ mod tests {
         ] {
             assert_eq!(part_at(&places, at, scale), expected, "{at:?} at {scale}");
         }
+    }
+
+    #[test]
+    fn the_nearest_box() {
+        let own = |name: &str, x: f32, y: f32| BoxPlace {
+            name: name.into(),
+            ..own_box([x - 10.0, y - 10.0, 20.0, 20.0], Vec::new())
+        };
+        let boxes = [
+            own("middle", 0.0, 0.0),
+            own("up", 5.0, -100.0),
+            own("down", 0.0, 100.0),
+            own("left", -100.0, 0.0),
+            own("right", 100.0, 10.0),
+            // Nearer, but far off the way.
+            own("aside", 60.0, 50.0),
+        ];
+        let places = Places {
+            boxes: boxes.into_iter().map(Some).chain([None]).collect(),
+            arrows: Vec::new(),
+        };
+        let find = |from, side| nearest(&places, from, side, |_| true);
+        for (side, name) in [
+            (Side::Up, "up"),
+            (Side::Down, "down"),
+            (Side::Left, "left"),
+            (Side::Right, "right"),
+        ] {
+            assert_eq!(find([0.0, 0.0], Some(side)), Some(name), "{side:?}");
+        }
+        assert_eq!(find([0.0, 0.0], None), Some("middle"));
+        assert_eq!(find([5.0, -100.0], Some(Side::Up)), None);
+        // From the middle of a line, beside the boxes.
+        assert_eq!(find([-50.0, 0.0], Some(Side::Right)), Some("middle"));
+        let right = nearest(&places, [0.0, 0.0], Some(Side::Right), |name| {
+            name != "right"
+        });
+        assert_eq!(right, Some("aside"));
     }
 
     #[test]

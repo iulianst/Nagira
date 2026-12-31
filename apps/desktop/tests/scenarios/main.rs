@@ -59,6 +59,7 @@ scenarios! {
     box_text
     box_text_crlf
     arrow_text
+    flowchart_keys
     chart_with_odd_line
 }
 
