@@ -1,9 +1,11 @@
 # Plan: diagrams in Edit mode
 
-Date: 2026-12-25. Spec: [diagrams in Edit mode](../specs/2026-12-25-diagram-editing.md). Status: **not started**.
+Date: 2026-12-25. Spec: [diagrams in Edit mode](../specs/2026-12-25-diagram-editing.md). Status: **the code
+of flowcharts can be changed, nothing shows on the page yet**.
 
 **Goal:** Edit mode shows diagrams as Read mode does, and a flowchart is changed on its picture: click a box and type,
-pull an arrow, delete. This plan has stages 1 to 4 of the spec, which are released together.
+pull an arrow, delete. This plan has stages 1 to 4 of the spec. What is built next, and in which order, is in
+[the first version](#the-first-version-in-small-tasks).
 
 **How:** `nagira-markdown` gets a reader for flowcharts that keeps the byte range of all that it finds. Each action
 becomes a few changed bytes of the code. They are made on a copy, read again and compared with the chart that is wanted,
@@ -11,13 +13,84 @@ and only then written into the document, with the quote marks and indents of the
 says where each box and arrow is, from the same layout as the picture. On the page the caret can be on a diagram
 (`Where::On`) or on a part of it (`Where::Part`). A part has a real Rune text field over it, clear until one types.
 
+## The first version, in small tasks
+
+Written on 2026-12-31, after formulas, links and the scenario tests came in from `main`. It replaces the order of stages
+2 to 4. The first version changes the texts of a flowchart, and adds and deletes boxes and arrows. Tasks 1 to 28 below
+stay as the detailed descriptions, and each small task says which of them it takes from.
+
+**Built:** 1, 7 to 11, 11b and 19 to 21: all that reads a flowchart, changes its code and finds its parts in the
+picture. F2, F3, F9 and F10 are in `main`. With them came most of tasks 2, 4 and 5, for `math` blocks: one piece, the
+caret on the block (`Where::On`), its frame, held keys, deleting, copying, selections over blocks and commands. A
+diagram joins them where they ask `is_math` today.
+
+**Each task** is one commit with its gate, and leaves an app that could be released. "Scenario" is its folder in
+`tests/fixtures/scenarios/`. A box and an arrow get a key in the tree, so that a scenario can click them. **?** marks
+what waits for an [answer of the owner](#open-questions).
+
+| | Task | From | Scenario | What one can try after it |
+|---|---|---|---|---|
+| S1 | Show a diagram as its picture in Edit mode | 2, 3, 4 | `diagram-drawn`, `diagram-deleted` | Walk over a diagram with the arrow keys, type below it, delete it, copy it, quote it. No code shows |
+| S2 | Say why a diagram cannot be drawn, and open it in Source Edit | 3, 5 | `diagram-broken` | A click on the button under the reason leads to the line. The right-click menu has it for each diagram |
+| S3 | Select a box or an arrow with a click | 12 | `box-selected` | Click boxes and arrows, leave with Escape or a click beside. No byte changes |
+| S4 | Delete the selected box or arrow | 24, with `act` of 15 and the last picture of 13 | `box-deleted` | Click a box, press Delete, undo it. The first real change of a chart |
+| S5 | Say what cannot be changed, and why | 12b | `chart-with-odd-line` | A note under a chart that can only be changed in Source Edit, for a line that is not shown, and for a refused edit |
+| S6 | Type a new text for a box | 14, 15 | `box-text` | Click a box and type. A second click or Enter opens its text, Enter or Escape closes it |
+| S7 | Type the text of an arrow | 14, 15 | `arrow-text` | Click an arrow and type, also one without a text and one of a list such as `A & B --> C` |
+| S8 | Go through a flowchart with the keys | 12 | `flowchart-keys` | Enter on the diagram, then Tab and the arrow keys from box to box |
+| S9 | Edit within an open text | 14, 17 | `box-lines` | Shift+Enter, selecting with the mouse, copy, cut and paste |
+| S10 | Come back to the box after Undo and after a change on disk | 17 | `box-undone` | Undo in a chart keeps the box selected |
+| S11 | Hold the box in its place while one types | 16 | `box-long-text` | The box one types in does not jump |
+| S12 | Draw the open diagram with a thread of its own | 13 | `large-flowchart` | Typing in a chart of 150 boxes stays fast |
+| S13 | Add a box behind the selected one | 23 | `box-added` | Ctrl+Enter on a box, then type its text |
+| S14 | Add a box alone, and begin an empty flowchart | 23, 26 | `flowchart-begun` | Ctrl+Enter on the diagram. A click on the plus of an empty one |
+| S15 **?** | Add and delete with the right-click menu | 5, 25 | None: a scenario cannot open a menu of the system. Tests in `nagira-ui` | Right-click a box: Add box, Delete, Cut, Copy, Paste |
+| S16 **?** | Add a box with a plus on the selected one | 22, without pulling | `box-plus` | Click the plus on the selected box |
+| S17 | Name the parts for screen readers | 17 | None: tests of the tree | Narrator reads "Box Ready?, 2 of 4" |
+| S18 | Press random keys, look, measure and document | 6, 18, 27, 28 | Those before | The first version is done |
+| S19 **?** | Connect two boxes by pulling the plus | 22 | `boxes-connected` | Only if the owner wants it in the first version |
+
+**What can be released early:** after S2, diagrams are pictures in Edit mode, and are changed in Source Edit. After S5
+boxes and arrows can be deleted, after S12 all texts can be changed, and S13 to S18 complete the first version.
+
+**What each task has to watch:**
+
+- **S1** adds `Piece::is_drawn`: a `math` block or a closed diagram. Each place that asks `is_math` is looked at: those
+  about the picture ask `is_drawn`, those about TeX stay. `with_longer_fences` is one that stays. The limit of
+  `PIECE_BYTES` holds for `math` only. Until the picture is there the row is an empty room. The random tests of the page
+  and of documents have diagrams among their blocks already, so they hold from here on.
+- **S3** reads the chart once the caret is on the diagram, not for each row. A click on a chart that cannot be edited
+  puts the caret on the diagram, as in S1.
+- **S4** makes `act` the only way from the page into a chart. The last picture stays until the new one is there, as
+  `math/cache.rs` does it for an open formula. A held key takes one part. A refused edit changes nothing, and S5 says
+  why, so S4 is not released without S5.
+- **S5** uses the panel of the formula editor (`page/float.rs`) and its notes. A second strip of its own comes with the
+  bar (task 25) only.
+- **S6** has the field with `Origin::Own`. Composed text waits, also on a box that is only selected: that belongs to S6,
+  since else wrong bytes are written. It adds the blanks that wait at the ends of a text.
+- **S6 and S7** each write every key at once. A box without a text of its own, one in quotes, in an item and with CRLF
+  are in the scenarios.
+- **S11** and the late picture: what [task 7](#task-7-try-the-picture-that-comes-late) found holds.
+- **S14:** "Empty flowchart" replaces the reason that S2 gives such a chart.
+- **S18** has what was never run for this branch: 100,000 random charts. Mermaid 12.2.0 hangs on nested subgraphs, so
+  these are compared with the versions before it.
+
+**Later:** pulling an arrow (22) unless S19 is wanted, connecting with the keys (23), the bar with shape, kind and
+direction (25), Insert flowchart (stage 5 of the spec). The code for shape, kind and direction is there and waits.
+
+### Open questions
+
+1. **Can two boxes that are there be connected in the first version?** Suggested: no. S19 depends on it.
+2. **How does one add and delete with the mouse before there is a bar?** Suggested: the right-click menu and a plain
+   plus on the selected box. S15 and S16 depend on it. With another answer S1 to S14 stay as they are.
+
 ## Rules for every task
 
 - Test first. Each task ends with its diff read through, one commit, and these clean: `cargo fmt --all --check`,
   `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace` and
   `cargo clippy -p nagira-ui --all-targets -- -D warnings`.
-- Work on the branch `diagrams-edit`. Each stage is merged by itself and ends in an app that works. **No version is
-  released between stage 2 and the end of stage 4.**
+- Work on the branch `diagrams-edit`. Each small task ends in an app that works, and can be merged and released
+  then, but for S4 without S5.
 - An edit is one `Replacement`, as small as it can be. Nothing else writes to the document. The tests compare whole
   texts, byte for byte.
 - Files stay under about 500 lines and functions under about 50. `edit.rs` (677), `page.rs` (660), `page/draw.rs` (554)
@@ -44,10 +117,13 @@ says where each box and arrow is, from the same layout as the picture. On the pa
 | Key with its frame, and a move while pulling | under 16 ms with 150 boxes and in 20,000 lines |
 | Picture for 50 boxes | by the second frame |
 
-**At the end of each stage:** the measures of [task 28](#task-28-look-measure-and-document) that the stage touches, the
+**At the end of the first version:** the measures of [task 28](#task-28-look-measure-and-document) that it touches, the
 status of this plan and the spec, and a commit `docs: …` for them.
 
 ## What is shared with formulas
+
+**All of it is in `main` since 2026-12-30, and here since 2026-12-31.** Of the table below, what the column "Diagrams" adds
+is still to do. The rest of this section tells how it was planned.
 
 Four tasks of the plan for formulas (`2026-12-25-formula-editing.md`) are needed here too. They are built on the branch
 `math-edit` and are not planned again. F2, F3, F9 and F10 are its tasks 2, 3, 9 and 10.

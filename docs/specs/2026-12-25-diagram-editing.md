@@ -416,8 +416,10 @@ on the diagram needs another sign there, such as the time between them.
 
 ## Stages
 
-Each is merged by itself. Stages 1 to 4 are released together, so that nobody has a version that draws a flowchart in
-Edit mode and cannot change it there. The sizes are guesses in lines, with tests.
+Stages 2 to 4 are built as small tasks, in the order of
+[the plan](../plans/2026-12-25-diagram-editing.md#the-first-version-in-small-tasks), and can be released on the way. The
+first version changes texts, and adds and deletes boxes and arrows. The bar comes later. The sizes are guesses in lines,
+with tests.
 
 | Stage | What it brings | Lines |
 |---|---|---|
