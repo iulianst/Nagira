@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 237
+Next number: 238
 
 Entry format:
 
@@ -1890,3 +1890,14 @@ Entry format:
 - **Reproduce:** delete the box A of a chart in Edit mode where a line that ends with a CR is before `A[One]`, and a blank
   line with an LF after it.
 - **Suggested fix:** keep the line break of the deleted line in place of that of the line before.
+
+## 237. In Edit mode, deleting a diagram or a `math` block in a quote can write a space or a line that is not needed
+
+- **Where:** `delete` in `crates/markdown/src/edit.rs`
+- **Severity:** low: the text reads the same, and an undo brings the first bytes back
+- **Found:** 2026-12-31
+- **Problem:** a quote mark without a space behind it, as in ```` >```mermaid ````, is written as `> ` on the line that is
+  left. And if the block was all of an item right below a link definition, an empty quote line comes in above the item.
+- **Reproduce:** open a file with the lines ```` >```mermaid ````, `>pie` and ```` >``` ````, and choose "Delete diagram" in the
+  right-click menu. What is left is `> `, not `>`.
+- **Suggested fix:** keep the quote marks of the first line as they are, and add the empty line only below a paragraph.
