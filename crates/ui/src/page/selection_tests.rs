@@ -207,6 +207,11 @@ fn kind(rt: &Runtime<State>) -> Option<PieceKind> {
 /// Makes `act`, and checks what it did to the document and that it can be undone. It is, unless it `stays`: more
 /// is left to select then.
 fn make_and_check(rt: &mut Runtime<State>, act: &Act, stays: bool) -> Result<(), TestCaseError> {
+    if page(rt).is_formula_open() {
+        // Its TeX has tests of its own. Blanks can wait in it, so that one undo does not take all back.
+        act.make(rt);
+        return Ok(());
+    }
     rt.state.doc.as_mut().expect("the document").end_run();
     let (before, count) = (Before::new(rt), steps(rt, Way::Undo));
     act.make(rt);
