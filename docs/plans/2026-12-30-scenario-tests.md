@@ -106,7 +106,7 @@ held jobs of the tests. `what_was_found_and_a_file_that_is_awaited_are_not_settl
 - `run` returns `Run { saved, tree }`. The tree of the first run has to agree with `ends`: Edit mode has the key `page`,
   Source Edit `source`, and Read mode `doc` without either. Else the test fails.
 - `pub fn undone(steps: &[Value], ends: Mode) -> Vec<Value>`: the steps, a save, a tap on `mode-edit` after Read mode,
-  and one `z` with `cmd` for each step and each typed letter, 0.05 s apart. `run` adds the last save.
+  and one `z` with `cmd` for each step and each typed letter. `run` gives them their times and adds the last save.
 - Every scenario runs twice now. The second has to give `before.md`.
 
 **Tests:** `text_typed` has both. `undo_goes_past_every_step`: 2 steps with 3 letters give at least 5 undos.

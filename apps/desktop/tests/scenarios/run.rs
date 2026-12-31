@@ -1,6 +1,7 @@
 //! Reads the folder of a scenario, gives its steps their times, and starts the app.
 
 use std::fs::{self, File};
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
@@ -34,12 +35,30 @@ const LOOK: Duration = Duration::from_millis(10);
 /// What each run finds in its config folder, so that it is the same on every computer.
 const SETTINGS: &str = "theme = dark\naccent = blue\nlanguage = en-US\nweb-images = off\n";
 
+/// How a document is shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mode {
+    Read,
+    Edit,
+    Source,
+}
+
 /// What the folder of a scenario has.
 pub struct Scenario {
     pub before: Vec<u8>,
     pub after: Vec<u8>,
     /// Events of a script of Rune, without their times.
     pub steps: Vec<Value>,
+    /// The mode after the steps.
+    pub ends: Mode,
+}
+
+/// What a run leaves.
+pub struct Run {
+    /// The file.
+    pub saved: Vec<u8>,
+    /// The elements on the screen at the end, as Rune writes them.
+    pub tree: Value,
 }
 
 /// Where the scenarios are.
@@ -62,20 +81,22 @@ impl Scenario {
         let folder = folder_of(name);
         let path = folder.join("scenario.json");
         let text = String::from_utf8(read(&path)).expect("UTF-8");
-        let steps = steps_of(&text).unwrap_or_else(|fault| panic!("{}: {fault}", path.display()));
+        let (steps, ends) =
+            fields_of(&text).unwrap_or_else(|fault| panic!("{}: {fault}", path.display()));
         Self {
             before: read(&folder.join("before.md")),
             after: read(&folder.join("after.md")),
             steps,
+            ends,
         }
     }
 }
 
-/// The steps in the text of a `scenario.json`, or what is wrong with it.
-fn steps_of(text: &str) -> Result<Vec<Value>, String> {
+/// The steps in the text of a `scenario.json` and the mode after them, or what is wrong with it.
+fn fields_of(text: &str) -> Result<(Vec<Value>, Mode), String> {
     let json = rune_json::parse_owned(text).map_err(|error| error.to_string())?;
     let fields = json.as_object().ok_or("no object")?;
-    let is_unknown = |name: &&String| !["about", "steps"].contains(&name.as_str());
+    let is_unknown = |name: &&String| !["about", "steps", "ends"].contains(&name.as_str());
     if let Some(name) = fields.iter().map(|(name, _)| name).find(is_unknown) {
         return Err(format!("unknown field `{name}`"));
     }
@@ -89,7 +110,43 @@ fn steps_of(text: &str) -> Result<Vec<Value>, String> {
     if steps.iter().any(is_wrong) {
         return Err("a step is no object or has a time".to_owned());
     }
-    Ok(steps.to_vec())
+    let ends = match json.get("ends").map(Value::as_str) {
+        None => Mode::Edit,
+        Some(Some("read")) => Mode::Read,
+        Some(Some("source")) => Mode::Source,
+        Some(_) => return Err("`ends` is not `read` or `source`".to_owned()),
+    };
+    Ok((steps.to_vec(), ends))
+}
+
+fn save() -> Value {
+    json!({ "type": "key", "name": "s", "cmd": true })
+}
+
+/// The steps, a save, and then more undos than the steps can need. `ends` is the mode after the steps.
+pub fn undone(steps: &[Value], ends: Mode) -> Vec<Value> {
+    let count = steps.iter().map(|step| 1 + letters(step)).sum();
+    let undo = json!({ "type": "key", "name": "z", "cmd": true });
+    let mut all = steps.to_vec();
+    all.push(save());
+    if ends == Mode::Read {
+        // It has no undo.
+        all.push(json!({ "type": "tap", "key": "mode-edit" }));
+    }
+    all.extend(iter::repeat_n(undo, count));
+    all
+}
+
+/// The mode that a tree shows. `None` if it shows no document.
+pub fn mode_of(tree: &Value) -> Option<Mode> {
+    let elements = tree.get("elements").and_then(Value::as_array)?;
+    let has = |key: &str| elements.iter().any(|element| element["key"] == key);
+    match (has("doc"), has("page"), has("source")) {
+        (true, false, false) => Some(Mode::Read),
+        (true, true, false) => Some(Mode::Edit),
+        (true, false, true) => Some(Mode::Source),
+        _ => None,
+    }
 }
 
 /// The steps with their times, and when the last one ends.
@@ -116,16 +173,15 @@ fn letters(step: &Value) -> usize {
     text.map_or(0, |text| text.chars().count())
 }
 
-/// Has the app open a file with `before`, do `steps` and save. Returns the saved file. Before each step and at the end,
+/// Has the app open a file with `before`, do `steps` and save. Before each step and at the end,
 /// the clock of the run stands still until the app has nothing left to do. Panics with what the app wrote to stderr if it
 /// fails or writes no tree.
-pub fn run(before: &[u8], steps: &[Value]) -> Vec<u8> {
+pub fn run(before: &[u8], steps: &[Value]) -> Run {
     let folder = test_folder("scenario");
     let file = |name: &str| folder.join(name);
     let write = |path: &Path, bytes: &[u8]| fs::write(path, bytes).expect("a file of the run");
     write(&file("doc.md"), before);
-    let save = json!({ "type": "key", "name": "s", "cmd": true });
-    let (steps, end) = timed(&[steps, &[save]].concat());
+    let (steps, end) = timed(&[steps, &[save()]].concat());
     // Rune waits where it writes a tree.
     let wait = |step: &Value| (start(step) - FRAME).to_string();
     let waits: Vec<_> = steps.iter().map(wait).collect();
@@ -167,7 +223,11 @@ pub fn run(before: &[u8], steps: &[Value]) -> Vec<u8> {
     };
     assert!(status.success(), "the app failed: {status}\n{log}");
     assert!(file("tree.json").exists(), "the app wrote no tree\n{log}");
-    read(&file("doc.md"))
+    let tree = String::from_utf8(read(&file("tree.json"))).expect("UTF-8");
+    Run {
+        saved: read(&file("doc.md")),
+        tree: rune_json::parse_owned(&tree).expect("a tree"),
+    }
 }
 
 /// Waits until the app ends. One that takes longer than [`LIMIT`] is ended, for `None`.
@@ -196,4 +256,36 @@ fn steps_get_times() {
     let in_ms: Vec<f64> = steps.iter().map(in_ms).collect();
     assert_eq!(in_ms, [500.0, 750.0, 1140.0]);
     assert_eq!((end * 1000.0).round(), 1140.0);
+}
+
+#[test]
+fn undo_goes_past_every_step() {
+    let steps = [
+        json!({ "type": "tap", "key": "mode-edit" }),
+        json!({ "type": "type", "text": "two" }),
+    ];
+    for (ends, others) in [(Mode::Edit, 3), (Mode::Source, 3), (Mode::Read, 4)] {
+        let all = undone(&steps, ends);
+        assert_eq!(all[..2], steps);
+        let undos = all.iter().rev().take_while(|step| step["name"] == "z");
+        assert!(undos.count() >= 5, "{ends:?}");
+        assert_eq!(
+            all.iter().filter(|step| step["name"] != "z").count(),
+            others
+        );
+    }
+}
+
+#[test]
+fn another_mode_at_the_end_fails() {
+    let tree = |keys: &[&str]| {
+        let elements: Vec<_> = keys.iter().map(|key| json!({ "key": *key })).collect();
+        json!({ "elements": elements })
+    };
+    assert_eq!(mode_of(&tree(&["mode-edit", "doc"])), Some(Mode::Read));
+    assert_eq!(mode_of(&tree(&["doc", "page"])), Some(Mode::Edit));
+    assert_eq!(mode_of(&tree(&["doc", "source"])), Some(Mode::Source));
+    for keys in [&["mode-edit"][..], &["page"], &["doc", "page", "source"]] {
+        assert_eq!(mode_of(&tree(keys)), None, "{keys:?}");
+    }
 }
