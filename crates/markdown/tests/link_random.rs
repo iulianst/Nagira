@@ -83,6 +83,10 @@ fn check(text: &str, range: (usize, usize), label: usize, to: usize) -> Result<(
     if link.is_link == to.is_empty() && !(range.is_empty() && to.is_empty()) {
         return fail("it is not as asked for");
     }
+    // Nothing in this one is Markdown.
+    if link.is_link && label == Some("new") && link.text != "new" {
+        return fail("another text than asked for");
+    }
     if split.pieces.len() != before.pieces.len() || split.definitions != before.definitions {
         return fail("other blocks");
     }

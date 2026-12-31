@@ -262,3 +262,21 @@ fn text_after_a_marker_and_a_tab_becomes_a_link() {
     links(">\t«b» c", "b", "u", ">\t[«b»](u) c");
     links("> >\t«b»\n> >\tc", "b", "u", "> >\t[«b»](u)\n> >\tc");
 }
+
+#[test]
+fn other_text_leaves_no_marks_of_the_text_it_replaces() {
+    links("«a *b* c»", "new", "u", "[«new»](u)");
+    links("«a `b` c» d", "new", "u", "[«new»](u) d");
+    links("[a **b** c|](u)", "new", "u", "[new|](u)");
+    links("[a **b** c|](u)", "new", "", "new|");
+    links(
+        "[a **b** `c`|][d]\n\n[d]: u",
+        "new",
+        "u",
+        "[new|][d]\n\n[d]: u",
+    );
+    links("**«a *b* c»**", "new", "u", "**[«new»](u)**");
+    // The marks around all of the text stay, unless the new text would be read with them.
+    links("b *[a|](u)* c", "new", "", "b *new|* c");
+    links("b *[a|](u)* c", "*", "", "b *| c");
+}

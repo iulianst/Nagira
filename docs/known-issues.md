@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 206
+Next number: 208
 
 Entry format:
 
@@ -1645,3 +1645,23 @@ Entry format:
   came with the fix of 190.
 - **Reproduce:** make `a` bold in `- > ab`, with `  ===` or a tab and `===` in the next line.
 - **Suggested fix:** read such a line as text that goes on, but still see a list or heading that the edit starts in it.
+
+## 206. In Edit mode, a link whose text has a `|` can make a table of its line and the item below
+
+- **Where:** `is_same_block` in `crates/markdown/src/edit/alone.rs`, which reads only the lines of the paragraph
+- **Severity:** low: it needs an item that begins with a row of dashes, no text is lost, and an undo takes it back
+- **Found:** 2026-12-31, by review. Not new: also in e84b821
+- **Problem:** as in 53, `- |---|` is read as the dashes of a table whose header is the line above. A link gives that line
+  the number of cells that it needs.
+- **Reproduce:** open the lines `a` and `- |---|`, and make `a` a link with the text `x | y`: both are a table then.
+- **Suggested fix:** write the `|` of a text as `\|` if the block is another one without that, or refuse the link.
+
+## 207. In Edit mode, `*` as the new text of a link in italics shows as `***`
+
+- **Where:** `relabel` in `crates/markdown/src/edit/link/block.rs`
+- **Severity:** low: the wrong text is seen at once, and an undo takes it back
+- **Found:** 2026-12-31, by review. Not new: also in e84b821
+- **Problem:** the text is written between the marks around the old one, and `*` with them is no italic text. The
+  only other way leaves out the link too. A backtick for the text of a link in code does the same.
+- **Reproduce:** open `p [*a*](u) q`, and give the link the text `*`.
+- **Suggested fix:** try one more way in `relabel`, which leaves out the marks inside the link but not the link.
