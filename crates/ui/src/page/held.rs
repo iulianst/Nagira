@@ -6,6 +6,8 @@ use nagira_core::{BlockId, Replacement};
 use nagira_markdown::edit::{Kept, toggle_task};
 use nagira_markdown::tex;
 
+use super::diagram::back::LastPart;
+use super::diagram::typing::Shown;
 use super::fence::Fence;
 use super::left::Left;
 use super::row::NewRow;
@@ -34,6 +36,8 @@ pub(crate) struct Held {
     tex: Option<(usize, usize)>,
     /// Where the caret is in the drawing of that formula, if it is there.
     place_in_tex: Option<tex::Place>,
+    /// What the field of a part of a diagram shows, if its text is open.
+    shown: Option<Shown>,
 }
 
 impl Page {
@@ -69,6 +73,7 @@ impl Page {
                 tag: self.tag.clone(),
                 tex: self.selected_in_tex(),
                 place_in_tex: self.place_in_tex(),
+                shown: self.open_shown(),
             }),
         }
     }
@@ -97,8 +102,14 @@ impl Page {
     }
 
     /// Takes over an undo or redo, which made `made` in the document, and puts the caret back in what it
-    /// was in.
-    pub(crate) fn restore(&mut self, text: &str, made: &Replacement, stop: Stop) {
+    /// was in. `last` is the part of a diagram that was selected until now.
+    pub(crate) fn restore(
+        &mut self,
+        text: &str,
+        made: &Replacement,
+        stop: Stop,
+        last: Option<&LastPart>,
+    ) {
         let (anchor, caret) = stop.selection;
         self.line = None;
         let open = self.drop_formula();
@@ -122,6 +133,8 @@ impl Page {
         let (from, to) = held.selected;
         if self.own_part().is_none() {
             self.active.select(from, to);
+        } else {
+            self.stay_open(text, last, held.shown);
         }
         self.selected = held.across;
         if let Some(selected) = held.tex {

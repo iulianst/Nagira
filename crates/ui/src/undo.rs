@@ -93,10 +93,11 @@ pub(crate) fn travel(s: &mut State, tx: &mut Tx, way: Way, steps: usize) {
     let Some(doc) = &mut s.doc else {
         return;
     };
+    let last = s.page.as_ref().and_then(|page| page.last_part(doc.text()));
     if let Some((made, stop)) = doc.travel(way, steps)
         && let Some(page) = &mut s.page
     {
-        page.restore(doc.text(), &made, stop);
+        page.restore(doc.text(), &made, stop, last.as_ref());
         s.take_drawings();
     }
     show_caret(s, tx);
@@ -108,6 +109,10 @@ pub(crate) fn travel(s: &mut State, tx: &mut Tx, way: Way, steps: usize) {
 pub(crate) fn show_caret(s: &mut State, tx: &mut Tx) {
     if let Some(page) = &mut s.page {
         page.take_focus();
+        if page.await_part() {
+            s.reveal_part(tx);
+            return;
+        }
         // The field takes its key along to another block, so that key does not tell where it is now.
         tx.scroll_into_view(s.caret_row_key());
     } else {

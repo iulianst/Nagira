@@ -61,6 +61,7 @@ scenarios! {
     arrow_text
     flowchart_keys
     box_lines
+    box_undone
     chart_with_odd_line
 }
 

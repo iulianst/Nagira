@@ -1,12 +1,13 @@
 //! A box or an arrow of a flowchart that is selected on the page.
 
 mod actions;
+pub(super) mod back;
 mod clipboard;
 pub(super) mod draw;
 mod find;
 pub(super) mod keys;
 pub(super) mod note;
-mod typing;
+pub(super) mod typing;
 mod walk;
 
 use nagira_core::newline::LineEnding;
@@ -140,6 +141,8 @@ impl Page {
     }
 }
 
+#[cfg(test)]
+mod back_tests;
 #[cfg(test)]
 mod clipboard_tests;
 #[cfg(test)]

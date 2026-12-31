@@ -74,6 +74,9 @@ pub(crate) fn scroll_track(s: &State, t: &tok::Theme) -> El {
 /// Scrolls the document as the thumb is dragged: the thumb's travel maps onto the scroll range.
 pub(crate) fn drag_thumb(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
     if drag.phase == Phase::Down {
+        if let Some(page) = &mut s.page {
+            page.forget_awaited_part();
+        }
         s.grab_scroll = s.scroll_y;
     }
     let (_, len) = thumb_geometry(s.scroll_y, s.scroll_max_y, s.viewport_h);

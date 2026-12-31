@@ -206,6 +206,13 @@ impl Diagrams {
         }
     }
 
+    /// Whether the diagram with the code `source` is known to have no drawing. Asks for nothing.
+    pub(crate) fn has_failed(&self, source: &str) -> bool {
+        let entries = self.entries.borrow();
+        let drawing = entries.get(source).map(|entry| &entry.drawing);
+        matches!(drawing, Some(Drawing::Failed(_))) || check(source).is_err()
+    }
+
     /// The line of the diagram with the code `source` to look at: the one that cannot be read, or the first of those that are
     /// not shown, or else the first. They count from 1.
     pub(crate) fn line_of(&self, source: &str) -> usize {

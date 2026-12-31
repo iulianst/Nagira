@@ -247,7 +247,7 @@ fn typing_is_one_step() {
         go(&mut rt, Way::Undo);
         assert_eq!(text(&rt), document(&format!("{code} --> B")));
         assert_eq!(part_of(&rt, 1), Some(Box(0)));
-        assert!(!page(&rt).is_text_open());
+        assert!(page(&rt).is_text_open());
     }
     for _ in 0..4 {
         go(&mut rt, Way::Redo);
@@ -297,6 +297,8 @@ fn a_composed_text_waits() {
         assert_eq!(text(&rt), document("A[One] --> B"));
         // A cancelled one.
         wait(&mut rt);
+        rt.key(primary('a'));
+        settle(&mut rt);
         compose(&mut rt, "に");
         compose(&mut rt, "");
         assert_eq!(text(&rt), document("A[One] --> B"));

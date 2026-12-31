@@ -102,17 +102,21 @@ impl State {
             page.part.is_awaited = false;
             return;
         };
-        if self.diagrams.picture(&code).is_none() {
-            return;
-        }
-        page.part.is_awaited = false;
+        let picture = self.diagrams.picture(&code);
+        let is_awaited = picture.is_none() && !self.diagrams.has_failed(&code);
+        page.part.is_awaited = is_awaited;
+        let places = picture.as_ref().and_then(|picture| picture.places.as_ref());
+        let is_seen = places.is_some_and(|places| top_of(places, part).is_some());
         let row = self.page_row_key(id);
         tx.read_layout(row.clone(), move |_: &mut Self, place, tx| {
-            // Far out of view, the row is not built, and the part has no place before it is.
-            if place.is_none() {
+            // Far out of view, the row is not built. The part has no place before it is, and only a row that is built asks for
+            // its drawing. If that does not show the part, or is not made, the row is all there is to see.
+            if place.is_none() || !is_seen && !is_awaited {
                 tx.scroll_into_view(row);
             }
-            tx.scroll_into_view(part_key(id, part));
+            if is_seen {
+                tx.scroll_into_view(part_key(id, part));
+            }
         });
     }
 
@@ -129,6 +133,12 @@ impl State {
 }
 
 impl Page {
+    /// Scrolls to the selected part once its drawing is there. Returns whether there is one.
+    pub(crate) fn await_part(&mut self) -> bool {
+        self.part.is_awaited = self.own_part().is_some();
+        self.part.is_awaited
+    }
+
     /// Does not scroll to the part that a key selected any more.
     pub(crate) fn forget_awaited_part(&mut self) {
         self.part.is_awaited = false;

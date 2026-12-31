@@ -17,10 +17,26 @@ use crate::page::draw::Target;
 use crate::page::{Active, Page, Where};
 
 /// What the field of an open text shows, and what is selected in it.
+#[derive(Clone, Debug)]
 pub(in crate::page) struct Shown {
-    text: String,
+    pub(super) text: String,
     anchor: usize,
     caret: usize,
+}
+
+impl Shown {
+    pub(super) fn at_end(text: String) -> Self {
+        let end = text.len();
+        Self {
+            text,
+            anchor: end,
+            caret: end,
+        }
+    }
+
+    pub(super) fn is_all_selected(&self) -> bool {
+        self.anchor.abs_diff(self.caret) == self.text.len()
+    }
 }
 
 impl State {
@@ -185,30 +201,30 @@ impl Page {
 
     /// Shows in the field what it had before an edit that is not made.
     fn show_last_text(&mut self) {
+        let last = self.last_shown();
+        let is_open = self.part.is_text_open;
+        self.show_text(&last);
+        self.part.is_text_open = is_open;
+    }
+
+    /// What the field had before an edit in it that is not taken yet.
+    fn last_shown(&self) -> Shown {
         let active = &self.active;
         let (anchor, caret) = if active.is_backward {
             (active.placed, active.from)
         } else {
             (active.from, active.placed)
         };
-        let last = Shown {
+        Shown {
             text: active.field.text.clone(),
             anchor,
             caret,
-        };
-        let is_open = self.part.is_text_open;
-        self.show_text(&last);
-        self.part.is_text_open = is_open;
+        }
     }
 
-    /// What the field of the open text shows, for [`Page::show_text`].
+    /// The same if the text is open, for [`Page::show_text`].
     pub(in crate::page) fn open_shown(&self) -> Option<Shown> {
-        let edit = &self.active.edit;
-        self.part.is_text_open.then(|| Shown {
-            text: self.active.field.text.clone(),
-            anchor: edit.anchor,
-            caret: edit.focus,
-        })
+        self.part.is_text_open.then(|| self.last_shown())
     }
 
     /// Shows this text, open, in the field of the selected part.
@@ -255,12 +271,7 @@ impl Page {
         let Some(last) = self.waited_on(text) else {
             return false;
         };
-        let end = last.len();
-        self.show_text(&Shown {
-            text: last,
-            anchor: end,
-            caret: end,
-        });
+        self.show_text(&Shown::at_end(last));
         true
     }
 
@@ -286,4 +297,15 @@ fn only_adds_blanks(old: &str, new: &str) -> bool {
     }
     new.split_once(old)
         .is_some_and(|(before, after)| is_blank(before) && is_blank(after))
+}
+
+/// Whether a field with `shown` has the text `own` of the document, but for blanks around it and around its lines.
+pub(super) fn shows_same(own: &str, shown: &str) -> bool {
+    let shown_lines = shown.trim().lines();
+    only_adds_blanks(own, shown)
+        || own.lines().count() == shown_lines.clone().count()
+            && own
+                .lines()
+                .zip(shown_lines)
+                .all(|(own, shown)| only_adds_blanks(own, shown))
 }

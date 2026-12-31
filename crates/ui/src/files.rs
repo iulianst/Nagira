@@ -123,7 +123,8 @@ impl State {
         if let (Some(page), Some(earlier)) = (&self.page, &mut earlier) {
             earlier.set_caret(page.caret() as usize);
         }
-        let is_in_open = self.page.as_ref().is_some_and(Page::is_in_open);
+        let last = self.page.take();
+        let is_in_open = last.as_ref().is_some_and(Page::is_in_open);
         self.show_loaded(loaded);
         if let (Some(doc), Some(earlier)) = (self.doc.as_mut(), earlier) {
             doc.keep_caret(&earlier);
@@ -133,6 +134,9 @@ impl State {
                     page.open_at_caret(doc.text());
                 }
                 page.leave_closed(doc.text());
+                if let Some(last) = last {
+                    page.find_last_part(doc.text(), &last, earlier.text());
+                }
             });
         }
         if edits::drop_form(self)
@@ -281,7 +285,12 @@ pub(crate) fn run_next(s: &mut State, tx: &mut Tx, next: Next, let_go: Option<u6
     match next {
         Next::Follow(path, followed) if is_shown(s, &path) => go_to_heading(s, tx, &followed),
         // The file that is shown already keeps its unsaved edits, so it is not read again.
-        Next::Show(path) | Next::Open(path) if is_shown(s, &path) => tx.scroll_to_y("doc", 0.0),
+        Next::Show(path) | Next::Open(path) if is_shown(s, &path) => {
+            if let Some(page) = &mut s.page {
+                page.forget_awaited_part();
+            }
+            tx.scroll_to_y("doc", 0.0);
+        }
         Next::Show(path) if s.index_of(&path).is_none() => {}
         Next::Show(_) | Next::Open(_) | Next::Follow(..) => loads::read(s, tx, next, let_go),
         Next::Close(path) => match s.index_of(&path) {

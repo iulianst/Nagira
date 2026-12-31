@@ -8,6 +8,7 @@ use rune::{Key, Runtime};
 
 use super::super::on_block::tests::repeat;
 use super::super::tests::{page, text};
+use super::back_tests::reload;
 use super::tests::{click_part, drawn_in, wait};
 use super::*;
 use crate::document::undo::Way;
@@ -76,6 +77,8 @@ enum Step {
     Break,
     Cut,
     Paste(&'static str),
+    /// Another program changes the file. Whether it writes another text into a box.
+    Reload(bool),
 }
 
 const PASTED: [&str; 5] = ["two\r\nlines", " ", "[x](y) `z`", "\\n\n\n", "```\n-->|\"|"];
@@ -109,6 +112,7 @@ fn step() -> impl Strategy<Value = Step> {
         1 => Just(Step::Break),
         1 => Just(Step::Cut),
         1 => select(&PASTED[..]).prop_map(Step::Paste),
+        1 => any::<bool>().prop_map(Step::Reload),
     ]
 }
 
@@ -262,7 +266,9 @@ fn write(rt: &mut Runtime<State>, act: &Act) -> Result<(), TestCaseError> {
     };
     let (mut old, mut new) = (texts(&chart), texts(&after));
     let is_same = old == new;
-    let (_, now) = (old.remove(index), new.remove(index));
+    for texts in [&mut old, &mut new] {
+        texts.remove(index);
+    }
     prop_assert_eq!(new, old, "the other texts stay");
     prop_assert!(
         !is_same || steps(rt, Way::Undo) == count,
@@ -270,12 +276,24 @@ fn write(rt: &mut Runtime<State>, act: &Act) -> Result<(), TestCaseError> {
     );
     if page(rt).is_text_open() {
         prop_assert_eq!(page(rt).own_part(), Some(own));
-        prop_assert_eq!(lines_of(&page(rt).active.edit.text), lines_of(&now));
-        let elements = rt.elements();
-        let focused = elements.iter().find(|e| e.focused);
-        let key = focused.and_then(|e| e.key.clone());
-        prop_assert_eq!(key, Some(page(rt).active_key()));
     }
+    check_open(rt)
+}
+
+/// What the open text shows is that of its part, and the keys go there.
+fn check_open(rt: &Runtime<State>) -> Result<(), TestCaseError> {
+    let page = page(rt);
+    if !page.is_text_open() {
+        return Ok(());
+    }
+    let own = page.own_part().expect("the part of the text");
+    let now = page.text_of_part(text(rt), own);
+    let now = now.expect("a part with a text");
+    prop_assert_eq!(lines_of(&page.active.edit.text), lines_of(&now));
+    let elements = rt.elements();
+    let focused = elements.iter().find(|e| e.focused);
+    let key = focused.and_then(|e| e.key.clone());
+    prop_assert_eq!(key, Some(page.active_key()));
     Ok(())
 }
 
@@ -284,7 +302,7 @@ proptest! {
 
     #[test]
     fn parts_are_deleted_and_brought_back(
-        source in document(),
+        mut source in document(),
         all in prop::collection::vec(step(), 1..20),
     ) {
         let mut rt = drawn_in(&source, WINDOW);
@@ -313,8 +331,22 @@ proptest! {
                 Step::Break => write(&mut rt, &Act::Press(pressed(Key::Enter, true)))?,
                 Step::Cut => write(&mut rt, &Act::Press(primary('x')))?,
                 Step::Paste(pasted) => write(&mut rt, &Act::Paste(pasted))?,
+                Step::Reload(is_other) => {
+                    source = text(&rt).to_owned();
+                    if is_other {
+                        source = source.replace("A[One]", "A[First]");
+                    }
+                    let last = page(&rt).own_part().and(read_chart(&rt));
+                    reload(&mut rt, source.clone());
+                    prop_assert_eq!(text(&rt), &source);
+                    prop_assert_eq!(steps(&rt, Way::Undo), 0);
+                    if last.is_some() {
+                        prop_assert!(page(&rt).own_part().is_some(), "the part is there still");
+                    }
+                }
             }
             wait(&mut rt);
+            check_open(&rt)?;
         }
         // A new row that is not written yet goes without a step, and so do blanks that wait.
         let left = |rt: &Runtime<State>| {
