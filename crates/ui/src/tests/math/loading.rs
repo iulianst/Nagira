@@ -181,13 +181,20 @@ fn nothing_glides_when_a_formula_arrives() {
 #[test]
 fn a_checked_task_keeps_the_formulas() {
     let mut page = drawn("- [ ] a $x$\n- [ ] b $y$\n");
+    let before = page.pictures();
+    assert_eq!(before.len(), 2);
     page.rt.update(|s, _| {
         s.items = nagira_render::reading_items("- [x] a $x$\n- [ ] b $y$\n");
         s.items_revision += 1;
     });
     settle(&mut page.rt);
     assert!(!page.rt.state.formulas.is_asking());
-    assert_eq!(page.pictures().len(), 2);
+    // The check mark is a picture too if only a font of emoji has it.
+    let after = page.pictures();
+    for [_, _, width, height] in before {
+        let is_there = after.iter().any(|[_, _, w, h]| [*w, *h] == [width, height]);
+        assert!(is_there, "{after:?} without {width} x {height}");
+    }
 }
 #[test]
 fn only_so_many_formulas_of_a_text_are_drawn() {

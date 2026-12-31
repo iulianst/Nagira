@@ -22,6 +22,8 @@ use ratex_types::{DisplayList, MathStyle};
 use rune::{SvgRasterOptions, svg_rgba_with_options};
 
 use self::borrowed::Borrowed;
+#[cfg(test)]
+pub(crate) use self::borrowed::tests::has_letters;
 pub(super) use self::marks::draw_open;
 use self::weight::Count;
 use super::{Bitmap, Look, MARGIN, Size};

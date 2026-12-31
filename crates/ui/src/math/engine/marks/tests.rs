@@ -8,7 +8,7 @@ use ratex_parser::functions::FUNCTIONS;
 use rune::Color;
 
 use super::super::tests::scripts::with_arguments;
-use super::super::{draw, draw_open, laid_out};
+use super::super::{draw, draw_open, has_letters, laid_out};
 use super::are_same;
 use crate::math::{Bitmap, Look, Places, Rect};
 
@@ -111,7 +111,8 @@ const WITH_CARE: [&str; 42] = [
 #[test]
 fn the_marked_drawing_is_the_same() {
     let formulas = WITH_CARE.into_iter().chain(corpus());
-    for tex in formulas.filter(|tex| !tex.starts_with(r"\ce") && !tex.starts_with(r"\pu")) {
+    let formulas = formulas.filter(|tex| !tex.starts_with(r"\ce") && !tex.starts_with(r"\pu"));
+    for tex in formulas.filter(|tex| has_letters(tex)) {
         for is_display in [true, false] {
             let (picture, places) =
                 open(tex, is_display).unwrap_or_else(|why| panic!("{tex}: {why}"));

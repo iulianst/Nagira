@@ -6,6 +6,20 @@ fn has_serif() -> bool {
     !first_installed(SERIF).is_empty()
 }
 
+/// Whether the letters of `tex` can be drawn on this machine. Those of Chinese and Japanese can lack a font, but only on Linux:
+/// the other systems come with one.
+pub(crate) fn has_letters(tex: &str) -> bool {
+    if !tex.contains([CHINESE, '本']) {
+        return true;
+    }
+    let is_there = Fonts::default().letter(CHINESE).is_some();
+    assert!(
+        is_there || cfg!(target_os = "linux"),
+        "no font has {CHINESE}"
+    );
+    is_there
+}
+
 fn width(tex: &str) -> f32 {
     drawn(tex).size.width
 }
@@ -53,6 +67,9 @@ fn a_wide_space_is_one_em_wide() {
         ("\\verb|a\u{3000}b|", r"\verb|ab|"),
         ("\\text{日\u{3000}本}", r"\text{日本}"),
     ] {
+        if !has_letters(with) {
+            continue;
+        }
         let room = width(with) - width(without);
         assert!((room - 1.0).abs() < 0.01, "{with}: {room}");
     }
@@ -192,7 +209,7 @@ fn a_font_with_all_weights_is_not_thin() {
 
 #[test]
 fn signs_come_from_the_font_of_the_letters_beside_them() {
-    if Fonts::default().letter(CHINESE).is_none() {
+    if !has_letters(r"\text{（日）}") {
         return;
     }
     for sign in ['（', '、', '「'] {

@@ -4,7 +4,7 @@ use nagira_markdown::tex::{BoxId, Place, Tex};
 use rune::{Cx, Runtime, TextEdit, TextGeometryLine, TextStyle, text_input};
 
 use super::{Caret, beside, caret, hit, lines};
-use crate::math::{Places, Rect, places_of};
+use crate::math::{Places, Rect, has_letters, places_of};
 use crate::tests::helpers::env;
 
 fn rect([left, top, right, bottom]: [f32; 4]) -> Rect {
@@ -91,7 +91,7 @@ fn up_and_down_stay_in_the_column() {
     }
 }
 
-/// Some usual TeX, each with a box, a blank or a comment.
+/// Some usual TeX, each with a box, a blank or a comment, and a wide letter.
 const USUAL: &[&str] = &[
     "",
     "x",
@@ -109,6 +109,11 @@ const USUAL: &[&str] = &[
     "日 x",
 ];
 
+/// What of [`USUAL`] can be drawn on this machine.
+fn usual() -> impl Iterator<Item = &'static str> {
+    USUAL.iter().copied().filter(|tex| has_letters(tex))
+}
+
 fn open(tex: &str) -> (Tex, Places) {
     let read = Tex::read(tex).unwrap_or_else(|| panic!("{tex} is not read"));
     let places = places_of(tex).unwrap_or_else(|| panic!("{tex} has no places"));
@@ -123,7 +128,7 @@ fn line_at(lines: &[TextGeometryLine], at: usize) -> &TextGeometryLine {
 
 #[test]
 fn lines_cover_all_bytes() {
-    for &tex in USUAL.iter().filter(|tex| !tex.is_empty()) {
+    for tex in usual().filter(|tex| !tex.is_empty()) {
         let (read, places) = open(tex);
         for place in read.places() {
             for composed in ["", "に", "ab"] {
@@ -150,7 +155,7 @@ fn lines_cover_all_bytes() {
 
 #[test]
 fn a_click_in_each_sign() {
-    for &tex in USUAL {
+    for tex in usual() {
         let (read, places) = open_any(tex);
         for (part, rect) in read.parts().iter().zip(&places.parts) {
             let Some(rect) = rect.filter(|_| part.boxes.is_empty()) else {
@@ -218,7 +223,7 @@ fn rune_agrees() {
             .text_geometry(s.lines.clone())
             .on_edit(|s: &mut Shown| &mut s.edit)
     };
-    for &tex in USUAL {
+    for tex in usual() {
         let (read, places) = open_any(tex);
         for place in read.places() {
             let mut edit = TextEdit::new(tex);
