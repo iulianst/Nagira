@@ -116,6 +116,8 @@ Either way, mention it in the task report.
 - **Every change comes with tests.** Bug fixes start with a test that reproduces the bug.
 - **Unit tests** next to the code. **Integration tests** for the core crates. **Property tests**
   (`proptest`) for parsing, edits and undo. **Headless UI tests** for rendering and input.
+  CI gives the property tests the same documents in every run (`PROPTEST_RNG_SEED`), so that only a change makes them
+  fail there. Runs on a computer of a developer search with new ones.
 - **Round-trip tests** are required for anything that touches the document (see [round-trip-fidelity.md](round-trip-fidelity.md)).
 - **Scenarios.** Each feature that a user sees comes with its scenarios in `tests/fixtures/scenarios/`, in the same
   change, and so does each fixed bug that clicks and keys can show. They run after every task, also when only another
