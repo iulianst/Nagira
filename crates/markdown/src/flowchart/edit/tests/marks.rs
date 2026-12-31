@@ -222,6 +222,18 @@ fn kinds() {
             dotted,
             r#"A -. <b class="k">x</b> .-> B"#,
         ),
+        (
+            r#"A -- "<b class="k">v1.2</b>" --> B"#,
+            0,
+            dotted,
+            r#"A -. "<b class="k">v1.2</b>" .-> B"#,
+        ),
+        (
+            r#"A -- "<b class="k">x</b> (y)" --> B"#,
+            0,
+            thick,
+            r#"A == "<b class="k">x</b> (y)" ==> B"#,
+        ),
         ("A ~~~|x| B", 0, dotted, "A -.->|x| B"),
         ("A e1@--> B", 0, thick, "A e1@==> B"),
         // It is as long as before, also where the engine counts no further.

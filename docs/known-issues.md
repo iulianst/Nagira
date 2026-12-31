@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 232
+Next number: 236
 
 Entry format:
 
@@ -1789,8 +1789,46 @@ Entry format:
 - **Where:** `with_kind` in `crates/markdown/src/flowchart/edit/arrow.rs`
 - **Severity:** low: the edit is refused, and nothing is changed
 - **Found:** 2026-12-27
-- **Problem:** a text with a tag such as `<b class="k">` cannot be put in quotes, so it has to be safe without them between
+- **Problem:** a text without quotes that has a tag such as `<b class="k">` cannot be put in quotes, so it has to be safe without them between
   the new marks. It is not for a thick line, since Mermaid cannot read the `=` there, nor for a long dotted arrow, nor
   between a solid and a dotted line if the text has a `.` too.
 - **Reproduce:** make the arrow in `A -- <b class="k">x</b> --> B` thick.
 - **Suggested fix:** put the text in bars behind the arrow, if Mermaid reads it the same there.
+
+## 232. A text of a flowchart that begins with `%%` and has a tag with quote marks gets no other shape or line
+
+- **Where:** `lost_quotes` in `crates/markdown/src/flowchart/edit/faults.rs`
+- **Severity:** low: it needs both in one text, the edit is refused, and nothing is changed
+- **Found:** 2026-12-31
+- **Problem:** the text is looked at without what is before it, so its `%%` is taken for the start of a comment line.
+- **Reproduce:** make the arrow in `A -- %% <b k="1">x</b> --> B` dotted.
+- **Suggested fix:** tell `lost_quotes` whether the text starts a line.
+
+## 233. Quote marks and backticks in odd places of a flowchart text can show or hide in Mermaid after a new shape or line
+
+- **Where:** `crates/markdown/src/flowchart/edit/marks.rs` and `arrow.rs` beside it
+- **Severity:** low: such texts are rare, and Nagira shows the same before and after
+- **Found:** 2026-12-31
+- **Problem:** Mermaid shows `ab` for `D{"a"b}`. As a slanted box it is `D[/"#quot;a#quot;b"/]`, and Mermaid shows `"a"b`, as
+  Nagira does. Empty quotes for Markdown, as in ``[/ "``"/]``, show as two backticks in slanted marks and as nothing in
+  others. An arrow with these, ``A -->|"``"| B``, takes no new text.
+- **Reproduce:** make D in `D{"a"b}` slanted, and compare it on mermaid.live.
+- **Suggested fix:** none. Such texts are typing mistakes.
+
+## 234. Blanks beside an `&` are written anew when a list of a flowchart is split
+
+- **Where:** the split of a list for one arrow, `crates/markdown/src/flowchart/edit/arrow.rs`
+- **Severity:** low: only blanks between the names of a list change, and only when that list is taken apart
+- **Found:** 2026-12-31
+- **Problem:** a list whose arrows need lines of their own is written with one blank on each side of its `&`.
+- **Reproduce:** change the kind of one arrow in `B  &  A --> C` in a chart with a subgraph.
+- **Suggested fix:** take the bytes between two names along where both stay side by side.
+
+## 235. A box whose text is only quoted around a tag with quote marks can only become a rectangle
+
+- **Where:** the reader, `crates/markdown/src/flowchart/statement.rs`: such a box is `Shape::Loose`
+- **Severity:** low: the edit is refused, and nothing is changed
+- **Found:** 2026-12-31
+- **Problem:** in `A["<b k="1">x</b>"]` the reader ends the text at the second quote mark, and Mermaid does not.
+- **Reproduce:** make A in that chart round.
+- **Suggested fix:** let the reader leave out the quote marks of a tag, as `with_single_quotes` does.

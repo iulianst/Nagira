@@ -200,13 +200,13 @@ fn with_kind(
         let arrow = format!("{head}-{run}{}", tail.trim_end());
         return Some(with_text_behind(code, link, inner, &arrow));
     }
-    // Mermaid reads what is behind the second quote mark as a text without quotes.
-    let is_whole = is_quoted(old) && old.matches('"').count() == 2;
+    let single = with_single_quotes(old);
+    // Mermaid reads what is behind the second quote mark as a text without quotes. Those in a tag do not count.
+    let is_whole = is_quoted(old) && single.matches('"').count() == 2;
     if kind.line == link.kind.line || is_whole {
         return Some(vec![around(None)]);
     }
     // A tag with `="a"` cannot be in quotes. A single `=` ends only a thick arrow, and a `<` behind a blank is no head.
-    let single = with_single_quotes(old);
     let is_apart = code[..inner.text.start as usize].ends_with(is_blank);
     let rest = single.strip_prefix('<').filter(|_| is_apart);
     let rest = rest.unwrap_or(&single).replace('=', "");
