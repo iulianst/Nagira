@@ -16,17 +16,26 @@ says where each box and arrow is, from the same layout as the picture. On the pa
 ## The first version, in small tasks
 
 Written on 2026-12-31, after formulas, links and the scenario tests came in from `main`. It replaces the order of stages
-2 to 4. The first version changes the texts of a flowchart, and adds and deletes boxes and arrows. Tasks 1 to 28 below
-stay as the detailed descriptions, and each small task says which of them it takes from.
+2 to 4. The first version changes the texts of a flowchart, adds boxes, and deletes boxes and arrows. Tasks 1 to 28
+below stay as the detailed descriptions, and each small task says which of them it takes from. Where they differ, what is
+written here counts.
 
 **Built:** 1, 7 to 11, 11b and 19 to 21: all that reads a flowchart, changes its code and finds its parts in the
 picture. F2, F3, F9 and F10 are in `main`. With them came most of tasks 2, 4 and 5, for `math` blocks: one piece, the
 caret on the block (`Where::On`), its frame, held keys, deleting, copying, selections over blocks and commands. A
 diagram joins them where they ask `is_math` today.
 
-**Each task** is one commit with its gate, and leaves an app that could be released. "Scenario" is its folder in
-`tests/fixtures/scenarios/`. A box and an arrow get a key in the tree, so that a scenario can click them. **?** marks
-what waits for an [answer of the owner](#open-questions).
+**Each task** is one commit with its gate, and leaves an app that could be released, but for S4, which needs S5.
+**?** marks what waits for an [answer of the owner](#open-questions).
+
+**"Scenario"** is its folder in `tests/fixtures/scenarios/`. The file has to differ at the end, so one that only selects
+or walks ends with an edit: `box-selected` leaves the diagram and types below it, and `diagram-broken` and
+`chart-with-odd-line` type in Source Edit, on the line where the click led. A step clicks the middle of the element
+with its key. So the diagram with the caret, and only that one, has an empty element for each part: `chart-{id}-box-{n}`
+over the box, and `chart-{id}-arrow-{n}` around the middle of the line by its length, since the middle of its rectangle
+can be beside the line. `n` is the number in the chart, from 0. A scenario goes onto the diagram with Down first. The
+buttons, the notes and the plus have keys too. What does not move, stays fast or goes through the clipboard is tested
+in `nagira-ui`, since a scenario cannot show it.
 
 | | Task | From | Scenario | What one can try after it |
 |---|---|---|---|---|
@@ -35,7 +44,7 @@ what waits for an [answer of the owner](#open-questions).
 | S3 | Select a box or an arrow with a click | 12 | `box-selected` | Click boxes and arrows, leave with Escape or a click beside. No byte changes |
 | S4 | Delete the selected box or arrow | 24, with `act` of 15 and the last picture of 13 | `box-deleted` | Click a box, press Delete, undo it. The first real change of a chart |
 | S5 | Say what cannot be changed, and why | 12b | `chart-with-odd-line` | A note under a chart that can only be changed in Source Edit, for a line that is not shown, and for a refused edit |
-| S6 | Type a new text for a box | 14, 15 | `box-text` | Click a box and type. A second click or Enter opens its text, Enter or Escape closes it |
+| S6 | Type a new text for a box | 14, 15 | `box-text`, `box-text-crlf` | Click a box and type. A second click or Enter opens its text, Enter or Escape closes it |
 | S7 | Type the text of an arrow | 14, 15 | `arrow-text` | Click an arrow and type, also one without a text and one of a list such as `A & B --> C` |
 | S8 | Go through a flowchart with the keys | 12 | `flowchart-keys` | Enter on the diagram, then Tab and the arrow keys from box to box |
 | S9 | Edit within an open text | 14, 17 | `box-lines` | Shift+Enter, selecting with the mouse, copy, cut and paste |
@@ -56,24 +65,66 @@ boxes and arrows can be deleted, after S12 all texts can be changed, and S13 to 
 **What each task has to watch:**
 
 - **S1** adds `Piece::is_drawn`: a `math` block or a closed diagram. Each place that asks `is_math` is looked at: those
-  about the picture ask `is_drawn`, those about TeX stay. `with_longer_fences` is one that stays. The limit of
-  `PIECE_BYTES` holds for `math` only. Until the picture is there the row is an empty room. The random tests of the page
-  and of documents have diagrams among their blocks already, so they hold from here on.
+  about the picture ask `is_drawn`, those about TeX stay. `with_longer_fences` and `FormulaSpot::new` are two that stay.
+  That is a commit of its own before S1, in which `is_drawn` is still `is_math` and nothing changes. The limit of
+  `PIECE_BYTES` holds for `math` only. `is_diagram` reads the info string as `is_math_source` does, character
+  references too, so that both modes name the same blocks. Until the picture is there the row is an empty room, and a
+  diagram that cannot be drawn shows its reason in the frame, without its code. S2 adds the button to it. Drawings of
+  codes that are no more in the document are let go as task 3 says: from S4 on each edit makes a new code. The random
+  tests of the page and of documents have diagrams among their blocks already, so they hold from here on. The specs and
+  the roadmap no longer say that Edit mode shows diagrams as code (task 6).
 - **S3** reads the chart once the caret is on the diagram, not for each row. A click on a chart that cannot be edited
-  puts the caret on the diagram, as in S1.
-- **S4** makes `act` the only way from the page into a chart. The last picture stays until the new one is there, as
-  `math/cache.rs` does it for an open formula. A held key takes one part. A refused edit changes nothing, and S5 says
-  why, so S4 is not released without S5.
-- **S5** uses the panel of the formula editor (`page/float.rs`) and its notes. A second strip of its own comes with the
-  bar (task 25) only.
+  puts the caret on the diagram, as in S1. **What a selected part does not take yet does nothing,** by the keys and by
+  the menu, until its task comes: typing, composing and Enter (S6, S7), Backspace and Delete (S4), Tab and the arrow
+  keys (S8), copy, cut and paste (S9). None of it may act on the diagram as from the frame. Else Ctrl+X on a box would
+  delete the whole block, and a letter would begin a paragraph below. Escape, Ctrl+A, Undo, Save and the modes work.
+- **S4** makes `act` the only way from the page into a chart. A held key takes one part. A refused edit changes nothing,
+  and S5 says why, so S4 is not released without S5. The last picture stays until the new one is there, as
+  `math/cache.rs` does it for an open formula. That is a first, small `OpenDrawing` (task 13) with the worker of today:
+  the last picture, its code, and why the newest code has none. A chart without boxes shows its reason at once and not
+  the last picture, which has a box that is no more (task 26). If the picture failed, only Undo and leaving work.
+  Deleting is the first thing that can lose text, so S4 has its random test on the page: clicks on parts, Backspace and
+  Delete with repeats, and Undo, in the documents of the test for S1.
+- **Before the first release with S4,** the random edits run once over 100,000 charts, as task 21 says. This was never
+  done on this branch. Mermaid 12.2.0 hangs on nested subgraphs, so these are compared with the versions before it.
+- **S5** uses the panel of the formula editor (`page/float.rs`) with its place and its notes. `page/bar.rs`, the place
+  of the strip and its table of tests (task 12b) come with the bar (task 25) only.
 - **S6** has the field with `Origin::Own`. Composed text waits, also on a box that is only selected: that belongs to S6,
-  since else wrong bytes are written. It adds the blanks that wait at the ends of a text.
+  since else wrong bytes are written. It adds the blanks that wait at the ends of a text. After Undo or a change on disk
+  the caret is on the diagram until S10.
 - **S6 and S7** each write every key at once. A box without a text of its own, one in quotes, in an item and with CRLF
-  are in the scenarios.
-- **S11** and the late picture: what [task 7](#task-7-try-the-picture-that-comes-late) found holds.
-- **S14:** "Empty flowchart" replaces the reason that S2 gives such a chart.
-- **S18** has what was never run for this branch: 100,000 random charts. Mermaid 12.2.0 hangs on nested subgraphs, so
-  these are compared with the versions before it.
+  are in the scenarios. The random test gets the letters and signs of task 18 with S6, and what each later task adds
+  with that task.
+- **S11** and the late picture: what [task 7](#task-7-try-the-picture-that-comes-late) found holds. The swap of
+  picture, places and scroll in one frame, which task 13 describes, is a part of it.
+- **S12** adds the thread of its own and the pause of a very large drawing. `is_settled` in `settled.rs` has to wait for
+  both, else a scenario looks at the page too early.
+- **S13:** until the picture has the new box, its field is where the plus would be. So `runs` and `handle` of task 22
+  come with S13. S16 only draws the plus there and takes the click.
+- **S14:** "Empty flowchart" replaces the reason that S1 gives such a chart.
+- **S18** runs the 100,000 charts again with all actions, and has what is left of the random test.
+
+**Where it goes, and which tests come along.** Files of the page are in `crates/ui/src/page/`. The interfaces are those
+of the tasks named above.
+
+| | Files, new ones in bold | Tests of the detailed tasks |
+|---|---|---|
+| S1 | In `crates/markdown/src`: `pieces.rs`, `pieces/splitter.rs`, `edit/delete_between.rs`, `edit/block.rs`, `edit/block/wrap.rs`. `crates/render/src/lib.rs`. In `crates/ui/src`: `diagrams.rs`, `view/diagrams.rs`, `lib.rs`, `files.rs`. `on_block.rs`, `page.rs` | All of 2 and 4. Those of 3 and 5, but for the button and the menu |
+| S2 | `on_block.rs`, `mouse.rs`, `menu.rs`, `lib.rs` (`show_source_at`) | `the_reason_has_a_button`, `the_menu_of_a_diagram` |
+| S3 | **`diagram.rs`**, **`diagram/find.rs`**, **`diagram/draw.rs`**, and each match on `Where` | Those of 12 without Tab, arrow keys and the nearest box. New: `what_a_part_does_not_take_yet`, one row for each key, for composing and for the menu |
+| S4 | **`diagram/actions.rs`** (`act`, `delete_part`), **`diagram/random_tests.rs`**, **`diagrams/open.rs`**, `keys.rs`, `history.rs`, `undo/buttons.rs` | All of 24. `delete_all_and_begin_again` up to the empty chart |
+| S5 | `diagram.rs` (`Note`), `float.rs`, `diagrams/picture.rs` (`unknown`), `crates/i18n` | `notes`, `a_press_on_the_note` |
+| S6, S7 | **`diagram/typing.rs`**, `diagram/draw.rs` (`field_place`), `input.rs`, `composed.rs`, `diagrams/engine.rs` (`allows`) | Those of 14 and 15: S6 for boxes, S7 for arrows |
+| S8 | **`diagram/keys.rs`**, `diagram/find.rs` | `the_nearest_box`, `tab_goes_through_all_parts`, `a_part_out_of_view_is_scrolled_to` |
+| S9 | `diagram/typing.rs`, `mouse.rs`, `replaced.rs`, `menu.rs` | `a_drag_in_an_open_text`, `copy_cut_and_paste_on_a_part`, `a_paste_of_megabytes` |
+| S10 | `held.rs`, `undo.rs`, `files.rs` | `undo_and_redo_in_a_diagram`, `a_change_on_disk` |
+| S11 | **`diagram/hold.rs`**, `changes.rs`, `diagrams/open.rs` | All of 16 |
+| S12 | `worker.rs`, `diagrams/open.rs`, `settled.rs` | All of 13 |
+| S13, S14 | `diagram/actions.rs`, `diagram/find.rs`, `diagrams/engine.rs`, `flowchart/edit.rs` (`first_box`) | Those of 23 without connecting. All of 26 |
+| S15, S16 | `menu.rs`. `diagram/draw.rs`, `mouse.rs` | `the_menu_of_a_part`. `the_handle_covers_a_quarter_at_most` |
+| S17 | **`diagram/names.rs`** | `what_a_screen_reader_gets` |
+| S18 | `diagram/random_tests.rs`, `measure/diagrams.rs`, `docs/` | What is left of 6, 18, 27 and 28 |
+| S19 | **`diagram/connect.rs`** | Those of 22 |
 
 **Later:** pulling an arrow (22) unless S19 is wanted, connecting with the keys (23), the bar with shape, kind and
 direction (25), Insert flowchart (stage 5 of the spec). The code for shape, kind and direction is there and waits.
@@ -93,8 +144,8 @@ direction (25), Insert flowchart (stage 5 of the spec). The code for shape, kind
   then, but for S4 without S5.
 - An edit is one `Replacement`, as small as it can be. Nothing else writes to the document. The tests compare whole
   texts, byte for byte.
-- Files stay under about 500 lines and functions under about 50. `edit.rs` (677), `page.rs` (660), `page/draw.rs` (554)
-  and `page/keys.rs` (521) are over that already: what is new goes into files of its own, and these get calls only.
+- Files stay under about 500 lines and functions under about 50. `edit.rs`, `page.rs`, `page/draw.rs`, `page/keys.rs`
+  and `page/mouse.rs` are over that already: what is new goes into files of its own, and these get calls only.
 - No `unsafe`, no panic on any text, no new dependency. `nagira-markdown` knows nothing of the engine.
 - Signatures here leave out the derives: `Debug` for all, `Clone`, `Copy` and `PartialEq` where they fit.
 - What only a later task calls has `#[cfg_attr(not(test), expect(dead_code, reason = "…"))]` until then. Nothing of it
@@ -214,6 +265,9 @@ new statements behind a `;`, and `linkStyle` beside a line that is not understoo
 12. **A chart without any name** counts as one with capital letters only, so its first box is `A`.
 
 ## Order and size
+
+**This was the order before the [small tasks](#the-first-version-in-small-tasks), which take its place.** The sizes are
+those of the whole stages.
 
 | Stage | Tasks | Lines with tests |
 |---|---|---|
@@ -1013,6 +1067,9 @@ window, and in a wide one. `the_mode_ends_it`.
 **Commit:** `feat(ui): select boxes and arrows of a flowchart`
 
 ## Task 12b: the strip and its notes
+
+**In the first version** the notes are in the panel of `page/float.rs` (S5), and what is said here of `bar.rs` and its
+place waits for task 25.
 
 **Needs:** F10. **Files:** new `crates/ui/src/page/bar.rs` (place and notes); `page/diagram.rs`, `page/diagram/draw.rs`,
 `diagrams/engine.rs`, `diagrams/picture.rs`, `view.rs`; `crates/i18n/src/lib.rs`, the catalogs; tests.

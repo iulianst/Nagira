@@ -1,7 +1,7 @@
 # Diagrams in Edit mode
 
-Date: 2026-12-25. Status: **approved**, not built yet. Milestone M4 of
-[the roadmap](../plans/2026-12-19-development-roadmap.md). It builds on [diagrams](2026-12-24-diagrams.md) in Read
+Date: 2026-12-25. Status: **approved**. The code of flowcharts can be changed, nothing shows on the page yet.
+Milestone M4 of [the roadmap](../plans/2026-12-19-development-roadmap.md). It builds on [diagrams](2026-12-24-diagrams.md) in Read
 mode and on [Edit mode](2026-12-22-live-preview-editing.md).
 
 ## Intent
@@ -418,14 +418,15 @@ on the diagram needs another sign there, such as the time between them.
 
 Stages 2 to 4 are built as small tasks, in the order of
 [the plan](../plans/2026-12-25-diagram-editing.md#the-first-version-in-small-tasks), and can be released on the way. The
-first version changes texts, and adds and deletes boxes and arrows. The bar comes later. The sizes are guesses in lines,
+first version changes texts, adds boxes, and deletes boxes and arrows. The bar comes later, and until then the notes are
+in the panel that formulas have. The sizes are guesses in lines,
 with tests.
 
 | Stage | What it brings | Lines |
 |---|---|---|
 | 1. Rules | The two faults, prefixes. A diagram is still code on the page | 400 |
 | 2. Drawn in Edit mode | A diagram as one piece, pictures, the caret on them, deleting the block, reasons, copy, selection, commands, Show in Source Edit. A diagram without boxes has a reason until stage 4. From here on, diagrams are changed in Source Edit only | 1,300 |
-| 3. Texts of a flowchart | Reader, changes in the code, places, selecting, field, keys, copy, cut and paste of a text, screen reader, keeping the place, the note for lines. Backspace and Delete on a part do nothing yet | 3,000 |
+| 3. Texts of a flowchart | Reader, changes in the code, places, selecting, field, keys, copy, cut and paste of a text, screen reader, keeping the place, the note for lines | 3,000 |
 | 4. Boxes and arrows | Handle, connect, new box, delete, the bar with shape, kind and direction, the empty flowchart | 2,500 |
 | 5. Insert flowchart | The command and the example | 300 |
 | 6. Subgraphs | Title, new, delete, moving a box in and out. Not tried yet | 1,000 |
