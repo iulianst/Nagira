@@ -29,7 +29,7 @@ use crate::view::items::{
     rune_spans, table_grid,
 };
 use crate::view::pictures::Pictures;
-use crate::view::quotes::bars;
+use crate::view::quotes::{BAR_GAP, bars};
 use crate::view::{ESTIMATED_ITEM_HEIGHT, ITEM_GAP, PAGE_PAD_Y};
 
 /// The key of the page.
@@ -179,12 +179,21 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
                 quotes,
                 look,
             };
+            let is_drawing = page.shows_drawing(text, piece);
+            // The bars are over the indent of the drawing, and a press there is one on the block. Below it they are not.
+            let indent = (is_drawing && !quotes.is_empty()).then(|| {
+                el().pin(Some(0.0), Some(0.0), None, Some(gap))
+                    .w(quotes.depth() as f32 * INDENT - BAR_GAP)
+                    .data(Under::Block(id))
+                    .a11y_hidden()
+            });
             let row = el()
                 .w_full()
                 .pb(gap)
                 .child(drawn.selectable_el())
-                .children(bars(quotes, gap, 0.0, &look.t));
-            if page.is_open_in(piece) && !page.shows_drawing(text, piece) {
+                .children(bars(quotes, gap, 0.0, &look.t))
+                .children(indent);
+            if page.is_open_in(piece) && !is_drawing {
                 owner(row)
             } else {
                 row

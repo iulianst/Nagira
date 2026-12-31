@@ -9,7 +9,7 @@ use rune::{Ime, Key, PhysicalInput, Runtime};
 
 use super::super::keys::tests::{press, press_with, shift};
 use super::super::mouse::tests::clicks;
-use super::super::on_block::tests::{go, letter, repeat};
+use super::super::on_block::tests::{go, letter, place, repeat};
 use super::super::tests::{assert_focused, click_at, field_rect, page, rect_of, text};
 use super::tests::{click_part, drawn, open_menu, part_of, usable, wait};
 use super::*;
@@ -17,6 +17,8 @@ use crate::document::undo::Way;
 use crate::files::Loaded;
 use crate::tests::acts::steps;
 use crate::tests::helpers::{centre, has_text, primary, settle};
+use crate::view::items::INDENT;
+use crate::view::quotes::{BAR_GAP, BAR_WIDTH};
 
 const TOO_LARGE: &str = "This would make the diagram too large.";
 
@@ -472,4 +474,48 @@ fn a_paste_in_place_of_a_longer_text_fits() {
     rt.key(primary('v'));
     settle(&mut rt);
     assert_eq!(text(&rt), document(&code.replace(old, new)));
+}
+
+#[test]
+fn the_bar_of_a_quote_belongs_to_the_diagram_beside_it() {
+    let source = "a\n\n> ```mermaid\n> flowchart LR\n> A[Somewhere] --> B\n> ```\n\nb\n";
+    let mut rt = drawn(source);
+    click_part(&mut rt, 1, Box(0));
+    press(&mut rt, Key::Enter);
+    rt.frame(2.0);
+    let bar = field_rect(&rt, 0)[0] + INDENT - BAR_GAP - BAR_WIDTH / 2.0;
+    let (x, y) = before_letter(&rt, 4);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    settle(&mut rt);
+    drag_to(&mut rt, (bar, y));
+    rt.pointer_up(bar, y);
+    settle(&mut rt);
+    assert!(page(&rt).is_text_open());
+    assert_eq!(in_field(&rt), ("Some", 0));
+    rt.frame(2.0);
+    click_at(&mut rt, bar, y);
+    assert_eq!(place(&rt), Where::On(1));
+    assert_eq!(text(&rt), source);
+}
+
+/// Below the diagram the bar goes on to the next block, and a click there does what one beside the bar does.
+#[test]
+fn the_bar_below_a_diagram_is_not_of_it() {
+    for (start, inner, depth) in [("> ", "> ", 1), ("> > ", "> > ", 2), ("- > ", "  > ", 2)] {
+        let lines = "```mermaid\nflowchart LR\nA[One] --> B\n```\n\nlast\n";
+        let lines = lines.replace('\n', &format!("\n{inner}"));
+        let source = format!("{start}first\n{inner}\n{inner}{lines}");
+        let clicked = |across: f32, up: f32| {
+            let mut rt = drawn(&source);
+            let [left, top, _, height] = rect_of(&rt, &rt.state.page_row_key(page(&rt).ids[1]));
+            click_at(&mut rt, left + across, top + height - up);
+            place(&rt)
+        };
+        let bar = depth as f32 * INDENT - BAR_GAP - BAR_WIDTH / 2.0;
+        assert_eq!(clicked(bar, 8.0), Where::On(1), "{start:?}");
+        let below = clicked(bar, 3.0);
+        assert_eq!(below, clicked(bar - 5.0, 3.0), "{start:?}");
+        assert_ne!(below, Where::On(1), "{start:?}");
+    }
 }
