@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 203
+Next number: 206
 
 Entry format:
 
@@ -1510,24 +1510,6 @@ Entry format:
   shows a picture of `x`.
 - **Suggested fix:** let the row say which formula it asks for, by its block and its number in that.
 
-## 190. In Edit mode, a link with another text over two lines can make a table of its paragraph
-
-- **Where:** `set_link` in `crates/markdown/src/edit/link.rs`
-- **Severity:** low: no text is lost but what the link replaces, and an undo takes it back
-- **Found:** 2026-12-27. Not new with the editing of formulas: also in ea3cf72
-- **Problem:** where a paragraph goes on with lines that look like a table, its first line has another number of columns
-  than the row of dashes, so all is text. With a line break and a `|` replaced by the text of the link, the first line
-  can have the same number, and becomes the header.
-- **Reproduce:** open the text below. Select from the last `c` to the first `|` of the next line, and make it a link with
-  the text `x`: the paragraph is a table then.
-
-      1. é b **b *c***
-      	| a | b |
-      	|---|---|
-      	| c | d |
-
-- **Suggested fix:** do not make the link if the paragraph would be another block, as for the formats.
-
 ## 191. In Edit mode, the TeX of a formula in the label of a link cannot be changed
 
 - **Where:** `FormulaSpot::write` in `crates/markdown/src/edit/formula.rs`
@@ -1651,3 +1633,15 @@ Entry format:
 - **Reproduce:** start the app with a file, choose Edit and type.
 - **Suggested fix:** none for now. Once documents open in tabs, a dot in place of the close icon takes over from the
   text.
+
+## 205. A line without the `>` of its quote can stop a format or a link in the paragraph
+
+- **Where:** `alone` in `crates/markdown/src/edit/alone.rs`
+- **Severity:** low: nothing changes, and the line has to be only `=`, one `-`, or a row of dashes with `|`
+- **Found:** 2026-12-31, by review
+- **Problem:** the check of what an edit makes reads the lines of the paragraph without the quotes and items around them.
+  A `===` that lacks its `>` is only text in the document, but there it makes a heading. So the edit is refused.
+  Lines of words are no problem. Behind spaces this is old. Behind a tab, in a quote inside a list or another quote, it
+  came with the fix of 190.
+- **Reproduce:** make `a` bold in `- > ab`, with `  ===` or a tab and `===` in the next line.
+- **Suggested fix:** read such a line as text that goes on, but still see a list or heading that the edit starts in it.
