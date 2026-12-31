@@ -56,7 +56,30 @@ pub(super) fn shown(source: &str, site: Site) -> String {
     let out = signs_of(text, quoted.is_some(), |count| {
         site.breaks_line(count, has_formula)
     });
-    let lines: Vec<&str> = out.lines().map(str::trim).collect();
+    joined(out.lines())
+}
+
+/// Whether `sign` is a blank that shows nowhere beside a line break: a space, or a control sign such as a tab or U+0085. No
+/// new text can have most of those, so one that showed would leave the text without edits.
+pub(super) fn is_plain_blank(sign: char) -> bool {
+    sign == ' ' || sign.is_whitespace() && sign.is_control()
+}
+
+/// The lines of a text as they show: without the blanks around each, and around the whole text without no-break and other
+/// spaces too. Those show beside a line break, but not before the line breaks at the end.
+pub(super) fn joined<'a>(lines: impl Iterator<Item = &'a str>) -> String {
+    let mut lines: Vec<&str> = lines
+        .map(|line| line.trim_matches(is_plain_blank))
+        .collect();
+    if let Some(first) = lines.first_mut() {
+        *first = first.trim_start();
+    }
+    for line in lines.iter_mut().rev() {
+        *line = line.trim_end();
+        if !line.is_empty() {
+            break;
+        }
+    }
     lines.join("\n")
 }
 

@@ -261,38 +261,6 @@ fn a_part_of_a_chart_that_is_taller_than_the_window() {
 }
 
 #[test]
-fn what_a_part_does_not_take_scrolls_nothing() {
-    let source = tall_chart();
-    let ways: [(&str, Select); 2] = [
-        ("Ctrl+V", |rt| {
-            rt.key(primary('v'));
-        }),
-        ("Ctrl+C", |rt| {
-            rt.key(primary('c'));
-        }),
-    ];
-    for part in [Box(16), Arrow(16)] {
-        for (name, act) in &ways {
-            let mut rt = drawn(&source);
-            let board = rune::clipboard::memory();
-            rt.use_clipboard(&board);
-            board.set_text("held");
-            go_onto(&mut rt, 1);
-            rt.wheel_xy(400.0, 300.0, 0.0, -1000.0);
-            settle(&mut rt);
-            let before = part_rect(&rt, 1, part);
-            let (x, y) = centre(before);
-            click_at(&mut rt, x, y);
-            act(&mut rt);
-            settle(&mut rt);
-            assert_eq!(part_of(&rt, 1), Some(part), "{name}");
-            assert_eq!(part_rect(&rt, 1, part), before, "{name} on {part:?}");
-            assert_same(&rt, &source, name);
-        }
-    }
-}
-
-#[test]
 fn a_chart_that_cannot_be_edited_has_no_parts() {
     let open = "flowchart LR\nA[One] --> B[Two]\nC[\"open";
     for (code, label) in [(open, "Two"), ("pie\n\"Dogs\" : 3\n\"Cats\" : 1", "Dogs")] {
@@ -439,13 +407,13 @@ fn the_mode_ends_it() {
 }
 
 /// Opens the menu from the keyboard.
-fn open_menu(rt: &mut Runtime<State>) {
+pub(super) fn open_menu(rt: &mut Runtime<State>) {
     press(rt, Key::ContextMenu);
     assert!(rt.popup_menu().is_some());
 }
 
 /// The items of the open menu that can be picked.
-fn usable(rt: &Runtime<State>) -> Vec<String> {
+pub(super) fn usable(rt: &Runtime<State>) -> Vec<String> {
     let entries = rt.popup_menu().expect("a menu").entries().iter();
     let usable = entries.filter_map(|entry| match entry {
         PopupEntry::Item(item) if item.is_enabled() => Some(item.id().to_owned()),
@@ -455,7 +423,7 @@ fn usable(rt: &Runtime<State>) -> Vec<String> {
 }
 
 #[test]
-fn what_a_part_does_not_take_yet() {
+fn what_a_part_does_not_take() {
     for part in [Box(0), Arrow(0)] {
         let mut rt = drawn(CHART);
         let board = rune::clipboard::memory();
@@ -470,7 +438,7 @@ fn what_a_part_does_not_take_yet() {
         };
         press_with(&mut rt, Key::Enter, shift());
         check(&rt, "Shift and Enter");
-        for key in ['x', 'c', 'v', 'b', 'i', 'k', 'z', 'y'] {
+        for key in ['b', 'i', 'k', 'z', 'y'] {
             rt.key(primary(key));
             settle(&mut rt);
             check(&rt, &format!("Ctrl and {key}"));
@@ -484,7 +452,14 @@ fn what_a_part_does_not_take_yet() {
             check(&rt, &format!("Ctrl and {key:?}"));
         }
         open_menu(&mut rt);
-        let expected = ["select-all", "show-in-source", "delete-diagram"];
+        let expected = [
+            "cut",
+            "copy",
+            "paste",
+            "select-all",
+            "show-in-source",
+            "delete-diagram",
+        ];
         assert_eq!(usable(&rt), expected);
         rt.resolve_popup(None).expect("a menu");
         settle(&mut rt);

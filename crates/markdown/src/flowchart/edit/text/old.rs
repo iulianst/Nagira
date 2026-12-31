@@ -1,7 +1,7 @@
 //! The parts of the old text, and which of them stay in the new one.
 
 use super::{begins_code, begins_name, begins_tag, formula_len};
-use crate::flowchart::label::{Site, push_backslashes, push_sign, signs_of};
+use crate::flowchart::label::{Site, is_plain_blank, push_backslashes, push_sign, signs_of};
 
 /// How a text is read.
 #[derive(Clone, Copy)]
@@ -84,6 +84,11 @@ impl Sign<'_> {
         self.shown.trim().is_empty()
     }
 
+    /// Whether nobody sees it beside a line break. A no-break space shows there, but not at the ends of the text.
+    fn is_plain_blank(&self) -> bool {
+        self.shown.chars().all(is_plain_blank)
+    }
+
     /// Whether a tag, a comment or a line break is kept with it.
     pub(super) fn is_tag(&self) -> bool {
         self.source.len() > 1 && self.source.starts_with('<') || self.shown == "\n"
@@ -119,13 +124,15 @@ pub(super) enum Part {
     New(char),
 }
 
-/// What each of `signs` shows in a chart. That is nothing for the blanks at both ends and beside a line break, and for the
-/// line breaks at the end.
+/// What each of `signs` shows in a chart, as `joined` has it. That is nothing for the blanks at both ends and beside a
+/// line break, and for the line breaks at the end.
 pub(super) fn seen<'a>(signs: &'a [Sign<'_>]) -> Vec<&'a str> {
     let mut seen: Vec<&str> = signs.iter().map(|own| &*own.shown).collect();
-    let mut is_line_start = true;
+    let (mut is_line_start, mut is_start) = (true, true);
     for (own, seen) in signs.iter().zip(&mut seen) {
-        is_line_start = own.is_blank() && (is_line_start || own.shown == "\n");
+        let is_break = own.shown == "\n";
+        is_start &= own.is_blank() && !is_break;
+        is_line_start = is_start || is_break || own.is_plain_blank() && is_line_start;
         if is_line_start && own.shown != "\n" {
             *seen = "";
         }
@@ -133,7 +140,7 @@ pub(super) fn seen<'a>(signs: &'a [Sign<'_>]) -> Vec<&'a str> {
     let (mut is_line_end, mut is_end) = (true, true);
     for (own, seen) in signs.iter().zip(&mut seen).rev() {
         is_end &= own.is_blank();
-        is_line_end = own.is_blank() && (is_line_end || own.shown == "\n");
+        is_line_end = own.is_plain_blank() && (is_line_end || own.shown == "\n");
         if is_end || is_line_end && own.shown != "\n" {
             *seen = "";
         }

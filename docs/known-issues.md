@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 240
+Next number: 243
 
 Entry format:
 
@@ -1714,7 +1714,7 @@ Entry format:
 - **Severity:** low: mostly in version 11.12.2, no text is lost, and the `#92;` is right for newer versions
 - **Found:** 2026-12-26
 - **Problem:** in a box with a `<br>` or a tag, Mermaid 11.12.2 reads `#92;` first, and then drops a `\` before a sign
-  such as `.`. In a text with Markdown newer versions do so too. A `#92;` that stays keeps its bytes there, also when
+  such as `.`. In a text with Markdown, and in `@{ }`, newer versions do so too. A `#92;` that stays keeps its bytes there, also when
   an edit brings the first line break or puts a sign behind it. Nagira shows the `\`.
 - **Reproduce:** in `A["C:#92;.x y"]`, put a line break in place of the blank. The code is `A["C:#92;.x<br>y"]`, and
   Mermaid 11.12.2 shows `C:.x`. Or type a `\` at the end of `A[C:]`, then a line break and an `x`.
@@ -1921,3 +1921,35 @@ Entry format:
   so only within quotes, and draws them here.
 - **Reproduce:** ``A -->|`m`| B``. Nagira shows `m`, Mermaid shows `` `m` ``.
 - **Suggested fix:** show them if there are no quotes. What is typed then has to keep its meaning in each version.
+
+## 240. Mermaid draws icons and Markdown in a text of a flowchart, which Nagira shows as typed
+
+- **Where:** the pinned Mermaid engine, and `is_harmless` in `crates/markdown/src/flowchart/edit/text.rs`
+- **Severity:** low: only what Mermaid shows differs, and the bytes are what was typed
+- **Found:** 2026-12-31
+- **Problem:** a text such as `fa:fa-car x` is an icon and `x` in Mermaid, and `**b**`, `*a*` or `_i_` can be bold or
+  italic, which depends on its version and on the quotes. Nagira shows the letters and writes them as they are, also when
+  they are typed or pasted.
+- **Reproduce:** paste `fa:fa-car x` into a box, and open the file on GitHub.
+- **Suggested fix:** decide whether typed marks should show as letters everywhere. Then write a sign of each as a code.
+
+## 241. A wrong formula in a text of a flowchart leaves nothing of the chart in Mermaid
+
+- **Where:** `can_be_tex` in `crates/markdown/src/flowchart/edit/text.rs`
+- **Severity:** low: no text is lost, and undo takes it back
+- **Found:** 2026-12-31
+- **Problem:** Mermaid draws nothing of a chart if TeX cannot read one of its formulas. Nagira refuses the signs that
+  Mermaid itself would change there, but does not look for errors in the TeX, such as a bare `#`.
+- **Reproduce:** paste `#fff` into the formula of a box `A["$$x^2$$"]`.
+- **Suggested fix:** refuse a formula that the TeX engine of Nagira cannot read.
+
+## 242. Mermaid can show a code as letters when the same sign before it is deleted
+
+- **Where:** `aligned` in `crates/markdown/src/flowchart/edit/text/old.rs`
+- **Severity:** low: it needs a text that begins with such a sign alone, a line break, and a code with the same first sign
+- **Found:** 2026-12-31
+- **Problem:** the new text keeps the code of the deleted sign in place of the first sign of the code behind it. Nagira
+  shows the same text either way, but Mermaid shows `#9829;` instead of the heart.
+- **Reproduce:** in a box `A["#35;<br>#9829; a"]`, select the first `#` and type a space. The file gets
+  `#35;9829; a` instead of `#9829; a`.
+- **Suggested fix:** let `aligned` prefer a whole code to its first sign.

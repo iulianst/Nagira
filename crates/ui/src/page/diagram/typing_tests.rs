@@ -839,7 +839,7 @@ fn a_right_click_in_an_open_text_keeps_it() {
     rt.frame(0.016);
     rt.secondary_up(x, y);
     settle(&mut rt);
-    assert_eq!(field(&rt), "One|");
+    assert_eq!(field(&rt), "O|ne", "the nearest letter, as with a click");
     rt.resolve_popup(Some("select-all")).expect("the menu");
     settle(&mut rt);
     assert_eq!(field(&rt), "[One]");
@@ -929,9 +929,9 @@ fn a_shaky_click_beside_an_open_text_keeps_it() {
     settle(&mut rt);
     rt.pointer_up(left + 7.0, top + 5.0);
     settle(&mut rt);
-    assert_eq!(field(&rt), "One|");
+    assert_eq!(field(&rt), "|One", "the nearest letter");
     letter(&mut rt, "x");
-    assert_eq!(text(&rt), document("A[Onex] --> B"));
+    assert_eq!(text(&rt), document("A[xOne] --> B"));
 }
 
 #[test]
@@ -940,7 +940,7 @@ fn a_drag_from_an_open_text_within_its_diagram_keeps_it() {
     let mut rt = opened(code, Box(0));
     let [left, top, ..] = part_rect(&rt, 1, Box(0));
     let other = centre(part_rect(&rt, 1, Box(1)));
-    for (x, y) in [(left - 3.0, top + 4.0), other] {
+    for ((x, y), expected) in [((left - 3.0, top + 4.0), "|One"), (other, "[One]")] {
         rt.frame(2.0);
         rt.pointer_move(left + 2.0, top + 4.0);
         rt.pointer_down(left + 2.0, top + 4.0);
@@ -949,11 +949,10 @@ fn a_drag_from_an_open_text_within_its_diagram_keeps_it() {
         settle(&mut rt);
         rt.pointer_up(x, y);
         settle(&mut rt);
-        assert_eq!(field(&rt), "One|");
+        assert_eq!(field(&rt), expected);
         assert!(page(&rt).is_text_open());
     }
-    letter(&mut rt, "x");
-    assert_eq!(text(&rt), document("A[Onex] --> B"));
+    assert_eq!(text(&rt), document(code));
 }
 
 #[test]
@@ -964,9 +963,8 @@ fn shift_and_a_click_beside_an_open_text_keep_it() {
     rt.physical_input(PhysicalInput::Modifiers(shift()));
     click_at(&mut rt, left + 2.0, top + 4.0);
     rt.physical_input(PhysicalInput::Modifiers(rune::Mods::default()));
-    assert_eq!(field(&rt), "One|");
-    letter(&mut rt, "x");
-    assert_eq!(text(&rt), document("A[Onex] --> B"));
+    assert_eq!(field(&rt), "[One]", "from the caret to the nearest letter");
+    assert!(page(&rt).is_text_open());
 }
 
 #[test]

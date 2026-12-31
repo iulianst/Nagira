@@ -17,7 +17,7 @@ mod wanted;
 use nagira_core::ByteRange;
 use nagira_core::newline::{LineEnding, normalize};
 
-use super::label::Site;
+use super::label::{Site, joined};
 use super::lines::Span;
 use super::open::{COLOR_WORDS, loses_its_end};
 use super::statement::{Kind, Link, Marks, Mention, styled_links};
@@ -296,11 +296,14 @@ fn carry_out(
 /// start that `old`, the text in its place, has not.
 fn tidied(text: &str, old: &str) -> String {
     let text = normalize(text, LineEnding::Lf);
-    let lines: Vec<&str> = text.trim_end().lines().map(str::trim).collect();
-    let empty =
-        |text: &mut dyn Iterator<Item = &str>| text.take_while(|own| own.is_empty()).count();
-    let added = empty(&mut lines.iter().copied()).saturating_sub(empty(&mut old.lines()));
-    lines[added..].join("\n")
+    let empty = |text: &str| text.lines().take_while(|own| own.is_empty()).count();
+    let text = match empty(old) {
+        0 => text.trim(),
+        _ => text.trim_end(),
+    };
+    let text = joined(text.lines());
+    let added = empty(&text).saturating_sub(empty(old));
+    text.split_at(added).1.to_owned()
 }
 
 /// `code` after `changes`. `None` if they are not in order or not in the code.

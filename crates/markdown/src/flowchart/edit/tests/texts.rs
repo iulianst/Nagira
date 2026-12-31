@@ -1,6 +1,7 @@
 //! How a text is written: what it can have, and what stays of the old one.
 
-use super::check;
+use super::{check, texted};
+use crate::flowchart::label::{Site, shown};
 
 #[test]
 fn signs_that_mean_something() {
@@ -160,7 +161,9 @@ fn the_rest_of_the_text_keeps_its_bytes() {
         ("<br>One", "\nOne!", "<br>One!"),
         ("<br>One", "One!", "One!"),
         ("One<br>", "One!", "One!<br>"),
-        ("a<br>\u{a0}b", "a\nbc", "a<br>\u{a0}bc"),
+        ("a<br>\u{a0}b", "a\n\u{a0}bc", "a<br>\u{a0}bc"),
+        ("a<br>\u{a0}b", "a\nbc", "a<br>bc"),
+        ("\u{a0}One\u{a0}", "One!", "\u{a0}One!\u{a0}"),
         ("  One  ", "One!", "  One!  "),
         ("a <br> b", "a\nbc", "a <br> bc"),
         // They are beside a line break, and the word next to them changes.
@@ -169,7 +172,7 @@ fn the_rest_of_the_text_keeps_its_bytes() {
         ("1 <br> 2 <br> 3", "a\nb\n3", "a <br> b <br> 3"),
         (
             "One<br>\u{a0}\u{a0}two",
-            "One\nTwo",
+            "One\n\u{a0}\u{a0}Two",
             "One<br>\u{a0}\u{a0}Two",
         ),
         ("a <br> <br> b", "x\n\ny", "x <br> <br> y"),
@@ -720,4 +723,148 @@ fn many_comments_in_each_other_take_no_time() {
         &format!("{text} z"),
         Some(&format!("A[\"{old} z\"]")),
     )]);
+}
+
+/// Mermaid shows a no-break space at the start of a line within the text, and an ideographic one too. It takes away only
+/// what is around the whole text.
+#[test]
+fn a_no_break_space_beside_a_line_break_stays() {
+    check(&[
+        (
+            "A[\"x\u{a0}b\"]",
+            "A",
+            "x\n\u{a0}b",
+            Some("A[\"x<br>\u{a0}b\"]"),
+        ),
+        (
+            "A[\"x<br>\u{a0}b\"]",
+            "A",
+            "x\n\u{a0}bc",
+            Some("A[\"x<br>\u{a0}bc\"]"),
+        ),
+        (
+            "A[\"x\"]",
+            "A",
+            "x\u{3000}\n \u{a0} y\u{a0}",
+            Some("A[\"x\u{3000}<br>\u{a0} y\"]"),
+        ),
+        ("A[\"x\"]", "A", "\n\u{a0}y", Some("A[\"y\"]")),
+        ("A[\"x\"]", "A", " \n y \n\t", Some("A[\"y\"]")),
+    ]);
+}
+
+/// Before the line breaks at the end it is at the end of the text.
+#[test]
+fn a_no_break_space_before_the_last_line_breaks_does_not_show() {
+    for source in ["x\u{a0}<br><br>", "x\u{a0}<br> <br>"] {
+        assert_eq!(shown(source, Site::Marks), "x\n", "{source:?}");
+    }
+    assert_eq!(shown("x<br>\u{a0}<br><br>", Site::Marks), "x\n\n");
+    check(&[(
+        "A[x\u{a0}<br><br>]",
+        "A",
+        "x\nz",
+        Some("A[x<br>z\u{a0}<br><br>]"),
+    )]);
+}
+
+/// They are blanks and control signs, which no new text can have.
+#[test]
+fn a_control_sign_beside_a_line_break_does_not_show() {
+    for sign in ['\t', '\u{b}', '\u{c}', '\u{85}'] {
+        let before = format!("A[\"x{sign}<br>{sign}y\"]");
+        assert_eq!(shown(&before[2..before.len() - 1], Site::Marks), "x\ny");
+        let after = before.replace('y', "yz");
+        check(&[(&before, "A", "x\nyz", Some(&after))]);
+    }
+}
+
+/// What is read of a text, what is written, and what stays of the old one go by one rule for blanks and line breaks.
+#[test]
+fn each_letter_put_between_blanks_and_line_breaks_leaves_them() {
+    const SIGNS: [&str; 5] = ["x", " ", "\u{a0}", "\t", "<br>"];
+    let count = SIGNS.len();
+    for number in 0..count.pow(5) {
+        let signs = (0..5).map(|at| SIGNS[number / count.pow(at) % count]);
+        let old = format!("\"y{}\"", signs.collect::<String>());
+        let text = shown(&old, Site::Marks);
+        for (at, _) in text.char_indices().chain([(text.len(), ' ')]) {
+            let new = format!("{}z{}", &text[..at], &text[at..]);
+            let after = texted(&format!("graph TD\nA[{old}]"), "A", &new);
+            let after = after.unwrap_or_else(|refused| panic!("{refused:?}: {new:?} in {old:?}"));
+            let after = &after["graph TD\nA[".len()..after.len() - 1];
+            let mut rest = after.chars();
+            let is_kept = old.chars().all(|sign| rest.any(|own| own == sign));
+            // Only the letter comes, and line breaks before it if it is behind the end of what shows.
+            let [is, was] = [after, &old].map(|own| own.replace("<br>", "").len());
+            assert!(
+                is_kept && is == was + 1,
+                "{new:?} in {old:?} gave {after:?}"
+            );
+        }
+    }
+}
+
+/// The same for a letter that goes, also at the start.
+#[test]
+fn each_letter_taken_from_between_blanks_and_line_breaks_leaves_them() {
+    const SIGNS: [&str; 5] = ["x", " ", "\u{a0}", "\t", "<br>"];
+    let count = SIGNS.len();
+    for number in 0..count.pow(6) {
+        let signs = (0..6).map(|at| SIGNS[number / count.pow(at) % count]);
+        let old = format!("\"{}\"", signs.collect::<String>());
+        let text = shown(&old, Site::Marks);
+        for (at, _) in text.match_indices('x') {
+            let new = format!("{}{}", &text[..at], &text[at + 1..]);
+            if new.trim().is_empty() {
+                continue;
+            }
+            let after = texted(&format!("graph TD\nA[{old}]"), "A", &new);
+            let after = after.unwrap_or_else(|refused| panic!("{refused:?}: {new:?} in {old:?}"));
+            let after = &after["graph TD\nA[".len()..after.len() - 1];
+            let mut rest = old.chars();
+            let is_kept = after.chars().all(|sign| rest.any(|own| own == sign));
+            assert!(is_kept, "{new:?} in {old:?} gave {after:?}");
+            // Those that come to be at an end of the text can go with it.
+            let (before, behind) = (&text[..at], &text[at + 1..]);
+            let is_at_end = behind.trim().is_empty();
+            let is_first = before.trim().is_empty();
+            let is_in_first_line = is_first && !before.contains('\n');
+            for (sign, can_go) in [
+                ("\u{a0}", is_at_end || is_in_first_line),
+                ("<br>", is_at_end || is_first),
+            ] {
+                let [is, was] = [after, &old].map(|own| own.matches(sign).count());
+                assert!(
+                    is == was || can_go,
+                    "{sign:?}: {new:?} in {old:?} gave {after:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_line_with_a_no_break_space_at_the_start_stays() {
+    check(&[
+        (
+            "A[\"<br>\u{a0}x<br>b\"]",
+            "A",
+            "\n\u{a0}\nb",
+            Some("A[\"<br>\u{a0}<br>b\"]"),
+        ),
+        (
+            "A[\"<br>x\u{a0}<br>b\"]",
+            "A",
+            "\n\u{a0}\nb",
+            Some("A[\"<br>\u{a0}<br>b\"]"),
+        ),
+        (
+            "A[\"<br><br>x\u{a0}<br>b\"]",
+            "A",
+            "\n\n\u{a0}\nb",
+            Some("A[\"<br><br>\u{a0}<br>b\"]"),
+        ),
+        ("A[One]", "A", "\n\u{a0}\n b", Some("A[b]")),
+    ]);
 }

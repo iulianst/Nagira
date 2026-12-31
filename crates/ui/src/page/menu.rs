@@ -6,6 +6,7 @@ use nagira_i18n::Message;
 use rune::{PointerPress, PopupItem, PopupMenu, Shortcut, Tx};
 
 use super::Page;
+use super::diagram::PartPlace;
 use super::on_block::show_source;
 use super::replaced::copy;
 use crate::diagrams::Owner;
@@ -59,10 +60,9 @@ impl Command {
     /// Whether it does anything now. `can_paste` says whether the clipboard has text.
     fn is_usable(self, s: &State, can_paste: bool) -> bool {
         let page = s.page.as_ref();
-        let has_part = page.is_some_and(|page| page.own_part().is_some());
         match self {
             Self::Cut | Self::Copy => page.is_some_and(Page::has_selection),
-            Self::Paste => can_paste && !has_part,
+            Self::Paste => can_paste && takes_paste(s),
             // The last two are only there for a diagram.
             Self::SelectAll | Self::ShowSource | Self::DeleteDiagram => true,
             Self::Undo => can_go(s, Way::Undo),
@@ -129,7 +129,7 @@ pub(super) fn open(s: &mut State, at: PointerPress, tx: &mut Tx) {
                 .items(items(&Command::HISTORY))
                 .separator();
             let menu = commands::with_commands(s, menu);
-            let diagram = own_diagram(s);
+            let (diagram, part) = (own_diagram(s), selected_part(s));
             let menu = if diagram.is_some() {
                 menu.separator().items(items(&Command::DIAGRAM))
             } else {
@@ -140,8 +140,16 @@ pub(super) fn open(s: &mut State, at: PointerPress, tx: &mut Tx) {
                     return;
                 };
                 if let Some(command) = Command::from_id(id) {
-                    // The file can have changed while the menu was open, and the caret is on another diagram then.
-                    if !Command::DIAGRAM.contains(&command) || own_diagram(s) == diagram {
+                    // The file can have changed while the menu was open. The caret is on another diagram then, or on all of
+                    // the one whose part was selected.
+                    let is_there = if Command::DIAGRAM.contains(&command) {
+                        own_diagram(s) == diagram
+                    } else {
+                        Command::HISTORY.contains(&command)
+                            || part.is_none()
+                            || selected_part(s) == part
+                    };
+                    if is_there {
                         command.run(s, tx);
                     }
                 } else if let Some(command) = commands::Command::from_id(id) {
@@ -157,6 +165,7 @@ impl Page {
     fn has_selection(&self) -> bool {
         match self.selected_tex() {
             Some(tex) => !tex.is_empty(),
+            None if self.own_part().is_some() => !self.selected_in_text().is_empty(),
             None => !self.ends().range().is_empty() || self.own_drawn().is_some(),
         }
     }
@@ -170,13 +179,29 @@ fn is_text(format: &str) -> bool {
 fn cut(s: &mut State, tx: &mut Tx) {
     copy(s, tx);
     s.on_page(|page, doc| page.recorded(doc, StepKind::Cut, Page::delete_selected));
+    s.tell_refused_text(tx);
     show_caret(s, tx);
+}
+
+/// Whether a text can go where the caret is. Some shapes have none.
+fn takes_paste(s: &State) -> bool {
+    let Some((page, doc)) = s.page.as_ref().zip(s.doc.as_ref()) else {
+        return false;
+    };
+    page.own_part()
+        .is_none_or(|own| page.text_of_part(doc.text(), own).is_some())
 }
 
 /// Which diagram has the caret, or a part that is selected.
 fn own_diagram(s: &State) -> Option<Owner> {
     let (page, doc) = s.page.as_ref().zip(s.doc.as_ref())?;
     page.diagram_here(doc.text()).map(|_| s.diagram_owner())
+}
+
+/// The part that is selected, and in which diagram.
+fn selected_part(s: &State) -> Option<(Owner, PartPlace)> {
+    let own = s.page.as_ref()?.own_part()?;
+    Some((s.diagram_owner(), own))
 }
 
 /// Shows the code of the diagram with the caret in Source Edit, at the part that is selected or the line that its

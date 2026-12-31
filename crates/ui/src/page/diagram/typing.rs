@@ -152,12 +152,17 @@ impl Page {
         let old = self.text_of_part(doc.text(), own);
         // Only what is typed or set takes the place of a text that is not open. A key that deletes takes the whole part, and
         // a line break would leave nothing of the text.
-        let is_new = matches!(kind, StepKind::Typing | StepKind::Paste);
+        let is_new = matches!(kind, StepKind::Typing | StepKind::Paste | StepKind::Cut);
         let old = old.filter(|_| self.part.is_text_open || is_new);
         let Some(old) = old else {
             self.show_last_text();
             return;
         };
+        if new.text.len() > LIMITS.bytes {
+            // Also blanks that would wait: the field would take long to show them.
+            self.refuse_text(Refused::TooLarge);
+            return;
+        }
         let made = if only_adds_blanks(&old, &new.text) {
             Ok(())
         } else {
@@ -173,7 +178,7 @@ impl Page {
         }
     }
 
-    fn refuse_text(&mut self, refused: Refused) {
+    pub(super) fn refuse_text(&mut self, refused: Refused) {
         self.show_last_text();
         self.part.refused = Some(Refusal::Text(refused));
     }

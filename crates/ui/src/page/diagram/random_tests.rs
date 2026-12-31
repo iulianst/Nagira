@@ -12,6 +12,7 @@ use super::tests::{click_part, drawn_in, wait};
 use super::*;
 use crate::document::undo::Way;
 use crate::tests::acts::{Act, go, has_open_row, make, pressed, steps};
+use crate::tests::helpers::primary;
 
 /// Large enough for all of a chart.
 const WINDOW: (f32, f32) = (1_600.0, 3_000.0);
@@ -72,7 +73,12 @@ enum Step {
     Type(&'static str),
     /// A sign of an input method, and whether it is written.
     Compose(&'static str, bool),
+    Break,
+    Cut,
+    Paste(&'static str),
 }
+
+const PASTED: [&str; 5] = ["two\r\nlines", " ", "[x](y) `z`", "\\n\n\n", "```\n-->|\"|"];
 
 const SIGNS: [&str; 14] = [
     "x", "e", "o", " ", "\"", "|", "`", "\\", "]", "n", "#", ";", "日", "-->",
@@ -100,6 +106,9 @@ fn step() -> impl Strategy<Value = Step> {
         6 => select(&SIGNS[..]).prop_map(Step::Type),
         1 => (select(&SIGNS[..]), any::<bool>())
             .prop_map(|(sign, is_written)| Step::Compose(sign, is_written)),
+        1 => Just(Step::Break),
+        1 => Just(Step::Cut),
+        1 => select(&PASTED[..]).prop_map(Step::Paste),
     ]
 }
 
@@ -299,6 +308,11 @@ proptest! {
                     let written = is_written.then_some(sign);
                     write(&mut rt, &Act::Compose { draft: "か", written })?;
                 }
+                // Elsewhere they can take the diagram, or put a block above it.
+                Step::Break | Step::Cut | Step::Paste(_) if page(&rt).own_part().is_none() => {}
+                Step::Break => write(&mut rt, &Act::Press(pressed(Key::Enter, true)))?,
+                Step::Cut => write(&mut rt, &Act::Press(primary('x')))?,
+                Step::Paste(pasted) => write(&mut rt, &Act::Paste(pasted))?,
             }
             wait(&mut rt);
         }

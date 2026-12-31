@@ -6,13 +6,11 @@ use super::find::Side;
 use crate::State;
 use crate::page::Page;
 
-/// Handles a key while a part is selected, and Enter on a diagram. `deletes`, `is_all` and `is_far` say that it deletes or
-/// cuts, that it selects all, and that it goes to an end of the document. `None`: there is no part, or the key goes on from
-/// its diagram.
+/// Handles a key while a part is selected, and Enter on a diagram. `is_all` and `is_far` say that it selects all, and that
+/// it goes to an end of the document. `None`: there is no part, or the key goes on from its diagram.
 pub(in crate::page) fn part_key(
     s: &mut State,
     ev: &KeyEvent,
-    deletes: bool,
     is_all: bool,
     is_far: bool,
     tx: &mut Tx,
@@ -47,6 +45,9 @@ pub(in crate::page) fn part_key(
         s.delete_part(tx);
         return Some(true);
     }
+    if clipboard_key(s, ev, tx) {
+        return Some(true);
+    }
     if is_enter {
         s.open_text();
         return Some(true);
@@ -64,19 +65,13 @@ pub(in crate::page) fn part_key(
     // On a Mac, Control with one of these letters moves the caret.
     let control = ev.control_binding_on(tx.key_platform());
     let is_motion = matches!(control, Some('a' | 'b' | 'e' | 'f' | 'n' | 'p'));
-    // These do nothing, and neither do those that copy and cut. Any other is left to the field, where a letter takes the
-    // place of the text.
-    let is_copy = COPY.iter().any(|keys| is_chord(keys, ev, tx));
-    Some(is_motion || deletes || is_copy || ev.key == Key::Enter)
+    // Any other is left to the field, where a letter takes the place of the text.
+    Some(is_motion || ev.key == Key::Enter)
 }
 
 /// Tab and Shift with Tab go to the next part and the one before.
 fn tab(s: &mut State, ev: &KeyEvent, tx: &mut Tx) {
-    let shift = Mods {
-        shift: true,
-        ..Mods::default()
-    };
-    if ev.mods == Mods::default() || ev.mods == shift {
+    if ev.mods == Mods::default() || ev.mods == SHIFT {
         s.go_to_next_part(!ev.mods.shift, tx);
     }
 }
@@ -97,17 +92,40 @@ fn text_key(s: &mut State, ev: &KeyEvent, is_all: bool, tx: &mut Tx) -> bool {
             s.on_page(Page::close_text);
             true
         }
+        Key::Enter if ev.mods == SHIFT => {
+            s.break_text(tx);
+            true
+        }
         Key::Tab => {
             tab(s, ev, tx);
             true
         }
         Key::Escape | Key::Enter | Key::PageUp | Key::PageDown => true,
-        _ => COPY.iter().any(|keys| is_chord(keys, ev, tx)),
+        _ => clipboard_key(s, ev, tx),
     }
 }
 
-/// What copies and cuts. A part takes neither yet.
-const COPY: [&str; 4] = ["mod+c", "mod+x", "ctrl+insert", "shift+delete"];
+const SHIFT: Mods = Mods {
+    shift: true,
+    ctrl: false,
+    alt: false,
+    cmd: false,
+    logo: false,
+};
+
+/// Handles a key that copies or cuts. Rune would also copy blanks alone.
+fn clipboard_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let cuts = ["mod+x", "shift+delete"]
+        .iter()
+        .any(|keys| is_chord(keys, ev, tx));
+    let copies = ["mod+c", "ctrl+insert"]
+        .iter()
+        .any(|keys| is_chord(keys, ev, tx));
+    if cuts || copies {
+        s.copy_text(cuts, tx);
+    }
+    cuts || copies
+}
 
 fn is_chord(keys: &str, ev: &KeyEvent, tx: &Tx) -> bool {
     Chord::parse(keys).is_ok_and(|chord| chord.matches_tx(ev, tx))

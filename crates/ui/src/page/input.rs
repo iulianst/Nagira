@@ -124,11 +124,8 @@ fn paste(s: &mut State, content: &ClipboardContent, tx: &mut Tx) -> bool {
     if s.is_composing() || !content.has_plain() {
         return false;
     }
-    if s.page
-        .as_ref()
-        .is_some_and(|page| page.own_part().is_some())
-    {
-        // A part takes no pasted text yet.
+    if s.on_page(|page, doc| page.is_paste_refused(doc, content.text())) == Some(true) {
+        s.tell_refused_text(tx);
         return true;
     }
     let written = s.on_page(|page, doc| {
@@ -141,6 +138,7 @@ fn paste(s: &mut State, content: &ClipboardContent, tx: &mut Tx) -> bool {
         });
     });
     tell_note(s, tx);
+    s.tell_refused_text(tx);
     written.is_some()
 }
 
@@ -475,6 +473,9 @@ impl Page {
     pub(super) fn selected_source(&self, doc: &Document) -> String {
         if let Some(tex) = self.selected_tex() {
             return tex.to_owned();
+        }
+        if self.own_part().is_some() {
+            return self.selected_in_text().to_owned();
         }
         let text = doc.text();
         let whole = self.selected.map(Selected::range);
