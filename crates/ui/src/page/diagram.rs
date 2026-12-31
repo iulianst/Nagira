@@ -4,6 +4,7 @@ mod actions;
 pub(super) mod draw;
 mod find;
 pub(super) mod keys;
+pub(super) mod note;
 
 use nagira_core::BlockId;
 use nagira_core::newline::LineEnding;
@@ -98,6 +99,8 @@ impl Page {
 
 #[cfg(test)]
 mod delete_tests;
+#[cfg(test)]
+mod note_tests;
 #[cfg(test)]
 mod open_tests;
 #[cfg(test)]

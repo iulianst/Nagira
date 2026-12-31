@@ -35,6 +35,8 @@ pub(crate) struct Picture {
     pub(super) origin: [f32; 2],
     /// For a flowchart that can be edited.
     pub(crate) places: Option<Places>,
+    /// How many lines of a flowchart are not understood, and so not drawn.
+    pub(crate) unknown: usize,
 }
 
 /// One line of text.
@@ -74,6 +76,7 @@ pub(super) fn read(svg: &str) -> Result<Picture, Failure> {
         texts: reader.texts,
         origin: reader.offset,
         places: None,
+        unknown: 0,
     })
 }
 

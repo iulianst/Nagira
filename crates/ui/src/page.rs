@@ -40,6 +40,7 @@ use nagira_core::newline::LineEnding;
 use nagira_core::replacement::is_inside_crlf;
 use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_markdown::edit::{Backslashes, Kept, Spot};
+use nagira_markdown::flowchart::Refused;
 use nagira_markdown::{Piece, PieceKind, Place, Split, split};
 use nagira_render::{Field, Unit, UnitKind, field};
 use origin::Origin;
@@ -94,6 +95,8 @@ pub(crate) struct Page {
     has_moved: bool,
     /// Backspace or Delete deleted a drawn block and is still held down. Its repeats do nothing.
     is_press_spent: bool,
+    /// Why the last key did not delete the selected part of a diagram. It goes with the next key.
+    refused: Option<Refused>,
     /// A deletion selected the part with the caret, which is scrolled to once its diagram is drawn.
     is_part_awaited: bool,
     float: Float,
@@ -195,6 +198,7 @@ impl Page {
             has_moved: false,
             is_press_spent: false,
             is_part_awaited: false,
+            refused: None,
             float: Float::default(),
             open: None,
             line: None,
@@ -438,6 +442,7 @@ impl Page {
     /// A move of the caret, which changes no id.
     fn go_to(&mut self, text: &str, place: Where, caret: u32) {
         self.drop_formula();
+        self.refused = None;
         self.has_moved = true;
         self.is_part_awaited = false;
         self.selected = None;

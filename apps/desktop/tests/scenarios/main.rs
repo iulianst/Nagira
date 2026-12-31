@@ -54,6 +54,7 @@ scenarios! {
     diagram_broken
     box_selected
     box_deleted
+    chart_with_odd_line
 }
 
 /// Runs the scenario, and checks the file that it saves and what is on the screen. Then runs it again, and undoes all of it. Neither run may tell

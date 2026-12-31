@@ -8,6 +8,7 @@ use rune::tok::Theme;
 use rune::{El, Live, Tx, col};
 
 use super::Page;
+use super::diagram::note;
 use crate::State;
 use crate::dialog::styled;
 use crate::style::PANEL_RADIUS;
@@ -25,7 +26,7 @@ const UNSEEN: [f32; 2] = [-10_000.0, 0.0];
 /// The panel of a page.
 #[derive(Clone, Debug)]
 pub(crate) struct Float {
-    /// What it shows, while something is edited in it.
+    /// What it shows, while something is edited in it. Without that it shows what there is to say about a diagram.
     pub(super) inner: Option<fn(&State, &Theme) -> El>,
     /// The page area and what the panel belongs to, as `[x, y, width, height]` in the window. From the last frame.
     area: [f32; 4],
@@ -56,14 +57,18 @@ impl Default for Float {
 /// The panel over the page, if it is open.
 pub(crate) fn layer(s: &State, t: &Theme) -> Option<El> {
     let float = &s.page.as_ref()?.float;
-    let Some(inner) = float.inner else {
+    let inner = match float.inner {
+        Some(inner) => Some(inner(s, t)),
+        None => note::panel(s, t),
+    };
+    let Some(inner) = inner else {
         // It opens out of sight again.
         float.at.set(UNSEEN);
         return None;
     };
     // The panel of another page says anew where it is.
     let key = format!("{KEY}-{}", s.page_count);
-    Some(el(float, t, inner(s, t)).key(key))
+    Some(el(float, t, inner).key(key))
 }
 
 /// Where the panel goes, in the page area: below what is edited, or above. `caret` is where the caret is from top to
@@ -91,7 +96,7 @@ pub(super) fn place(area: [f32; 4], row: [f32; 4], size: [f32; 2], caret: f32) -
     [row[0].clamp(first[0], last[0]), y.clamp(first[1], last[1])]
 }
 
-/// The panel with `inner`, at its place. It holds the page's own field.
+/// The panel with `inner`, at its place. While something is edited in it, it holds the page's own field.
 fn el(float: &Float, t: &Theme, inner: El) -> El {
     let panel = styled(col(), t)
         .key(KEY)
@@ -99,18 +104,23 @@ fn el(float: &Float, t: &Theme, inner: El) -> El {
         .max_w_full()
         .max_h_full()
         .live_offset(&*float.at)
-        // It takes the press, so that the page does not. That makes no button of it.
-        .on_press(|_: &mut State, _: &mut Tx| {})
-        .role("group")
-        // The field in it keeps the keyboard.
-        .preserve_focus_on_press(true)
-        // A field in it would keep the wheel, so the panel names what scrolls.
-        .wheel_scrolls("doc")
         .on_layout_tx(|s: &mut State, [_, _, width, height], tx| {
             follow(s, tx, |float| float.size = Some([width, height]));
         })
         .on_unmount(|s: &mut State, tx| forget(s, tx, |float| float.size = None))
         .child(inner);
+    // A note leaves the mouse to what it covers.
+    let panel = if float.inner.is_some() {
+        panel
+            // It takes the press, so that the page does not. That makes no button of it.
+            .on_press(|_: &mut State, _: &mut Tx| {})
+            // The field in it keeps the keyboard.
+            .preserve_focus_on_press(true)
+            // A field in it would keep the wheel, so the panel names what scrolls.
+            .wheel_scrolls("doc")
+    } else {
+        panel
+    };
     let edge = Some(GAP);
     rune::el()
         .pin(edge, edge, edge, edge)
@@ -119,7 +129,7 @@ fn el(float: &Float, t: &Theme, inner: El) -> El {
             let area = [x - GAP, y - GAP, width + 2.0 * GAP, height + 2.0 * GAP];
             follow(s, tx, |float| float.area = area);
         })
-        .child(panel)
+        .child(panel.role("group"))
 }
 
 /// `row` of the page, which the panel belongs to.
@@ -164,7 +174,7 @@ impl Page {
     /// a scroll that is under way would show it in the wrong place.
     fn place_float(&self) {
         let float = &self.float;
-        let (Some(_), Some(size)) = (float.inner, float.size) else {
+        let Some(size) = float.size else {
             return;
         };
         let [left, top, _, height] = float.area;
@@ -180,6 +190,11 @@ impl Page {
         let Some(row) = row else {
             return;
         };
+        if float.inner.is_none() && (row[1] + row[3] <= top || top + height <= row[1]) {
+            // A note goes out of view with its diagram.
+            float.at.set(UNSEEN);
+            return;
+        }
         // Until the drawing has a caret of its own, the start of the row stands for it.
         let [x, y] = place(float.area, row, size, row[1]);
         float.at.set([x - left - GAP, y - top - GAP]);

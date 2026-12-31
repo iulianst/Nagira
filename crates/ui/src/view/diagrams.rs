@@ -45,7 +45,7 @@ pub(crate) fn diagram_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> E
         Shown::Picture(picture) => {
             drawn.child(figure_el(&row.text, picture.size, Some(&picture), pictures))
         }
-        Shown::Room(size) => drawn.child(figure_el(&row.text, size, None, pictures)),
+        Shown::Room(size, _) => drawn.child(figure_el(&row.text, size, None, pictures)),
         Shown::Working => drawn.child(code()),
         Shown::Failed(failure) => drawn.child(code()).child(reason_el(&failure, t, pictures)),
     }
@@ -69,13 +69,14 @@ pub(crate) struct Placed<'a> {
 }
 
 /// The diagram with this `code` in Edit mode, where that never shows: its drawing with room around it, an empty room until
-/// there is one, or a frame with the reason why there is none. `to_source` makes a button that leads to a line of the code.
+/// there is one, or a frame with the reason why there is none. A note under the drawing tells of lines
+/// that are not in it. `to_source` makes a button of a kind, for its key, and a text. It leads to the line to look at.
 pub(crate) fn in_page(
     code: &str,
     placed: &Placed<'_>,
     t: &tok::Theme,
     pictures: Pictures<'_>,
-    to_source: impl FnOnce(usize) -> El,
+    to_source: impl Fn(&'static str, String) -> El,
 ) -> El {
     let Placed {
         id,
@@ -85,7 +86,17 @@ pub(crate) fn in_page(
     } = *placed;
     let look = look_of(t, pictures.width);
     let pictures = within_page(pictures, indent);
-    let place = el().w_full().pl(indent);
+    let localizer = &pictures.s.localizer;
+    let place = |drawing: El, unknown: usize| {
+        let note = (unknown > 0).then(|| {
+            let counts = [("count", unknown)];
+            let text = localizer.text_with_counts(Message::LinesNotShown, &[], &counts);
+            el().px(DRAWING_PAD).child(to_source("unknown", text))
+        });
+        let place = col().w_full().pl(indent);
+        // A button is only as wide as its text.
+        place.items_start().child(drawing).children(note)
+    };
     let drawing = |size, seen: Option<&Seen>| {
         let key = format!("diagram-scroll-{id}");
         let picture = seen.map(|seen| &*seen.picture);
@@ -96,31 +107,40 @@ pub(crate) fn in_page(
     let last = owner.and_then(|owner| pictures.s.diagrams.follow_open(owner, code, &shown));
     if let Some(last) = last {
         let drawing = drawing(last.picture.size, Some(&last));
-        return place.child(if last.failure.is_some() {
-            drawing.opacity(FAILED_OPACITY)
+        return if last.failure.is_some() {
+            // The number is of older code, and the button would lead to the line of the failure.
+            place(drawing.opacity(FAILED_OPACITY), 0)
         } else {
-            drawing
-        });
+            place(drawing, last.picture.unknown)
+        };
     }
-    place.child(match shown {
+    match shown {
         Shown::Picture(picture) => {
             let seen = Seen::now(picture);
-            drawing(seen.picture.size, Some(&seen))
+            place(
+                drawing(seen.picture.size, Some(&seen)),
+                seen.picture.unknown,
+            )
         }
-        Shown::Room(size) => drawing(size, None),
-        Shown::Working => el().w_full().h(WAITING_HEIGHT),
-        Shown::Failed(failure) => col()
-            .w_full()
-            // The button is only as wide as its text.
-            .items_start()
-            .gap(REASON_GAP)
-            .px(CODE_PAD_X)
-            .py(CODE_PAD_Y)
-            .border(BORDER_WIDTH, t.card_border)
-            .radius(CARD_RADIUS)
-            .child(reason_el(&failure, t, pictures))
-            .child(to_source(failure.line())),
-    })
+        Shown::Room(size, unknown) => place(drawing(size, None), unknown),
+        Shown::Working => place(el().w_full().h(WAITING_HEIGHT), 0),
+        Shown::Failed(failure) => {
+            let text = localizer.text(Message::ShowInSource);
+            let reason = reason_el(&failure, t, pictures);
+            let card = col()
+                .w_full()
+                // The button is only as wide as its text.
+                .items_start()
+                .gap(REASON_GAP)
+                .px(CODE_PAD_X)
+                .py(CODE_PAD_Y)
+                .border(BORDER_WIDTH, t.card_border)
+                .radius(CARD_RADIUS)
+                .child(reason)
+                .child(to_source("source", text));
+            place(card, 0)
+        }
+    }
 }
 
 /// How far below the top of its row the point `y` of a drawing is that [`in_page`] shows.
@@ -206,7 +226,7 @@ fn drawing_el(
 }
 
 /// The line under a diagram that stays code.
-fn reason(failure: &Failure, localizer: &Localizer) -> String {
+pub(crate) fn reason(failure: &Failure, localizer: &Localizer) -> String {
     match failure {
         Failure::Type(name) => localizer.text_with(Message::DiagramType, &[("type", name)]),
         Failure::TooLarge => localizer.text(Message::DiagramTooLarge),

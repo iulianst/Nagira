@@ -158,6 +158,7 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if page.is_spent(tx.key_repeat(), deletes) {
         return true;
     }
+    page.refused = None;
     let is_plain = !mods.cmd && !mods.ctrl && !mods.alt;
     let is_vertical = matches!(ev.key, Key::Up | Key::Down);
     let is_page = matches!(ev.key, Key::PageUp | Key::PageDown);

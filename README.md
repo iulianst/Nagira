@@ -36,6 +36,7 @@ styles and table padding stay as they were. See [round-trip fidelity](docs/round
 - Shows LaTeX formulas and chemistry when you read a document: `$…$`, `$$…$$` and `math` code blocks.
 - Draws Mermaid diagrams when you read or edit a document: flowcharts, sequence, class and state diagrams, Gantt and pie charts
   and eleven more types.
+- Deletes boxes and arrows of a flowchart right on its picture.
 - Light and dark themes that follow the system, with a choice of accent colour.
 - English (US and UK), Spanish and French.
 

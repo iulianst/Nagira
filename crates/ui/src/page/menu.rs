@@ -172,10 +172,10 @@ fn show_own_source(s: &mut State, tx: &mut Tx) {
         let at = page.caret();
         expect_rest(s, tx);
         s.when_written(tx, move |s, tx| s.show_source_at(at, tx));
-    } else if let Some((id, code)) = page.own_code_of_diagram(doc.text()) {
-        let line = s.diagrams.line_of(&code);
+    } else if let Some(piece) = page.own_diagram(doc.text()) {
+        let id = page.ids[piece];
         expect_rest(s, tx);
-        show_source(s, tx, id, line);
+        show_source(s, tx, id);
     }
 }
 

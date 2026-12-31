@@ -141,6 +141,7 @@ fn draw_checked(source: &str, look: Look) -> Result<Picture, Failure> {
     if let Ok(chart) = flowchart::read(source, &LIMITS) {
         let tree = drawing.draw(|_| Vec::new()).el;
         picture.places = places(&tree, &chart, &picture);
+        picture.unknown = chart.unknown_lines().len();
         if let Some(places) = &picture.places {
             picture.bytes += places.bytes();
         } else {

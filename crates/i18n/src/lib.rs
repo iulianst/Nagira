@@ -136,6 +136,12 @@ pub enum Message {
     DeletedBox,
     /// Told once it is deleted, with `from` and `to`.
     DeletedArrow,
+    DiagramSourceOnly,
+    /// Why a box or an arrow stays.
+    DeleteRefused,
+    ArrowsCounted,
+    /// With the number `count`.
+    LinesNotShown,
     Formula,
     FormulaRefused,
     FormulaFailed,
@@ -155,7 +161,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 139] = [
+    pub const ALL: [Self; 143] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -280,6 +286,10 @@ impl Message {
         Self::DeleteArrow,
         Self::DeletedBox,
         Self::DeletedArrow,
+        Self::DiagramSourceOnly,
+        Self::DeleteRefused,
+        Self::ArrowsCounted,
+        Self::LinesNotShown,
         Self::Formula,
         Self::FormulaRefused,
         Self::FormulaFailed,
@@ -426,6 +436,10 @@ impl Message {
             Self::DeleteArrow => "delete-arrow",
             Self::DeletedBox => "deleted-box",
             Self::DeletedArrow => "deleted-arrow",
+            Self::DiagramSourceOnly => "diagram-source-only",
+            Self::DeleteRefused => "delete-refused",
+            Self::ArrowsCounted => "arrows-counted",
+            Self::LinesNotShown => "lines-not-shown",
             Self::Formula => "formula",
             Self::FormulaRefused => "formula-refused",
             Self::FormulaFailed => "formula-failed",
@@ -562,7 +576,17 @@ impl Localizer {
 
     /// The message's text, with `args` filling its placeholders by name.
     pub fn text_with(&self, message: Message, args: &[(&str, &str)]) -> String {
-        self.format(message, args).0
+        self.text_with_counts(message, args, &[])
+    }
+
+    /// As [`Self::text_with`], with numbers too, by which a catalog chooses its words.
+    pub fn text_with_counts(
+        &self,
+        message: Message,
+        args: &[(&str, &str)],
+        counts: &[(&str, usize)],
+    ) -> String {
+        self.format(message, args, counts).0
     }
 
     fn from_catalog(catalog: &Catalog) -> Self {
@@ -583,7 +607,12 @@ impl Localizer {
 
     /// The formatted text, and any formatting errors. A missing placeholder still gives readable
     /// text, so the errors are for the tests.
-    fn format(&self, message: Message, args: &[(&str, &str)]) -> (String, Vec<FluentError>) {
+    fn format(
+        &self,
+        message: Message,
+        args: &[(&str, &str)],
+        counts: &[(&str, usize)],
+    ) -> (String, Vec<FluentError>) {
         let Some(pattern) = self
             .bundle
             .get_message(message.id())
@@ -595,6 +624,9 @@ impl Localizer {
         let mut fluent_args = FluentArgs::new();
         for (name, value) in args {
             fluent_args.set(*name, *value);
+        }
+        for (name, count) in counts {
+            fluent_args.set(*name, *count);
         }
         let mut errors = Vec::new();
         let text = self
@@ -655,7 +687,7 @@ mod tests {
         for catalog in CATALOGS {
             let localizer = Localizer::from_catalog(catalog);
             for message in Message::ALL {
-                let (_, errors) = localizer.format(message, &ARGS);
+                let (_, errors) = localizer.format(message, &ARGS, &[("count", 2)]);
                 assert!(errors.is_empty(), "{} {message:?}: {errors:?}", catalog.tag);
             }
         }

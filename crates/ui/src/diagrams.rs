@@ -12,6 +12,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use nagira_markdown::flowchart;
 use nagira_render::{Item, Role};
 use rune::Waker;
 
@@ -84,8 +85,8 @@ enum Drawing {
     None,
     /// The last drawing, which can be of another look than the page has now.
     Ready(Look, Arc<Picture>),
-    /// It was let go to save memory, and had this size.
-    Dropped([f32; 2]),
+    /// It was let go to save memory, and had this size and this many lines that are not understood.
+    Dropped([f32; 2], usize),
     /// It cannot be drawn, in any look.
     Failed(Failure),
 }
@@ -93,8 +94,8 @@ enum Drawing {
 /// What a row shows for a diagram. Edit mode never shows its code.
 pub(crate) enum Shown {
     Picture(Arc<Picture>),
-    /// Room for a drawing of this size, which is drawn again.
-    Room([f32; 2]),
+    /// Room for a drawing of this size, which is drawn again, with the number of its lines that are not understood.
+    Room([f32; 2], usize),
     /// Its code, until it is drawn.
     Working,
     /// Its code, since it cannot be drawn.
@@ -179,7 +180,7 @@ impl Diagrams {
         let is_done = match &entry.drawing {
             Drawing::Ready(drawn, _) => *drawn == look,
             Drawing::Failed(_) => true,
-            Drawing::None | Drawing::Dropped(_) => false,
+            Drawing::None | Drawing::Dropped(..) => false,
         };
         if is_done {
             // The page went back to this look before the other one was drawn.
@@ -195,7 +196,7 @@ impl Diagrams {
         match &entry.drawing {
             Drawing::None => Shown::Working,
             Drawing::Ready(_, picture) => Shown::Picture(picture.clone()),
-            Drawing::Dropped(size) => Shown::Room(*size),
+            Drawing::Dropped(size, unknown) => Shown::Room(*size, *unknown),
             Drawing::Failed(failure) => Shown::Failed(failure.clone()),
         }
     }
@@ -208,14 +209,16 @@ impl Diagrams {
         }
     }
 
-    /// The line of the diagram with the code `source` to look at: the one that cannot be read, or else the first. They count
-    /// from 1.
+    /// The line of the diagram with the code `source` to look at: the one that cannot be read, or the first of those that are
+    /// not shown, or else the first. They count from 1.
     pub(crate) fn line_of(&self, source: &str) -> usize {
         let entries = self.entries.borrow();
-        match entries.get(source).map(|entry| &entry.drawing) {
-            Some(Drawing::Failed(failure)) => failure.line(),
-            _ => 1,
+        if let Some(Drawing::Failed(failure)) = entries.get(source).map(|entry| &entry.drawing) {
+            return failure.line();
         }
+        let chart = flowchart::read(source, &LIMITS).ok();
+        let unknown = chart.and_then(|chart| chart.unknown_lines().first().copied());
+        unknown.map_or(1, |line| line as usize)
     }
 
     /// Whether a drawing is asked for that is not taken yet.
@@ -308,7 +311,7 @@ impl Diagrams {
             }
             total -= entry.bytes();
             if let Drawing::Ready(_, picture) = &entry.drawing {
-                entry.drawing = Drawing::Dropped(picture.size);
+                entry.drawing = Drawing::Dropped(picture.size, picture.unknown);
             }
         }
     }

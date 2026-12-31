@@ -455,7 +455,7 @@ fn drawings_out_of_view_go_first() {
     }
     let is_dropped = |t: &Trial, code: &str| {
         let entries = t.diagrams.entries.borrow();
-        matches!(entries[code].drawing, Drawing::Dropped(SIZE))
+        matches!(entries[code].drawing, Drawing::Dropped(SIZE, 0))
     };
     t.diagrams.trim(2 * SVG.len());
     assert!(is_dropped(&t, "a") && !is_dropped(&t, "b"));
@@ -463,7 +463,7 @@ fn drawings_out_of_view_go_first() {
     assert!(is_dropped(&t, "b"));
     picture(&t.get("c", LIGHT));
     for code in ["a", "b"] {
-        assert!(matches!(t.get(code, LIGHT), Shown::Room(SIZE)));
+        assert!(matches!(t.get(code, LIGHT), Shown::Room(SIZE, 0)));
         assert_eq!(t.signals.begins(), (code.to_owned(), LIGHT));
         assert!(t.next());
         picture(&t.get(code, LIGHT));

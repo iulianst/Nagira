@@ -152,3 +152,11 @@ delete-box = Eliminar cuadro
 delete-arrow = Eliminar flecha
 deleted-box = Se eliminó el cuadro { $name }.
 deleted-arrow = Se eliminó la flecha de { $from } a { $to }.
+diagram-source-only = Este diagrama solo se puede cambiar en Edición de código fuente.
+delete-refused = Esto solo se puede eliminar en Edición de código fuente.
+arrows-counted = No se pueden añadir ni eliminar flechas mientras no se entienda una línea de este diagrama.
+lines-not-shown =
+    { $count ->
+        [one] { $count } línea no se muestra.
+       *[other] { $count } líneas no se muestran.
+    }

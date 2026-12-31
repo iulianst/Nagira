@@ -603,7 +603,8 @@ Entry format:
 - **Severity:** low: the rest is drawn, and Source Edit shows the line
 - **Found:** 2026-12-24
 - **Problem:** the engine leaves out a line that it cannot read, and does not say so. The drawing looks complete, but
-  what the line says is missing. Mermaid shows an error instead.
+  what the line says is missing. Mermaid shows an error instead. In Edit mode a note under a flowchart tells how many
+  lines are not shown, and leads to the first. Read mode and the other types of diagrams still say nothing.
 - **Reproduce:** open a closed `mermaid` fence with the lines `flowchart TD`, `A[One] --> B[Two]` and
   `this is not a line` in Read mode. The two boxes are drawn, and nothing tells of the last line.
 - **Suggested fix:** ask Rune to report the lines that were left out. Then show them under the drawing, like the reason

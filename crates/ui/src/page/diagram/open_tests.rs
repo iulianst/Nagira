@@ -46,11 +46,13 @@ fn a_failure_leaves_the_last_picture() {
     let mut rt = changed("flowchart LR\nA[One] --> B[Two]", "kanban\nTodo");
     wait(&mut rt);
     let reason = "Nagira cannot draw this type of diagram: kanban.";
-    assert!(has_text(&rt, "Two") && !has_text(&rt, reason));
-    // Once the caret has gone, the reason takes its place.
+    let button = "Show in Source Edit";
+    assert!(has_text(&rt, "Two") && has_text(&rt, reason));
+    assert!(!has_text(&rt, button), "the reason is in the panel");
+    // Once the caret has gone, the reason takes the place of the picture.
     press(&mut rt, Key::Down);
     assert_eq!(place(&rt), Where::Piece(2));
-    assert!(!has_text(&rt, "Two") && has_text(&rt, reason));
+    assert!(!has_text(&rt, "Two") && has_text(&rt, reason) && has_text(&rt, button));
     press(&mut rt, Key::Up);
     assert!(!has_text(&rt, "Two") && has_text(&rt, reason));
 }

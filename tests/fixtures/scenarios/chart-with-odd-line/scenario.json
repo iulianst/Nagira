@@ -1,0 +1,12 @@
+{
+  "about": "A line that is not understood stays when a box goes, and the note under the chart leads to it",
+  "ends": "source",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "tap", "key": "chart-2-box-1" },
+    { "type": "key", "name": "Delete" },
+    { "type": "tap", "key": "unknown-2" },
+    { "type": "type", "text": "%% " }
+  ]
+}

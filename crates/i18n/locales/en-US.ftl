@@ -152,3 +152,11 @@ delete-box = Delete box
 delete-arrow = Delete arrow
 deleted-box = Deleted box { $name }.
 deleted-arrow = Deleted arrow { $from } to { $to }.
+diagram-source-only = This diagram can only be changed in Source Edit.
+delete-refused = This can only be deleted in Source Edit.
+arrows-counted = Arrows cannot be added or deleted while a line of this diagram is not understood.
+lines-not-shown =
+    { $count ->
+        [one] { $count } line is not shown.
+       *[other] { $count } lines are not shown.
+    }

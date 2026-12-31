@@ -72,6 +72,7 @@ impl State {
             doc.end_run();
             let deleted = page.recorded(doc, kind, |page, doc| page.delete_own_part(doc, seen));
             doc.end_run();
+            page.refused = deleted.as_ref().err().copied();
             deleted.ok()
         });
         if let Some(deleted) = deleted.flatten() {
@@ -81,6 +82,8 @@ impl State {
             }
             self.reveal_part(tx);
             tx.announce(deleted.text(&self.localizer), LiveRegion::Polite);
+        } else {
+            self.tell_diagram_note(tx);
         }
     }
 

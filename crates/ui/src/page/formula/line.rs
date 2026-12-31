@@ -43,7 +43,10 @@ pub(super) fn tex_line(s: &State, t: &Theme) -> El {
         .child(field);
     let failed = s.formulas.has_own_failed();
     let failed = failed.then_some(Message::FormulaFailed);
-    let note = open.note.or(failed).map(|note| note_el(s, note, t));
+    let note = open
+        .note
+        .or(failed)
+        .map(|note| note_el(s.localizer.text(note), t));
     col()
         .w(WIDTH)
         .max_w_full()
@@ -57,12 +60,17 @@ pub(super) fn tex_line(s: &State, t: &Theme) -> El {
 /// What the panel shows while the caret is in the drawing and an edit was refused.
 pub(super) fn note(s: &State, t: &Theme) -> El {
     let note = s.page.as_ref().and_then(Page::formula_note);
-    let note = note.map(|note| note_el(s, note, t));
+    let note = note.map(|note| note_el(s.localizer.text(note), t));
     el().px(PAD).py(PAD).children(note)
 }
 
-fn note_el(s: &State, note: Message, t: &Theme) -> El {
-    text(s.localizer.text(note))
+/// The panel with only this note in it.
+pub(in crate::page) fn note_in_panel(note: String, t: &Theme) -> El {
+    el().px(PAD).py(PAD).child(note_el(note, t))
+}
+
+fn note_el(note: String, t: &Theme) -> El {
+    text(note)
         .font(toolbar_font())
         .color(t.text_secondary)
         .wrap()

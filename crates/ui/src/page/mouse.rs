@@ -50,7 +50,7 @@ pub(super) enum Under {
     /// The button that copies code.
     Copy(BlockId),
     /// The button that shows this line of the code of a diagram in Source Edit.
-    Source(BlockId, usize),
+    Source(BlockId),
     /// The rest of the line at the top of code.
     Head(BlockId),
     /// The space below the last block.
@@ -430,9 +430,9 @@ fn press(s: &mut State, hit: Option<&TextHit>, grain: Grain, has_shift: bool, tx
             return open_tag(s, tx, id);
         }
         Some(Under::Copy(id)) => return copy_code(s, tx, CodeAt::Block(id)),
-        Some(Under::Source(id, line)) => {
+        Some(Under::Source(id)) => {
             remember_click(s, tx);
-            return show_source(s, tx, id, line);
+            return show_source(s, tx, id);
         }
         _ => {}
     }
@@ -624,7 +624,7 @@ impl Page {
         match self.mouse.under {
             Some(
                 own @ (Under::Block(id)
-                | Under::Source(id, _)
+                | Under::Source(id)
                 | Under::Drawing(id)
                 | Under::Part(id, _)),
             ) => {

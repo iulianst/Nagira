@@ -84,22 +84,15 @@ impl Page {
         self.split.pieces[piece].is_diagram(text).then_some(piece)
     }
 
-    /// The id and the code of the diagram with the caret.
-    pub(super) fn own_code_of_diagram(&self, text: &str) -> Option<(BlockId, String)> {
-        let piece = self.own_diagram(text)?;
-        Some((self.ids[piece], code_of(text, &self.split.pieces, piece)))
-    }
-
     /// Where a line of the code of a diagram starts, behind the marks and indents around it. The lines count from 1.
-    fn line_of_code(&self, text: &str, id: BlockId, line: usize) -> Option<u32> {
-        let piece = self.ids.iter().position(|other| *other == id)?;
+    fn line_of_code(&self, text: &str, piece: usize, line: usize) -> u32 {
         let piece = &self.split.pieces[piece];
         let start = piece.content.start as usize;
         let content = &text[start..piece.content.end as usize];
         let above = newline::lines(content).take(line.saturating_sub(1));
         let above: usize = above.map(|(line, ending)| line.len() + ending.len()).sum();
         let at = start + above.min(content.len());
-        Some((at + piece.line_prefix(text, at)) as u32)
+        (at + piece.line_prefix(text, at)) as u32
     }
 
     /// The code of each diagram of the page.
@@ -165,11 +158,20 @@ impl Page {
     }
 }
 
-/// Shows this line of the code of a diagram in Source Edit, once the text being composed is written.
-pub(super) fn show_source(s: &mut State, tx: &mut Tx, id: BlockId, line: usize) {
+/// Shows the code of a diagram in Source Edit, once the text being composed is written: the line that its reason names, or
+/// the first one that is not shown.
+pub(super) fn show_source(s: &mut State, tx: &mut Tx, id: BlockId) {
     s.when_written(tx, move |s, tx| {
-        let place = s.on_page(|page, doc| page.line_of_code(doc.text(), id, line));
-        if let Some(at) = place.flatten() {
+        let place = || {
+            let (page, doc) = s.page.as_ref().zip(s.doc.as_ref())?;
+            let text = doc.text();
+            let piece = page.ids.iter().position(|other| *other == id)?;
+            let line = s
+                .diagrams
+                .line_of(&code_of(text, &page.split.pieces, piece));
+            Some(page.line_of_code(text, piece, line))
+        };
+        if let Some(at) = place() {
             s.show_source_at(at, tx);
         }
     });
@@ -213,7 +215,7 @@ impl Drawn<'_> {
     fn diagram(&self) -> Block {
         let code = code_of(self.text, &self.page.split.pieces, self.index);
         let indent = self.piece.levels.len() as f32 * INDENT;
-        let to_source = |line| self.to_source(line);
+        let to_source = |kind, text| self.to_source(kind, text);
         let own = self.has_caret().then(|| Own {
             part: self.own_part(),
             color: frame_color(self.look.link, &self.look.t),
@@ -242,23 +244,22 @@ impl Drawn<'_> {
         }
     }
 
-    /// The button that shows this line of the code in Source Edit.
-    fn to_source(&self, line: usize) -> El {
+    /// The button `name` that shows the code in Source Edit, at the line to look at.
+    fn to_source(&self, kind: &str, name: String) -> El {
         let id = self.id;
-        let name = self.pictures.s.localizer.text(Message::ShowInSource);
         let label = text(name.clone())
             .font(body_font(self.look.scale))
             .color(self.look.link)
             .unselectable()
             .a11y_hidden();
         row()
-            .key(format!("source-{id}"))
+            .key(format!("{kind}-{id}"))
             .role("button")
             .label(name)
             .child(label)
-            .data(Under::Source(id, line))
+            .data(Under::Source(id))
             // The mouse is with the layer over the page. This is for a screen reader.
-            .on_press(move |s: &mut State, tx: &mut Tx| show_source(s, tx, id, line))
+            .on_press(move |s: &mut State, tx: &mut Tx| show_source(s, tx, id))
     }
 
     fn formula(&self) -> Block {

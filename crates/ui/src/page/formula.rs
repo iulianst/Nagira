@@ -11,6 +11,7 @@ mod typing;
 
 use std::ops::Range;
 
+pub(super) use line::note_in_panel;
 use nagira_core::newline::LineEnding;
 use nagira_core::{BlockId, ByteRange, Replacement};
 use nagira_i18n::Message;

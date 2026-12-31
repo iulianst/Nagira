@@ -152,3 +152,11 @@ delete-box = Supprimer la boîte
 delete-arrow = Supprimer la flèche
 deleted-box = Boîte { $name } supprimée.
 deleted-arrow = Flèche de { $from } vers { $to } supprimée.
+diagram-source-only = Ce diagramme ne peut être modifié que dans Édition du code source.
+delete-refused = Cet élément ne peut être supprimé que dans Édition du code source.
+arrows-counted = Impossible d’ajouter ou de supprimer des flèches tant qu’une ligne de ce diagramme n’est pas comprise.
+lines-not-shown =
+    { $count ->
+        [one] { $count } ligne n’est pas affichée.
+       *[other] { $count } lignes ne sont pas affichées.
+    }
