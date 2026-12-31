@@ -1,4 +1,4 @@
-//! Typing the text of a box.
+//! Typing the text of a box or an arrow.
 
 use nagira_core::history::StepKind;
 use nagira_markdown::flowchart::ChartPart::{self, Arrow, Box};
@@ -10,9 +10,10 @@ use super::super::keys::tests::{press, press_with, shift};
 use super::super::mouse::tests::clicks;
 use super::super::on_block::tests::{go, letter, place, repeat};
 use super::super::tests::{assert_focused, click_at, field_rect, page, rect_of, text};
+use super::draw::part_in;
 use super::tests::{click_part, drawn, drawn_in, part_of, part_rect, tall_chart, wait};
 use super::*;
-use crate::diagrams::{allows, text_font};
+use crate::diagrams::{Seen, allows, text_font};
 use crate::document::undo::Way;
 use crate::tests::acts::steps;
 use crate::tests::helpers::{centre, has_text, primary, settle};
@@ -81,7 +82,7 @@ type Row = (
     &'static [(&'static str, &'static str)],
 );
 
-const ROWS: [Row; 9] = [
+const ROWS: [Row; 14] = [
     (
         "A --> B",
         Box(1),
@@ -130,6 +131,42 @@ const ROWS: [Row; 9] = [
         Box(0),
         true,
         &[("日", "A[Go日]"), ("本", "A[Go日本]")],
+    ),
+    (
+        "A -->|\"(x)\"| B",
+        Arrow(0),
+        true,
+        &[
+            ("\\", "A -->|\"(x)#92;\"| B"),
+            ("t", "A -->|\"(x)#92;t\"| B"),
+        ],
+    ),
+    (
+        "A --> B",
+        Arrow(0),
+        false,
+        &[("y", "A -->|y| B"), ("e", "A -->|ye| B")],
+    ),
+    (
+        "A -- yes --> B",
+        Arrow(0),
+        true,
+        &[(" ", "A -- yes --> B"), ("x", "A -- yes x --> B")],
+    ),
+    (
+        "A -.->|y| B",
+        Arrow(0),
+        true,
+        &[("<-", "A -.-> B"), ("n", "A -.->|n| B")],
+    ),
+    (
+        "A --> B ==> C",
+        Arrow(1),
+        true,
+        &[
+            ("]", "A --> B ==>|\"]\"| C"),
+            ("x", "A --> B ==>|\"]x\"| C"),
+        ],
     ),
 ];
 
@@ -534,7 +571,7 @@ fn a_line_break_does_not_take_the_place_of_a_text() {
 fn a_part_without_a_text_does_not_open() {
     for (code, part) in [
         ("A@{ shape: start } --> B", Box(0)),
-        ("A -->|yes| B", Arrow(0)),
+        ("A --> B@{ shape: fork }", Box(1)),
     ] {
         let mut rt = selected(code, part);
         press(&mut rt, Key::Enter);
@@ -550,18 +587,21 @@ fn a_part_without_a_text_does_not_open() {
     }
 }
 
-/// The lines of the picture that the text of a box is, and those of its field.
-fn assert_over(rt: &Runtime<State>, number: usize, what: &str) {
+/// Checks that the field of a part is over its text in the picture, with as many lines.
+fn assert_over(rt: &Runtime<State>, part: ChartPart, what: &str) {
     let code = code_of(text(rt), &page(rt).split.pieces, 1);
     let picture = rt.state.diagrams.picture(&code).expect("a picture");
-    let place = picture.places.as_ref().expect("places").boxes[number]
-        .as_ref()
-        .expect("a box");
-    let own = place.text.as_ref().expect("a text");
-    let rect = part_rect(rt, 1, Box(number as u32));
-    let scale = rect[2] / place.rect[2];
+    let places = picture.places.as_ref().expect("places");
+    let first = places.boxes[0].as_ref().expect("a box");
+    let rect = part_rect(rt, 1, Box(0));
+    let scale = rect[2] / first.rect[2];
+    let own = match part {
+        Box(number) => &places.boxes[number as usize].as_ref().expect("a box").text,
+        Arrow(number) => &places.arrows[number as usize].text,
+    };
+    let own = own.as_ref().expect("a text");
     let middle = [0, 1].map(|side| {
-        let inside = own.rect[side] + own.rect[side + 2] / 2.0 - place.rect[side];
+        let inside = own.rect[side] + own.rect[side + 2] / 2.0 - first.rect[side];
         rect[side] + inside * scale
     });
     let field = rect_of(rt, &own_key(rt));
@@ -570,7 +610,8 @@ fn assert_over(rt: &Runtime<State>, number: usize, what: &str) {
         (x - middle[0]).abs() < 0.6 && (y - middle[1]).abs() < 0.6 + scale,
         "{what}: {field:?} is not over {middle:?}"
     );
-    let lines = (field[3] / (text_font(false).line_height * scale)).round() as usize;
+    let font = text_font(matches!(part, Arrow(_)));
+    let lines = (field[3] / (font.line_height * scale)).round() as usize;
     assert_eq!(lines, own.labels.len(), "{what}");
 }
 
@@ -579,7 +620,13 @@ fn the_field_is_over_its_box() {
     let start = "flowchart LR\nA[x] --> B";
     let wide = (0..12).map(|n| format!("\nA --> N{n}[A long name here]"));
     let wide = format!("flowchart TD\nA[x]{}", wide.collect::<String>());
-    for (code, prefix) in [(start, ""), (start, "> "), (&*wide, "")] {
+    for (code, prefix, part) in [
+        (start, "", Box(0)),
+        (start, "> ", Box(0)),
+        (&*wide, "", Box(0)),
+        (start, "", Arrow(0)),
+        (&*wide, "", Arrow(3)),
+    ] {
         let lines = format!("a\n\n```mermaid\n{code}\n```\n\nb\n");
         let lines: Vec<_> = lines
             .lines()
@@ -591,10 +638,10 @@ fn the_field_is_over_its_box() {
             rt.update(move |s, _| s.font_steps = zoom);
             settle(&mut rt);
             wait(&mut rt);
-            rt.update(|s: &mut State, _| {
+            rt.update(move |s: &mut State, _| {
                 s.on_page(|page, doc| {
                     let id = page.ids[1];
-                    page.select_part(doc.text(), id, Box(0));
+                    page.select_part(doc.text(), id, part);
                 });
             });
             settle(&mut rt);
@@ -605,7 +652,7 @@ fn the_field_is_over_its_box() {
                 if sign != ' ' {
                     assert_over(
                         &rt,
-                        0,
+                        part,
                         &format!("zoom {zoom}, {prefix:?}, {:?}", field(&rt)),
                     );
                 }
@@ -636,10 +683,10 @@ fn each_shape_has_its_field() {
         "A[foo.bar]",
     ] {
         let mut rt = opened(&format!("{own} --> B"), Box(0));
-        assert_over(&rt, 0, own);
+        assert_over(&rt, Box(0), own);
         letter(&mut rt, "s");
         wait(&mut rt);
-        assert_over(&rt, 0, own);
+        assert_over(&rt, Box(0), own);
     }
 }
 
@@ -963,4 +1010,73 @@ fn a_drag_from_below_to_an_open_text_selects_its_diagram() {
     settle(&mut rt);
     assert!(!page(&rt).is_text_open());
     assert_eq!(place(&rt), Where::On(1));
+}
+
+#[test]
+fn an_arrow_of_a_list_gets_a_text_of_its_own() {
+    let mut rt = selected("A & B --> C", Arrow(1));
+    letter(&mut rt, "n");
+    letter(&mut rt, "o");
+    assert_eq!(text(&rt), document("A & B\nA --> C\nB -->|no| C"));
+    assert_eq!(part_of(&rt, 1), Some(Arrow(1)));
+    assert_focused(&rt, "after a split");
+    go(&mut rt, Way::Undo);
+    assert_eq!(text(&rt), document("A & B --> C"));
+    assert_eq!(part_of(&rt, 1), Some(Arrow(1)));
+}
+
+#[test]
+fn an_arrow_without_a_text_has_its_field_on_its_line() {
+    let mut rt = selected("A --> B\nA --> B", Arrow(1));
+    let middle = |rt: &Runtime<State>| centre(part_rect(rt, 1, Arrow(1)));
+    let is_there = |rt: &Runtime<State>, (x, y): (f32, f32)| {
+        let (own_x, own_y) = centre(rect_of(rt, &own_key(rt)));
+        (own_x - x).abs() < 1.0 && (own_y - y).abs() < 1.0
+    };
+    let at = middle(&rt);
+    assert!(is_there(&rt, at), "selected");
+    press(&mut rt, Key::Enter);
+    assert!(is_there(&rt, at), "open");
+    // While the drawing is late it stays there, and does not go to the other arrow with the same ends.
+    letter(&mut rt, "x");
+    assert!(is_there(&rt, at), "typed");
+    wait(&mut rt);
+    assert_over(&rt, Arrow(1), "drawn");
+    assert_eq!(text(&rt), document("A --> B\nA -->|x| B"));
+}
+
+#[test]
+fn an_arrow_beside_one_that_is_not_seen_keeps_its_place() {
+    for code in ["A ~~~ B\nA --> B", "A ~~~ B\nA --> B\nA --> B"] {
+        let mut rt = selected(code, Arrow(1));
+        press(&mut rt, Key::Enter);
+        let at = centre(rect_of(&rt, &own_key(&rt)));
+        letter(&mut rt, "x");
+        // The drawing is late.
+        let now = centre(rect_of(&rt, &own_key(&rt)));
+        assert!(
+            (at.0 - now.0).abs() < 1.0 && (at.1 - now.1).abs() < 1.0,
+            "{code}: {at:?}, {now:?}"
+        );
+    }
+}
+
+#[test]
+fn an_arrow_that_came_back_is_not_taken_for_another_one() {
+    let mut rt = selected("A --> B\nA --> B", Arrow(0));
+    press(&mut rt, Key::Delete);
+    wait(&mut rt);
+    let code = code_of(text(&rt), &page(&rt).split.pieces, 1);
+    let picture = rt.state.diagrams.picture(&code).expect("a picture");
+    let seen = |is_old| Seen {
+        picture: picture.clone(),
+        is_old,
+        failure: None,
+    };
+    let of_two = "flowchart LR\nA --> B\nA --> B";
+    for number in [0, 1] {
+        assert_eq!(part_in(&seen(true), Arrow(number), of_two), None);
+    }
+    let with_text = "flowchart LR\nA -->|x| B";
+    assert_eq!(part_in(&seen(true), Arrow(0), with_text), Some(Arrow(0)));
 }

@@ -1,0 +1,20 @@
+{
+  "about": "The texts of three arrows are typed: one in quotes that gets a backslash, one without a text, and one of a list",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "tap", "key": "chart-2-arrow-0" },
+    { "type": "key", "name": "Enter" },
+    { "type": "type", "text": " \\" },
+    { "type": "key", "name": "Enter" },
+    { "type": "tap", "key": "chart-2-arrow-1" },
+    { "type": "type", "text": "no" },
+    { "type": "key", "name": "Escape" },
+    { "type": "tap", "key": "chart-2-arrow-3" },
+    { "type": "type", "text": "[x]" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "ArrowDown" }
+  ],
+  "allow": ["yes (or so) \\"]
+}

@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 238
+Next number: 240
 
 Entry format:
 
@@ -1911,3 +1911,13 @@ Entry format:
   they read text as TeX, and draw nothing. Nagira shows both formulas as they are typed, and writes them without a note.
 - **Reproduce:** in the box `A["$$x$$ and $$y$"]`, type a `$` at the end.
 - **Suggested fix:** none, as newer versions are right. A line break between the formulas helps in the older ones.
+
+## 239. Backticks around the text of an arrow show in Mermaid, and not in Nagira
+
+- **Where:** the text of a label in `crates/markdown/src/flowchart/label.rs`
+- **Severity:** low: only what is seen differs, and an edit keeps the backticks
+- **Found:** 2026-12-31
+- **Problem:** Nagira takes a pair of backticks around a text without quotes for marks and hides them. Mermaid 11.12.2 does
+  so only within quotes, and draws them here.
+- **Reproduce:** ``A -->|`m`| B``. Nagira shows `m`, Mermaid shows `` `m` ``.
+- **Suggested fix:** show them if there are no quotes. What is typed then has to keep its meaning in each version.

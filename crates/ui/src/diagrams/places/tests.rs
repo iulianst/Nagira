@@ -166,14 +166,8 @@ fn check(code: &str, look: Look) {
     for (arrow, place) in chart.arrows().iter().zip(&places.arrows) {
         let is_seen = arrow.kind.line != Line::Unseen;
         assert_eq!(
-            place.is_some(),
-            is_seen || arrow.text.is_some(),
-            "{arrow:?}"
-        );
-        let Some(place) = place else { continue };
-        assert_eq!(
             [Some(place.from.clone()), Some(place.to.clone())],
-            [arrow.from, arrow.to].map(|end| name(&chart, end))
+            [arrow.from, arrow.to].map(|end| end_name(&chart, end))
         );
         assert_eq!(place.line.is_empty(), !is_seen);
         assert!(place.line.iter().all(is_ink), "{place:?}");
@@ -212,7 +206,8 @@ fn parts_without_a_place() {
         WIDE,
     );
     let places = picture.places.expect("places");
-    assert!(places.boxes[0].is_none() && places.arrows[0].is_none());
+    let arrow = &places.arrows[0];
+    assert!(places.boxes[0].is_none() && arrow.line.is_empty() && arrow.text.is_none());
     let [_, blank, unseen] = &places.boxes[..] else {
         panic!("{places:?}");
     };
@@ -237,12 +232,14 @@ fn a_part_that_is_not_seen_leaves_the_others_their_places() {
     };
     let text = own.text.as_ref().expect("a text");
     assert_eq!(own.rect, text.rect);
-    assert!(places.arrows[0].is_some());
+    assert!(places.arrows[0].line.len() > 1);
     // The engine draws a line that is 0 wide, but nothing is left of the other arrow.
     let code = "graph TD\nA --> B\nA ~~~|\"` ` ` `\"| B\nlinkStyle 0 stroke-width:0";
     let places = drawn(code, WIDE).places.expect("places");
     assert!(places.boxes.iter().all(Option::is_some));
-    assert!(matches!(places.arrows[..], [Some(_), None]), "{places:?}");
+    let has_place = |own: &ArrowPlace| !own.line.is_empty() || own.text.is_some();
+    let arrows: Vec<_> = places.arrows.iter().map(has_place).collect();
+    assert_eq!(arrows, [true, false], "{places:?}");
     // Only blanks are left of the first title without its marks for code.
     for title in ["` ` ` `", "Two"] {
         check(
@@ -296,7 +293,7 @@ fn a_text_that_is_left_out() {
     }
     let picture = drawn("graph TD\nA[One] -->|two<br>lines| B[Three]", WIDE);
     let places = picture.places.as_ref().expect("places");
-    let text = places.arrows[0].as_ref().and_then(|own| own.text.as_ref());
+    let text = places.arrows[0].text.as_ref();
     let hidden = text.expect("a text").labels.clone();
     let env = Env {
         system_dark: false,

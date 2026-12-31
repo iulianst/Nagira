@@ -58,6 +58,7 @@ scenarios! {
     box_deleted
     box_text
     box_text_crlf
+    arrow_text
     chart_with_odd_line
 }
 

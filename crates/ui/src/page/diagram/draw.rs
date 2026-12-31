@@ -1,14 +1,12 @@
 //! What the caret adds to the drawing of a diagram: the frame of the part that is selected, and the field with its text.
 
-use std::ops::Range;
-
 use nagira_core::BlockId;
-use nagira_markdown::flowchart::{ChartPart, read};
+use nagira_markdown::flowchart::{Arrow, ChartPart, read};
 use rune::text::measure;
 use rune::{Color, El, Shape, TextStyle, canvas, el};
 
 use super::find::{middle, middle_of_rect};
-use crate::diagrams::{ArrowPlace, LIMITS, Picture, Places, Seen, text_font};
+use crate::diagrams::{ArrowPlace, LIMITS, Picture, Places, Seen, TextPlace, end_name, text_font};
 use crate::page::mouse::Under;
 use crate::view::diagrams::Layers;
 
@@ -49,7 +47,7 @@ pub(in crate::page) struct Own<'a> {
     pub(in crate::page) field: &'a dyn Fn(&FieldPlace) -> El,
 }
 
-/// Where the field of a part is, in points from the corner of the drawing, and how its text looks.
+/// Where the field of a part is, in points from the corner of the drawing, and how it looks.
 pub(in crate::page) struct FieldPlace {
     pub(in crate::page) left: f32,
     pub(in crate::page) top: f32,
@@ -57,21 +55,26 @@ pub(in crate::page) struct FieldPlace {
     pub(in crate::page) font: TextStyle,
     /// `None` for the usual one.
     pub(in crate::page) color: Option<Color>,
+    /// Whether something else can be under it, as the line of an arrow without a text.
+    pub(in crate::page) has_ground: bool,
 }
 
 /// The place of the field of `part`, whose text is now `text`. It is over the text in the drawing, which is scaled by
 /// `scale`. `None` if the drawing does not have the part.
 fn field_place(picture: &Picture, part: ChartPart, text: &str, scale: f32) -> Option<FieldPlace> {
-    let ChartPart::Box(number) = part else {
-        return None;
+    let places = picture.places.as_ref()?;
+    let shown = text_of(places, part);
+    let at = match (shown, part) {
+        (Some(text), _) => middle_of_rect(text.rect),
+        (None, ChartPart::Box(number)) => {
+            middle_of_rect(places.boxes.get(number as usize)?.as_ref()?.rect)
+        }
+        (None, ChartPart::Arrow(number)) => middle(&places.arrows.get(number as usize)?.line)?,
     };
-    let place = picture.places.as_ref()?.boxes.get(number as usize)?;
-    let place = place.as_ref()?;
-    let look = place.text.as_ref();
-    let look = look.and_then(|text| picture.look_of(&text.labels));
-    let rect = place.text.as_ref().map_or(place.rect, |text| text.rect);
-    let [x, y] = middle_of_rect(rect).map(|side| side * scale);
-    let mut font = text_font(false);
+    let [x, y] = at.map(|side| side * scale);
+    let look = shown.and_then(|text| picture.look_of(&text.labels));
+    let is_arrow = matches!(part, ChartPart::Arrow(_));
+    let mut font = text_font(is_arrow);
     let code = look.as_ref().and_then(|look| look.code);
     if let Some(size) = code {
         font = TextStyle { size, ..font }.mono();
@@ -84,6 +87,7 @@ fn field_place(picture: &Picture, part: ChartPart, text: &str, scale: f32) -> Op
         width,
         font: scaled(font, scale),
         color: look.map(|look| look.color),
+        has_ground: is_arrow && shown.is_none(),
     })
 }
 
@@ -127,7 +131,7 @@ pub(in crate::page) fn top_of(places: &Places, part: ChartPart) -> Option<f32> {
     match part {
         ChartPart::Box(number) => Some(places.boxes.get(number as usize)?.as_ref()?.rect[1]),
         ChartPart::Arrow(number) => {
-            let place = places.arrows.get(number as usize)?.as_ref()?;
+            let place = places.arrows.get(number as usize)?;
             let text = place.text.as_ref().map(|text| text.rect[1]);
             text.or_else(|| middle(&place.line).map(|[_, y]| y))
         }
@@ -135,20 +139,36 @@ pub(in crate::page) fn top_of(places: &Places, part: ChartPart) -> Option<f32> {
 }
 
 /// The part of the drawing that is `part` of the chart with the code `code`. In a drawing of older code, that is the box
-/// with the same name.
+/// with the same name, or the arrow between the same ends, counted among those. If one of those came or
+/// went, nobody knows which it is.
 pub(in crate::page) fn part_in(seen: &Seen, part: ChartPart, code: &str) -> Option<ChartPart> {
     if !seen.is_old {
         return Some(part);
     }
-    let ChartPart::Box(number) = part else {
-        return None;
-    };
     let chart = read(code, &LIMITS).ok()?;
-    let name = &*chart.boxes().get(number as usize)?.name;
-    let boxes = seen.picture.places.as_ref()?.boxes.iter();
-    let mut boxes = (0..).zip(boxes);
-    let own = boxes.find(|(_, own)| own.as_ref().is_some_and(|own| *own.name == *name));
-    own.map(|(number, _)| ChartPart::Box(number))
+    let places = seen.picture.places.as_ref()?;
+    match part {
+        ChartPart::Box(number) => {
+            let name = &*chart.boxes().get(number as usize)?.name;
+            let mut boxes = (0..).zip(&places.boxes);
+            let own = boxes.find(|(_, own)| own.as_ref().is_some_and(|own| *own.name == *name));
+            own.map(|(number, _)| ChartPart::Box(number))
+        }
+        ChartPart::Arrow(number) => {
+            let ends = |own: &Arrow| [own.from, own.to].map(|end| end_name(&chart, end));
+            let arrows = chart.arrows();
+            let own = ends(arrows.get(number as usize)?);
+            let count = |arrows: &[Arrow]| arrows.iter().filter(|other| ends(other) == own).count();
+            let drawn = (0..).zip(&places.arrows);
+            let alike = drawn.filter(|(_, place)| {
+                [&place.from, &place.to].map(Some) == own.each_ref().map(Option::as_ref)
+            });
+            let alike: Vec<u32> = alike.map(|(number, _)| number).collect();
+            let place = alike.get(count(&arrows[..number as usize]));
+            let place = place.filter(|_| alike.len() == count(arrows));
+            place.map(|&number| ChartPart::Arrow(number))
+        }
+    }
 }
 
 /// What is added to the drawing of the diagram `id`, which is scaled by `scale`. What is above it ends with what takes the
@@ -175,7 +195,7 @@ pub(in crate::page) fn around_drawing(
                 }
             }
             Some(ChartPart::Arrow(number)) => {
-                if let Some(Some(place)) = places.arrows.get(number as usize) {
+                if let Some(place) = places.arrows.get(number as usize) {
                     below = below.child(line(place, picture.size, scale, own.color));
                     let text = place.text.as_ref();
                     above = above.children(text.map(|text| frame(text.rect, scale, own.color)));
@@ -190,8 +210,8 @@ pub(in crate::page) fn around_drawing(
         if own.is_open {
             hidden = own
                 .part
-                .and_then(|part| labels_of(places, part))
-                .unwrap_or(hidden);
+                .and_then(|part| text_of(places, part))
+                .map_or(hidden, |text| text.labels.clone());
         }
     }
     let under = if seen.is_old {
@@ -206,13 +226,13 @@ pub(in crate::page) fn around_drawing(
     }
 }
 
-/// Which lines of the picture the text of a part is.
-fn labels_of(places: &Places, part: ChartPart) -> Option<Range<usize>> {
+/// The text of a part in the drawing.
+fn text_of(places: &Places, part: ChartPart) -> Option<&TextPlace> {
     let text = match part {
         ChartPart::Box(number) => &places.boxes.get(number as usize)?.as_ref()?.text,
-        ChartPart::Arrow(number) => &places.arrows.get(number as usize)?.as_ref()?.text,
+        ChartPart::Arrow(number) => &places.arrows.get(number as usize)?.text,
     };
-    text.as_ref().map(|text| text.labels.clone())
+    text.as_ref()
 }
 
 /// The name of the place of a box.
@@ -232,7 +252,7 @@ fn places_of(id: BlockId, places: &Places, scale: f32) -> Vec<El> {
     });
     let arrows = places.arrows.iter().enumerate();
     let arrows = arrows.filter_map(|(number, place)| {
-        let [x, y] = middle(&place.as_ref()?.line)?.map(|side| side * scale);
+        let [x, y] = middle(&place.line)?.map(|side| side * scale);
         let [left, top] = [x, y].map(|side| side - ARROW_PLACE / 2.0);
         Some(named(
             format!("chart-{id}-arrow-{number}"),

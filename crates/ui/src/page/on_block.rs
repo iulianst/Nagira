@@ -274,7 +274,12 @@ impl Drawn<'_> {
             identity,
         );
         let field = if self.page.is_text_open() {
-            field.color(place.color.unwrap_or(self.look.t.text))
+            let field = field.color(place.color.unwrap_or(self.look.t.text));
+            if place.has_ground {
+                field.fill(self.look.t.bg)
+            } else {
+                field
+            }
         } else {
             field
                 .color(Color::TRANSPARENT)
@@ -293,18 +298,19 @@ impl Drawn<'_> {
 
     /// The field of an open text that the drawing has no place for. It is at its upper left.
     fn field_beside(&self, code: &str, indent: f32) -> El {
-        let font = scaled(text_font(false), self.look.scale);
+        let is_arrow = matches!(self.own_part(), Some(ChartPart::Arrow(_)));
+        let font = scaled(text_font(is_arrow), self.look.scale);
         let place = FieldPlace {
             left: indent,
             top: 0.0,
             width: WITHOUT_PLACE * self.look.scale,
             font,
             color: None,
+            has_ground: true,
         };
         self.field_of_part(&place, code)
             .absolute(place.left, place.top)
             .w(place.width)
-            .fill(self.look.t.bg)
     }
 
     /// The button `name` that shows the code in Source Edit, at the line to look at.

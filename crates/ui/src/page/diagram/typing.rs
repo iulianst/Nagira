@@ -1,4 +1,4 @@
-//! Types the text of a box. The field with the caret has that text. It is clear while the box is only selected, with all of
+//! Types the text of a box or an arrow. The field with the caret has that text. It is clear while the box is only selected, with all of
 //! its text selected, so that a letter takes its place. Once the text is open, the field shows it in the place of the
 //! picture's.
 
@@ -74,9 +74,6 @@ impl Page {
     /// The text of a part as it shows. `None` if it takes none.
     pub(in crate::page) fn text_of_part(&self, text: &str, own: PartPlace) -> Option<String> {
         let PartPlace { piece, part } = own;
-        let ChartPart::Box(number) = part else {
-            return None;
-        };
         let at = Spot {
             text,
             ending: LineEnding::Lf,
@@ -84,8 +81,16 @@ impl Page {
             piece,
         };
         let chart = read(Fenced::new(at)?.code(), &LIMITS).ok()?;
-        let own = chart.boxes().get(number as usize)?;
-        chart.takes_text(part).then(|| own.text.clone())
+        if !chart.takes_text(part) {
+            return None;
+        }
+        match part {
+            ChartPart::Box(number) => Some(chart.boxes().get(number as usize)?.text.clone()),
+            ChartPart::Arrow(number) => {
+                let text = &chart.arrows().get(number as usize)?.text;
+                Some(text.clone().unwrap_or_default())
+            }
+        }
     }
 
     /// Opens the text of the selected part, with the caret at `at` or at its end. Nothing happens if it takes none.

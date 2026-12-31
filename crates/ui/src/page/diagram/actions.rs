@@ -144,7 +144,7 @@ impl Page {
             |code, before, Changed { chart: after, .. }| {
                 deleted = Deleted::of(code, before, part);
                 let places = seen.picture.places.as_ref()?;
-                let from = middle_of(places, before, part, seen.is_old)?;
+                let from = middle_of(places, part_in(seen, part, code)?)?;
                 let next = nearest(places, from, |name| number_of(after, name).is_some())?;
                 number_of(after, next).map(ChartPart::Box)
             },

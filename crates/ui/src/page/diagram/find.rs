@@ -1,6 +1,6 @@
 //! Which part of a drawn flowchart is at a point.
 
-use nagira_markdown::flowchart::{Chart, ChartPart};
+use nagira_markdown::flowchart::ChartPart;
 
 use crate::diagrams::{BoxPlace, Places};
 
@@ -17,10 +17,7 @@ pub(super) fn part_at(places: &Places, at: Point, scale: f32) -> Option<ChartPar
     if let Some((number, _)) = boxes.find(|(_, place)| is_inside(&place.outline, at)) {
         return Some(ChartPart::Box(number));
     }
-    let arrows = || {
-        let arrows = (0..).zip(&places.arrows);
-        arrows.filter_map(|(number, place)| Some((number, place.as_ref()?)))
-    };
+    let arrows = || (0..).zip(&places.arrows);
     let has_text_at = |(_, text): &(u32, [f32; 4])| is_in_rect(*text, at);
     let mut texts =
         arrows().filter_map(|(number, place)| Some((number, place.text.as_ref()?.rect)));
@@ -79,23 +76,15 @@ pub(super) fn middle(line: &[Point]) -> Option<Point> {
     line.last().copied()
 }
 
-/// The middle of a part of `chart`. In an old drawing the numbers are others, so only a box can be found there, by its
-/// name.
-pub(super) fn middle_of(
-    places: &Places,
-    chart: &Chart,
-    part: ChartPart,
-    is_old: bool,
-) -> Option<Point> {
+/// The middle of a part of the drawing.
+pub(super) fn middle_of(places: &Places, part: ChartPart) -> Option<Point> {
     match part {
         ChartPart::Box(number) => {
-            let name = &*chart.boxes().get(number as usize)?.name;
-            let mut boxes = places.boxes.iter().flatten();
-            boxes.find(|own| *own.name == *name).map(BoxPlace::middle)
+            let own = places.boxes.get(number as usize)?.as_ref();
+            own.map(BoxPlace::middle)
         }
-        ChartPart::Arrow(_) if is_old => None,
         ChartPart::Arrow(number) => {
-            let place = places.arrows.get(number as usize)?.as_ref()?;
+            let place = places.arrows.get(number as usize)?;
             let text = || place.text.as_ref().map(|text| middle_of_rect(text.rect));
             middle(&place.line).or_else(text)
         }
@@ -173,17 +162,17 @@ mod tests {
             ],
             arrows: vec![
                 // Over the first box, and on to the right.
-                Some(arrow(&[[20.0, 20.0], [200.0, 20.0]], None)),
+                arrow(&[[20.0, 20.0], [200.0, 20.0]], None),
                 // Two lines that are 4 points apart.
-                Some(arrow(&[[0.0, 100.0], [200.0, 100.0]], None)),
-                Some(arrow(
+                arrow(&[[0.0, 100.0], [200.0, 100.0]], None),
+                arrow(
                     &[[0.0, 104.0], [200.0, 104.0]],
                     Some([90.0, 92.0, 20.0, 24.0]),
-                )),
-                None,
+                ),
+                arrow(&[], None),
                 // Not seen, but for its text.
-                Some(arrow(&[], Some([0.0, 200.0, 20.0, 20.0]))),
-                Some(arrow(&[[0.0, 300.0], [50.0, 300.0], [50.0, 350.0]], None)),
+                arrow(&[], Some([0.0, 200.0, 20.0, 20.0])),
+                arrow(&[[0.0, 300.0], [50.0, 300.0], [50.0, 350.0]], None),
             ],
         };
         let own = |number| Some(ChartPart::Box(number));

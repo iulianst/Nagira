@@ -175,11 +175,8 @@ fn seen_parts(rt: &Runtime<State>) -> Vec<ChartPart> {
     let boxes = (0..).zip(&places.boxes);
     let boxes = boxes.filter_map(|(number, own)| own.as_ref().map(|_| ChartPart::Box(number)));
     let arrows = (0..).zip(&places.arrows);
-    let has_line = |own: &crate::diagrams::ArrowPlace| !own.line.is_empty();
-    let arrows = arrows.filter_map(|(number, own)| {
-        let is_there = own.as_ref().is_some_and(has_line);
-        is_there.then_some(ChartPart::Arrow(number))
-    });
+    let arrows = arrows.filter(|(_, own)| !own.line.is_empty());
+    let arrows = arrows.map(|(number, _)| ChartPart::Arrow(number));
     boxes.chain(arrows).collect()
 }
 

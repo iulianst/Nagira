@@ -20,12 +20,12 @@ mod tests;
 
 type Point = [f32; 2];
 
-/// Where the parts of a flowchart are, in the points of the drawing. In the order of the chart. `None` for a part
+/// Where the parts of a flowchart are, in the points of the drawing. In the order of the chart. `None` for a box
 /// without a place, which the mouse cannot select.
 #[derive(Clone, Debug)]
 pub(crate) struct Places {
     pub(crate) boxes: Vec<Option<BoxPlace>>,
-    pub(crate) arrows: Vec<Option<ArrowPlace>>,
+    pub(crate) arrows: Vec<ArrowPlace>,
 }
 
 #[derive(Clone, Debug)]
@@ -38,6 +38,7 @@ pub(crate) struct BoxPlace {
     pub(crate) text: Option<TextPlace>,
 }
 
+/// Without a line and a text the arrow has no place, and only its ends count: others can have the same.
 #[derive(Clone, Debug)]
 pub(crate) struct ArrowPlace {
     /// The names of its ends in the code. That can be a subgraph.
@@ -185,7 +186,7 @@ impl<'a> Drawn<'a> {
         chart: &Chart,
         arrow: &Arrow,
         key: &str,
-    ) -> Result<Option<ArrowPlace>, Unlike> {
+    ) -> Result<ArrowPlace, Unlike> {
         let text = self.take_text(key);
         let ink = self.ink.remove(key);
         let line = if arrow.kind.line == Line::Unseen {
@@ -193,15 +194,12 @@ impl<'a> Drawn<'a> {
         } else {
             shaft(ink.ok_or(Unlike)?.lines, arrow.kind)
         };
-        if line.is_empty() && text.is_none() {
-            return Ok(None);
-        }
-        Ok(Some(ArrowPlace {
-            from: name(chart, arrow.from).ok_or(Unlike)?,
-            to: name(chart, arrow.to).ok_or(Unlike)?,
+        Ok(ArrowPlace {
+            from: end_name(chart, arrow.from).ok_or(Unlike)?,
+            to: end_name(chart, arrow.to).ok_or(Unlike)?,
             line,
             text,
-        }))
+        })
     }
 
     fn take_text(&mut self, key: &str) -> Option<TextPlace> {
@@ -220,12 +218,12 @@ impl Places {
     pub(super) fn bytes(&self) -> usize {
         let boxes = self.boxes.iter().flatten();
         let boxes = boxes.map(|own| own.name.len() + size_of::<Point>() * own.outline.len());
-        let arrows = self.arrows.iter().flatten();
+        let arrows = self.arrows.iter();
         let arrows =
             arrows.map(|own| own.from.len() + own.to.len() + size_of::<Point>() * own.line.len());
         boxes.chain(arrows).sum::<usize>()
             + size_of::<Option<BoxPlace>>() * self.boxes.len()
-            + size_of::<Option<ArrowPlace>>() * self.arrows.len()
+            + size_of::<ArrowPlace>() * self.arrows.len()
     }
 }
 
@@ -285,7 +283,7 @@ fn shaft(mut lines: Vec<Vec<Point>>, kind: ArrowKind) -> Vec<Point> {
 }
 
 /// The name of what an arrow starts or ends at.
-fn name(chart: &Chart, end: End) -> Option<Box<str>> {
+pub(crate) fn end_name(chart: &Chart, end: End) -> Option<Box<str>> {
     let name = match end {
         End::Box(number) => Some(&chart.boxes().get(number as usize)?.name),
         End::Subgraph(number) => chart.subgraphs().get(number as usize)?.name.as_ref(),

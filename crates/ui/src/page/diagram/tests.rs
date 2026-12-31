@@ -5,12 +5,12 @@ use std::time::{Duration, Instant};
 
 use nagira_markdown::edit::TableEdit;
 use nagira_markdown::flowchart::ChartPart::{self, Arrow, Box};
-use rune::{Ime, Key, Mods, PhysicalInput, PopupEntry, Runtime};
+use rune::{Key, Mods, PhysicalInput, PopupEntry, Runtime};
 
 use super::super::commands::tests::{can_apply, run};
 use super::super::keys::tests::{press, press_with, shift};
 use super::super::mouse::tests::clicks;
-use super::super::on_block::tests::{letter, place};
+use super::super::on_block::tests::place;
 use super::super::tests::{assert_focused, click_at, field_rect, page, rect_of, state, text};
 use super::*;
 use crate::changes::poll;
@@ -133,7 +133,7 @@ fn a_click_selects() {
                 .map(|(n, own)| (Box(n), own.is_some()));
             let arrows = (0..)
                 .zip(&places.arrows)
-                .map(|(n, own)| (Arrow(n), own.is_some()));
+                .map(|(n, own)| (Arrow(n), !own.line.is_empty()));
             let mut count = 0;
             for (part, _) in boxes.chain(arrows).filter(|(_, is_there)| *is_there) {
                 go_onto(&mut rt, piece);
@@ -263,14 +263,7 @@ fn a_part_of_a_chart_that_is_taller_than_the_window() {
 #[test]
 fn what_a_part_does_not_take_scrolls_nothing() {
     let source = tall_chart();
-    let ways: [(&str, Select); 5] = [
-        ("a letter", |rt| letter(rt, "q")),
-        ("text being composed", |rt| {
-            rt.ime(Ime::Preedit("か".to_owned(), None, Vec::new()));
-        }),
-        ("composed text", |rt| {
-            rt.ime(Ime::Commit("家".to_owned()));
-        }),
+    let ways: [(&str, Select); 2] = [
         ("Ctrl+V", |rt| {
             rt.key(primary('v'));
         }),
@@ -278,8 +271,8 @@ fn what_a_part_does_not_take_scrolls_nothing() {
             rt.key(primary('c'));
         }),
     ];
-    for (part, ways) in [(Box(16), &ways[3..]), (Arrow(16), &ways[..])] {
-        for (name, act) in ways {
+    for part in [Box(16), Arrow(16)] {
+        for (name, act) in &ways {
             let mut rt = drawn(&source);
             let board = rune::clipboard::memory();
             rt.use_clipboard(&board);
@@ -475,7 +468,6 @@ fn what_a_part_does_not_take_yet() {
             assert_focused(rt, what);
             assert_eq!(board.text().expect("a text").as_str(), "held", "{what}");
         };
-        let is_arrow = matches!(part, Arrow(_));
         for key in [
             Key::Tab,
             Key::Left,
@@ -506,26 +498,6 @@ fn what_a_part_does_not_take_yet() {
             };
             press_with(&mut rt, key.clone(), mods);
             check(&rt, &format!("Ctrl and {key:?}"));
-        }
-        if is_arrow {
-            press(&mut rt, Key::Enter);
-            check(&rt, "Enter");
-            letter(&mut rt, "q");
-            check(&rt, "a letter");
-        }
-        for ime in [
-            Ime::Enabled,
-            Ime::Preedit("か".to_owned(), None, Vec::new()),
-            Ime::Commit("家".to_owned()),
-            Ime::Preedit("か".to_owned(), None, Vec::new()),
-            Ime::Disabled,
-        ]
-        .into_iter()
-        .filter(|_| is_arrow)
-        {
-            rt.ime(ime.clone());
-            settle(&mut rt);
-            check(&rt, &format!("{ime:?}"));
         }
         open_menu(&mut rt);
         let expected = ["select-all", "show-in-source", "delete-diagram"];
