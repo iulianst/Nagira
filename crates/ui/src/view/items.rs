@@ -2,16 +2,21 @@
 
 use crate::colors::Colors;
 use crate::links::with_links;
-use crate::style::{BORDER_WIDTH, body_font, code_font, font, selection_fill, table_head_font};
+use crate::math::Around;
+use crate::style::{
+    BORDER_WIDTH, body_font, code_font, font, selection_fill, table_head_font, text_color,
+};
+use crate::view::ITEM_GAP;
 use crate::view::code_head::with_head_of;
 use crate::view::diagrams::diagram_el;
 use crate::view::formulas::{self, Inks};
 use crate::view::pictures::Pictures;
+use crate::view::quotes::bars;
 use nagira_core::ByteRange;
 use nagira_render::{Cell, Code, ColumnAlign, Item, Language, Role, Row, Span, Style, Table};
 use rune::el::{Align, GridTrack};
 use rune::tok::{self};
-use rune::{El, SpanBox, el, text};
+use rune::{El, SpanBox, col, el, text};
 
 /// Paints one display item.
 pub(crate) fn item_el(
@@ -20,6 +25,19 @@ pub(crate) fn item_el(
     link: rune::Color,
     pictures: Pictures<'_>,
 ) -> El {
+    let drawn = drawn_el(item, t, link, pictures);
+    let quotes = item.quotes();
+    if quotes.is_empty() {
+        return drawn;
+    }
+    // The gap below the row is not in it. A column, so that text is as wide as the page at most.
+    col()
+        .w_full()
+        .child(drawn)
+        .children(bars(quotes, 0.0, -ITEM_GAP, t))
+}
+
+fn drawn_el(item: &Item, t: &tok::Theme, link: rune::Color, pictures: Pictures<'_>) -> El {
     match item {
         Item::Row(row) if row.role == Role::Diagram => diagram_el(row, t, pictures),
         Item::Row(row) => {
@@ -45,14 +63,10 @@ pub(crate) fn item_el(
 /// Paints one display row that is no code, with the alt texts of its images.
 pub(crate) fn row_el(row: &Row, t: &tok::Theme, link: rune::Color, scale: f32) -> El {
     match row.role {
-        Role::ThematicBreak => el()
-            .w_full()
-            .h(1.0)
-            .fill(t.separator)
-            .pl(row.depth as f32 * INDENT),
+        Role::ThematicBreak => indented(el().w_full().h(1.0).fill(t.separator), row),
         _ => text(row.text.as_str())
             .font(font(row.role, scale))
-            .color(t.text)
+            .color(text_color(!row.quotes.is_empty(), t))
             .wrap()
             .selectable(true)
             .spans(rune_spans(&row.spans, link))
@@ -166,6 +180,7 @@ pub(crate) fn table_grid<'a>(
                 row,
                 rows,
                 header,
+                is_quoted: !table.quotes.is_empty(),
             };
             let alignment = table.alignments.get(column).copied().unwrap_or_default();
             let at = (pictures.at.0, Some(number));
@@ -194,6 +209,17 @@ pub(crate) struct CellSlot {
     pub(crate) row: usize,
     pub(crate) rows: usize,
     pub(crate) header: bool,
+    pub(crate) is_quoted: bool,
+}
+
+impl CellSlot {
+    /// The text of the cell, for the formulas in it.
+    pub(crate) fn around(self) -> Around {
+        Around {
+            size: cell_font(self, 1.0).size,
+            is_quoted: self.is_quoted,
+        }
+    }
 }
 
 /// Paints one table cell: text aligned inside its grid column, with grid lines.
@@ -208,7 +234,7 @@ pub(crate) fn cell_el(
     let drawn = text(cell.text.as_str())
         .role(if slot.header { "columnheader" } else { "cell" })
         .font(cell_font(slot, pictures.scale))
-        .color(t.text)
+        .color(text_color(slot.is_quoted, t))
         .wrap()
         .spans(rune_spans(&cell.spans, link))
         .span_boxes(rune_code_boxes(&cell.spans, t))
@@ -216,7 +242,7 @@ pub(crate) fn cell_el(
         .selectable(true)
         .selection_color(selection_fill(t));
     let drawn = in_grid(drawn, slot, alignment, t);
-    let inks = Inks::new(cell_font(slot, 1.0).size, t, link);
+    let inks = Inks::new(slot.around(), t, link);
     let room = pictures.within(pictures.width.max(LEAST_ROOM * pictures.scale));
     let drawn = formulas::in_text(&cell.text, &cell.math, &cell.spans, drawn, inks, room);
     let drawn = pictures.in_text(&cell.images, drawn);

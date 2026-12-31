@@ -4,7 +4,7 @@ use nagira_core::ByteRange;
 use nagira_markdown::{Definitions, Inline, Piece, is_math, parse_for_reading};
 
 use crate::flat::Addresses;
-use crate::{Item, Role, Row, Style, code_row, field, inline_row, items};
+use crate::{Item, Quotes, Role, Row, Style, code_row, field, inline_row, items};
 
 /// A formula within a display text, which has its source in its place.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -74,6 +74,7 @@ fn formula_row(depth: u32, source: ByteRange, tex: &str, written: &str) -> Row {
     Row {
         role: Role::Formula,
         depth,
+        quotes: Quotes::default(),
         text: written.to_owned(),
         spans: Vec::new(),
         images: Vec::new(),
@@ -144,7 +145,11 @@ pub fn math_row(text: &str, piece: &Piece) -> Row {
     let written = piece.language(text);
     let written = written.map(|own| &text[own.start as usize..own.end as usize]);
     let role = Role::CodeBlock;
-    code_row(role, depth, piece.content, Some("math"), written, &code)
+    let row = code_row(role, depth, piece.content, Some("math"), written, &code);
+    Row {
+        quotes: Quotes::of(&piece.levels),
+        ..row
+    }
 }
 
 /// A formula with a line of its own that is all of `text`.

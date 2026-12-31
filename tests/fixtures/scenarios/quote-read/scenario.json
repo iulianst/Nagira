@@ -1,0 +1,11 @@
+{
+  "about": "A quote with text, a quote, a list and a diagram has a bar beside all of it in Read mode",
+  "ends": "read",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-6" },
+    { "type": "key", "name": "End" },
+    { "type": "type", "text": " more" },
+    { "type": "tap", "key": "mode-read" }
+  ]
+}

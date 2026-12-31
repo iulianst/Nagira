@@ -41,7 +41,8 @@ With the debug build of `math-edit` of 2026-12-30 on Windows, always without a w
 | Do old settings leak in? | Not with a config folder of its own. The mode that a file was last shown in is kept there too, so each run needs a new one |
 | Do the first 20 scenarios work? | Yes, all, with every check below. Eight at a time took about 1 min with `--realtime` |
 
-**Linux:** all scenarios pass there without a display. **Not tried:** macOS. The first run of CI there is the check.
+**Linux and macOS:** all scenarios run there in CI. In Source Edit, Home and End go to the start and the end of the
+document on a Mac, so a scenario presses the arrow keys there.
 The jobs of CI use no `--snap` today, only a comment in `main.rs` says that they could.
 
 ## How it works

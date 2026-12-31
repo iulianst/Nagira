@@ -5,10 +5,10 @@ use std::ops::Range;
 use nagira_render::{Math, Role, Row, Span, Style};
 use rune::{Color, DecorationStyle, El, InlineImage, TextDecoration, TextStyle, el, text, tok};
 
-use crate::math::{Drawn, Key, Look, MARGIN, Shown};
+use crate::math::{Around, Drawn, Key, Look, MARGIN, Shown};
 use crate::mode::Mode;
 use crate::page::{over, over_block};
-use crate::style::{body_font, code_font, font, line_height, selection_fill};
+use crate::style::{body_font, code_font, font, line_height, selection_fill, text_color};
 use crate::view::items::{INDENT, code_card, in_colors, indented};
 use crate::view::pictures::Pictures;
 
@@ -39,22 +39,21 @@ pub(crate) fn pixels(scale: f32) -> f32 {
     scale.ceil().clamp(FEWEST_PIXELS, MOST_PIXELS)
 }
 
-/// How formulas are drawn in a text: its size before the zoom, its color, that of links and that of the mark on a
+/// How formulas are drawn in a text: what that is, its color, that of links and that of the mark on a
 /// formula that cannot be drawn.
 #[derive(Clone, Copy)]
 pub(crate) struct Inks {
-    size: f32,
+    around: Around,
     text: Color,
     link: Color,
     mark: Color,
 }
 
 impl Inks {
-    /// `size` is that of the text before the zoom.
-    pub(crate) fn new(size: f32, t: &tok::Theme, link: Color) -> Self {
+    pub(crate) fn new(around: Around, t: &tok::Theme, link: Color) -> Self {
         Self {
-            size,
-            text: t.text,
+            around,
+            text: text_color(around.is_quoted, t),
             link,
             mark: t.text_secondary,
         }
@@ -78,7 +77,7 @@ impl Inks {
 
     /// One em of the picture of a formula in a line of text, in points.
     pub(crate) fn em_of(self, formula: &Drawn, pictures: Pictures<'_>) -> f32 {
-        let em = em(self.size, pictures);
+        let em = em(self.around.size, pictures);
         let share = pictures.width.max(1.0) / (formula.size.width * em);
         em * share.min(1.0)
     }
@@ -100,7 +99,7 @@ pub(crate) fn in_row(
     if row.math.is_empty() {
         return drawn;
     }
-    let inks = Inks::new(font(row.role, 1.0).size, t, link);
+    let inks = Inks::new(around(row, font(row.role, 1.0).size), t, link);
     let pictures = pictures.within(pictures.width - row.depth as f32 * INDENT);
     in_text(&row.text, &row.math, &row.spans, drawn, inks, pictures)
 }
@@ -141,6 +140,14 @@ pub(crate) fn in_text(
     drawn
 }
 
+/// The text of `row`, which has this `size` before the zoom.
+fn around(row: &Row, size: f32) -> Around {
+    Around {
+        size,
+        is_quoted: !row.quotes.is_empty(),
+    }
+}
+
 /// The formula that is all of `row`, which has a line of its own.
 pub(crate) fn alone(row: &Row) -> Option<&Math> {
     let is_alone = matches!(row.role, Role::Formula | Role::CodeBlock);
@@ -158,7 +165,7 @@ pub(crate) fn alone_el(
     with_head: impl FnOnce(El) -> El,
 ) -> El {
     // Such a row has no links.
-    let inks = Inks::new(body_font(1.0).size, t, t.text);
+    let inks = Inks::new(around(row, body_font(1.0).size), t, t.text);
     let drawn = match shown(math, inks, false, pictures) {
         Shown::Drawn(formula) => return indented(drawn_el(row, math, &formula, t, pictures), row),
         Shown::Failed => source_el(row, t, pictures, Some(inks.mark), with_head),
@@ -203,8 +210,10 @@ fn source_el(
 /// The text that `row` has, also when its formula is drawn. If it were another one then, or at another place in the row,
 /// Rune would drop a selection over it. In Edit mode a selection takes the row as a whole, so nothing finds the text.
 fn source(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> El {
+    // Code on its card has the same color in a quote.
+    let is_quoted = !row.quotes.is_empty() && row.role != Role::CodeBlock;
     let source = text(row.text.as_str())
-        .color(t.text)
+        .color(text_color(is_quoted, t))
         .selectable(true)
         .selection_color(selection_fill(t));
     if pictures.s.mode == Mode::Edit {
@@ -273,8 +282,8 @@ fn over_open(row: &Row, left: f32, t: &tok::Theme, pictures: Pictures<'_>) -> Op
 /// What to show for a formula in a text with these `inks`.
 fn shown(math: &Math, inks: Inks, is_link: bool, pictures: Pictures<'_>) -> Shown {
     let ink = if is_link { inks.link } else { inks.text };
-    let look = Look::new(em(inks.size, pictures) * pictures.pixels, ink);
-    let key = Key::new(&math.tex, math.is_display, inks.size, is_link);
+    let look = Look::new(em(inks.around.size, pictures) * pictures.pixels, ink);
+    let key = Key::new(&math.tex, math.is_display, inks.around, is_link);
     pictures.s.formulas.get(&key, look)
 }
 

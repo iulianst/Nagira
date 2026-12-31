@@ -4,7 +4,10 @@
   "steps": [
     { "type": "tap", "key": "mode-edit" },
     { "type": "tap", "key": "source-2" },
-    { "type": "key", "name": "End" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
     { "type": "key", "name": "Backspace" },
     { "type": "key", "name": "Backspace" },
     { "type": "type", "text": "A[One] --> B((Two))" }

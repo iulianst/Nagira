@@ -35,7 +35,7 @@ fn goes(before: &str, steps: &[(Key, &str)]) {
 }
 
 /// Where the caret is drawn.
-fn caret_rect(rt: &Runtime<State>) -> [f32; 4] {
+pub(in crate::page) fn caret_rect(rt: &Runtime<State>) -> [f32; 4] {
     rt.input_caret(&page(rt).active_key()).expect("a caret")
 }
 

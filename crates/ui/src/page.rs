@@ -19,6 +19,7 @@ pub(crate) mod mouse;
 mod on_block;
 mod origin;
 mod pictures;
+mod quotes;
 mod reading;
 mod replaced;
 mod row;

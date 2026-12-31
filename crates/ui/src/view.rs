@@ -7,6 +7,7 @@ pub(crate) mod items;
 pub(crate) mod options;
 pub(crate) mod panel;
 pub(crate) mod pictures;
+pub(crate) mod quotes;
 
 use std::borrow::Cow;
 

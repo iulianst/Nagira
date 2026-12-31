@@ -310,7 +310,8 @@ impl<'a> Spot<'a> {
     }
 
     /// How many levels the piece is in together with the one above it. A blank line without its marker ends a quote.
-    pub(super) fn shared_with_above(self) -> usize {
+    #[must_use]
+    pub fn shared_with_above(self) -> usize {
         let Some(above) = self.piece.checked_sub(1) else {
             return 0;
         };

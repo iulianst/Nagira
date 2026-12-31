@@ -14,7 +14,7 @@ use rune::color::srgb_encode;
 
 #[cfg(all(test, feature = "math"))]
 pub(crate) use cache::LET_GO_AFTER;
-pub(crate) use cache::{Drawn, Formulas, Key, OwnPlaces, Shown};
+pub(crate) use cache::{Around, Drawn, Formulas, Key, OwnPlaces, Shown};
 #[cfg(all(test, feature = "math"))]
 pub(crate) use engine::has_letters;
 pub(crate) use texts::TextAt;

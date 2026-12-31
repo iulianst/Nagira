@@ -47,9 +47,17 @@ fn mib_of(look: Look) -> usize {
     f32::from_bits(look.em) as usize
 }
 
+/// Text of this size that is in no quote.
+fn plain(size: f32) -> Around {
+    Around {
+        size,
+        is_quoted: false,
+    }
+}
+
 /// The formula `tex` in a paragraph.
 fn key(tex: &str) -> Key {
-    Key::new(tex, false, 15.0, false)
+    Key::new(tex, false, plain(15.0), false)
 }
 
 fn waker() -> (Waker, mpsc::Receiver<()>) {
@@ -313,11 +321,16 @@ fn only_the_last_step_of_a_zoom_is_drawn() {
 #[test]
 fn each_place_has_a_picture_of_its_own() {
     let mut t = trial();
+    let quoted = Around {
+        is_quoted: true,
+        ..plain(15.0)
+    };
     let places = [
-        (Key::new("a", false, 15.0, false), look(1)),
-        (Key::new("a", false, 30.0, false), look(2)),
-        (Key::new("a", false, 15.0, true), look_in(3, LIGHT)),
-        (Key::new("a", true, 15.0, false), look(4)),
+        (Key::new("a", false, plain(15.0), false), look(1)),
+        (Key::new("a", false, plain(30.0), false), look(2)),
+        (Key::new("a", false, plain(15.0), true), look_in(3, LIGHT)),
+        (Key::new("a", true, plain(15.0), false), look(4)),
+        (Key::new("a", false, quoted, false), look_in(5, LIGHT)),
     ];
     let page = |t: &Trial| {
         t.formulas.page_is_built();
@@ -329,8 +342,8 @@ fn each_place_has_a_picture_of_its_own() {
     let drawn = t.settle_with(|t| {
         page(t);
     });
-    assert_eq!(drawn, 4);
-    assert_eq!(page(&t), [Some(1), Some(2), Some(3), Some(4)]);
+    assert_eq!(drawn, 5);
+    assert_eq!(page(&t), [Some(1), Some(2), Some(3), Some(4), Some(5)]);
     assert!(!t.is_asking());
 }
 
@@ -346,7 +359,7 @@ fn a_formula_that_cannot_be_drawn_is_tried_once() {
     assert_eq!(t.formulas.revision, 2);
     assert!(is_failed(&t, key(BROKEN), look(1)));
     assert!(is_failed(&t, key(BROKEN), look_in(2, LIGHT)));
-    let in_link = Key::new(BROKEN, false, 30.0, true);
+    let in_link = Key::new(BROKEN, false, plain(30.0), true);
     assert!(is_failed(&t, in_link, look(1)));
     assert!(!t.has(BROKEN));
 
@@ -365,11 +378,11 @@ fn a_failure_takes_the_other_places_with_it() {
     t.formulas.page_is_built();
     t.get(BROKEN, 1);
     t.begins();
-    let heading = Key::new(BROKEN, false, 30.0, false);
+    let heading = Key::new(BROKEN, false, plain(30.0), false);
     t.formulas.get(&heading, look(2));
     t.ends();
     // Asked for after the end, but before it is taken.
-    let in_link = Key::new(BROKEN, false, 15.0, true);
+    let in_link = Key::new(BROKEN, false, plain(15.0), true);
     t.formulas.get(&in_link, look(3));
     assert!(t.formulas.take_arrived());
     assert!(t.formulas.entries.borrow().is_empty());
@@ -483,7 +496,7 @@ fn the_last_drawing_of_the_open_formula_follows_the_look() {
 fn a_failure_of_the_open_formula_counts_at_another_place() {
     let mut t = trial();
     let id = BlockId::default();
-    let heading = Key::new(BROKEN, false, 30.0, false);
+    let heading = Key::new(BROKEN, false, plain(30.0), false);
     t.formulas.follow(Some((id, heading.clone())));
     t.formulas.page_is_built();
     t.formulas.get(&heading, look(1));

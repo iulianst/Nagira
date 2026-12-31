@@ -14,6 +14,7 @@ mod field;
 mod flat;
 mod headings;
 mod math;
+mod quotes;
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -28,6 +29,7 @@ pub use field::{Field, Unit, UnitKind, cell_field, field};
 use flat::{Addresses, flatten};
 pub use headings::heading_named;
 pub use math::{Math, math_row, reading_items};
+pub use quotes::Quotes;
 
 /// What a row is; the view layer maps this to fonts, colours and layout.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -101,6 +103,8 @@ pub struct Row {
     pub role: Role,
     /// Nesting depth: block quotes and nested lists indent by this.
     pub depth: u32,
+    /// Which of these levels are quotes.
+    pub quotes: Quotes,
     /// The text to draw; spans key byte offsets into it. List markers are part of it.
     pub text: String,
     /// Styled ranges within `text`.
@@ -164,6 +168,8 @@ pub struct Cell {
 pub struct Table {
     /// Nesting depth: block quotes and nested lists indent by this.
     pub depth: u32,
+    /// Which of these levels are quotes.
+    pub quotes: Quotes,
     /// One alignment per column; every cell at index `i` uses `alignments[i]`.
     pub alignments: Vec<ColumnAlign>,
     /// The header row's cells.
@@ -184,6 +190,15 @@ pub enum Item {
 }
 
 impl Item {
+    /// The quotes around it.
+    #[must_use]
+    pub fn quotes(&self) -> Quotes {
+        match self {
+            Self::Row(row) => row.quotes,
+            Self::Table(table) => table.quotes,
+        }
+    }
+
     /// The links of the row, or of cell `cell` of the table, counted from the head row by row.
     #[must_use]
     pub fn links(&self, cell: Option<usize>) -> &[Link] {
@@ -244,7 +259,11 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, addresses: &mut Addresses, out:
                 let row = code_row(role, depth, *range, info, *written, text);
                 out.push(Item::Row(row));
             }
-            Block::Quote { blocks, .. } => push_blocks(blocks, depth + 1, addresses, out),
+            Block::Quote { blocks, .. } => {
+                let before = out.len();
+                push_blocks(blocks, depth + 1, addresses, out);
+                quotes::surround(&mut out[before..], depth);
+            }
             Block::List { ordered, items, .. } => {
                 for (index, item) in items.iter().enumerate() {
                     let before = out.len();
@@ -257,6 +276,7 @@ fn push_blocks(blocks: &[Block<'_>], depth: u32, addresses: &mut Addresses, out:
             Block::ThematicBreak { range } => out.push(Item::Row(Row {
                 role: Role::ThematicBreak,
                 depth,
+                quotes: Quotes::default(),
                 text: String::new(),
                 spans: Vec::new(),
                 images: Vec::new(),
@@ -298,6 +318,7 @@ fn inline_row(
     Row {
         role,
         depth,
+        quotes: Quotes::default(),
         text,
         spans,
         images,
@@ -324,6 +345,7 @@ fn code_row(
     Row {
         role,
         depth,
+        quotes: Quotes::default(),
         text: text.to_string(),
         spans: Vec::new(),
         images: Vec::new(),
@@ -361,6 +383,7 @@ fn table(
     alignments.resize(columns, ColumnAlign::Left);
     Table {
         depth,
+        quotes: Quotes::default(),
         alignments,
         head: cells_of(head, columns, addresses),
         rows: body
@@ -439,6 +462,7 @@ pub fn table_of(text: &str, piece: &Piece, definitions: &Definitions) -> Option<
     let table = |source: &str| match item_of(source, definitions)? {
         Item::Table(table) => Some(Table {
             depth: piece.levels.len() as u32,
+            quotes: Quotes::of(&piece.levels),
             source: piece.content,
             ..table
         }),
@@ -489,6 +513,7 @@ fn mark_item<'a>(
             Item::Row(Row {
                 role: Role::Paragraph,
                 depth,
+                quotes: Quotes::default(),
                 text: marker.to_string(),
                 spans: Vec::new(),
                 images: Vec::new(),

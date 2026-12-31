@@ -63,6 +63,9 @@ Findings worth keeping, now pinned by tests in `crates/markdown`:
 - Renders, from parse events keyed by source byte range: headings H1–H6, paragraphs, emphasis, strong,
   strikethrough, inline code, links, bullet and ordered lists (nested), task lists (a box, ticked when done), block quotes, fenced code
   blocks, thematic breaks, GFM pipe tables and [images](2026-12-24-images.md).
+- Quotes look alike in Read and Edit mode: gray text, and at the end of the indent of each quote a bar, without a gap
+  along everything in it. Links, code blocks, diagrams and images keep their colors. The bar is only drawn: it is no text,
+  and is never selected, copied or read out.
 - Light and dark themes following the system setting.
 - Ctrl + mouse wheel zooms text in 5% steps between 50% and 300%, keeping the viewport center anchored
   so the text you are reading stays put; plain wheel scrolls as usual.

@@ -21,6 +21,9 @@ env:
   CARGO_TERM_COLOR: always
   # Nothing here is run under a debugger, and leaving debug info out makes builds and caches smaller.
   CARGO_PROFILE_DEV_DEBUG: 0
+  # The random tests get the same documents in every run, so that only a change can make them fail. Runs on a computer
+  # of a developer have new ones each time.
+  PROPTEST_RNG_SEED: 20261231
 
 jobs:
   lint:

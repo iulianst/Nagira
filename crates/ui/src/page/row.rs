@@ -6,6 +6,7 @@ use nagira_core::{ByteRange, Replacement};
 use nagira_markdown::edit::{Edited, row_above, row_below};
 
 use super::keys::Press;
+use super::quotes::RowQuotes;
 use super::{Page, Where};
 use crate::document::Document;
 
@@ -17,6 +18,8 @@ pub(super) struct NewRow {
     caret: u32,
     /// How deep in quotes it is.
     pub depth: usize,
+    /// The quotes that it is shown in.
+    pub quotes: RowQuotes,
 }
 
 impl Page {
@@ -26,15 +29,19 @@ impl Page {
             made,
             caret,
             depth: 0,
+            quotes: RowQuotes::default(),
         };
         let Some((page, written)) = self.with_row(text, &row) else {
             return;
         };
         let index = if let Some(piece) = page.active.place.field_piece() {
             row.depth = page.split.pieces[piece].quotes();
+            let is_start = page.split.pieces.len() == self.split.pieces.len();
+            row.quotes = page.quotes_of_new(&written, piece, is_start);
             Some(piece)
         } else {
             row.depth = page.row_depth(&written);
+            row.quotes = page.row_quotes(&written);
             page.row_index(&written)
         };
         if let Some(index) = index {
@@ -55,6 +62,7 @@ impl Page {
                     made,
                     caret,
                     depth: self.split.pieces[piece].quotes(),
+                    quotes: RowQuotes::default(),
                 })
             }
             _ => None,
@@ -73,6 +81,7 @@ impl Page {
             made,
             caret,
             depth: 0,
+            quotes: RowQuotes::default(),
         })
     }
 

@@ -1,0 +1,11 @@
+{
+  "about": "A quote with text, a quote, a list and a diagram has a bar beside all of it in Edit mode, also beside a new paragraph",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-4" },
+    { "type": "key", "name": "End" },
+    { "type": "type", "text": " More" },
+    { "type": "key", "name": "Enter" },
+    { "type": "type", "text": "Next" }
+  ]
+}
