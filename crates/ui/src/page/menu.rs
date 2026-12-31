@@ -8,6 +8,7 @@ use rune::{PointerPress, PopupItem, PopupMenu, Shortcut, Tx};
 use super::Page;
 use super::on_block::show_source;
 use super::replaced::copy;
+use crate::diagrams::Owner;
 use crate::document::undo::Way;
 use crate::links::expect_rest;
 use crate::undo::{can_go, go, show_caret};
@@ -96,7 +97,14 @@ impl Command {
             Self::Undo => s.on_return(tx, |s, tx| go(s, tx, Way::Undo)),
             Self::Redo => s.on_return(tx, |s, tx| go(s, tx, Way::Redo)),
             Self::ShowSource => show_own_source(s, tx),
-            Self::DeleteDiagram => s.on_return(tx, delete_diagram),
+            Self::DeleteDiagram => {
+                let diagram = own_diagram(s);
+                s.on_return(tx, move |s, tx| {
+                    if own_diagram(s) == diagram {
+                        delete_diagram(s, tx);
+                    }
+                });
+            }
         }
     }
 }
@@ -119,20 +127,21 @@ pub(super) fn open(s: &mut State, at: PointerPress, tx: &mut Tx) {
                 .items(items(&Command::HISTORY))
                 .separator();
             let menu = commands::with_commands(s, menu);
-            let page = s.page.as_ref().zip(s.doc.as_ref());
-            let is_diagram =
-                page.is_some_and(|(page, doc)| page.diagram_here(doc.text()).is_some());
-            let menu = if is_diagram {
+            let diagram = own_diagram(s);
+            let menu = if diagram.is_some() {
                 menu.separator().items(items(&Command::DIAGRAM))
             } else {
                 menu
             };
-            tx.popup_menu(menu, at, |s: &mut State, picked, tx| {
+            tx.popup_menu(menu, at, move |s: &mut State, picked, tx| {
                 let Some(id) = picked else {
                     return;
                 };
                 if let Some(command) = Command::from_id(id) {
-                    command.run(s, tx);
+                    // The file can have changed while the menu was open, and the caret is on another diagram then.
+                    if !Command::DIAGRAM.contains(&command) || own_diagram(s) == diagram {
+                        command.run(s, tx);
+                    }
                 } else if let Some(command) = commands::Command::from_id(id) {
                     command.run(s, tx);
                 }
@@ -162,6 +171,12 @@ fn cut(s: &mut State, tx: &mut Tx) {
     show_caret(s, tx);
 }
 
+/// Which diagram has the caret, or a part that is selected.
+fn own_diagram(s: &State) -> Option<Owner> {
+    let (page, doc) = s.page.as_ref().zip(s.doc.as_ref())?;
+    page.diagram_here(doc.text()).map(|_| s.diagram_owner())
+}
+
 /// Shows the code of the diagram with the caret in Source Edit, at the part that is selected or the line that its
 /// reason names.
 fn show_own_source(s: &mut State, tx: &mut Tx) {
@@ -181,7 +196,6 @@ fn show_own_source(s: &mut State, tx: &mut Tx) {
 
 fn delete_diagram(s: &mut State, tx: &mut Tx) {
     s.on_page(|page, doc| {
-        // The caret can have gone to something else while the menu was open.
         if page.diagram_here(doc.text()).is_some() {
             page.leave_part(doc.text());
             page.recorded(doc, StepKind::DeleteDiagram, Page::delete_selected);

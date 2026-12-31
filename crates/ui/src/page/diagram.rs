@@ -6,8 +6,8 @@ mod find;
 pub(super) mod keys;
 pub(super) mod note;
 
-use nagira_core::BlockId;
 use nagira_core::newline::LineEnding;
+use nagira_core::{BlockId, Replacement};
 use nagira_markdown::code_of;
 use nagira_markdown::edit::{Fenced, Spot};
 use nagira_markdown::flowchart::{ChartPart, read};
@@ -16,7 +16,7 @@ use rune::Picked;
 use super::mouse::Under;
 use super::{Page, Where};
 use crate::State;
-use crate::diagrams::LIMITS;
+use crate::diagrams::{LIMITS, Owner};
 use find::part_at;
 
 /// A part of the diagram that is this piece.
@@ -27,6 +27,12 @@ pub(crate) struct PartPlace {
 }
 
 impl State {
+    /// What the last drawing of the diagram with the caret is kept for.
+    pub(super) fn diagram_owner(&self) -> Owner {
+        let visit = self.page.as_ref().map_or(0, |page| page.visit);
+        (self.page_count, visit)
+    }
+
     /// What is where `hit` is on the drawing of a diagram: a part of it that can be edited, or only the diagram.
     pub(super) fn under_drawing(&self, id: BlockId, hit: &Picked) -> Under {
         let part = || {
@@ -55,6 +61,22 @@ impl Page {
     pub(super) fn diagram_here(&self, text: &str) -> Option<usize> {
         let part = self.own_part().map(|own| own.piece);
         part.or_else(|| self.own_diagram(text))
+    }
+
+    /// Where the code of the drawn block with the caret starts after `made`, unless that changes something of its fence, and
+    /// how many pieces there are from it on. An undo or redo that deletes the block can look like a change of its code, if
+    /// the next one starts alike. Then there are fewer pieces.
+    pub(super) fn code_after(&self, made: &Replacement) -> Option<(u32, usize)> {
+        let (Where::On(piece) | Where::Part(PartPlace { piece, .. })) = self.active.place else {
+            return None;
+        };
+        let below = self.split.pieces.len() - piece;
+        let piece = &self.split.pieces[piece];
+        let start = piece.content.start;
+        if start <= made.range.start {
+            return Some((start, below));
+        }
+        (made.range.end <= piece.range.start).then(|| (made.moved(start), below))
     }
 
     /// Selects a part of the diagram `id`. The caret of the document goes to its text in the code. If the part is gone, the

@@ -99,6 +99,8 @@ pub(crate) struct Page {
     refused: Option<Refused>,
     /// A deletion selected the part with the caret, which is scrolled to once its diagram is drawn.
     is_part_awaited: bool,
+    /// Counts how often the caret came to another block. The last drawing of a diagram is kept for one of these visits.
+    visit: u64,
     float: Float,
     open: Option<Open>,
     /// The line with the caret, for Enter on the line of a fence. `None` until it is looked at.
@@ -199,6 +201,7 @@ impl Page {
             is_press_spent: false,
             is_part_awaited: false,
             refused: None,
+            visit: 0,
             float: Float::default(),
             open: None,
             line: None,
@@ -236,6 +239,7 @@ impl Page {
         self.left.add(&kept);
         self.kept = kept;
         self.row = None;
+        let code = self.code_after(made);
         let change = self.split.update(text, made);
         let mut gone = self.ids[change.removed.clone()].to_vec();
         // A block keeps its measured height with its id. A few tall ones in the place of many short ones would
@@ -278,6 +282,12 @@ impl Page {
             if let Some(piece) = piece {
                 self.ids[piece] = id;
             }
+        }
+        let pieces = &self.split.pieces;
+        let is_same =
+            |piece: usize| Some((pieces[piece].content.start, pieces.len() - piece)) == code;
+        if !piece.is_some_and(is_same) {
+            self.visit += 1;
         }
         self.revision += 1;
         self.edits += 1;
@@ -450,6 +460,9 @@ impl Page {
         self.column = None;
         self.row = None;
         let piece = place.field_piece();
+        if piece != self.active.place.field_piece() {
+            self.visit += 1;
+        }
         self.kept = Kept {
             blank: piece.and_then(|piece| self.left.blank_above(text, &self.split, piece)),
             ..Kept::default()

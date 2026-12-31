@@ -114,8 +114,8 @@ impl State {
     /// after an edit that cannot be drawn, and after an undo or redo whose drawing is not there yet.
     fn seen_part(&self) -> Option<Seen> {
         let (page, doc) = self.page.as_ref().zip(self.doc.as_ref())?;
-        let (id, code) = page.part_code(doc.text())?;
-        let seen = self.diagrams.seen((self.page_count, id), &code)?;
+        let (_, code) = page.part_code(doc.text())?;
+        let seen = self.diagrams.seen(self.diagram_owner(), &code)?;
         let part = part_in(&seen, page.own_part()?.part, &code)?;
         let is_there = top_of(seen.picture.places.as_ref()?, part).is_some();
         (is_there && seen.failure.is_none()).then_some(seen)

@@ -204,7 +204,7 @@ impl Drawn<'_> {
     fn top_of_part(&self, code: &str, indent: f32) -> Option<f32> {
         let part = self.own_part()?;
         let s = self.pictures.s;
-        let seen = s.diagrams.seen((s.page_count, self.id), code)?;
+        let seen = s.diagrams.seen(s.diagram_owner(), code)?;
         let picture = &*seen.picture;
         let own = part_in(&seen, part, code).zip(picture.places.as_ref());
         let top = own.and_then(|(part, places)| top_of(places, part));
@@ -220,7 +220,7 @@ impl Drawn<'_> {
             part: self.own_part(),
             color: frame_color(self.look.link, &self.look.t),
         });
-        let owner = (self.pictures.s.page_count, self.id);
+        let owner = self.pictures.s.diagram_owner();
         if own.is_none() {
             self.pictures.s.diagrams.leave_open(owner);
         }

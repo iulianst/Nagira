@@ -16,6 +16,7 @@ use super::*;
 use crate::changes::poll;
 use crate::commands::Command;
 use crate::document::undo::Way;
+use crate::files::Loaded;
 use crate::mode::Mode;
 use crate::tests::acts::steps;
 use crate::tests::helpers::{centre, click, drag, env, primary, settle, text_rect};
@@ -594,4 +595,25 @@ fn a_task_elsewhere_leaves_it_selected() {
     click(&mut rt, &format!("box-{id}"));
     assert_eq!(text(&rt), source.replace("[ ]", "[x]"));
     assert_eq!(part_of(&rt, 1), Some(Box(1)));
+}
+
+#[test]
+fn the_menu_deletes_no_other_diagram_after_the_file_changed() {
+    let other = "```mermaid\nflowchart LR\nC[Three]\n```\n";
+    let mut rt = drawn(CHART);
+    rt.use_clipboard(&rune::clipboard::memory());
+    click_part(&mut rt, 1, Box(1));
+    open_menu(&mut rt);
+    // The caret keeps its place in the bytes, where another diagram is now.
+    let changed = format!("a\n\n{}{other}\n{CHART}", "\n".repeat(10));
+    let loaded = Loaded {
+        text: changed.clone(),
+        has_bom: false,
+        items: Vec::new(),
+    };
+    rt.update(move |s: &mut State, _| s.reload_shown(loaded));
+    assert_eq!(place(&rt), Where::On(1));
+    rt.resolve_popup(Some("delete-diagram")).expect("an item");
+    settle(&mut rt);
+    assert_eq!(text(&rt), changed);
 }

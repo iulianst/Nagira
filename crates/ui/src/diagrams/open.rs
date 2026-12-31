@@ -3,13 +3,13 @@
 
 use std::sync::Arc;
 
-use nagira_core::BlockId;
 use nagira_markdown::flowchart;
 
 use super::{Diagrams, Drawing, Failure, LIMITS, Picture, Shown, check};
 
-/// The diagram that a drawing is of: the count of the page, and the block on it.
-pub(crate) type Owner = (u64, BlockId);
+/// The diagram that a drawing is of: the count of the page, and that of the visits of its caret to a block. The id of the
+/// block does not say it, since the next one gets that of a diagram that is deleted.
+pub(crate) type Owner = (u64, u64);
 
 pub(super) struct Open {
     owner: Owner,
@@ -79,10 +79,10 @@ impl Diagrams {
         })
     }
 
-    /// The diagram does not have the caret any more.
+    /// The caret is where `owner` says now. Lets go of the last drawing of a diagram that it was on before.
     pub(crate) fn leave_open(&self, owner: Owner) {
         let mut open = self.open.borrow_mut();
-        if open.as_ref().is_some_and(|open| open.owner == owner) {
+        if open.as_ref().is_some_and(|open| open.owner != owner) {
             *open = None;
         }
     }

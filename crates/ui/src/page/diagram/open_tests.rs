@@ -1,13 +1,19 @@
 //! What shows of the diagram with the caret while its code changes.
 
+use nagira_core::{ByteRange, Replacement};
+use nagira_markdown::edit::BlockType;
 use rune::{Key, Runtime};
 
+use super::super::commands::tests::run;
 use super::super::keys::tests::press;
-use super::super::on_block::tests::place;
+use super::super::on_block::tests::{go, place};
 use super::super::tests::{change, click_at, field_rect, page, rect_of};
 use super::tests::{click_part, drawn, part_of, wait};
 use super::*;
+use crate::commands::Command;
+use crate::document::undo::Way;
 use crate::tests::helpers::{centre, has_text, settle, text_rect};
+use crate::undo::travel;
 
 const CHART: &str = "a\n\n```mermaid\nflowchart LR\nA[One] --> B[Two]\n```\n\nb\n";
 
@@ -62,7 +68,7 @@ fn code_that_is_too_large_is_a_failure_too() {
     let long = format!("Two{}", "x".repeat(LIMITS.line));
     let rt = changed("Two", &long);
     let code = code_of(super::super::tests::text(&rt), &page(&rt).split.pieces, 1);
-    let owner = (rt.state.page_count, page(&rt).ids[1]);
+    let owner = rt.state.diagram_owner();
     let seen = rt.state.diagrams.seen(owner, &code).expect("the last one");
     assert!(seen.is_old && seen.failure.is_some());
 }
@@ -100,8 +106,81 @@ fn another_diagram_never_shows_it() {
 fn a_closed_document_lets_go_of_it() {
     let mut rt = drawn(CHART);
     click_part(&mut rt, 1, ChartPart::Box(0));
-    let owner = (rt.state.page_count, page(&rt).ids[1]);
+    let owner = rt.state.diagram_owner();
     assert!(rt.state.diagrams.seen(owner, "graph LR\nX").is_some());
     rt.update(|s, _| s.diagrams.clear());
     assert!(rt.state.diagrams.seen(owner, "graph LR\nX").is_none());
+}
+
+/// Two diagrams, of which only the first can be drawn.
+const WITH_A_BAD_ONE: &str =
+    "```mermaid\nflowchart LR\nA[One] --> B[Two]\n```\n\n```mermaid\nkanban\nTodo\n```\n";
+
+#[test]
+fn a_deleted_diagram_does_not_come_back_in_the_next() {
+    let mut rt = drawn(WITH_A_BAD_ONE);
+    assert_eq!(place(&rt), Where::On(0));
+    // The second one takes the blank line, and the caret comes to the next diagram.
+    press(&mut rt, Key::Delete);
+    press(&mut rt, Key::Delete);
+    wait(&mut rt);
+    assert_eq!(place(&rt), Where::On(0));
+    assert_eq!(
+        super::super::tests::text(&rt),
+        "```mermaid\nkanban\nTodo\n```\n"
+    );
+    assert!(!has_text(&rt, "One") && has_text(&rt, "Show in Source Edit"));
+}
+
+#[test]
+fn a_diagram_that_several_redos_delete_does_not_come_back_in_the_next() {
+    let mut rt = drawn(WITH_A_BAD_ONE);
+    press(&mut rt, Key::Delete);
+    press(&mut rt, Key::Delete);
+    // Both diagrams start alike, so the texts before and after look as if the code of the first one changed.
+    rt.update(|s, tx| travel(s, tx, Way::Undo, 2));
+    settle(&mut rt);
+    wait(&mut rt);
+    assert_eq!(place(&rt), Where::On(0));
+    assert!(has_text(&rt, "One"));
+    rt.update(|s, tx| travel(s, tx, Way::Redo, 2));
+    settle(&mut rt);
+    wait(&mut rt);
+    assert_eq!(place(&rt), Where::On(0));
+    assert!(!has_text(&rt, "One") && has_text(&rt, "Show in Source Edit"));
+}
+
+#[test]
+fn an_undo_in_another_diagram_does_not_show_the_last_one_there() {
+    let mut rt = drawn(WITH_A_BAD_ONE);
+    press(&mut rt, Key::Down);
+    run(&mut rt, Command::Block(BlockType::Quote));
+    click_part(&mut rt, 0, ChartPart::Box(0));
+    go(&mut rt, Way::Undo);
+    wait(&mut rt);
+    assert_eq!(place(&rt), Where::On(1));
+    let elements = rt.elements();
+    let count = elements.iter().filter(|e| e.text.as_deref() == Some("One"));
+    assert_eq!(count.count(), 1);
+    assert!(has_text(&rt, "Show in Source Edit"));
+}
+
+#[test]
+fn an_edit_above_leaves_the_last_picture() {
+    let mut rt = changed("flowchart LR\nA[One] --> B[Two]", "kanban\nTodo");
+    wait(&mut rt);
+    rt.update(|s: &mut State, _| {
+        s.on_page(|page, doc| {
+            let made = Replacement {
+                range: ByteRange::new(0, 1),
+                text: "other".to_owned(),
+            };
+            let made = doc.replace(made).expect("it fits");
+            let caret = made.moved(page.caret());
+            page.update(doc.text(), &made, caret);
+        });
+    });
+    settle(&mut rt);
+    assert_eq!(place(&rt), Where::On(1));
+    assert!(has_text(&rt, "Two"));
 }

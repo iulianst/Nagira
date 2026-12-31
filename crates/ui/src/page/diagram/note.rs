@@ -40,8 +40,7 @@ impl State {
         let (page, doc) = self.page.as_ref().zip(self.doc.as_ref())?;
         let piece = page.diagram_here(doc.text())?;
         let code = code_of(doc.text(), &page.split.pieces, piece);
-        let owner = (self.page_count, page.ids[piece]);
-        let seen = self.diagrams.seen(owner, &code)?;
+        let seen = self.diagrams.seen(self.diagram_owner(), &code)?;
         if let Some(failure) = seen.failure {
             return Some(Note::Failed(failure));
         }
