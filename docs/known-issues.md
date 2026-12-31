@@ -1634,6 +1634,16 @@ Entry format:
 - **Suggested fix:** none for now. Once documents open in tabs, a dot in place of the close icon takes over from the
   text.
 
+## 204. On a Mac, Command and Backspace in Edit mode delete more than the line that is seen
+
+- **Where:** `key_inner_on` in Rune's `rune-edit/src/input.rs`, which does not know where a line wraps for this key
+- **Severity:** low: the key deletes on purpose, and an undo brings the text back
+- **Found:** 2026-12-31
+- **Problem:** the text goes back to the start of the paragraph, or to the last hard line break in it. Command and Left go
+  only to the start of the line on the page, and so far should this key delete.
+- **Reproduce:** on a Mac, put the caret in the third line of a paragraph that wraps, and press Command and Backspace.
+- **Suggested fix:** ask Rune for the start of the line that is drawn, as for Up and Down, and delete to there.
+
 ## 205. A line without the `>` of its quote can stop a format or a link in the paragraph
 
 - **Where:** `alone` in `crates/markdown/src/edit/alone.rs`

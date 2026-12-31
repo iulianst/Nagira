@@ -182,13 +182,21 @@ pub(super) fn whole_units(range: ByteRange, field: &Field) -> ByteRange {
     ByteRange::new(start, end)
 }
 
-/// `range` with all of each unit that it has a part of.
-pub(super) fn with_units(range: ByteRange, field: &Field) -> ByteRange {
-    let units = field.units.iter().map(|unit| unit.range);
-    let cut = units.filter(|unit| unit.start < range.end && range.start < unit.end);
-    cut.fold(range, |all, unit| {
-        ByteRange::new(all.start.min(unit.start), all.end.max(unit.end))
-    })
+/// What a key deletes for `range`: also the rest of each unit that it has a part of. A key that deletes backward can stop at
+/// the hidden rest of a unit, since a line starts there for Rune. The line break before that is not meant, and stays.
+pub(super) fn with_units(range: ByteRange, field: &Field, is_forward: bool) -> ByteRange {
+    let ByteRange { mut start, mut end } = range;
+    for unit in field.units.iter().map(|unit| unit.range) {
+        if range.end <= unit.start || unit.end <= range.start {
+            continue;
+        }
+        if !is_forward && seen_end(unit, field) <= range.start && unit.end < range.end {
+            start = unit.end;
+        } else {
+            (start, end) = (start.min(unit.start), end.max(unit.end));
+        }
+    }
+    ByteRange::new(start, end)
 }
 
 /// Where the hidden rest of a unit starts. One that is all hidden, as an image, is drawn in another way.

@@ -120,6 +120,40 @@ fn the_keys_of_a_mac_take_what_is_seen_too() {
     assert_eq!(shown(&rt), "ab¦d\n");
 }
 
+/// The start is that of the text between two line breaks that show. A soft one shows as a space.
+#[test]
+fn command_and_backspace_on_a_mac_take_the_line_and_not_the_break_before_it() {
+    let command = Mods {
+        cmd: true,
+        ..Mods::default()
+    };
+    for (before, after) in [
+        ("a\\\nbc d¦ e", "a\\\n¦e"),
+        ("a\\\r\nbc d¦ e", "a\\\r\n¦e"),
+        ("a  \nbc d¦e", "a  \n¦e"),
+        ("> a\\\n> bc $x$ d¦e", "> a\\\n> ¦e"),
+        ("a\\\nbc ![d](u)¦ e", "a\\\n¦e"),
+        ("```\na\nbc¦ d\n```\n", "```\na\n¦ d\n```\n"),
+        ("```\r\na\r\nbc¦ d\r\n```\r\n", "```\r\na\r\n¦ d\r\n```\r\n"),
+        (
+            "> ```\r\n> a\r\n> bc¦\r\n> ```\r\n",
+            "> ```\r\n> a\r\n> ¦\r\n> ```\r\n",
+        ),
+        ("ab ![cde¦f](u) e\n", "¦e\n"),
+        ("a\nbc¦ d", "¦d"),
+        // At the start of a line, the break before it goes.
+        ("a\\\n¦bc", "a¦bc"),
+        ("```\r\na\r\n¦bc\r\n```\r\n", "```\r\na¦bc\r\n```\r\n"),
+    ] {
+        let mut rt = open(before);
+        rt.set_key_platform(KeyPlatform::Mac);
+        press_with(&mut rt, Key::Backspace, command);
+        assert_eq!(shown(&rt), after, "{before:?}");
+        rt.update(|s, tx| travel(s, tx, Way::Undo, 1));
+        assert_eq!(text(&rt), before.replace('¦', ""));
+    }
+}
+
 #[test]
 fn backspace_takes_a_space_that_was_typed_before_a_line_break() {
     for before in [
@@ -220,6 +254,10 @@ fn delete_inside_the_marks_of_a_hard_break_takes_the_break() {
         ("> foo¦ \n> bar\n", &space, "> foo¦bar\n"),
         ("- a\\x¦\n  bcd\n", &backspace, "- a¦bcd\n"),
         ("a\\x¦\nb", &backspace, "a¦b"),
+        ("foo¦ \n**bar** c\n", &space, "foo¦**bar** c\n"),
+        ("a\\x¦\n**bcd** e\n", &backspace, "a¦**bcd** e\n"),
+        ("a\\x¦\n[b](u) e\n", &backspace, "a¦[b](u) e\n"),
+        ("> a\\x¦\n> `bcd` e\n", &backspace, "> a¦`bcd` e\n"),
     ] {
         for line_end in ["\n", "\r\n"] {
             let (before, after) = (
