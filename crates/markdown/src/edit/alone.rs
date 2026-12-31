@@ -44,29 +44,34 @@ pub(super) fn is_same_block(paragraph: &Paragraph<'_>, source: &str) -> bool {
 }
 
 /// The lines of `piece` without the quotes and items around it. They start with a line break, so that they
-/// are not read as front matter. The text after the box of a task stays in one, where a `#` is only a letter.
+/// are not read as front matter. A tab that is only partly theirs leaves the rest of its columns as spaces, since
+/// a whole one would make code of a line. The text after the box of a task stays in one, where a `#` is only a letter.
 fn alone(source: &str, piece: &Piece) -> String {
     let content = piece.content.start as usize;
     let is_task = piece.levels.last().is_some_and(
         |level| matches!(level, Level::Item(item) if item.starts && item.task.is_some()),
     );
-    let (marker, indent, mut line) = if is_task {
-        ("\n- [ ] ", "  ", content)
-    } else {
-        let first = line_start(source, content);
-        let mut walk = Walk::new(&source[first..content]);
-        walk.levels(piece.levels.iter().copied(), piece.has_marker());
-        ("\n", "", first + walk.bytes())
+    let without_levels = |line: usize, has_marker: bool| {
+        let line = &source[line..line_end(source, line)];
+        let mut walk = Walk::new(line);
+        walk.levels(piece.levels.iter().copied(), has_marker);
+        walk.rest_in_spaces(line, walk.column())
     };
-    let mut out = marker.to_owned();
+    let first = line_start(source, content);
+    let (mut out, indent) = if is_task {
+        let text = &source[content..line_end(source, content)];
+        (format!("\n- [ ] {text}"), "  ")
+    } else {
+        (
+            format!("\n{}", without_levels(first, piece.has_marker())),
+            "",
+        )
+    };
+    let mut line = line_end(source, first);
     while line < source.len() {
-        let end = line_end(source, line);
-        out.push_str(&source[line..end]);
-        line = end;
-        if line < source.len() {
-            line += piece.line_prefix(source, line);
-            out.push_str(indent);
-        }
+        out.push_str(indent);
+        out.push_str(&without_levels(line, false));
+        line = line_end(source, line);
     }
     out
 }

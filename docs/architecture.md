@@ -89,7 +89,7 @@ The app goes online only for the images of a document that are on the web, and o
 - Headless UI tests in `crates/ui/tests/`.
 - Scenarios of the whole app in `tests/fixtures/scenarios/`: a file, clicks and keys, and the file that is expected.
   `apps/desktop/tests/scenarios/` starts the app for each, without a window
-  ([scenario tests](specs/2026-12-30-scenario-tests.md)).
+  ([scenario tests](specs/2026-12-30-scenario-tests.md)). On one PC, their pictures are compared with approved ones.
 
 ## Folder layout
 

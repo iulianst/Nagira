@@ -14,7 +14,7 @@ use super::line::field;
 use super::places::{Caret, caret, hit, lines};
 use super::{Line, Open};
 use crate::State;
-use crate::math::{Formulas, OwnPlaces, Places, Size};
+use crate::math::{Formulas, OwnPlaces, Places, Rect, Size};
 use crate::style::selection_fill;
 use crate::view::formulas::MOST_IN_TEXT;
 
@@ -33,6 +33,15 @@ pub(in crate::page) const OVER: &str = "formula-over";
 /// The key of what the drawing is in, and of the drawing in it.
 const ROOM: &str = "formula-room";
 const SPOT: &str = "formula-spot";
+
+/// How far the ground of an open formula reaches around it and its carets, in points. It is only drawn: nothing moves.
+pub(in crate::page) const GROUND_MARGIN: f32 = 3.0;
+
+/// The key of the drawing in its row at this `scale` of the text. A zoom makes another row while the last one still shows,
+/// and Rune takes the marks of one key together.
+fn spot_key(scale: f32) -> String {
+    format!("{SPOT}-{}", scale.to_bits())
+}
 
 /// Where the field is until the place of the drawing is known: out of sight, but there for the keyboard.
 const UNSEEN: [f32; 2] = [-10_000.0, 0.0];
@@ -55,6 +64,9 @@ pub(in crate::page) struct Drawing {
     last: Caret,
     /// How large the picture is that shows.
     size: Size,
+    /// The picture that shows, with room for the carets of all its boxes. So it stays the same when the caret moves. `None`
+    /// until there are places.
+    ground: Option<Rect>,
     /// A click that waits for the places, in points of the window.
     clicked: Option<Click>,
     /// The built part that the next Backspace or Delete deletes.
@@ -95,6 +107,7 @@ impl Drawing {
                 ascent: 1.0,
                 descent: 0.25,
             },
+            ground: None,
             clicked: None,
             chosen: None,
             rect: None,
@@ -109,6 +122,7 @@ impl Drawing {
         Some(Self {
             last: self.caret(),
             size: self.size,
+            ground: self.ground,
             rect: self.rect,
             room: self.room,
             at: self.at.clone(),
@@ -176,6 +190,22 @@ impl Drawing {
         self.go(hit(&self.read, places, at));
         true
     }
+}
+
+/// A drawing of this `size` and all its boxes. A box is as tall as its caret, which can be taller than what is drawn.
+fn ground_of(size: Size, places: &Places) -> Rect {
+    let drawn = Rect {
+        left: 0.0,
+        top: -size.ascent,
+        right: size.width,
+        bottom: size.descent,
+    };
+    places.boxes.iter().fold(drawn, |all, own| Rect {
+        left: all.left.min(own.left),
+        top: all.top.min(own.top),
+        right: all.right.max(own.right),
+        bottom: all.bottom.max(own.bottom),
+    })
 }
 
 /// The `places` in the drawing of `source`, for the parts of `read`, which is `tex`: the same TeX, but for blanks. The
@@ -370,6 +400,7 @@ impl Page {
         };
         if let Some((size, places)) = there {
             drawing.size = size;
+            drawing.ground = Some(ground_of(size, &places));
             drawing.found = Some((size, places));
             drawing.take_click();
             self.put_in_place();
@@ -498,11 +529,29 @@ pub(crate) fn over(s: &State, em: f32, t: &Theme) -> Option<El> {
     Some(el().key(OVER).children(chosen).child(field))
 }
 
-/// `field` of the page with the field `over` it, which is over the drawing that [`spot`] marks, with `em` points for one
-/// em. `fit` gives both their width.
+/// The ground of the open formula in the text of a field, once there is one with room for the carets.
+pub(in crate::page) fn ground(s: &State, em: f32, t: &Theme) -> Option<El> {
+    let drawing = s.page.as_ref()?.drawing()?;
+    let rect = drawing.ground?;
+    let grown = |length: f32| length * em + 2.0 * GROUND_MARGIN;
+    let ground = el()
+        .absolute(
+            rect.left * em - GROUND_MARGIN,
+            (rect.top + drawing.size.ascent) * em - GROUND_MARGIN,
+        )
+        .size(grown(rect.right - rect.left), grown(rect.bottom - rect.top))
+        .fill(selection_fill(t));
+    // It can be wider than its place, so it hangs on a point: the corner of the drawing.
+    let corner = el().absolute(0.0, 0.0).size(0.0, 0.0);
+    Some(corner.live_offset(&*drawing.at).child(ground))
+}
+
+/// `field` of the page with its `ground` behind it and the field `over` it. Both are at the drawing that [`spot`] marks,
+/// with `em` points for one em. `fit` gives both fields their width.
 pub(in crate::page) fn with_over(
     s: &State,
     field: El,
+    ground: Option<El>,
     over: Option<El>,
     em: f32,
     fit: impl Fn(El) -> El,
@@ -512,13 +561,15 @@ pub(in crate::page) fn with_over(
     let (Some(over), Some(drawing)) = (over, drawing) else {
         return field;
     };
+    let scale = s.font_scale();
     let over = over
         .absolute(0.0, 0.0)
         .live_offset(&*drawing.at)
-        .on_layout_tx(move |_: &mut State, _, tx| measure(tx, em));
+        .on_layout_tx(move |_: &mut State, _, tx| measure(tx, em, scale));
     fit(el())
         .key(ROOM)
-        .on_layout_tx(move |_: &mut State, _, tx| measure(tx, em))
+        .on_layout_tx(move |_: &mut State, _, tx| measure(tx, em, scale))
+        .children(ground)
         .child(field)
         .child(over)
 }
@@ -536,13 +587,20 @@ pub(crate) fn over_block(over: El, [left, top]: [f32; 2]) -> El {
         })
 }
 
-/// Marks the drawing of the open formula in the text of a field.
-pub(in crate::page) fn spot(highlight: TextHighlight) -> TextHighlight {
-    highlight.key(SPOT)
+/// Marks the drawing of the open formula in the text of a field. That is its ground, unless [`ground`] draws one with
+/// room for the carets.
+pub(in crate::page) fn spot(s: &State, highlight: TextHighlight) -> TextHighlight {
+    let drawing = s.page.as_ref().and_then(Page::drawing);
+    let highlight = if drawing.is_some_and(|drawing| drawing.ground.is_some()) {
+        TextHighlight::new(highlight.range(), Color::TRANSPARENT)
+    } else {
+        highlight.pad(GROUND_MARGIN).vpad(GROUND_MARGIN)
+    };
+    highlight.key(spot_key(s.font_scale()))
 }
 
 /// Asks where the drawing is in the field of the page. Both answers are of the same frame.
-fn measure(tx: &mut Tx, em: f32) {
+fn measure(tx: &mut Tx, em: f32, scale: f32) {
     tx.live_only();
     tx.read_layout(ROOM, |s: &mut State, room, tx| {
         tx.live_only();
@@ -551,7 +609,7 @@ fn measure(tx: &mut Tx, em: f32) {
             drawing.room = room;
         }
     });
-    tx.read_layout(SPOT, move |s: &mut State, spot, tx| {
+    tx.read_layout(spot_key(scale), move |s: &mut State, spot, tx| {
         let drawing = s.page.as_mut().and_then(Page::drawing_mut);
         if let (Some(drawing), Some(spot)) = (drawing, spot) {
             let [room_left, room_top, ..] = drawing.room;

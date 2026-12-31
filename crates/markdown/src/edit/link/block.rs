@@ -246,8 +246,19 @@ impl<'a> Block<'a> {
             Some(next) if before == 0 || !gone.is_empty() => next.range.start,
             _ => shown[before.checked_sub(1)?].range.end,
         };
-        let ways = [rest.is_empty(), !rest.is_empty()]
-            .map(|with_marks| paragraph.plain(&gone, place, with_marks, rest, 0).source);
+        // Marks that lose all of their text can go, but not the link and what else is around all of the text: the
+        // new text is in those. Only if it would read as another text there, they go too.
+        let mut within = self.paragraph();
+        let ends = shown.first().zip(shown.last());
+        within.reading.marks.retain(|marks| {
+            !ends.is_some_and(|(first, last)| marks.hold(&first.range) && marks.hold(&last.range))
+        });
+        let ways = [
+            (&within, rest.is_empty()),
+            (&within, !rest.is_empty()),
+            (&paragraph, true),
+        ]
+        .map(|(from, with_marks)| from.plain(&gone, place, with_marks, rest, 0).source);
         let mut read_as_markdown = None;
         for new in ways {
             let mut block = self.clone();

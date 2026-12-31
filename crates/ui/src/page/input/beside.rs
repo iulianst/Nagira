@@ -26,7 +26,7 @@ impl Page {
             return Some(range);
         }
         let range = self.seen_beside(ev, forward, platform)?;
-        let range = with_units(range, &self.active.field);
+        let range = with_units(range, &self.active.field, forward);
         self.active.origin.range(range)
     }
 
@@ -123,11 +123,11 @@ impl Page {
     /// beside the caret, the character behind that is meant.
     pub(super) fn taken_by_rune(&self, gone: ByteRange) -> ByteRange {
         let Active { field, placed, .. } = &self.active;
-        let gone = with_units(gone, field);
+        let is_forward = gone.start as usize >= *placed;
+        let gone = with_units(gone, field, is_forward);
         let is_all_in = |it: &ByteRange| it.start <= gone.start && gone.end <= it.end;
         let hidden = concealed(field).into_iter().find(is_all_in);
         let beside = hidden.and_then(|hidden| {
-            let is_forward = gone.start as usize >= *placed;
             let (at, key) = if is_forward {
                 (hidden.end, Key::Delete)
             } else {
@@ -135,7 +135,7 @@ impl Page {
             };
             taken_at(field, at, &key.into(), is_forward, KeyPlatform::current())
         });
-        beside.map_or(gone, |beside| with_units(beside, field))
+        beside.map_or(gone, |beside| with_units(beside, field, is_forward))
     }
 }
 

@@ -28,11 +28,13 @@ const MARKS: [(&str, &str); 7] = [
     ("**~~", "~~**"),
 ];
 
-/// Deletes by words.
-fn by_words() -> Mods {
+/// What is held to delete by words: Option on a Mac, where Command goes to the start of the line, and Control elsewhere.
+fn by_words(platform: KeyPlatform) -> Mods {
+    let is_mac = platform == KeyPlatform::Mac;
     Mods {
-        cmd: true,
-        ctrl: true,
+        cmd: !is_mac,
+        ctrl: !is_mac,
+        alt: is_mac,
         ..Mods::default()
     }
 }
@@ -118,6 +120,40 @@ fn the_keys_of_a_mac_take_what_is_seen_too() {
     }
     press_with(&mut rt, Key::Text("h".into()), control);
     assert_eq!(shown(&rt), "ab¦d\n");
+}
+
+/// The start is that of the text between two line breaks that show. A soft one shows as a space.
+#[test]
+fn command_and_backspace_on_a_mac_take_the_line_and_not_the_break_before_it() {
+    let command = Mods {
+        cmd: true,
+        ..Mods::default()
+    };
+    for (before, after) in [
+        ("a\\\nbc d¦ e", "a\\\n¦e"),
+        ("a\\\r\nbc d¦ e", "a\\\r\n¦e"),
+        ("a  \nbc d¦e", "a  \n¦e"),
+        ("> a\\\n> bc $x$ d¦e", "> a\\\n> ¦e"),
+        ("a\\\nbc ![d](u)¦ e", "a\\\n¦e"),
+        ("```\na\nbc¦ d\n```\n", "```\na\n¦ d\n```\n"),
+        ("```\r\na\r\nbc¦ d\r\n```\r\n", "```\r\na\r\n¦ d\r\n```\r\n"),
+        (
+            "> ```\r\n> a\r\n> bc¦\r\n> ```\r\n",
+            "> ```\r\n> a\r\n> ¦\r\n> ```\r\n",
+        ),
+        ("ab ![cde¦f](u) e\n", "¦e\n"),
+        ("a\nbc¦ d", "¦d"),
+        // At the start of a line, the break before it goes.
+        ("a\\\n¦bc", "a¦bc"),
+        ("```\r\na\r\n¦bc\r\n```\r\n", "```\r\na¦bc\r\n```\r\n"),
+    ] {
+        let mut rt = open(before);
+        rt.set_key_platform(KeyPlatform::Mac);
+        press_with(&mut rt, Key::Backspace, command);
+        assert_eq!(shown(&rt), after, "{before:?}");
+        rt.update(|s, tx| travel(s, tx, Way::Undo, 1));
+        assert_eq!(text(&rt), before.replace('¦', ""));
+    }
 }
 
 #[test]
@@ -220,6 +256,10 @@ fn delete_inside_the_marks_of_a_hard_break_takes_the_break() {
         ("> foo¦ \n> bar\n", &space, "> foo¦bar\n"),
         ("- a\\x¦\n  bcd\n", &backspace, "- a¦bcd\n"),
         ("a\\x¦\nb", &backspace, "a¦b"),
+        ("foo¦ \n**bar** c\n", &space, "foo¦**bar** c\n"),
+        ("a\\x¦\n**bcd** e\n", &backspace, "a¦**bcd** e\n"),
+        ("a\\x¦\n[b](u) e\n", &backspace, "a¦[b](u) e\n"),
+        ("> a\\x¦\n> `bcd` e\n", &backspace, "> a¦`bcd` e\n"),
     ] {
         for line_end in ["\n", "\r\n"] {
             let (before, after) = (
@@ -233,6 +273,20 @@ fn delete_inside_the_marks_of_a_hard_break_takes_the_break() {
             rt.update(|s, tx| travel(s, tx, Way::Undo, 2));
             assert_eq!(text(&rt), before.replace('¦', ""));
         }
+    }
+}
+
+#[test]
+fn delete_by_words_inside_the_marks_of_a_hard_break_takes_the_break() {
+    // A Mac leaves the space behind the word.
+    for (platform, after) in [
+        (KeyPlatform::Windows, "foo¦c\n"),
+        (KeyPlatform::Mac, "foo¦ c\n"),
+    ] {
+        let mut rt = open("foo\\¦\nbar c\n");
+        rt.set_key_platform(platform);
+        press_with(&mut rt, Key::Delete, by_words(platform));
+        assert_eq!(shown(&rt), after, "{platform:?}");
     }
 }
 
@@ -257,9 +311,12 @@ fn delete_before_a_space_at_the_end_of_a_line_takes_no_letter_for_it() {
         press(&mut rt, Key::Delete);
         assert_eq!(shown(&rt), second);
     }
-    let mut rt = open("a one ¦\ntwo\n");
-    press_with(&mut rt, Key::Backspace, by_words());
-    assert_eq!(text(&rt), "a \ntwo\n");
+    for platform in [KeyPlatform::Windows, KeyPlatform::Mac] {
+        let mut rt = open("a one ¦\ntwo\n");
+        rt.set_key_platform(platform);
+        press_with(&mut rt, Key::Backspace, by_words(platform));
+        assert_eq!(text(&rt), "a \ntwo\n", "{platform:?}");
+    }
 }
 
 #[test]
@@ -297,8 +354,14 @@ fn a_key_with_the_caret_inside_an_image_takes_only_the_image() {
             } else {
                 Key::Backspace
             };
-            for mods in [Mods::default(), by_words()] {
+            let platforms = [KeyPlatform::Windows, KeyPlatform::Mac];
+            let ways = platforms.map(|platform| (platform, by_words(platform)));
+            for (platform, mods) in ways
+                .into_iter()
+                .chain([(KeyPlatform::current(), Mods::default())])
+            {
                 let mut rt = open(&marked);
+                rt.set_key_platform(platform);
                 press_with(&mut rt, key.clone(), mods);
                 let has_letters = |part: &str| {
                     let part = part.trim_matches(['>', '*', ' ', '\r', '\n']);
@@ -379,7 +442,7 @@ fn ways() -> Vec<(Vec<Press>, &'static str)> {
     let plain = Mods::default();
     let mut ways = vec![(vec![(Key::Backspace, shift(), 1)], "")];
     for (key, arrow) in [(Key::Backspace, Key::Left), (Key::Delete, Key::Right)] {
-        for mods in [plain, by_words()] {
+        for mods in [plain, by_words(KeyPlatform::current())] {
             ways.push((vec![(key.clone(), mods, 1)], ""));
             ways.push((vec![(key.clone(), mods, 2)], ""));
         }
@@ -437,7 +500,7 @@ proptest! {
         prop_assume!(!is_in_line_end(at));
         let mut rt = open(&[&source[..at], "¦", &source[at..]].concat());
         let key = if forward { Key::Delete } else { Key::Backspace };
-        let mods = if is_word { by_words() } else { Mods::default() };
+        let mods = if is_word { by_words(KeyPlatform::current()) } else { Mods::default() };
         let ev = KeyEvent { key: key.clone(), mods };
         if let Some(range) = page(&rt).next_shown(text(&rt), &ev, forward, KeyPlatform::current()) {
             let active = &page(&rt).active;

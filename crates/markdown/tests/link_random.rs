@@ -14,7 +14,7 @@ use checks::{no_new_breaks, same_blocks_but};
 use common::blocks::beside;
 use common::{files, nested};
 use events::reads_as;
-use math::with_plain_formulas;
+use math::both_with_plain_formulas;
 use nagira_core::ByteRange;
 use nagira_core::newline::dominant;
 use nagira_markdown::edit::{Shifted, link_at, read, set_link};
@@ -83,6 +83,10 @@ fn check(text: &str, range: (usize, usize), label: usize, to: usize) -> Result<(
     if link.is_link == to.is_empty() && !(range.is_empty() && to.is_empty()) {
         return fail("it is not as asked for");
     }
+    // Nothing in this one is Markdown.
+    if link.is_link && label == Some("new") && link.text != "new" {
+        return fail("another text than asked for");
+    }
     if split.pieces.len() != before.pieces.len() || split.definitions != before.definitions {
         return fail("other blocks");
     }
@@ -119,10 +123,8 @@ fn check(text: &str, range: (usize, usize), label: usize, to: usize) -> Result<(
     same_blocks_but(text, &after, changed..changed + 1)?;
     no_new_breaks(text, &after)?;
     match label {
-        None => {
-            let [after, text] = [&after, text].map(with_plain_formulas);
-            reads_as(&after, &text, &["Link"])
-        }
+        None => both_with_plain_formulas([&after, text])
+            .map_or(Ok(()), |[after, text]| reads_as(&after, &text, &["Link"])),
         Some(_) => Ok(()),
     }
 }

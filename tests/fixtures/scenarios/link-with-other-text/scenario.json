@@ -1,0 +1,16 @@
+{
+  "about": "A link with another text takes the place of the selected text, and none of its marks stay",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "Home" },
+    { "type": "key", "name": "End", "shift": true },
+    { "type": "tap", "key": "link" },
+    { "type": "tap", "key": "form-field-0" },
+    { "type": "key", "name": "a", "cmd": true },
+    { "type": "type", "text": "new" },
+    { "type": "tap", "key": "form-field-1" },
+    { "type": "type", "text": "u" },
+    { "type": "key", "name": "Enter" }
+  ]
+}

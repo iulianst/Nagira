@@ -6,6 +6,7 @@
 
 #[path = "../../../../crates/core/tests/common/folder.rs"]
 mod folder;
+mod pictures;
 mod run;
 mod screen;
 
@@ -49,6 +50,7 @@ scenarios! {
     code_fence
     task_box
     blocks_replaced
+    link_with_other_text
     diagram_drawn
     diagram_deleted
     diagram_broken

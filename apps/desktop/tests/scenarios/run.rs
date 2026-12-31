@@ -23,6 +23,10 @@ const LETTER: f64 = 0.035;
 /// How long the app runs after the last step.
 const REST: f64 = 0.5;
 
+/// The same for a picture. The caret is there for half a second after an edit, away for the next, and so on. The save
+/// comes [`STEP`] after the last edit, so this is in the middle of its second time.
+const PICTURE_REST: f64 = 1.0;
+
 /// How long a frame of the run is. A step waits in the frame before it.
 const FRAME: f64 = 1.0 / 60.0;
 
@@ -70,9 +74,14 @@ pub fn scenarios_folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/scenarios")
 }
 
-/// The folder of the scenario whose test is `name`.
-pub fn folder_of(name: &str) -> PathBuf {
-    scenarios_folder().join(name.replace('_', "-"))
+/// The name of the scenario whose test is `test`.
+pub fn name_of(test: &str) -> String {
+    test.replace('_', "-")
+}
+
+/// The folder of the scenario whose test is `test`.
+pub fn folder_of(test: &str) -> PathBuf {
+    scenarios_folder().join(name_of(test))
 }
 
 fn read(path: &Path) -> Vec<u8> {
@@ -208,11 +217,24 @@ fn letters(step: &Value) -> usize {
 /// the clock of the run stands still until the app has nothing left to do. Panics with what the app wrote to stderr if it
 /// fails or writes no tree.
 pub fn run(before: &[u8], steps: &[Value]) -> Run {
+    run_app(before, steps, None)
+}
+
+/// As [`run`], and draws the end with the graphics card, as a PNG. Rune starts the card for that one frame, after the
+/// wait, and so gives it every image at once: none is still on its way.
+pub fn run_with_picture(before: &[u8], steps: &[Value]) -> (Run, Vec<u8>) {
+    let picture = test_folder("picture").join("picture.png");
+    let run = run_app(before, steps, Some(&picture));
+    (run, read(&picture))
+}
+
+fn run_app(before: &[u8], steps: &[Value], picture: Option<&Path>) -> Run {
     let folder = test_folder("scenario");
     let file = |name: &str| folder.join(name);
     let write = |path: &Path, bytes: &[u8]| fs::write(path, bytes).expect("a file of the run");
     write(&file("doc.md"), before);
     let (steps, end) = timed(&[steps, &[save()]].concat());
+    let rest = picture.map_or(REST, |_| PICTURE_REST);
     // Rune waits where it writes a tree.
     let wait = |step: &Value| (start(step) - FRAME).to_string();
     let waits: Vec<_> = steps.iter().map(wait).collect();
@@ -236,7 +258,7 @@ pub fn run(before: &[u8], steps: &[Value]) -> Run {
         .arg("--tree")
         .arg(file("tree.json"))
         .args(["--tree-at", &waits.join(",")])
-        .args(["--at", &(end + REST).to_string(), "--settle"])
+        .args(["--at", &(end + rest).to_string(), "--settle"])
         .env("APPDATA", &config)
         .env("LOCALAPPDATA", &config)
         .env("XDG_CONFIG_HOME", &config)
@@ -246,6 +268,9 @@ pub fn run(before: &[u8], steps: &[Value]) -> Run {
         .stderr(File::create(file("log.txt")).expect("a log"));
     if cfg!(target_os = "macos") {
         app.env("HOME", &config);
+    }
+    if let Some(picture) = picture {
+        app.arg("--snap").arg(picture);
     }
     let status = ended(app.spawn().expect("the app starts"));
     let log = String::from_utf8_lossy(&read(&file("log.txt"))).into_owned();

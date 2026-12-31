@@ -434,7 +434,9 @@ fn a_double_click_in_the_menu_of_a_text_presses_nothing_below() {
         press(&mut rt, Key::Command('a'), primary('a').mods);
         let elements = rt.elements();
         let text = elements.iter().find(|e| e.text.as_deref() == Some("text"));
-        right_click(&mut rt, centre(text.expect("the text").rect));
+        // On the word, which is all of the text: beside it, a Mac selects only that word.
+        let [x, y, ..] = text.expect("the text").rect;
+        right_click(&mut rt, (x + 4.0, y + 4.0));
         assert_eq!(ids(&rt), [COPY, SELECT_ALL]);
         let (x, y) = if is_drawn {
             let item = item_rect(&rt, id);

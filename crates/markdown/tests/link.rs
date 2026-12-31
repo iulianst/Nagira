@@ -234,3 +234,49 @@ fn text_behind_a_price_gets_no_link() {
     // It would make a formula of `$5-$`.
     stays("From $5-$«10» a day", "10", "u");
 }
+
+#[test]
+fn a_link_that_would_make_a_table_of_its_lines_is_not_made() {
+    // The item takes three of the four columns of a tab, so its lines have an indent of one.
+    let items = [
+        "1. «&amp; [a]\n\t[a]  `a\n\tb` \n\t| a |»\n\t|---|\n",
+        "1. «x\n\t| a |»\n\t|---|\n",
+        "- «x\n\t| a |»\n\t|---|\n",
+        "- [ ] «x\n\t| a |»\n\t|---|\n",
+        "1. é b **b *«c***\n\t|» a | b |\n\t|---|---|\n\t| c | d |\n",
+    ];
+    for text in items {
+        stays(text, "new", "v");
+    }
+    // Here the row of dashes has an indent of four, so it is text.
+    links(
+        "- «x\n\t  | a |»\n\t  |---|\n",
+        "new",
+        "v",
+        "- [«new»](v)\n\t  |---|\n",
+    );
+}
+
+#[test]
+fn text_after_a_marker_and_a_tab_becomes_a_link() {
+    links(">\t«b» c", "b", "u", ">\t[«b»](u) c");
+    links("> >\t«b»\n> >\tc", "b", "u", "> >\t[«b»](u)\n> >\tc");
+}
+
+#[test]
+fn other_text_leaves_no_marks_of_the_text_it_replaces() {
+    links("«a *b* c»", "new", "u", "[«new»](u)");
+    links("«a `b` c» d", "new", "u", "[«new»](u) d");
+    links("[a **b** c|](u)", "new", "u", "[new|](u)");
+    links("[a **b** c|](u)", "new", "", "new|");
+    links(
+        "[a **b** `c`|][d]\n\n[d]: u",
+        "new",
+        "u",
+        "[new|][d]\n\n[d]: u",
+    );
+    links("**«a *b* c»**", "new", "u", "**[«new»](u)**");
+    // The marks around all of the text stay, unless the new text would be read with them.
+    links("b *[a|](u)* c", "new", "", "b *new|* c");
+    links("b *[a|](u)* c", "*", "", "b *| c");
+}

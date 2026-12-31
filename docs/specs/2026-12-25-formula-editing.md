@@ -128,8 +128,9 @@ gets places by itself. No new dependency is needed.
 
 ### An open formula
 
-It has a light background. The caret is in it, as tall as its box. Empty boxes show as small squares. They show only
-while the formula is open. The text around flows as the formula grows.
+It has a light background that reaches a little around the formula and its carets, behind the text. That space is only
+drawn, so nothing moves when the formula opens. The caret is in it, as tall as its box. Empty boxes show as small
+squares. They show only while the formula is open. The text around flows as the formula grows.
 
 Below it is the **formula bar**, a small panel with buttons for parts. A click in it leaves the keyboard in the formula.
 If there is no room below, it is above. It is placed by our own code, since Rune's anchoring knows only the window. It

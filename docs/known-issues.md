@@ -1521,24 +1521,6 @@ Entry format:
   shows a picture of `x`.
 - **Suggested fix:** let the row say which formula it asks for, by its block and its number in that.
 
-## 190. In Edit mode, a link with another text over two lines can make a table of its paragraph
-
-- **Where:** `set_link` in `crates/markdown/src/edit/link.rs`
-- **Severity:** low: no text is lost but what the link replaces, and an undo takes it back
-- **Found:** 2026-12-27. Not new with the editing of formulas: also in ea3cf72
-- **Problem:** where a paragraph goes on with lines that look like a table, its first line has another number of columns
-  than the row of dashes, so all is text. With a line break and a `|` replaced by the text of the link, the first line
-  can have the same number, and becomes the header.
-- **Reproduce:** open the text below. Select from the last `c` to the first `|` of the next line, and make it a link with
-  the text `x`: the paragraph is a table then.
-
-      1. é b **b *c***
-      	| a | b |
-      	|---|---|
-      	| c | d |
-
-- **Suggested fix:** do not make the link if the paragraph would be another block, as for the formats.
-
 ## 191. In Edit mode, the TeX of a formula in the label of a link cannot be changed
 
 - **Where:** `FormulaSpot::write` in `crates/markdown/src/edit/formula.rs`
@@ -1662,6 +1644,69 @@ Entry format:
 - **Reproduce:** start the app with a file, choose Edit and type.
 - **Suggested fix:** none for now. Once documents open in tabs, a dot in place of the close icon takes over from the
   text.
+
+## 203. On a Mac, a right click beside a line of a selection selects the last word of that line
+
+- **Where:** `selection_menu_impl` in Rune's `selection/selectable.rs`, for the text of Read mode
+- **Severity:** low: only the selection changes, and "Select all" is in the same menu
+- **Found:** 2026-12-31, by a test that failed only on a Mac
+- **Problem:** Rune selects the word under a right click outside of the selection, as other apps of a Mac do. It takes the
+  empty room behind the text of a line as outside, also where all of that line is selected. So "Copy" copies one word.
+- **Reproduce:** on a Mac, select all in Read mode, click with the right button to the right of a short line, and copy.
+- **Suggested fix:** in Rune: leave the selection as it is if it goes on over the end of that line.
+
+## 204. On a Mac, Command and Backspace in Edit mode delete more than the line that is seen
+
+- **Where:** `key_inner_on` in Rune's `rune-edit/src/input.rs`, which does not know where a line wraps for this key
+- **Severity:** low: the key deletes on purpose, and an undo brings the text back
+- **Found:** 2026-12-31
+- **Problem:** the text goes back to the start of the paragraph, or to the last hard line break in it. Command and Left go
+  only to the start of the line on the page, and so far should this key delete.
+- **Reproduce:** on a Mac, put the caret in the third line of a paragraph that wraps, and press Command and Backspace.
+- **Suggested fix:** ask Rune for the start of the line that is drawn, as for Up and Down, and delete to there.
+
+## 205. A line without the `>` of its quote can stop a format or a link in the paragraph
+
+- **Where:** `alone` in `crates/markdown/src/edit/alone.rs`
+- **Severity:** low: nothing changes, and the line has to be only `=`, one `-`, or a row of dashes with `|`
+- **Found:** 2026-12-31, by review
+- **Problem:** the check of what an edit makes reads the lines of the paragraph without the quotes and items around them.
+  A `===` that lacks its `>` is only text in the document, but there it makes a heading. So the edit is refused.
+  Lines of words are no problem. Behind spaces this is old. Behind a tab, in a quote inside a list or another quote, it
+  came with the fix of 190.
+- **Reproduce:** make `a` bold in `- > ab`, with `  ===` or a tab and `===` in the next line.
+- **Suggested fix:** read such a line as text that goes on, but still see a list or heading that the edit starts in it.
+
+## 206. In Edit mode, a link whose text has a `|` can make a table of its line and the item below
+
+- **Where:** `is_same_block` in `crates/markdown/src/edit/alone.rs`, which reads only the lines of the paragraph
+- **Severity:** low: it needs an item that begins with a row of dashes, no text is lost, and an undo takes it back
+- **Found:** 2026-12-31, by review. Not new: also in e84b821
+- **Problem:** as in 53, `- |---|` is read as the dashes of a table whose header is the line above. A link gives that line
+  the number of cells that it needs.
+- **Reproduce:** open the lines `a` and `- |---|`, and make `a` a link with the text `x | y`: both are a table then.
+- **Suggested fix:** write the `|` of a text as `\|` if the block is another one without that, or refuse the link.
+
+## 207. In Edit mode, `*` as the new text of a link in italics shows as `***`
+
+- **Where:** `relabel` in `crates/markdown/src/edit/link/block.rs`
+- **Severity:** low: the wrong text is seen at once, and an undo takes it back
+- **Found:** 2026-12-31, by review. Not new: also in e84b821
+- **Problem:** the text is written between the marks around the old one, and `*` with them is no italic text. The
+  only other way leaves out the link too. A backtick for the text of a link in code does the same.
+- **Reproduce:** open `p [*a*](u) q`, and give the link the text `*`.
+- **Suggested fix:** try one more way in `relabel`, which leaves out the marks inside the link but not the link.
+
+## 208. In Edit mode, a click that opens a very wide formula can scroll it and put the caret at another sign
+
+- **Where:** the click that waits in `crates/ui/src/page/formula/drawing.rs` (`Click::Window`)
+- **Severity:** low: no text changes, and a second click is right
+- **Found:** 2026-12-31, while the ground of an open formula was changed. Not new with that.
+- **Problem:** the formula scrolls to its end before the places of its signs are there. The click then counts from where
+  the formula is after that.
+- **Reproduce:** write `$$\frac{x}{2}` with 60 times `+a` and `$$`, a line of its own that is wider than the page, choose
+  Edit and click at its start: its end shows, with the caret in the middle.
+- **Suggested fix:** keep the click as a place in the drawing, as for one that is open, or do not scroll while it waits.
 
 ## 220. Mermaid can leave out a `\` that is `#92;` in a box with a line break or a tag
 

@@ -18,7 +18,7 @@ fn waiting(markdown: &str) -> Page {
     window(s)
 }
 
-fn editing(markdown: &str) -> Page {
+pub(super) fn editing(markdown: &str) -> Page {
     let mut page = waiting(markdown);
     page.wait();
     page
@@ -31,7 +31,7 @@ fn shift() -> Mods {
     }
 }
 
-fn press(page: &mut Page, key: Key) {
+pub(super) fn press(page: &mut Page, key: Key) {
     press_with(page, key, Mods::default());
 }
 
@@ -450,14 +450,15 @@ fn a_lone_formula_is_where_read_mode_has_it() {
         for caret in [0, source.find("$$").expect("a formula") as u32] {
             let mut page = window(state(source, caret));
             page.wait();
-            // A low picture is on the line of its text there, and Rune keeps the shape of a very wide one.
+            // Rune keeps the shape of a very wide one. A low picture is on the line of its text there, with room for the
+            // letters of the text that go below it, which depends on the font: half of that room is what is between the two.
             let near = |a: f32, b: f32, most: f32| {
                 assert!((a - b).abs() <= most, "{source:?} {caret}: {a} and {b}");
             };
             let ([x, y, w, _], [x_there, y_there, w_there, _]) = (page.picture(), read.picture());
             let middle = |x: f32, w: f32| x + w / 2.0;
             near(middle(x, w), middle(x_there, w_there), 1.0);
-            near(y, y_there, 2.0);
+            near(y, y_there, 3.0);
             near(w, w_there, w_there * 0.03);
             let below = |page: &Page| page.text("below").rect[1];
             near(below(&page), below(&read), 1.0);
@@ -1089,7 +1090,7 @@ fn a_correction_away_from_the_caret_gets_nothing_that_waits_for_text_there() {
 }
 
 /// Opens the formula at the caret.
-fn open_formula(page: &mut Page) {
+pub(super) fn open_formula(page: &mut Page) {
     page.rt.update(|s, _| {
         s.on_page(|page, doc| page.open_at_caret(doc.text()));
     });
@@ -1098,7 +1099,7 @@ fn open_formula(page: &mut Page) {
 }
 
 /// Opens the formula at the caret with its TeX in the panel, also if the caret could be in the drawing.
-fn open_tex(page: &mut Page) {
+pub(super) fn open_tex(page: &mut Page) {
     open_formula(page);
     page.rt.update(|s, _| {
         s.on_page(|page, _| page.use_tex());
@@ -1170,6 +1171,58 @@ fn a_closed_formula_that_cannot_be_drawn_shows_its_tex() {
     assert_eq!(fields(&page), ["a x\\foo{ b"]);
 }
 
+/// No font has this letter, whatever is installed: nothing is at its place in Unicode.
+const WITHOUT_FONT: char = '\u{3FFF0}';
+
+#[test]
+fn a_formula_with_a_letter_that_no_font_has_is_edited_as_its_tex() {
+    for (before, behind) in AROUND {
+        let tex = format!("x{WITHOUT_FONT}y");
+        let source = format!("{before}{tex}{behind}");
+        let count = |page: &Page| page.pictures().len();
+        let others = behind.matches("$y$").count();
+        assert_eq!(count(&drawn(&source)), others, "{source:?}");
+        let mut page = window(state(&source, (before.len() + tex.len()) as u32));
+        page.wait();
+        assert_eq!(count(&page), others, "{source:?}");
+        open_formula(&mut page);
+        page.rest();
+        assert_eq!(edit_page(&page.rt).caret_in_drawing(), None);
+        // A block of code opens with the caret at its start.
+        if before.contains("```") {
+            for _ in tex.chars() {
+                press(&mut page, Key::Right);
+            }
+        }
+        press(&mut page, Key::Text("+".to_owned()));
+        assert_eq!(text(&page.rt), format!("{before}{tex}+{behind}"));
+        for _ in 0..3 {
+            press(&mut page, Key::Backspace);
+        }
+        assert_eq!(text(&page.rt), format!("{before}x{behind}"));
+        for _ in 0..4 {
+            page.rt.key(crate::tests::helpers::primary('z'));
+            settle(&mut page.rt);
+        }
+        assert_eq!(text(&page.rt), source);
+    }
+}
+
+#[test]
+fn a_letter_that_no_font_has_is_kept_in_a_drawing() {
+    let mut page = open_drawing("a $x|^2$ b");
+    press(&mut page, Key::Text(WITHOUT_FONT.to_string()));
+    page.rest();
+    let after = format!("a $x{WITHOUT_FONT}^2$ b");
+    assert_eq!(text(&page.rt), after);
+    press(&mut page, Key::Text("y".to_owned()));
+    assert_eq!(text(&page.rt), after.replace("^2", "y^2"));
+    press(&mut page, Key::Escape);
+    page.rest();
+    assert_eq!(page.pictures(), NONE);
+    assert_eq!(fields(&page), [format!("a x{WITHOUT_FONT}y^2 b")]);
+}
+
 #[test]
 fn read_mode_does_not_show_the_last_drawing_of_a_formula_that_was_open() {
     let mut page = editing("a $x|$ b");
@@ -1183,7 +1236,7 @@ fn read_mode_does_not_show_the_last_drawing_of_a_formula_that_was_open() {
 }
 
 /// Opens the formula at the caret. Its caret has to be in the drawing.
-fn open_drawing(markdown: &str) -> Page {
+pub(super) fn open_drawing(markdown: &str) -> Page {
     let caret = markdown.find('|').expect("a caret");
     open_drawing_at(&markdown.replacen('|', "", 1), caret)
 }
@@ -1601,6 +1654,9 @@ proptest! {
         // A line break ends a cell and needs a `>` in a quote. In code it is a blank.
         let is_one_line = before.starts_with(['|', '>', '5']);
         prop_assume!(!is_one_line || !tex.contains('\n'));
+        if !crate::math::has_letters(tex) {
+            return Ok(());
+        }
         let tex = if before.contains('\r') { tex.replace('\n', "\r\n") } else { tex.to_owned() };
         let source = format!("{before}{tex}{behind}");
         let mut page = open_drawing_at(&source, before.len() + tex.len());

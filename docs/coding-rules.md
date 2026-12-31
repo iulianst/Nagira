@@ -121,6 +121,10 @@ Either way, mention it in the task report.
   change, and so does each fixed bug that clicks and keys can show. They run after every task, also when only another
   crate changed: `cargo nextest run -p nagira-desktop`. An expected file or an `allow` changes only on purpose, and
   the commit says why. What a scenario has and what is checked: [the spec](specs/2026-12-30-scenario-tests.md).
+- **Pictures of the scenarios** are compared on the one PC that has the approved ones, before a merge that changes what
+  is seen: `cargo test -p nagira-desktop --test scenarios pictures -- --ignored`, with `NAGIRA_PICTURES` set to their
+  folder. For one that changed or is new, look at its `.new.png`. It takes the place of the approved one by hand, and
+  only on purpose.
 - **Tests are fast and deterministic.** No sleeps, no network, no dependency on the machine's locale,
   fonts or time zone. One exception: a scenario waits until the app is done, but for no fixed time.
 - CI runs fmt, clippy, tests and builds for all five targets on every change.
