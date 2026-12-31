@@ -117,8 +117,12 @@ Either way, mention it in the task report.
 - **Unit tests** next to the code. **Integration tests** for the core crates. **Property tests**
   (`proptest`) for parsing, edits and undo. **Headless UI tests** for rendering and input.
 - **Round-trip tests** are required for anything that touches the document (see [round-trip-fidelity.md](round-trip-fidelity.md)).
+- **Scenarios.** Each feature that a user sees comes with its scenarios in `tests/fixtures/scenarios/`, in the same
+  change, and so does each fixed bug that clicks and keys can show. They run after every task, also when only another
+  crate changed: `cargo nextest run -p nagira-desktop`. An expected file or an `allow` changes only on purpose, and
+  the commit says why. What a scenario has and what is checked: [the spec](specs/2026-12-30-scenario-tests.md).
 - **Tests are fast and deterministic.** No sleeps, no network, no dependency on the machine's locale,
-  fonts or time zone.
+  fonts or time zone. One exception: a scenario waits until the app is done, but for no fixed time.
 - CI runs fmt, clippy, tests and builds for all five targets on every change.
 
 ## Documentation

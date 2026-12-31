@@ -1,8 +1,7 @@
 # Scenario tests of the whole app
 
-Date: 2026-12-30. Status: **approved in outline** by the owner, not built. Plan:
-[the plan](../plans/2026-12-30-scenario-tests.md). It starts once the editor of formulas (`math-edit`) is merged, and
-comes before flowcharts are edited.
+Date: 2026-12-30. Status: **built** (2026-12-31), but for the pictures. Plan:
+[the plan](../plans/2026-12-30-scenario-tests.md). It comes before flowcharts are edited.
 
 ## Intent
 
@@ -41,7 +40,7 @@ With the debug build of `math-edit` of 2026-12-30 on Windows, always without a w
 | Do old settings leak in? | Not with a config folder of its own. The mode that a file was last shown in is kept there too, so each run needs a new one |
 | Do the first 20 scenarios work? | Yes, all, with every check below. Eight at a time took about 1 min with `--realtime` |
 
-**Not tried:** Linux and macOS. The plan tries each before it builds on it.
+**Linux:** all scenarios pass there without a display. **Not tried:** macOS. The first run of CI there is the check.
 The jobs of CI use no `--snap` today, only a comment in `main.rs` says that they could.
 
 ## How it works

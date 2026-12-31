@@ -1,7 +1,7 @@
 # Plan: scenario tests of the whole app
 
-Date: 2026-12-30. Spec: [scenario tests](../specs/2026-12-30-scenario-tests.md). Status: **being built**. It
-comes before flowcharts are edited.
+Date: 2026-12-30. Spec: [scenario tests](../specs/2026-12-30-scenario-tests.md). Status: **tasks 1 to 11
+are done** (2026-12-31). Task 12, the pictures, is not. macOS waits for its first run of CI.
 
 **Goal:** small folders with a document, clicks and keys, and the expected file, which the app itself is tested with.
 
@@ -183,9 +183,10 @@ pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, an
   It stays as it is until documents open in tabs, where a dot in place of the close icon takes over from the text.
 
 **Tests** on small trees: `two_texts_on_one_place_overlap`, `text_that_goes_past_its_box_overlaps`,
-`a_link_is_a_part_of_its_text`, `a_dialog_covers_the_page`, `text_out_of_the_scrolled_part_is_not_seen`, `cut_text_is_found`,
-`a_warning_of_unseen_text_is_left_out`. `a_tree_without_text_fails` gets a tree without ink and one without
-`warnings`. `the_app_tells_of_icons_and_cut_text` runs the app, so that a new name in Rune turns no check off.
+`a_link_is_a_part_of_its_text`, `a_dialog_covers_the_page`, `text_out_of_the_scrolled_part_is_not_seen`,
+`cut_text_is_found`, `a_warning_of_unseen_text_is_left_out`. `a_tree_without_text_fails` gets a tree without ink and
+one without `warnings`. `the_app_tells_of_icons_and_cut_text` runs the app, so that a new name in Rune turns no check
+off.
 **Run** `S`: `27 passed`, with no change to a scenario.
 **Commit:** `test(desktop): find text that overlaps or is cut off`
 
@@ -238,7 +239,7 @@ where the box begins, as `tasks.rs` makes it.
 2. **The rule** in "Testing" of the coding rules: "**Scenarios.** Each feature that a user sees comes with its
    scenarios in `tests/fixtures/scenarios/`, in the same change, and so does each fixed bug that clicks and keys can
    show. They run after every task, also when only another crate changed: `cargo nextest run -p nagira-desktop`. An
-   expected file, an `allow` or a picture changes only on purpose, and the commit says why." The line on fast tests
+   expected file or an `allow` changes only on purpose, and the commit says why." The line on fast tests
    gets one exception: a scenario waits for the app, but for no fixed time.
 3. `architecture.md`: the scenarios under "Tests" and in the folders.
 
@@ -246,7 +247,8 @@ where the box begins, as `tasks.rs` makes it.
 
 ## Task 12: pictures on the owner's PC
 
-**Files:** `pictures.rs`, `main.rs`, `run.rs` (`--snap` as an option), `docs/coding-rules.md` (how to run it).
+**Files:** `pictures.rs`, `main.rs`, `run.rs` (`--snap` as an option), `docs/coding-rules.md` (how to run it, and that a
+picture too changes only on purpose).
 
 - One test, `pictures`, with `#[ignore = "graphics cards draw differently: only on the PC with the approved pictures"]`.
   `NAGIRA_PICTURES` names the folder with `<name>.png`. Without it the test fails and says so.

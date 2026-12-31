@@ -86,6 +86,9 @@ The app goes online only for the images of a document that are on the web, and o
   including the 20k+ line stress document.
 - Benchmarks (`criterion`) in each crate's `benches/` folder.
 - Headless UI tests in `crates/ui/tests/`.
+- Scenarios of the whole app in `tests/fixtures/scenarios/`: a file, clicks and keys, and the file that is expected.
+  `apps/desktop/tests/scenarios/` starts the app for each, without a window
+  ([scenario tests](specs/2026-12-30-scenario-tests.md)).
 
 ## Folder layout
 
@@ -102,4 +105,5 @@ crates/ui/
 crates/platform/
 docs/                   all documentation (specs/ and plans/ inside)
 tests/fixtures/roundtrip/
+tests/fixtures/scenarios/
 ```
