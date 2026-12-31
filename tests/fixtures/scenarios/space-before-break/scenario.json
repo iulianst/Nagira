@@ -1,0 +1,14 @@
+{
+  "about": "Spaces that break a line stay when what is before them is deleted (36fee6d)",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "Home" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "key", "name": "ArrowRight" },
+    { "type": "type", "text": " " },
+    { "type": "key", "name": "Backspace" },
+    { "type": "key", "name": "Backspace" }
+  ]
+}

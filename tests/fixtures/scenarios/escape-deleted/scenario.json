@@ -1,0 +1,10 @@
+{
+  "about": "A sign and the backslash that escapes it are deleted together (8ce655e)",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "End" },
+    { "type": "key", "name": "ArrowLeft" },
+    { "type": "key", "name": "Backspace" }
+  ]
+}

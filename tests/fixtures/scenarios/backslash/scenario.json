@@ -1,0 +1,10 @@
+{
+  "about": "A backslash typed in text is written twice, so that it does not hide itself before a sign (cf5054d)",
+  "allow": ["A C:\\*dir"],
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "End" },
+    { "type": "type", "text": "C:\\*dir" }
+  ]
+}

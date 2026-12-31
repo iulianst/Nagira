@@ -39,6 +39,10 @@ scenarios! {
     formula_tex_line
     formula_in_cell
     chemistry
+    backslash
+    escape_deleted
+    space_before_break
+    bold_with_bom
 }
 
 /// Runs the scenario, and checks the file that it saves and what is on the screen. Then runs it again, and undoes all of it. Neither run may tell
