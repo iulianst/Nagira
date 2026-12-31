@@ -79,12 +79,13 @@ fn check(text: &str, range: (usize, usize), label: usize, to: usize) -> Result<(
         return Ok(());
     }
     let link = link_at(&after, &split, shifted.range).ok_or("no text is selected")?;
-    // A caret at the end of a text that was a link can be beside another one.
-    if link.is_link == to.is_empty() && !(range.is_empty() && to.is_empty()) {
+    // A caret at the end of a text that was a link can be beside another one, which is `link` then.
+    let is_another = link.is_link && range.is_empty() && to.is_empty();
+    if link.is_link == to.is_empty() && !is_another {
         return fail("it is not as asked for");
     }
     // Nothing in this one is Markdown.
-    if link.is_link && label == Some("new") && link.text != "new" {
+    if link.is_link && !is_another && label == Some("new") && link.text != "new" {
         return fail("another text than asked for");
     }
     if split.pieces.len() != before.pieces.len() || split.definitions != before.definitions {
@@ -157,6 +158,16 @@ fn only_the_link_changes_in_the_fixtures() {
             assert!(result.is_ok(), "{name}: {}", result.unwrap_err());
         }
     }
+}
+
+/// The caret is at the start of the first link, which becomes the text "new".
+#[test]
+fn a_link_right_beside_one_that_becomes_text_stays() {
+    let text = "[a [$x$]](u)[x y](u)";
+    assert_eq!(check(text, (0, 0), 2, 0), Ok(()));
+    let set = set(text, &split(text), ByteRange::new(0, 0), Some("new"), "").expect("a change");
+    let after = set.edited.made.apply(text);
+    assert_eq!(after.as_deref(), Some("new[x y](u)"));
 }
 
 proptest! {
