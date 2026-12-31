@@ -1,7 +1,7 @@
 # Plan: scenario tests of the whole app
 
-Date: 2026-12-30. Spec: [scenario tests](../specs/2026-12-30-scenario-tests.md). Status: **not started**. It waits for
-`math-edit` to be merged into `main`, and comes before flowcharts are edited.
+Date: 2026-12-30. Spec: [scenario tests](../specs/2026-12-30-scenario-tests.md). Status: **being built**. It
+comes before flowcharts are edited.
 
 **Goal:** small folders with a document, clicks and keys, and the expected file, which the app itself is tested with.
 

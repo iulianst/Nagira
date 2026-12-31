@@ -1,0 +1,66 @@
+//! Scenario tests: the app itself opens a file without a window, gets clicks and keys, and saves. Each folder in
+//! `tests/fixtures/scenarios/` is one, with the file before, the steps, and the exact file that is expected.
+
+// A release build takes no script and would open a window.
+#![cfg(debug_assertions)]
+
+#[path = "../../../../crates/core/tests/common/folder.rs"]
+mod folder;
+mod run;
+
+use std::collections::BTreeSet;
+use std::fs;
+
+use run::{Scenario, folder_of, run, scenarios_folder};
+
+/// Makes a test for each scenario. The folder has the same name, with hyphens.
+macro_rules! scenarios {
+    ($($name:ident)*) => {
+        const NAMES: &[&str] = &[$(stringify!($name)),*];
+        $(
+            #[test]
+            fn $name() {
+                check(stringify!($name));
+            }
+        )*
+    };
+}
+
+scenarios! {
+    text_typed
+}
+
+/// Runs the scenario, and checks the file that it saves.
+fn check(name: &str) {
+    let scenario = Scenario::read(name);
+    let saved = run(&scenario.before, &scenario.steps);
+    assert_same(name, "saved", &saved, &scenario.after);
+}
+
+/// Both files are shown with escapes, so that line breaks and spaces are seen.
+fn assert_same(name: &str, what: &str, found: &[u8], expected: &[u8]) {
+    assert!(
+        found == expected,
+        "{name}: wrong bytes {what}\n   found: {}\nexpected: {}",
+        found.escape_ascii(),
+        expected.escape_ascii()
+    );
+}
+
+#[test]
+fn every_folder_is_a_test() {
+    let entries = fs::read_dir(scenarios_folder()).expect("the scenarios");
+    let folders: BTreeSet<_> = entries
+        .map(|entry| entry.expect("an entry").path())
+        .collect();
+    let listed: BTreeSet<_> = NAMES.iter().map(|name| folder_of(name)).collect();
+    assert_eq!(folders, listed);
+    for name in NAMES {
+        let scenario = Scenario::read(name);
+        // Else it would pass when its steps do nothing.
+        assert!(
+            scenario.before != scenario.after,
+            "{name}: `before.md` and `after.md` are the same"
+        );
+    }
+}
