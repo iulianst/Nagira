@@ -14,7 +14,7 @@ use crate::folder::test_folder;
 /// When the first step is, in seconds on the clock of the run.
 const FIRST_STEP: f64 = 0.5;
 
-/// How long after a step the next one is.
+/// How long after the end of a step the next one is.
 const STEP: f64 = 0.25;
 
 /// How long after a letter of a text the next one is typed, as Rune does it.
@@ -172,7 +172,7 @@ fn timed(steps: &[Value]) -> (Vec<Value>, f64) {
     let steps = steps.iter().map(|step| {
         let mut step = step.clone();
         let start = end + STEP;
-        end = start + LETTER * letters(&step) as f64;
+        end = start + length(&step);
         step["t"] = start.into();
         step
     });
@@ -182,6 +182,20 @@ fn timed(steps: &[Value]) -> (Vec<Value>, f64) {
 /// When a step with its time is.
 fn start(step: &Value) -> f64 {
     step["t"].as_f64().expect("a time")
+}
+
+/// How long a step takes, with the times that Rune gives it if it names none. It can go on for a moment after that, but
+/// for less than [`STEP`].
+fn length(step: &Value) -> f64 {
+    let seconds = |name: &str, usual: f64| step.get(name).and_then(Value::as_f64).unwrap_or(usual);
+    match step.get("type").and_then(Value::as_str) {
+        Some("type") => seconds("every", LETTER) * letters(step) as f64,
+        Some("double-click" | "double-tap") => seconds("gap", 0.15),
+        Some("triple-click") => 2.0 * seconds("gap", 0.15),
+        Some("drag" | "resize") => seconds("dur", 0.3),
+        Some("scroll") => seconds("dur", 0.2),
+        _ => seconds("hold", 0.0),
+    }
 }
 
 /// How many letters a step types.
@@ -284,6 +298,19 @@ fn steps_get_times() {
     let in_ms: Vec<f64> = steps.iter().map(in_ms).collect();
     assert_eq!(in_ms, [500.0, 750.0, 1140.0]);
     assert_eq!((end * 1000.0).round(), 1140.0);
+}
+
+#[test]
+fn a_step_waits_for_the_end_of_a_gesture() {
+    let steps = [
+        json!({ "type": "tap", "key": "mode-edit" }),
+        json!({ "type": "triple-click", "key": "field-1" }),
+        json!({ "type": "type", "text": "x" }),
+    ];
+    // The third click selects all. Before it, the letter would take the place of one word.
+    assert_eq!(run(b"one two\n", &steps).saved, b"x\n");
+    let drag = json!({ "type": "drag", "key": "field-1", "dx": 50.0, "dur": 1.0 });
+    assert_eq!(length(&drag), 1.0);
 }
 
 #[test]

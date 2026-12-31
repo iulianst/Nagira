@@ -333,4 +333,10 @@ fn the_app_tells_of_icons_and_cut_text() {
         let has_part = found.iter().any(|text| text.contains(part));
         assert!(has_part, "no {part:?} in {found:?}");
     }
+    // A block that cannot be drawn, so it shows its code and its tag.
+    let to_edit = json!({ "type": "tap", "key": "mode-edit" });
+    let tree = run(b"```math\n\\frac{\n```\n", &[to_edit]).tree;
+    let found = code(&tree, &[]);
+    let has_tag = found.iter().any(|text| text.starts_with("\"math\" at "));
+    assert!(has_tag, "no tag in {found:?}");
 }

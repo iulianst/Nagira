@@ -47,8 +47,8 @@ pub fn run(before: &[u8], steps: &[Value]) -> Vec<u8>;
 fn timed(steps: &[Value]) -> (Vec<Value>, f64);      // the steps with their times, and when the last one ends
 ```
 
-- **Times:** the first step at 0.5 s, each next one 0.25 s after the start of the one before, and 0.035 s later for each
-  letter that it types. `run` adds `{"type": "key", "name": "s", "cmd": true}` as the last step.
+- **Times:** the first step at 0.5 s, each next one 0.25 s after the end of the one before. A letter takes 0.035 s, and
+  a gesture the time that Rune gives it. `run` adds `{"type": "key", "name": "s", "cmd": true}` as the last step.
 - **The process:** `<folder>/doc.md --script … --tree … --at <end + 3 s> --realtime`. After 60 s it is ended, and the
   test fails. Its stderr goes to a file, so that a full pipe cannot hold it. The folder is one of `test_folder`, from
   `crates/core/tests/common/folder.rs` by its path, as `main.rs` of the app has it.
@@ -64,6 +64,7 @@ fn timed(steps: &[Value]) -> (Vec<Value>, f64);      // the steps with their tim
 **Tests:** `text_typed`: the saved file is `after`, else both are shown as text with escapes.
 `every_folder_is_a_test`: the folders and the list are the same, and in each folder `before.md` and `after.md` differ.
 `steps_get_times`: three steps, one with 4 letters, start at 0.5, 0.75 and 1.14 s.
+`a_step_waits_for_the_end_of_a_gesture`, since the review of the branch: what is typed after a triple-click.
 
 **Run** `S`: `3 passed`, in about 4 s. **Commit:** `test(desktop): run the app on a first scenario`
 
@@ -186,7 +187,7 @@ pub fn cut(tree: &Value) -> Vec<String>;        // seen texts with `textCut`, an
 `a_link_is_a_part_of_its_text`, `a_dialog_covers_the_page`, `text_out_of_the_scrolled_part_is_not_seen`,
 `cut_text_is_found`, `a_warning_of_unseen_text_is_left_out`. `a_tree_without_text_fails` gets a tree without ink and
 one without `warnings`. `the_app_tells_of_icons_and_cut_text` runs the app, so that a new name in Rune turns no check
-off.
+off, also for the tag of a block.
 **Run** `S`: `27 passed`, with no change to a scenario.
 **Commit:** `test(desktop): find text that overlaps or is cut off`
 
