@@ -39,7 +39,7 @@ in `nagira-ui`, since a scenario cannot show it.
 
 | | Task | From | Scenario | What one can try after it |
 |---|---|---|---|---|
-| S1 | Show a diagram as its picture in Edit mode | 2, 3, 4 | `diagram-drawn`, `diagram-deleted` | Walk over a diagram with the arrow keys, type below it, delete it, copy it, quote it. No code shows |
+| S1 | Show a diagram as its picture in Edit mode | 2, 3, 4, 5 | `diagram-drawn`, `diagram-deleted` | Walk over a diagram with the arrow keys, type below it, delete it, copy it, quote it. No code shows |
 | S2 | Say why a diagram cannot be drawn, and open it in Source Edit | 3, 5 | `diagram-broken` | A click on the button under the reason leads to the line. The right-click menu has it for each diagram |
 | S3 | Select a box or an arrow with a click | 12 | `box-selected` | Click boxes and arrows, leave with Escape or a click beside. No byte changes |
 | S4 | Delete the selected box or arrow | 24, with `act` of 15 and the last picture of 13 | `box-deleted` | Click a box, press Delete, undo it. The first real change of a chart |
@@ -48,7 +48,7 @@ in `nagira-ui`, since a scenario cannot show it.
 | S7 | Type the text of an arrow | 14, 15 | `arrow-text` | Click an arrow and type, also one without a text and one of a list such as `A & B --> C` |
 | S8 | Go through a flowchart with the keys | 12 | `flowchart-keys` | Enter on the diagram, then Tab and the arrow keys from box to box |
 | S9 | Edit within an open text | 14, 17 | `box-lines` | Shift+Enter, selecting with the mouse, copy, cut and paste |
-| S10 | Come back to the box after Undo and after a change on disk | 17 | `box-undone` | Undo in a chart keeps the box selected |
+| S10 | Come back to the box after Undo and after a change on disk | 17 | `box-undone` | Undo while one types leaves the text open, with the caret where it was |
 | S11 | Hold the box in its place while one types | 16 | `box-long-text` | The box one types in does not jump |
 | S12 | Draw the open diagram with a thread of its own | 13 | `large-flowchart` | Typing in a chart of 150 boxes stays fast |
 | S13 | Add a box behind the selected one | 23 | `box-added` | Ctrl+Enter on a box, then type its text |
@@ -76,22 +76,30 @@ boxes and arrows can be deleted, after S12 all texts can be changed, and S13 to 
 - **S3** reads the chart once the caret is on the diagram, not for each row. A click on a chart that cannot be edited
   puts the caret on the diagram, as in S1. **What a selected part does not take yet does nothing,** by the keys and by
   the menu, until its task comes: typing, composing and Enter (S6, S7), Backspace and Delete (S4), Tab and the arrow
-  keys (S8), copy, cut and paste (S9). None of it may act on the diagram as from the frame. Else Ctrl+X on a box would
-  delete the whole block, and a letter would begin a paragraph below. Escape, Ctrl+A, Undo, Save and the modes work.
+  keys (S8), copy, cut and paste (S9), and what an assistive tool or a correction sets. The commands of the page are
+  greyed, as task 12 says, for their shortcuts too. None of it may act on the diagram as from the frame. Else Ctrl+X on
+  a box would delete the whole block, a letter would begin a paragraph below, and Quote would go around the diagram. So
+  `edited` and `pressed` give `None` for a part, and `own_drawn` does not name it. Escape, Ctrl+A, Undo, Save and the
+  modes work.
 - **S4** makes `act` the only way from the page into a chart. A held key takes one part. A refused edit changes nothing,
   and S5 says why, so S4 is not released without S5. The last picture stays until the new one is there, as
   `math/cache.rs` does it for an open formula. That is a first, small `OpenDrawing` (task 13) with the worker of today:
   the last picture, its code, and why the newest code has none. A chart without boxes shows its reason at once and not
   the last picture, which has a box that is no more (task 26). If the picture failed, only Undo and leaving work.
+  `OpenDrawing` is a commit of its own before S4: Undo and a change on disk give a new code already. S4 also needs
+  `nearest` without a side (task 12), and `allows` (task 15), which `act` asks for each code. After Undo or Redo of a
+  delete the part is selected that `Held` has as its place. For that, `restore` reads the chart again.
   Deleting is the first thing that can lose text, so S4 has its random test on the page: clicks on parts, Backspace and
   Delete with repeats, and Undo, in the documents of the test for S1.
 - **Before the first release with S4,** the random edits run once over 100,000 charts, as task 21 says. This was never
   done on this branch. Mermaid 12.2.0 hangs on nested subgraphs, so these are compared with the versions before it.
 - **S5** uses the panel of the formula editor (`page/float.rs`) with its place and its notes. `page/bar.rs`, the place
-  of the strip and its table of tests (task 12b) come with the bar (task 25) only.
+  of the strip and its table of tests (task 12b) come with the bar (task 25) only. A refused delete has a text of its
+  own: "This can only be deleted in Source Edit." for `Unwritable`, and the one of task 22 for `Counted`. "This text
+  cannot be written in a flowchart." comes with S6.
 - **S6** has the field with `Origin::Own`. Composed text waits, also on a box that is only selected: that belongs to S6,
-  since else wrong bytes are written. It adds the blanks that wait at the ends of a text. After Undo or a change on disk
-  the caret is on the diagram until S10.
+  since else wrong bytes are written. It adds the blanks that wait at the ends of a text. Until S10, Undo selects the
+  part with its text closed, and after a change on disk the caret is on the diagram.
 - **S6 and S7** each write every key at once. A box without a text of its own, one in quotes, in an item and with CRLF
   are in the scenarios. The random test gets the letters and signs of task 18 with S6, and what each later task adds
   with that task.
@@ -109,17 +117,17 @@ of the tasks named above.
 
 | | Files, new ones in bold | Tests of the detailed tasks |
 |---|---|---|
-| S1 | In `crates/markdown/src`: `pieces.rs`, `pieces/splitter.rs`, `edit/delete_between.rs`, `edit/block.rs`, `edit/block/wrap.rs`. `crates/render/src/lib.rs`. In `crates/ui/src`: `diagrams.rs`, `view/diagrams.rs`, `lib.rs`, `files.rs`. `on_block.rs`, `page.rs` | All of 2 and 4. Those of 3 and 5, but for the button and the menu |
+| S1 | In `crates/markdown/src`: `pieces.rs`, `pieces/splitter.rs`, `edit/delete_between.rs`, `edit/block.rs`, `edit/block/wrap.rs`. `crates/render/src/lib.rs`. In `crates/ui/src`: `diagrams.rs`, `view/diagrams.rs`, `lib.rs`, `files.rs`, `undo/buttons.rs`. `on_block.rs`, `page.rs`, `replaced.rs`. `crates/core/src/history.rs`, `crates/i18n` | All of 2 and 4. Those of 3 and 5, but for the button and the menu |
 | S2 | `on_block.rs`, `mouse.rs`, `menu.rs`, `lib.rs` (`show_source_at`) | `the_reason_has_a_button`, `the_menu_of_a_diagram` |
-| S3 | **`diagram.rs`**, **`diagram/find.rs`**, **`diagram/draw.rs`**, and each match on `Where` | Those of 12 without Tab, arrow keys and the nearest box. New: `what_a_part_does_not_take_yet`, one row for each key, for composing and for the menu |
-| S4 | **`diagram/actions.rs`** (`act`, `delete_part`), **`diagram/random_tests.rs`**, **`diagrams/open.rs`**, `keys.rs`, `history.rs`, `undo/buttons.rs` | All of 24. `delete_all_and_begin_again` up to the empty chart |
-| S5 | `diagram.rs` (`Note`), `float.rs`, `diagrams/picture.rs` (`unknown`), `crates/i18n` | `notes`, `a_press_on_the_note` |
-| S6, S7 | **`diagram/typing.rs`**, `diagram/draw.rs` (`field_place`), `input.rs`, `composed.rs`, `diagrams/engine.rs` (`allows`) | Those of 14 and 15: S6 for boxes, S7 for arrows |
+| S3 | **`diagram.rs`**, **`diagram/find.rs`**, **`diagram/draw.rs`**, and each match on `Where` | Those of 12 without Tab, arrow keys and the nearest box. New: `what_a_part_does_not_take_yet`, one row for each key, for composing, for the menu, for each command and for a text set by a tool |
+| S4 | **`diagram/actions.rs`** (`act`, `delete_part`), **`diagram/random_tests.rs`**, **`diagrams/open.rs`**, `diagrams/engine.rs` (`allows`), `diagram/find.rs` (`nearest`), `keys.rs`, `held.rs`, `undo/buttons.rs`. `crates/core/src/history.rs`, `crates/i18n` | Those of 24, but for `delete_in_an_open_text` (S6) and the box held in its place (S11). `a_failure_leaves_the_last_picture` of 13. `delete_all_and_begin_again` up to the empty chart |
+| S5 | `diagram.rs` (`Note`), `diagram/draw.rs`, `float.rs`, `menu.rs`, `diagrams/engine.rs`, `diagrams/picture.rs` (`unknown`), `crates/i18n` | `notes`, `a_press_on_the_note` |
+| S6, S7 | **`diagram/typing.rs`**, `diagram/draw.rs` (`field_place`), `input.rs`, `composed.rs` | Those of 14 and 15: S6 for boxes, S7 for arrows. `delete_in_an_open_text` with S6 |
 | S8 | **`diagram/keys.rs`**, `diagram/find.rs` | `the_nearest_box`, `tab_goes_through_all_parts`, `a_part_out_of_view_is_scrolled_to` |
 | S9 | `diagram/typing.rs`, `mouse.rs`, `replaced.rs`, `menu.rs` | `a_drag_in_an_open_text`, `copy_cut_and_paste_on_a_part`, `a_paste_of_megabytes` |
 | S10 | `held.rs`, `undo.rs`, `files.rs` | `undo_and_redo_in_a_diagram`, `a_change_on_disk` |
-| S11 | **`diagram/hold.rs`**, `changes.rs`, `diagrams/open.rs` | All of 16 |
-| S12 | `worker.rs`, `diagrams/open.rs`, `settled.rs` | All of 13 |
+| S11 | **`diagram/hold.rs`**, `changes.rs`, `diagrams/open.rs` | All of 16. The box held in its place, of 24 |
+| S12 | `worker.rs`, `diagrams/open.rs`, `settled.rs` | What is left of 13 |
 | S13, S14 | `diagram/actions.rs`, `diagram/find.rs`, `diagrams/engine.rs`, `flowchart/edit.rs` (`first_box`) | Those of 23 without connecting. All of 26 |
 | S15, S16 | `menu.rs`. `diagram/draw.rs`, `mouse.rs` | `the_menu_of_a_part`. `the_handle_covers_a_quarter_at_most` |
 | S17 | **`diagram/names.rs`** | `what_a_screen_reader_gets` |
