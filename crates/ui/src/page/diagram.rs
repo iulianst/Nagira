@@ -1,0 +1,99 @@
+//! A box or an arrow of a flowchart that is selected on the page.
+
+pub(super) mod draw;
+mod find;
+pub(super) mod keys;
+
+use nagira_core::BlockId;
+use nagira_core::newline::LineEnding;
+use nagira_markdown::code_of;
+use nagira_markdown::edit::{Fenced, Spot};
+use nagira_markdown::flowchart::{ChartPart, read};
+use rune::Picked;
+
+use super::mouse::Under;
+use super::{Page, Where};
+use crate::State;
+use crate::diagrams::LIMITS;
+use find::part_at;
+
+/// A part of the diagram that is this piece.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct PartPlace {
+    pub(super) piece: usize,
+    pub(super) part: ChartPart,
+}
+
+impl State {
+    /// What is where `hit` is on the drawing of a diagram: a part of it that can be edited, or only the diagram.
+    pub(super) fn under_drawing(&self, id: BlockId, hit: &Picked) -> Under {
+        let part = || {
+            let (page, doc) = self.page.as_ref().zip(self.doc.as_ref())?;
+            let piece = page.ids.iter().position(|other| *other == id)?;
+            let code = code_of(doc.text(), &page.split.pieces, piece);
+            let picture = self.diagrams.picture(&code)?;
+            let scale = hit.rect()[2] / picture.size[0];
+            let at = hit.local().map(|side| side / scale);
+            part_at(picture.places.as_ref()?, at, scale)
+        };
+        part().map_or(Under::Block(id), |part| Under::Part(id, part))
+    }
+}
+
+impl Page {
+    /// The part that is selected.
+    pub(super) fn own_part(&self) -> Option<PartPlace> {
+        match self.active.place {
+            Where::Part(place) => Some(place),
+            _ => None,
+        }
+    }
+
+    /// The diagram that the caret is on, or on a part of it, unless something is selected over it.
+    pub(super) fn diagram_here(&self, text: &str) -> Option<usize> {
+        let part = self.own_part().map(|own| own.piece);
+        part.or_else(|| self.own_diagram(text))
+    }
+
+    /// Selects a part of the diagram `id`. The caret of the document goes to its text in the code. If the part is gone, the
+    /// caret goes on the diagram.
+    pub(super) fn select_part(&mut self, text: &str, id: BlockId, part: ChartPart) {
+        let Some(piece) = self.ids.iter().position(|other| *other == id) else {
+            return;
+        };
+        match self.place_of_part(text, piece, part) {
+            Some(caret) => self.go_to(text, Where::Part(PartPlace { piece, part }), caret),
+            None => self.set_caret(text, self.split.pieces[piece].content.start),
+        }
+    }
+
+    /// Where the text of a part starts in the document. `None` if the diagram has no such part.
+    fn place_of_part(&self, text: &str, piece: usize, part: ChartPart) -> Option<u32> {
+        let at = Spot {
+            text,
+            ending: LineEnding::Lf,
+            split: &self.split,
+            piece,
+        };
+        let code = Fenced::new(at)?;
+        let chart = read(code.code(), &LIMITS).ok()?;
+        let is_there = match part {
+            ChartPart::Box(number) => (number as usize) < chart.boxes().len(),
+            ChartPart::Arrow(number) => (number as usize) < chart.arrows().len(),
+        };
+        is_there.then(|| code.place(chart.place(part).start))
+    }
+
+    /// Goes from a part to its diagram, which gets the frame then. Returns whether there was one.
+    pub(super) fn leave_part(&mut self, text: &str) -> bool {
+        let Some(PartPlace { piece, .. }) = self.own_part() else {
+            return false;
+        };
+        let start = self.split.pieces[piece].content.start;
+        self.go_to(text, Where::On(piece), start);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -22,7 +22,7 @@ use crate::{State, show_mode};
 
 const ONE: &str = "a\n\n```math\nx\n```\n\nb\n";
 
-pub(super) fn letter(rt: &mut Runtime<State>, new: &str) {
+pub(in crate::page) fn letter(rt: &mut Runtime<State>, new: &str) {
     press(rt, Key::Text(new.to_owned()));
 }
 
@@ -39,7 +39,7 @@ pub(super) fn repeat(rt: &mut Runtime<State>, key: Key) {
     settle(rt);
 }
 
-pub(super) fn place(rt: &Runtime<State>) -> Where {
+pub(in crate::page) fn place(rt: &Runtime<State>) -> Where {
     page(rt).active.place
 }
 

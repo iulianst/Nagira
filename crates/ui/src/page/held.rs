@@ -174,7 +174,7 @@ impl Page {
             Where::End => self.set_caret_at_end(doc.text()),
             // The place in the text does not say which cell it is of a row that lacks some, or whether it is the row
             // below the table. In the dashes of a new table, the caret only stays while they are written.
-            Where::After(_) | Where::Below(_) | Where::Cell(_) => {
+            Where::After(_) | Where::Below(_) | Where::Cell(_) | Where::Part(_) => {
                 self.go_to(doc.text(), place, caret);
             }
             // The mark in the box is one byte before and after, so the row is still where it was.

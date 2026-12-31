@@ -46,7 +46,7 @@ const MAX_ITEMS: usize = 400;
 const MAX_DEPTH: usize = 8;
 
 /// What the reader of flowcharts gets: what the engine itself allows.
-pub(super) const LIMITS: Limits = Limits {
+pub(crate) const LIMITS: Limits = Limits {
     bytes: MAX_BYTES,
     line: MAX_LINE,
     items: MAX_ITEMS,

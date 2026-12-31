@@ -141,6 +141,7 @@ impl Page {
             Where::Row
             | Where::Cell(_)
             | Where::On(_)
+            | Where::Part(_)
             | Where::Below(_)
             | Where::New(_)
             | Where::End => return None,

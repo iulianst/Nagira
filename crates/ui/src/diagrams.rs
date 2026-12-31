@@ -15,9 +15,13 @@ use nagira_render::{Item, Role};
 use rune::Waker;
 
 use crate::worker::{Settings, Stopped, Worker};
+pub(crate) use engine::LIMITS;
 pub(crate) use engine::{Failure, Look};
 use engine::{check, draw};
 pub(crate) use picture::Picture;
+pub(crate) use places::{ArrowPlace, Places};
+#[cfg(test)]
+pub(crate) use places::{BoxPlace, TextPlace};
 
 #[cfg(test)]
 mod tests;
@@ -187,6 +191,14 @@ impl Diagrams {
             Drawing::Ready(_, picture) => Shown::Picture(picture.clone()),
             Drawing::Dropped(size) => Shown::Room(*size),
             Drawing::Failed(failure) => Shown::Failed(failure.clone()),
+        }
+    }
+
+    /// The last drawing of the diagram with the code `source`, if there is one. Asks for nothing.
+    pub(crate) fn picture(&self, source: &str) -> Option<Arc<Picture>> {
+        match &self.entries.borrow().get(source)?.drawing {
+            Drawing::Ready(_, picture) => Some(picture.clone()),
+            _ => None,
         }
     }
 

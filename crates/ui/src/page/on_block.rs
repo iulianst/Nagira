@@ -6,18 +6,21 @@ use std::convert::identity;
 use nagira_core::{BlockId, ByteRange, newline};
 use nagira_i18n::Message;
 use nagira_markdown::code_of;
+use nagira_markdown::flowchart::ChartPart;
 use nagira_render::math_row;
 use rune::tok::Theme;
 use rune::{Color, El, Tx, el, row, text};
 
+use super::diagram::draw::{Own, around_drawing, top_of};
 use super::draw::{Drawn, active_el};
 use super::float::owner;
 use super::mouse::Under;
 use super::selected::Selected;
 use super::{Page, Where};
 use crate::State;
+use crate::diagrams::Picture;
 use crate::style::body_font;
-use crate::view::diagrams::in_page;
+use crate::view::diagrams::{in_page, top_in_page};
 use crate::view::formulas::alone_el;
 use crate::view::items::{CARD_RADIUS, INDENT, code_card, indented};
 
@@ -181,10 +184,36 @@ struct Block {
 }
 
 impl Drawn<'_> {
+    /// Whether the caret is on this block or on a part of it.
+    fn has_caret(&self) -> bool {
+        self.page.active.place == Where::On(self.index) || self.own_part().is_some()
+    }
+
+    /// The part of this diagram that is selected.
+    fn own_part(&self) -> Option<ChartPart> {
+        let own = self.page.own_part();
+        own.filter(|own| own.piece == self.index)
+            .map(|own| own.part)
+    }
+
+    /// How far below the top of the row the part with the frame is. Without a picture, or for a part that is not seen,
+    /// the frame is around the diagram.
+    fn top_of_part(&self, code: &str, indent: f32) -> Option<f32> {
+        let part = self.own_part()?;
+        let picture = self.pictures.s.diagrams.picture(code)?;
+        let top = top_of(picture.places.as_ref()?, part)?;
+        Some(top_in_page(&picture, top, indent, self.pictures))
+    }
+
     fn diagram(&self) -> Block {
         let code = code_of(self.text, &self.page.split.pieces, self.index);
         let indent = self.piece.levels.len() as f32 * INDENT;
         let to_source = |line| self.to_source(line);
+        let own = self.has_caret().then(|| Own {
+            part: self.own_part(),
+            color: frame_color(self.look.link, &self.look.t),
+        });
+        let around = |picture: &Picture, scale| around_drawing(self.id, picture, scale, own);
         Block {
             drawn: in_page(
                 &code,
@@ -192,6 +221,7 @@ impl Drawn<'_> {
                 indent,
                 &self.look.t,
                 self.pictures,
+                &around,
                 to_source,
             ),
             name: Message::Diagram,
@@ -246,7 +276,7 @@ impl Drawn<'_> {
         // With the caret and without it, the drawing is at the same place in the tree. Else one that is scrolled sideways
         // would jump back to its start.
         let drawn = el().key("drawn").w_full().child(drawn);
-        if self.page.active.place != Where::On(self.index) {
+        if !self.has_caret() {
             let edge = Some(0.0);
             let target = el()
                 .pin(edge, edge, edge, edge)
@@ -267,13 +297,20 @@ impl Drawn<'_> {
         )
         .caret_color(Color::TRANSPARENT)
         .caret_blink(false)
+        // What was clicked is in view, though the caret of the field may not be.
+        .reveal_caret_on_focus(self.own_part().is_none())
         .label(name)
-        .description(code)
+        .description(code.as_str())
         .w_full();
+        let (field, color) = match self.top_of_part(&code, indent) {
+            // Rune scrolls to the field when a key or an input method comes to it, and a diagram can be taller than the page.
+            Some(top) => (field.absolute(0.0, FRAME_GAP + top), Color::TRANSPARENT),
+            None => (field, frame_color(self.look.link, &self.look.t)),
+        };
         let edge = Some(-FRAME_GAP);
         let frame = el()
             .pin(Some(indent - FRAME_GAP), edge, edge, edge)
-            .border(FRAME_WIDTH, frame_color(self.look.link, &self.look.t))
+            .border(FRAME_WIDTH, color)
             .radius(CARD_RADIUS)
             .child(field);
         // It is below the block, whose tag and button can be clicked then.
@@ -284,4 +321,4 @@ impl Drawn<'_> {
 #[cfg(test)]
 mod diagram_tests;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

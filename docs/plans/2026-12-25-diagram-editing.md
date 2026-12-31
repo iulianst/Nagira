@@ -72,8 +72,9 @@ boxes and arrows can be deleted, after S12 all texts can be changed, and S13 to 
   codes that are no more in the document are let go as task 3 says: from S4 on each edit makes a new code. The random
   tests of the page and of documents have diagrams among their blocks already, so they hold from here on. The specs and
   the roadmap no longer say that Edit mode shows diagrams as code (task 6).
-- **S3** reads the chart once the caret is on the diagram, not for each row. A click on a chart that cannot be edited
-  puts the caret on the diagram, as in S1. **What a selected part does not take yet does nothing,** by the keys and by
+- **S3** reads the chart only for a click and for an edit, not for each row. That takes less than a millisecond, so no
+  `OpenChart` keeps it: nothing can be out of step with the document then. A click on a chart that cannot be edited puts
+  the caret on the diagram, as in S1. **What a selected part does not take yet does nothing,** by the keys and by
   the menu, until its task comes: typing, composing and Enter (S6, S7), Backspace and Delete (S4), Tab and the arrow
   keys (S8), copy, cut and paste (S9), and what an assistive tool or a correction sets. The commands of the page are
   greyed, as task 12 says, for their shortcuts too. None of it may act on the diagram as from the frame. Else Ctrl+X on

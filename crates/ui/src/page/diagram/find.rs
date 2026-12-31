@@ -1,0 +1,171 @@
+//! Which part of a drawn flowchart is at a point.
+
+use nagira_markdown::flowchart::ChartPart;
+
+use crate::diagrams::Places;
+
+/// How far from a line a click still hits it, in points of the screen.
+const REACH: f32 = 6.0;
+
+type Point = [f32; 2];
+
+/// What is at a point of the drawing, which is scaled by `scale`: a box, else the text of an arrow, else the nearest line
+/// of one within reach.
+pub(super) fn part_at(places: &Places, at: Point, scale: f32) -> Option<ChartPart> {
+    let boxes = (0..).zip(&places.boxes);
+    let mut boxes = boxes.filter_map(|(number, place)| Some((number, place.as_ref()?)));
+    if let Some((number, _)) = boxes.find(|(_, place)| is_inside(&place.outline, at)) {
+        return Some(ChartPart::Box(number));
+    }
+    let arrows = || {
+        let arrows = (0..).zip(&places.arrows);
+        arrows.filter_map(|(number, place)| Some((number, place.as_ref()?)))
+    };
+    let has_text_at = |(_, text): &(u32, [f32; 4])| is_in_rect(*text, at);
+    let mut texts =
+        arrows().filter_map(|(number, place)| Some((number, place.text.as_ref()?.rect)));
+    if let Some((number, _)) = texts.find(has_text_at) {
+        return Some(ChartPart::Arrow(number));
+    }
+    let far = |(number, line): (u32, &[Point])| {
+        let sides = line.windows(2).map(|ends| distance(ends[0], ends[1], at));
+        Some((number, sides.min_by(f32::total_cmp)?))
+    };
+    let lines = arrows().filter_map(|(number, place)| far((number, &place.line)));
+    let nearest = lines.min_by(|a, b| a.1.total_cmp(&b.1));
+    let hit = nearest.filter(|(_, distance)| *distance * scale <= REACH);
+    hit.map(|(number, _)| ChartPart::Arrow(number))
+}
+
+fn is_in_rect([left, top, width, height]: [f32; 4], [x, y]: Point) -> bool {
+    left <= x && x <= left + width && top <= y && y <= top + height
+}
+
+/// Whether a point is inside an outline: a line from it to the right crosses that an odd number of times.
+fn is_inside(outline: &[Point], [x, y]: Point) -> bool {
+    let ends = outline.iter().zip(outline.iter().cycle().skip(1));
+    let crossed = ends.filter(|&(&[x1, y1], &[x2, y2])| {
+        (y1 > y) != (y2 > y) && x < x1 + (y - y1) / (y2 - y1) * (x2 - x1)
+    });
+    crossed.count() % 2 == 1
+}
+
+/// How far a point is from the line between two others.
+fn distance(from: Point, to: Point, at: Point) -> f32 {
+    let [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+    let [x, y] = [at[0] - from[0], at[1] - from[1]];
+    let length = dx * dx + dy * dy;
+    let share = if length > 0.0 {
+        ((x * dx + y * dy) / length).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (x - share * dx).hypot(y - share * dy)
+}
+
+/// The middle of a line by its length.
+pub(super) fn middle(line: &[Point]) -> Option<Point> {
+    let length = |ends: &[Point]| (ends[1][0] - ends[0][0]).hypot(ends[1][1] - ends[0][1]);
+    let mut left = line.windows(2).map(length).sum::<f32>() / 2.0;
+    for ends in line.windows(2) {
+        let own = length(ends);
+        if left <= own {
+            let share = if own > 0.0 { left / own } else { 0.0 };
+            let between = |side: usize| ends[0][side] + share * (ends[1][side] - ends[0][side]);
+            return Some([between(0), between(1)]);
+        }
+        left -= own;
+    }
+    line.last().copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagrams::{ArrowPlace, BoxPlace, TextPlace};
+
+    fn rect([left, top, width, height]: [f32; 4]) -> Vec<Point> {
+        let (right, bottom) = (left + width, top + height);
+        vec![[left, top], [right, top], [right, bottom], [left, bottom]]
+    }
+
+    fn own_box(place: [f32; 4], outline: Vec<Point>) -> BoxPlace {
+        BoxPlace {
+            name: "A".into(),
+            rect: place,
+            outline,
+            text: None,
+        }
+    }
+
+    fn arrow(line: &[Point], text: Option<[f32; 4]>) -> ArrowPlace {
+        ArrowPlace {
+            from: "A".into(),
+            to: "B".into(),
+            line: line.to_vec(),
+            text: text.map(|rect| TextPlace { rect, labels: 0..1 }),
+        }
+    }
+
+    #[test]
+    fn what_a_point_hits() {
+        let diamond = vec![[100.0, 0.0], [120.0, 20.0], [100.0, 40.0], [80.0, 20.0]];
+        let places = Places {
+            boxes: vec![
+                Some(own_box(
+                    [0.0, 0.0, 40.0, 40.0],
+                    rect([0.0, 0.0, 40.0, 40.0]),
+                )),
+                None,
+                Some(own_box([80.0, 0.0, 40.0, 40.0], diamond)),
+            ],
+            arrows: vec![
+                // Over the first box, and on to the right.
+                Some(arrow(&[[20.0, 20.0], [200.0, 20.0]], None)),
+                // Two lines that are 4 points apart.
+                Some(arrow(&[[0.0, 100.0], [200.0, 100.0]], None)),
+                Some(arrow(
+                    &[[0.0, 104.0], [200.0, 104.0]],
+                    Some([90.0, 92.0, 20.0, 24.0]),
+                )),
+                None,
+                // Not seen, but for its text.
+                Some(arrow(&[], Some([0.0, 200.0, 20.0, 20.0]))),
+                Some(arrow(&[[0.0, 300.0], [50.0, 300.0], [50.0, 350.0]], None)),
+            ],
+        };
+        let own = |number| Some(ChartPart::Box(number));
+        let line = |number| Some(ChartPart::Arrow(number));
+        for (at, scale, expected) in [
+            ([1.0, 1.0], 1.0, own(0)),
+            ([30.0, 20.0], 1.0, own(0)),
+            ([60.0, 20.0], 1.0, line(0)),
+            ([60.0, 25.9], 1.0, line(0)),
+            ([60.0, 26.1], 1.0, None),
+            // 6 points on the screen.
+            ([60.0, 31.9], 0.5, line(0)),
+            ([60.0, 22.1], 3.0, None),
+            ([100.0, 20.0], 1.0, own(2)),
+            // In the corner of its rectangle, but not in the diamond.
+            ([82.0, 2.0], 1.0, None),
+            ([20.0, 101.9], 1.0, line(1)),
+            ([20.0, 102.1], 1.0, line(2)),
+            // The text is over both.
+            ([100.0, 100.0], 1.0, line(2)),
+            ([10.0, 210.0], 1.0, line(4)),
+            ([10.0, 230.0], 1.0, None),
+            ([50.0, 340.0], 1.0, line(5)),
+            ([50.0, 357.0], 1.0, None),
+        ] {
+            assert_eq!(part_at(&places, at, scale), expected, "{at:?} at {scale}");
+        }
+    }
+
+    #[test]
+    fn the_middle_of_a_line() {
+        assert_eq!(middle(&[]), None);
+        assert_eq!(middle(&[[1.0, 2.0]]), Some([1.0, 2.0]));
+        let bent = [[0.0, 0.0], [10.0, 0.0], [10.0, 30.0]];
+        assert_eq!(middle(&bent), Some([10.0, 10.0]));
+    }
+}

@@ -340,6 +340,7 @@ impl Page {
         match self.active.place {
             Where::Row | Where::End => on_row(text, self.active.caret),
             Where::Below(_) | Where::New(_) | Where::On(_) => self.first_text(text, ending, new),
+            Where::Part(_) => None,
             Where::Cell(_) => self
                 .on_cell(text, ending, |cell| {
                     if new.is_empty() {

@@ -5,6 +5,7 @@ mod cells;
 mod code;
 mod commands;
 mod composed;
+pub(crate) mod diagram;
 pub(crate) mod draw;
 mod fence;
 pub(crate) mod float;
@@ -28,6 +29,7 @@ mod vertical;
 use crate::document::undo::Stop;
 use cells::CellPlace;
 use commands::Known;
+use diagram::PartPlace;
 use draw::{Part, Target};
 use fence::Line;
 use float::Float;
@@ -131,6 +133,8 @@ pub(crate) enum Where {
     Cell(CellPlace),
     /// A block that is drawn in place of its code, with a frame. There is no text caret, and text starts a paragraph below.
     On(usize),
+    /// A part of a diagram, which has a frame. What is typed goes nowhere.
+    Part(PartPlace),
     /// A piece, at a place its field does not show, such as after a `---` just typed. The caret is in a
     /// row below it, and text goes on where it is.
     After(usize),
@@ -506,6 +510,7 @@ impl Page {
                 let start = self.split.pieces[piece].content.start;
                 return (Origin::Document(start), empty_field());
             }
+            Where::Part(_) => return (Origin::Document(caret), empty_field()),
             _ => return (Origin::Own, empty_field()),
         };
         if let (Where::Language(_), Some(range)) = (place, piece.language(text)) {
@@ -584,7 +589,11 @@ impl Page {
     /// Which row is the empty one with the caret, if there is one.
     fn row_index(&self, text: &str) -> Option<usize> {
         match self.active.place {
-            Where::Piece(_) | Where::Language(_) | Where::Cell(_) | Where::On(_) => None,
+            Where::Piece(_)
+            | Where::Language(_)
+            | Where::Cell(_)
+            | Where::On(_)
+            | Where::Part(_) => None,
             // The text of an item just emptied goes above the block that is left in it.
             Where::After(piece) => {
                 let block = self.split.pieces.get(piece);
@@ -658,6 +667,7 @@ impl Where {
         match self {
             Self::Piece(piece) | Self::Language(piece) | Self::On(piece) => Some(piece),
             Self::Cell(cell) => Some(cell.piece),
+            Self::Part(place) => Some(place.piece),
             Self::After(_) | Self::Below(_) | Self::New(_) | Self::Row | Self::End => None,
         }
     }
@@ -671,6 +681,7 @@ impl Where {
             | Self::After(piece)
             | Self::Below(piece) => Some(piece),
             Self::Cell(cell) => Some(cell.piece),
+            Self::Part(place) => Some(place.piece),
             Self::New(_) | Self::Row | Self::End => None,
         }
     }

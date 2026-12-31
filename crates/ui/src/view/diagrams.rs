@@ -51,24 +51,28 @@ pub(crate) fn diagram_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> E
     }
 }
 
+/// What is below and above a drawing, which is scaled by the number.
+type Around<'a> = &'a dyn Fn(&Picture, f32) -> [El; 2];
+
 /// The diagram with this `code` in Edit mode, where that never shows: its drawing with room around it, an empty room until
 /// there is one, or a frame with the reason why there is none. It is `indent` points from the start of the line. The key
-/// of what scrolls has the `id` of the block. `to_source` makes a button that leads to a line of the code.
+/// of what scrolls has the `id` of the block. `around` makes what is below and above
+/// the drawing, and `to_source` a button that leads to a line of the code.
 pub(crate) fn in_page(
     code: &str,
     id: BlockId,
     indent: f32,
     t: &tok::Theme,
     pictures: Pictures<'_>,
+    around: Around<'_>,
     to_source: impl FnOnce(usize) -> El,
 ) -> El {
     let look = look_of(t, pictures.width);
-    let pictures = pictures.within(pictures.width - indent - 2.0 * DRAWING_PAD);
+    let pictures = within_page(pictures, indent);
     let place = el().w_full().pl(indent);
     let drawing = |size, picture| {
         let key = format!("diagram-scroll-{id}");
-        let drawing = drawing_el(size, picture, key, pictures);
-        el().w_full().px(DRAWING_PAD).py(DRAWING_PAD).child(drawing)
+        drawing_el(size, picture, key, pictures, Some(around))
     };
     place.child(match pictures.s.diagrams.get(code, look) {
         Shown::Picture(picture) => drawing(picture.size, Some(&*picture)),
@@ -86,6 +90,17 @@ pub(crate) fn in_page(
             .child(reason_el(&failure, t, pictures))
             .child(to_source(failure.line())),
     })
+}
+
+/// How far below the top of its row the point `y` of a drawing is that [`in_page`] shows.
+pub(crate) fn top_in_page(picture: &Picture, y: f32, indent: f32, pictures: Pictures<'_>) -> f32 {
+    let pictures = within_page(pictures, indent);
+    DRAWING_PAD + y * drawn_scale(picture.size[0], pictures.scale, pictures.width)
+}
+
+/// The room for a drawing in Edit mode.
+fn within_page(pictures: Pictures<'_>, indent: f32) -> Pictures<'_> {
+    pictures.within(pictures.width - indent - 2.0 * DRAWING_PAD)
 }
 
 /// The line that says why a diagram is not drawn.
@@ -110,7 +125,7 @@ fn look_of(t: &tok::Theme, page_width: f32) -> Look {
 
 /// The drawing of `code`, or an empty room of its `size`, as wide as `pictures` has room.
 fn figure_el(code: &str, size: [f32; 2], picture: Option<&Picture>, pictures: Pictures<'_>) -> El {
-    let drawing = drawing_el(size, picture, "diagram-scroll".to_owned(), pictures);
+    let drawing = drawing_el(size, picture, "diagram-scroll".to_owned(), pictures, None);
     el().role("figure")
         .label(pictures.s.localizer.text(Message::Diagram))
         .description(code)
@@ -120,11 +135,13 @@ fn figure_el(code: &str, size: [f32; 2], picture: Option<&Picture>, pictures: Pi
 }
 
 /// A drawing of this `size`, or an empty room for it. One that is too wide scrolls, in an element with the key `scroll`.
+/// With `around` it has room on each side. That scrolls along, or the frame of a part at the edge would be cut off.
 fn drawing_el(
     size: [f32; 2],
     picture: Option<&Picture>,
     scroll: String,
     pictures: Pictures<'_>,
+    around: Option<Around<'_>>,
 ) -> El {
     let room = pictures.width;
     let scale = drawn_scale(size[0], pictures.scale, room);
@@ -134,6 +151,22 @@ fn drawing_el(
         None => el().size(width, height),
     };
     let drawing = drawing.a11y_hidden();
+    let drawing = match (picture, around) {
+        (Some(picture), Some(around)) => {
+            let [below, above] = around(picture, scale);
+            el().size(width, height)
+                .instant_changes()
+                .child(below)
+                .child(drawing)
+                .child(above)
+        }
+        _ => drawing,
+    };
+    let drawing = if around.is_some() {
+        el().px(DRAWING_PAD).py(DRAWING_PAD).child(drawing)
+    } else {
+        drawing
+    };
     let is_too_wide = size[0] * pictures.scale * LEAST_SHARE > room;
     if is_too_wide {
         el().key(scroll).w_full().scroll_x().child(drawing)

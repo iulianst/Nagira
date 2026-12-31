@@ -79,7 +79,7 @@ impl Page {
     }
 
     fn find_state(&self, text: &str, command: Command) -> State {
-        if self.is_formula_open() {
+        if self.is_formula_open() || self.own_part().is_some() {
             return greyed_unless(false);
         }
         if self.is_in_row() {
@@ -174,7 +174,7 @@ impl Page {
         if self.is_in_row() {
             return Some(BlockType::Paragraph);
         }
-        if matches!(self.active.place, Where::Cell(_)) {
+        if matches!(self.active.place, Where::Cell(_) | Where::Part(_)) {
             return None;
         }
         block_type(text, &self.split, self.ends().caret)
@@ -338,7 +338,7 @@ impl Page {
 
     /// What the form of the link starts with. `None` where no link can be.
     pub(crate) fn link(&self, text: &str) -> Option<LinkParts> {
-        if self.is_formula_open() {
+        if self.is_formula_open() || self.own_part().is_some() {
             return None;
         }
         if self.is_in_row() {
@@ -394,7 +394,8 @@ impl Page {
     fn own_tag(&self, text: &str) -> Option<usize> {
         let first = self.own_block()?;
         // Also while it is selected.
-        if self.active.place == Where::On(first) && self.split.pieces[first].is_diagram(text) {
+        let is_on_it = self.active.place == Where::On(first) || self.own_part().is_some();
+        if is_on_it && self.split.pieces[first].is_diagram(text) {
             return None;
         }
         let is_code = matches!(self.split.pieces[first].kind, PieceKind::Code(_));

@@ -58,9 +58,10 @@ impl Command {
     /// Whether it does anything now. `can_paste` says whether the clipboard has text.
     fn is_usable(self, s: &State, can_paste: bool) -> bool {
         let page = s.page.as_ref();
+        let has_part = page.is_some_and(|page| page.own_part().is_some());
         match self {
             Self::Cut | Self::Copy => page.is_some_and(Page::has_selection),
-            Self::Paste => can_paste,
+            Self::Paste => can_paste && !has_part,
             // The last two are only there for a diagram.
             Self::SelectAll | Self::ShowSource | Self::DeleteDiagram => true,
             Self::Undo => can_go(s, Way::Undo),
@@ -87,7 +88,7 @@ impl Command {
                 s.on_page(|page, doc| {
                     if page.is_formula_open() {
                         page.select_tex();
-                    } else {
+                    } else if !page.leave_part(doc.text()) {
                         page.select_all(doc.text());
                     }
                 });
@@ -119,7 +120,8 @@ pub(super) fn open(s: &mut State, at: PointerPress, tx: &mut Tx) {
                 .separator();
             let menu = commands::with_commands(s, menu);
             let page = s.page.as_ref().zip(s.doc.as_ref());
-            let is_diagram = page.is_some_and(|(page, doc)| page.own_diagram(doc.text()).is_some());
+            let is_diagram =
+                page.is_some_and(|(page, doc)| page.diagram_here(doc.text()).is_some());
             let menu = if is_diagram {
                 menu.separator().items(items(&Command::DIAGRAM))
             } else {
@@ -160,12 +162,17 @@ fn cut(s: &mut State, tx: &mut Tx) {
     show_caret(s, tx);
 }
 
-/// Shows the code of the diagram with the caret in Source Edit, at the line that its reason names if it has one.
+/// Shows the code of the diagram with the caret in Source Edit, at the part that is selected or the line that its
+/// reason names.
 fn show_own_source(s: &mut State, tx: &mut Tx) {
     let Some((page, doc)) = s.page.as_ref().zip(s.doc.as_ref()) else {
         return;
     };
-    if let Some((id, code)) = page.own_code_of_diagram(doc.text()) {
+    if page.own_part().is_some() {
+        let at = page.caret();
+        expect_rest(s, tx);
+        s.when_written(tx, move |s, tx| s.show_source_at(at, tx));
+    } else if let Some((id, code)) = page.own_code_of_diagram(doc.text()) {
         let line = s.diagrams.line_of(&code);
         expect_rest(s, tx);
         show_source(s, tx, id, line);
@@ -175,7 +182,8 @@ fn show_own_source(s: &mut State, tx: &mut Tx) {
 fn delete_diagram(s: &mut State, tx: &mut Tx) {
     s.on_page(|page, doc| {
         // The caret can have gone to something else while the menu was open.
-        if page.own_diagram(doc.text()).is_some() {
+        if page.diagram_here(doc.text()).is_some() {
+            page.leave_part(doc.text());
             page.recorded(doc, StepKind::DeleteDiagram, Page::delete_selected);
             doc.end_run();
         }

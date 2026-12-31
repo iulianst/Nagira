@@ -32,10 +32,6 @@ pub(crate) struct Places {
 pub(crate) struct BoxPlace {
     pub(crate) name: Box<str>,
     /// The left top corner, the width and the height of all that is drawn of it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "a click is looked for with it later")
-    )]
     pub(crate) rect: [f32; 4],
     /// Its outline, or the corners of `rect`.
     pub(crate) outline: Vec<Point>,
@@ -53,10 +49,6 @@ pub(crate) struct ArrowPlace {
     pub(crate) to: Box<str>,
     /// Its line from start to end, without the heads. It goes on under the text. Empty for an arrow that is not seen.
     pub(crate) line: Vec<Point>,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the field over it is placed with it later")
-    )]
     pub(crate) text: Option<TextPlace>,
 }
 

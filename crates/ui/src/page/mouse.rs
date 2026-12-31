@@ -2,6 +2,7 @@
 //! and after the block it began in is scrolled away.
 
 use nagira_core::{BlockId, ByteRange, Replacement};
+use nagira_markdown::flowchart::ChartPart;
 use rune::edit::EditCmd;
 use rune::{Cursor, Drag, El, Phase, Pick, Picked, PointerEvent, PointerPress, TextHit, Tx, el};
 
@@ -38,6 +39,10 @@ pub(super) enum Under {
     Box(BlockId),
     /// A block without text of its own: a table, a rule or a drawing.
     Block(BlockId),
+    /// The drawing of a diagram. What of it is there is looked for at once, so nothing else sees this.
+    Drawing(BlockId),
+    /// A box or an arrow of a diagram.
+    Part(BlockId, ChartPart),
     /// The tag with the language of code.
     Tag(BlockId),
     /// The button that copies code.
@@ -95,6 +100,8 @@ enum Aim {
     At(u32),
     /// In a cell, which can share its place with others that its row lacks.
     In(Target, u32),
+    /// On a part of a diagram, which is selected then.
+    Part(BlockId, ChartPart),
     End,
     /// It stays, in a row that is not in the document.
     Stay,
@@ -116,8 +123,11 @@ impl Mouse {
             let (start, end) = (made.moved(range.start), made.moved(range.end));
             *range = ByteRange::new(start, end.max(start));
         }
-        if let Aim::At(at) | Aim::In(_, at) = &mut press.aim {
-            *at = made.moved(*at);
+        match &mut press.aim {
+            Aim::At(at) | Aim::In(_, at) => *at = made.moved(*at),
+            // The diagram can have other parts now.
+            Aim::Part(..) => press.aim = Aim::At(press.found.start),
+            Aim::End | Aim::Stay => {}
         }
     }
 }
@@ -193,8 +203,12 @@ fn find(
     then: impl FnOnce(&mut State, Option<TextHit>, &mut Tx) + Send + 'static,
 ) {
     tx.element_at_in_with(PAGE_KEY, x, y, Pick::new(), |s: &mut State, hit, _| {
+        let under = match (under(hit.as_ref()), &hit) {
+            (Some(Under::Drawing(id)), Some(hit)) => Some(s.under_drawing(id, hit)),
+            (under, _) => under,
+        };
         if let Some(page) = &mut s.page {
-            page.mouse.under = under(hit.as_ref());
+            page.mouse.under = under;
         }
     });
     tx.text_at_in(PAGE_KEY, x, y, true, then);
@@ -493,6 +507,12 @@ impl Page {
         let Some((found, aim)) = self.found(text, hit, grain) else {
             return;
         };
+        // Several clicks on a part select it, and never the block.
+        let grain = if matches!(aim, Aim::Part(..)) {
+            Grain::Letter
+        } else {
+            grain
+        };
         let start = self.ends().anchor;
         let is_click = grain == Grain::Letter && !has_shift;
         self.mouse.press = Some(Press {
@@ -526,10 +546,16 @@ impl Page {
         if !self.mouse.is_down {
             self.release(text);
         } else if !press.selects {
-            let is_text = |place| matches!(place, Where::Piece(_) | Where::Cell(_) | Where::On(_));
+            let is_text = |place| {
+                matches!(
+                    place,
+                    Where::Piece(_) | Where::Cell(_) | Where::On(_) | Where::Part(_)
+                )
+            };
             match press.aim {
                 _ if !is_text(self.active.place) => {}
                 Aim::In(target, at) => self.go_to_target(text, target, at),
+                Aim::Part(id, part) => self.select_part(text, id, part),
                 Aim::At(at) if is_text(self.place_of(text, at)) => self.set_caret(text, at),
                 _ => {}
             }
@@ -582,6 +608,7 @@ impl Page {
             _ if has_selection => self.settle(text),
             Aim::At(at) => self.set_caret(text, at),
             Aim::In(target, at) => self.go_to_target(text, target, at),
+            Aim::Part(id, part) => self.select_part(text, id, part),
             Aim::End => self.set_caret_at_end(text),
             Aim::Stay => {}
         }
@@ -591,10 +618,19 @@ impl Page {
     /// What is at the point asked about last, and where a click there puts the caret.
     fn found(&self, text: &str, hit: Option<&TextHit>, grain: Grain) -> Option<(ByteRange, Aim)> {
         match self.mouse.under {
-            Some(Under::Block(id) | Under::Source(id, _)) => {
+            Some(
+                own @ (Under::Block(id)
+                | Under::Source(id, _)
+                | Under::Drawing(id)
+                | Under::Part(id, _)),
+            ) => {
                 let piece = self.ids.iter().position(|other| *other == id)?;
                 let block = self.bounds(text, piece)?;
-                return Some((block, Aim::At(self.split.pieces[piece].content.start)));
+                let aim = match own {
+                    Under::Part(id, part) => Aim::Part(id, part),
+                    _ => Aim::At(self.split.pieces[piece].content.start),
+                };
+                return Some((block, aim));
             }
             Some(Under::Tag(id) | Under::Copy(id) | Under::Head(id)) => {
                 let piece = self.ids.iter().position(|other| *other == id)?;

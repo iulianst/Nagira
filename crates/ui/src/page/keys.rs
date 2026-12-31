@@ -13,6 +13,8 @@ use nagira_markdown::{Piece, PieceKind};
 use rune::{Chord, Key, KeyEvent, KeyPlatform, Mods, Tx};
 
 use super::cells::CellPlace;
+use super::diagram::PartPlace;
+use super::diagram::keys::part_key;
 use super::draw::Target;
 use super::formula::keys::formula_key;
 use super::input::Input;
@@ -172,6 +174,9 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.on_page(|page, doc| page.tag_key(doc, ev, is_all)) == Some(true) {
         return true;
     }
+    if let Some(is_taken) = part_key(s, ev, deletes, is_all) {
+        return is_taken;
+    }
     if is_all {
         return s.on_page(|page, doc| page.select_all(doc.text())).is_some();
     }
@@ -228,6 +233,11 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ if is_vertical => return go_vertically(s, tx, ev.clone()),
         _ => return false,
     };
+    make_step(s, press, tx)
+}
+
+/// Makes the edit of a key as one step. Returns whether there is a page for it.
+fn make_step(s: &mut State, press: Press, tx: &mut Tx) -> bool {
     let on_new_fence = |(page, doc): (&Page, &Document)| page.is_on_new_fence(doc.text());
     if s.page
         .as_ref()
@@ -422,7 +432,7 @@ impl Page {
     pub(super) fn pressed(&self, text: &str, ending: LineEnding, press: Press) -> Option<Edited> {
         let caret = self.caret();
         let piece = match self.active.place {
-            Where::Cell(_) | Where::New(_) | Where::On(_) => return None,
+            Where::Cell(_) | Where::New(_) | Where::On(_) | Where::Part(_) => return None,
             // Nothing is on the line above the table yet, not even an item of its own.
             Where::After(piece)
                 if self.is_table(piece)
@@ -588,6 +598,7 @@ impl Page {
             Where::Piece(piece) | Where::On(piece) | Where::Cell(CellPlace { piece, .. }) => {
                 (piece, piece + 1)
             }
+            Where::Part(PartPlace { piece, .. }) => (piece, piece + 1),
             Where::Language(piece) => {
                 let start = self.split.pieces[piece].content.start;
                 let place = self.place_of(text, start);
