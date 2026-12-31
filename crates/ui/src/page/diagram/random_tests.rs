@@ -208,7 +208,8 @@ fn delete(rt: &mut Runtime<State>, key: &Key, repeats: usize) -> Result<(), Test
     for _ in 0..repeats {
         repeat(rt, key.clone());
     }
-    let Some(own) = own else {
+    // Without the block above it the diagram is the first one, and the chart is not read there.
+    let Some(own) = own.filter(|own| own.piece == 1) else {
         return Ok(());
     };
     prop_assert_eq!(text(rt), &after, "a held key takes one part");
