@@ -1634,6 +1634,16 @@ Entry format:
 - **Suggested fix:** none for now. Once documents open in tabs, a dot in place of the close icon takes over from the
   text.
 
+## 203. On a Mac, a right click beside a line of a selection selects the last word of that line
+
+- **Where:** `selection_menu_impl` in Rune's `selection/selectable.rs`, for the text of Read mode
+- **Severity:** low: only the selection changes, and "Select all" is in the same menu
+- **Found:** 2026-12-31, by a test that failed only on a Mac
+- **Problem:** Rune selects the word under a right click outside of the selection, as other apps of a Mac do. It takes the
+  empty room behind the text of a line as outside, also where all of that line is selected. So "Copy" copies one word.
+- **Reproduce:** on a Mac, select all in Read mode, click with the right button to the right of a short line, and copy.
+- **Suggested fix:** in Rune: leave the selection as it is if it goes on over the end of that line.
+
 ## 204. On a Mac, Command and Backspace in Edit mode delete more than the line that is seen
 
 - **Where:** `key_inner_on` in Rune's `rune-edit/src/input.rs`, which does not know where a line wraps for this key

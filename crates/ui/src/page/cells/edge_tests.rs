@@ -3,7 +3,7 @@
 use nagira_core::BlockId;
 use nagira_core::history::StepKind;
 use nagira_markdown::edit::{BlockType, Format, TableEdit};
-use rune::{Key, Mods, Runtime, WheelEvent};
+use rune::{Key, KeyPlatform, Mods, Runtime, WheelEvent};
 
 use super::tests::{cell_rect, goes_back, open, shown, types};
 use crate::State;
@@ -352,6 +352,20 @@ fn up_goes_to_the_last_line_of_a_wrapped_cell() {
     assert!(page(&rt).caret() < caret);
 }
 
+/// Goes to the end of the line with the keys of `platform`. On a Mac, End goes to the end of the text.
+fn go_to_line_end(rt: &mut Runtime<State>, platform: KeyPlatform) {
+    rt.set_key_platform(platform);
+    if platform == KeyPlatform::Mac {
+        let command = Mods {
+            cmd: true,
+            ..Mods::default()
+        };
+        press_with(rt, Key::Right, command);
+    } else {
+        press(rt, Key::End);
+    }
+}
+
 /// The caret at the end of such a line is at the same byte as one at the start of the next line.
 #[test]
 fn up_and_down_from_the_end_of_a_line_that_wraps() {
@@ -359,20 +373,19 @@ fn up_and_down_from_the_end_of_a_line_that_wraps() {
     let middle = long.len() / 2;
     let long = format!("{}¦{}", &long[..middle], &long[middle..]);
     for source in [format!("| a |\n|---|\n| {long}|"), long] {
-        for (key, lines) in [(Key::Up, -1.0), (Key::Down, 1.0)] {
-            for mods in [Mods::default(), shift()] {
-                let mut rt = open(&source);
-                press(&mut rt, Key::End);
-                let caret = |rt: &Runtime<State>| {
-                    let caret = rt.input_caret(&page(rt).active_key());
-                    caret.expect("a caret")
-                };
-                let [x, y, _, height] = caret(&rt);
-                press_with(&mut rt, key.clone(), mods);
-                let [new_x, new_y, ..] = caret(&rt);
-                let moved = (new_y - y) / height;
-                assert!((moved - lines).abs() < 0.2, "{key:?} {mods:?}: {moved}");
-                assert!((new_x - x).abs() < 60.0, "{key:?} {mods:?}: {x} {new_x}");
+        for platform in [KeyPlatform::Windows, KeyPlatform::Mac] {
+            for (key, lines) in [(Key::Up, -1.0), (Key::Down, 1.0)] {
+                for mods in [Mods::default(), shift()] {
+                    let mut rt = open(&source);
+                    go_to_line_end(&mut rt, platform);
+                    let [x, y, _, height] = caret_rect(&rt);
+                    press_with(&mut rt, key.clone(), mods);
+                    let [new_x, new_y, ..] = caret_rect(&rt);
+                    let moved = (new_y - y) / height;
+                    let what = format!("{platform:?} {key:?} {mods:?}");
+                    assert!((moved - lines).abs() < 0.2, "{what}: {moved}");
+                    assert!((new_x - x).abs() < 60.0, "{what}: {x} {new_x}");
+                }
             }
         }
     }
@@ -386,23 +399,26 @@ fn caret_rect(rt: &Runtime<State>) -> [f32; 4] {
 /// A line of such text ends on the left.
 #[test]
 fn up_and_down_from_the_end_of_a_line_of_right_to_left_text() {
-    let mut rt = open_at(
-        "שלום עולם זה טקסט ארוך מאוד בעברית ".repeat(12).trim_end(),
-        0,
-    );
-    press(&mut rt, Key::End);
-    let [x, y, _, height] = caret_rect(&rt);
-    for (key, line) in [
-        (Key::Down, 1.0),
-        (Key::Down, 2.0),
-        (Key::Up, 1.0),
-        (Key::Up, 0.0),
-    ] {
-        press(&mut rt, key.clone());
-        let [new_x, new_y, ..] = caret_rect(&rt);
-        let lines = (new_y - y) / height;
-        assert!((lines - line).abs() < 0.2, "{key:?}: {lines}, not {line}");
-        assert!((new_x - x).abs() < 60.0, "{key:?}: {x} {new_x}");
+    for platform in [KeyPlatform::Windows, KeyPlatform::Mac] {
+        let mut rt = open_at(
+            "שלום עולם זה טקסט ארוך מאוד בעברית ".repeat(12).trim_end(),
+            0,
+        );
+        go_to_line_end(&mut rt, platform);
+        let [x, y, _, height] = caret_rect(&rt);
+        for (key, line) in [
+            (Key::Down, 1.0),
+            (Key::Down, 2.0),
+            (Key::Up, 1.0),
+            (Key::Up, 0.0),
+        ] {
+            press(&mut rt, key.clone());
+            let [new_x, new_y, ..] = caret_rect(&rt);
+            let lines = (new_y - y) / height;
+            let what = format!("{platform:?} {key:?}");
+            assert!((lines - line).abs() < 0.2, "{what}: {lines}, not {line}");
+            assert!((new_x - x).abs() < 60.0, "{what}: {x} {new_x}");
+        }
     }
 }
 
