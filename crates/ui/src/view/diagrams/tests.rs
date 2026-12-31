@@ -20,7 +20,7 @@ use crate::tests::helpers::{
     centre, config_folder, drag, env, fixture, has_text, long_document, opened, primary, settle,
     state_of, text_rect,
 };
-use crate::{State, show_mode, view};
+use crate::{State, is_settled, show_mode, view};
 
 mod reasons;
 
@@ -580,4 +580,12 @@ fn a_screen_reader_hears_one_figure() {
     assert_eq!(figures[0].description(), Some(CODE));
     let is_label = |text: Option<&str>| text.is_some_and(|text| ["One", "Two"].contains(&text));
     assert!(!nodes().any(|n| is_label(n.label()) || is_label(n.value())));
+}
+
+#[test]
+fn a_diagram_that_is_drawn_is_settled() {
+    let mut page = shown(FENCE);
+    assert!(!is_settled(&page.rt.state));
+    page.wait();
+    assert!(is_settled(&page.rt.state));
 }

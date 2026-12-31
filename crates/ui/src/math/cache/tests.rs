@@ -189,8 +189,7 @@ impl Trial {
     }
 
     fn is_asking(&self) -> bool {
-        let entries = self.formulas.entries.borrow();
-        entries.values().any(|entry| entry.asked.is_some())
+        self.formulas.is_asking()
     }
 
     fn worker(&self) -> &Drawer {
@@ -499,12 +498,6 @@ fn a_failure_of_the_open_formula_counts_at_another_place() {
 
 /// What the tests of the page look at.
 impl Formulas {
-    /// Whether a picture that was asked for is not there yet.
-    pub(crate) fn is_asking(&self) -> bool {
-        let entries = self.entries.borrow();
-        entries.values().any(|entry| entry.asked.is_some())
-    }
-
     /// The formulas that were asked for and are still known, in order, each with the ink of its picture.
     pub(crate) fn known(&self) -> Vec<(String, Option<[u8; 3]>)> {
         let entries = self.entries.borrow();

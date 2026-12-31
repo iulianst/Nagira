@@ -18,7 +18,7 @@ use super::helpers::*;
 use crate::changes::poll;
 use crate::files::{Loaded, show_opened};
 use crate::mode::Mode;
-use crate::{State, show_mode, view};
+use crate::{State, is_settled, show_mode, view};
 
 /// Beside the file panel, this leaves [`TEXT`] for the text.
 const WINDOW: (f32, f32) = (900.0, 700.0);

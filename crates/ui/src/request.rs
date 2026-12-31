@@ -217,7 +217,6 @@ impl Request {
     }
 
     /// Whether nothing is asked for that is not done.
-    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.file.is_none() && self.leave.is_none() && self.reading.is_none()
     }

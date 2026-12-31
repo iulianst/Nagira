@@ -1,6 +1,7 @@
 //! What is drawn when the pictures of the page take more memory than they can have.
 
 use super::*;
+use crate::State;
 
 #[test]
 fn a_formula_without_room_waits() {
@@ -77,6 +78,33 @@ fn a_row_that_goes_makes_room() {
     assert_eq!(t.page(&[("b", 50)]), [Some(50)]);
     assert!(!t.formulas.is_crowded);
     t.nothing_else_begins();
+}
+
+#[test]
+fn room_that_is_not_filled_yet_is_not_settled() {
+    let mut t = trial();
+    t.settle(&[("a", 100)]);
+    t.settle(&[("a", 100), ("b", 50)]);
+    let is_settled = |t: &mut Trial| {
+        let formulas = mem::take(&mut t.formulas);
+        let s = State {
+            formulas,
+            ..State::default()
+        };
+        let is_settled = crate::is_settled(&s);
+        t.formulas = s.formulas;
+        is_settled
+    };
+    assert!(is_settled(&mut t), "without room there is nothing to do");
+    t.page(&[("b", 50)]);
+    assert!(!t.is_asking());
+    assert!(!is_settled(&mut t), "it has room now");
+    t.formulas.take_arrived();
+    assert!(!is_settled(&mut t), "it is drawn again");
+    t.next();
+    assert_eq!(t.page(&[("b", 50)]), [Some(50)]);
+    assert!(!t.formulas.take_arrived(), "the page stays as it is");
+    assert!(is_settled(&mut t));
 }
 
 #[test]

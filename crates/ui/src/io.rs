@@ -237,6 +237,16 @@ impl Io {
         }
     }
 
+    /// Whether no job waits or is being done. What the last ones found is in the inbox then.
+    fn is_idle(&self) -> bool {
+        match self {
+            Self::Inline => true,
+            Self::Threads(lines) => lines.is_idle(),
+            #[cfg(test)]
+            Self::Held(held) => lock(held).is_empty(),
+        }
+    }
+
     /// Passes `job` on to be done elsewhere, or does it here and returns what it found.
     fn do_job(&self, job: Job) -> Option<Done> {
         match self {
@@ -250,6 +260,12 @@ impl Io {
 }
 
 impl State {
+    /// Whether no file is read or written, and all that was found is applied.
+    pub(crate) fn is_file_work_done(&self) -> bool {
+        // In this order: a job puts what it found into the inbox before its line ends.
+        self.io.is_idle() && lock(&self.done).is_empty()
+    }
+
     /// Asks for `job`, whose result [`apply`] takes.
     pub(crate) fn submit(&mut self, tx: &mut Tx, job: Job) {
         if let Some(done) = self.io.do_job(job) {

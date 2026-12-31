@@ -6,7 +6,7 @@ use rune::Tx;
 
 use super::*;
 use crate::changes::setup;
-use crate::io;
+use crate::{io, is_settled};
 
 /// How many frames a page may take to get its colors.
 const MOST_FRAMES: usize = 100;
@@ -257,4 +257,12 @@ fn the_app_is_woken_from_its_start_on() {
         s.colors.get(&code);
     }
     assert_eq!(wakes.take(), 1);
+}
+
+#[test]
+fn code_that_is_left_is_not_settled() {
+    let mut slow = Slow::new(state_of(&blocks(3)));
+    assert!(!is_settled(&slow.rt.state));
+    slow.rest();
+    assert!(is_settled(&slow.rt.state));
 }

@@ -69,9 +69,8 @@ fn timed(steps: &[Value]) -> (Vec<Value>, f64);      // the steps with their tim
 
 ## Task 2: wait until the app is done
 
-**Not tried yet.** First, for a try: `settle_ready` with a condition that is false for 1 s, `--settle` and `--tree-at`
-in a debug build. The app has to wait at each time of `--tree-at`, and a step after it has to come later. If it does
-not, `--realtime` stays, this task ends with that note in the spec, and the later tasks take about 4 s for each run.
+**Tried first:** `settle_ready` with a condition that is false for 1 s, `--settle` and `--tree-at` in a debug build. The
+app waits at each time of `--tree-at`, and a step after it comes later. So `--realtime` is not needed.
 
 **Files:** `crates/ui/src/settled.rs`, `lib.rs`, `io.rs`, `io/lines.rs`, `request.rs`, `diagrams.rs`, `images.rs`,
 `colors.rs`, `math/cache.rs`, `apps/desktop/src/main.rs`, `run.rs`.
@@ -91,9 +90,10 @@ pub fn is_settled(s: &State) -> bool;
 - `main.rs`: `.settle_ready(SETTLE_TIME, nagira_ui::is_settled)` with 10 s. Without `--settle` Rune never asks.
 - `run.rs`: `--settle` instead of `--realtime`, a time one frame before each step in `--tree-at`, and 0.5 s at the end.
 
-**Tests in `nagira-ui`:** `a_page_that_is_saved_is_settled`: false from Ctrl+S until the write has arrived, with the
-held jobs of the tests. `a_formula_that_is_drawn_is_settled`, `a_diagram_…`, `an_image_…`: false while asked for.
-`code_that_is_left_is_not_settled`: false until the next frame has read it.
+**Tests in `nagira-ui`:** `a_page_that_is_saved_is_settled`: false from the save until the write has arrived, with the
+held jobs of the tests. `what_was_found_and_a_file_that_is_awaited_are_not_settled`, and
+`the_lines_are_idle_only_when_the_last_one_has_ended` with real threads. `a_formula_that_is_drawn_is_settled`,
+`a_diagram_…`, `an_image_…`: false while asked for. `code_that_is_left_is_not_settled`: false until the next frame has read it.
 
 **Run** `S` 50 times: no failure, each under 1 s.
 **Commit:** `feat(ui): tell headless runs when nothing is under way`
@@ -260,7 +260,6 @@ it fails with all 20 names, after the copy it passes, in about 30 s.
 
 ## What could go wrong
 
-- **`settle_ready` does not do what its description says** (task 2). The way back is named there.
 - **Another font on Linux or macOS** makes text overlap or cut that is right on Windows. Then the app has a fault there,
   or the rule of 1 point is too strict: look at a picture before changing either.
 - **The time grows with each scenario.** At 100 of them, about 1 min on one PC. Then two runs become one where nothing

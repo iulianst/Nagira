@@ -387,6 +387,17 @@ impl Formulas {
         self.wake.is_some()
     }
 
+    /// Whether a picture that was asked for is not there yet.
+    pub(crate) fn is_asking(&self) -> bool {
+        let entries = self.entries.borrow();
+        entries.values().any(|entry| entry.asked.is_some())
+    }
+
+    /// Whether it is still to be looked for formulas that have room by now, which are asked for again then.
+    pub(crate) fn is_due(&self) -> bool {
+        self.is_due.get()
+    }
+
     /// `shown`, or for the open formula its last good drawing if there is none, which `find` finds.
     fn or_last(
         &self,

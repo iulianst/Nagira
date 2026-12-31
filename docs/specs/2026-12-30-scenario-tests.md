@@ -33,7 +33,7 @@ With the debug build of `math-edit` of 2026-12-30 on Windows, always without a w
 | Can overlaps and cut text be told? | Yes. Rune sets `textCut`, and lists in `warnings` what sticks out to the side. Overlaps follow from `inkBounds`. With the rules below, the four files in `tests/fixtures/markdown`, in Read and Edit mode, gave no false alarm |
 | Is a run always the same? | Files and pictures: yes, if the save had time. The tree: not in full. In `math.md`, one run in three had other rows **below** the window, also with `--realtime` |
 | Does a save always end before the app does? | No. Windows can hold a file for a moment, and the app tries again for about a second. A run without a window does not wait: in 4 of about 90 runs that saved twice, the second save was lost, with 1.5 s of its own clock left. With 16 runs at once, in 67 of 96 |
-| Does `--settle` help? | Not today. It waits only for what the app names with `App::settle_ready`, and Nagira names nothing |
+| Does `--settle` help? | Yes, once the app names with `App::settle_ready` what to wait for. The clock of the run then stands still at each time of `--tree-at` and at the end. In over 800 runs that saved twice, up to 24 at once, no save was lost, though Windows held the file in some. Without it, 4 of 292 were lost. A run takes 0.3 s |
 | Does `--realtime` help? | Yes. No save was lost in some 80 runs, nor in 96 with 24 at once, but each takes 3 to 5 s instead of 0.2 s |
 | Undo everything? | One Ctrl+Z for each key and one more save gave the original bytes in all 20 first scenarios. More undos than steps do no harm. Read mode has no undo, so the mode has to be Edit first |
 | How are errors seen? | A wrong script or element: exit code 2, a message and no output files. A file that cannot be read: exit code 0 and a `WARN` line on stderr. Rune's own lines there begin with `rune:` |
@@ -41,7 +41,7 @@ With the debug build of `math-edit` of 2026-12-30 on Windows, always without a w
 | Do old settings leak in? | Not with a config folder of its own. The mode that a file was last shown in is kept there too, so each run needs a new one |
 | Do the first 20 scenarios work? | Yes, all, with every check below. Eight at a time took about 1 min with `--realtime` |
 
-**Read, not tried:** `App::settle_ready` with `--settle`, Linux and macOS. The plan tries each before it builds on it.
+**Not tried:** Linux and macOS. The plan tries each before it builds on it.
 The jobs of CI use no `--snap` today, only a comment in `main.rs` says that they could.
 
 ## How it works

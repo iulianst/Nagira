@@ -391,3 +391,43 @@ fn has_undo(rt: &Runtime<State>) -> bool {
     let doc = rt.state.doc.as_ref().expect("a document");
     !doc.recent(crate::document::undo::Way::Undo, 1).is_empty()
 }
+
+#[test]
+fn a_page_that_is_saved_is_settled() {
+    let (a, _) = two_files("settled");
+    let mut rt = held(&a);
+    assert!(is_settled(&rt.state));
+    append(&mut rt, "1");
+    assert!(is_settled(&rt.state), "an unsaved edit waits for the user");
+    save(&mut rt);
+    assert!(!is_settled(&rt.state), "the write waits");
+    append(&mut rt, "2");
+    save(&mut rt);
+    let written = io::end_one_held(&rt.state).expect("the first save");
+    assert!(!is_settled(&rt.state), "the write has not arrived");
+    rt.update(|s, tx| io::arrive(s, tx, written));
+    assert!(!is_settled(&rt.state), "the second write waits");
+    run_jobs(&mut rt);
+    assert!(is_settled(&rt.state));
+    assert_eq!(fs::read(&a).expect("reads"), b"a12");
+}
+
+#[test]
+fn what_was_found_and_a_file_that_is_awaited_are_not_settled() {
+    let (a, b) = two_files("awaited");
+    let mut rt = held(&a);
+    let found = io::look(&a);
+    rt.state.done.lock().expect("the inbox").push_back(found);
+    assert!(!is_settled(&rt.state), "what was found is not applied");
+    rt.update(|s, tx| {
+        io::apply_arrived(s, tx);
+    });
+    assert!(is_settled(&rt.state));
+    leave(&mut rt, Next::Open(b.clone()));
+    let read = io::end_one_held(&rt.state).expect("the file");
+    assert!(!is_settled(&rt.state), "the file is not shown");
+    rt.update(|s, tx| io::arrive(s, tx, read));
+    run_jobs(&mut rt);
+    assert_eq!(rt.state.shown_path(), Some(b.as_path()));
+    assert!(is_settled(&rt.state));
+}

@@ -416,3 +416,16 @@ fn a_file_is_found_while_it_is_saved() {
     }
     rig.rests();
 }
+
+#[test]
+fn the_lines_are_idle_only_when_the_last_one_has_ended() {
+    let rig = Rig::new("idle");
+    assert!(rig.lines.is_idle());
+    rig.lines.add(look(&rig.file("slow.md", "a")));
+    rig.stops();
+    assert_eq!(rig.next_text(), "a");
+    assert!(!rig.lines.is_idle(), "its line has not ended");
+    rig.gate.open();
+    rig.rests();
+    assert!(rig.lines.is_idle());
+}

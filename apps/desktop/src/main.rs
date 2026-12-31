@@ -14,8 +14,12 @@ use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use rune::{App, AppSpec};
+
+/// How long a run without a window waits for what is under way, each time that it does.
+const SETTLE_TIME: Duration = Duration::from_secs(10);
 
 /// How long the log can be when the app starts.
 const LOG_BYTES: u64 = 256 * 1024;
@@ -39,6 +43,7 @@ fn main() {
     .on_key_capture(nagira_ui::key)
     .on_quit_request(nagira_ui::quit_request)
     .on_popup_menu(nagira_ui::open_menu)
+    .settle_ready(SETTLE_TIME, nagira_ui::is_settled)
     .run();
 }
 

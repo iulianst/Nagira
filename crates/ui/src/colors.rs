@@ -146,6 +146,11 @@ impl Colors {
         self.is_left.take()
     }
 
+    /// Whether a block is left for the next frame.
+    pub(crate) fn is_left(&self) -> bool {
+        self.is_left.get()
+    }
+
     /// What the parts of `code` are, read now if it is not kept. `None` if it is left for the next frame.
     pub(crate) fn get(&self, code: &Code) -> Option<Kinds> {
         let mut kept = self.kept.borrow_mut();

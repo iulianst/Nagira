@@ -231,3 +231,11 @@ fn what_is_scrolled_to_is_drawn_also_when_rune_checks_the_scroll() {
     assert!(texts > 5);
     assert!(page.pictures().len() >= texts, "{texts}");
 }
+
+#[test]
+fn a_formula_that_is_drawn_is_settled() {
+    let mut page = shown("$x$\n");
+    assert!(!is_settled(&page.rt.state));
+    page.wait();
+    assert!(is_settled(&page.rt.state));
+}

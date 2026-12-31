@@ -20,7 +20,10 @@ const STEP: f64 = 0.25;
 const LETTER: f64 = 0.035;
 
 /// How long the app runs after the last step.
-const REST: f64 = 3.0;
+const REST: f64 = 0.5;
+
+/// How long a frame of the run is. A step waits in the frame before it.
+const FRAME: f64 = 1.0 / 60.0;
 
 /// How long a run may take on the clock of the computer.
 const LIMIT: Duration = Duration::from_secs(60);
@@ -102,14 +105,20 @@ fn timed(steps: &[Value]) -> (Vec<Value>, f64) {
     (steps.collect(), end)
 }
 
+/// When a step with its time is.
+fn start(step: &Value) -> f64 {
+    step["t"].as_f64().expect("a time")
+}
+
 /// How many letters a step types.
 fn letters(step: &Value) -> usize {
     let text = step.get("text").and_then(Value::as_str);
     text.map_or(0, |text| text.chars().count())
 }
 
-/// Has the app open a file with `before`, do `steps` and save. Returns the saved file. Panics with what the app wrote
-/// to stderr if it fails or writes no tree.
+/// Has the app open a file with `before`, do `steps` and save. Returns the saved file. Before each step and at the end,
+/// the clock of the run stands still until the app has nothing left to do. Panics with what the app wrote to stderr if it
+/// fails or writes no tree.
 pub fn run(before: &[u8], steps: &[Value]) -> Vec<u8> {
     let folder = test_folder("scenario");
     let file = |name: &str| folder.join(name);
@@ -117,6 +126,9 @@ pub fn run(before: &[u8], steps: &[Value]) -> Vec<u8> {
     write(&file("doc.md"), before);
     let save = json!({ "type": "key", "name": "s", "cmd": true });
     let (steps, end) = timed(&[steps, &[save]].concat());
+    // Rune waits where it writes a tree.
+    let wait = |step: &Value| (start(step) - FRAME).to_string();
+    let waits: Vec<_> = steps.iter().map(wait).collect();
     write(
         &file("steps.json"),
         Value::from(steps).to_string().as_bytes(),
@@ -136,7 +148,8 @@ pub fn run(before: &[u8], steps: &[Value]) -> Vec<u8> {
         .arg(file("steps.json"))
         .arg("--tree")
         .arg(file("tree.json"))
-        .args(["--at", &(end + REST).to_string(), "--realtime"])
+        .args(["--tree-at", &waits.join(",")])
+        .args(["--at", &(end + REST).to_string(), "--settle"])
         .env("APPDATA", &config)
         .env("LOCALAPPDATA", &config)
         .env("XDG_CONFIG_HOME", &config)
@@ -179,8 +192,8 @@ fn steps_get_times() {
         json!({ "type": "key", "name": "End" }),
     ];
     let (steps, end) = timed(&steps);
-    let starts = steps.iter().map(|step| step["t"].as_f64().expect("a time"));
-    let in_ms: Vec<f64> = starts.map(|start| (start * 1000.0).round()).collect();
+    let in_ms = |step: &Value| (start(step) * 1000.0).round();
+    let in_ms: Vec<f64> = steps.iter().map(in_ms).collect();
     assert_eq!(in_ms, [500.0, 750.0, 1140.0]);
     assert_eq!((end * 1000.0).round(), 1140.0);
 }

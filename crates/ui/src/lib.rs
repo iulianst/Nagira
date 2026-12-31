@@ -36,6 +36,7 @@ mod picker;
 mod popup;
 mod preferences;
 mod request;
+mod settled;
 mod source;
 mod style;
 mod tasks;
@@ -75,6 +76,7 @@ use watch::Watch;
 pub use changes::{poll, setup};
 pub use edits::quit_request;
 pub use popup::open_menu;
+pub use settled::is_settled;
 pub use view::view;
 
 /// The settings file, in the config folder.

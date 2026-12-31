@@ -74,6 +74,11 @@ impl Waiting {
         }
     }
 
+    /// Whether no line is left. One stays until what its last job found is handed in.
+    pub(super) fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
     /// Takes a line that no thread is at, if there may be one more.
     fn take_line(&mut self) -> Option<Topic> {
         let is_document = |line: &Line| matches!(line.topic, Topic::Document(_));
@@ -167,6 +172,11 @@ impl Lines {
             lock(&self.waiting).writes -= 1;
             self.written.notify_all();
         }
+    }
+
+    /// Whether no job waits or is being done.
+    pub(super) fn is_idle(&self) -> bool {
+        lock(&self.waiting).is_empty()
     }
 
     /// Returns once every write is done, or after `limit`. Reads are not waited for.

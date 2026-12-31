@@ -103,6 +103,13 @@ impl Images {
         }
     }
 
+    /// Whether an image is asked for that is not taken yet.
+    pub(crate) fn is_asking(&self) -> bool {
+        let entries = self.entries.borrow();
+        let mut entries = entries.values();
+        entries.any(|entry| matches!(entry.picture, Picture::Loading))
+    }
+
     /// Takes the images that have arrived. Returns whether the page has to be drawn again.
     pub(crate) fn take_arrived(&mut self) -> bool {
         let Some(loader) = &self.loader else {
