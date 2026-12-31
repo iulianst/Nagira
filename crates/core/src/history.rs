@@ -188,6 +188,10 @@ pub enum StepKind {
     DeleteTable,
     /// The diagram with the caret was deleted.
     DeleteDiagram,
+    /// A box of a flowchart was deleted, with its arrows.
+    DeleteBox,
+    /// An arrow of a flowchart was deleted.
+    DeleteArrow,
     /// Any other edit, such as one of an assistive tool.
     Other,
 }

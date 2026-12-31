@@ -56,6 +56,16 @@ fn a_failure_leaves_the_last_picture() {
 }
 
 #[test]
+fn code_that_is_too_large_is_a_failure_too() {
+    let long = format!("Two{}", "x".repeat(LIMITS.line));
+    let rt = changed("Two", &long);
+    let code = code_of(super::super::tests::text(&rt), &page(&rt).split.pieces, 1);
+    let owner = (rt.state.page_count, page(&rt).ids[1]);
+    let seen = rt.state.diagrams.seen(owner, &code).expect("the last one");
+    assert!(seen.is_old && seen.failure.is_some());
+}
+
+#[test]
 fn a_chart_without_boxes_shows_no_box() {
     let mut rt = changed("\nA[One] --> B[Two]", "");
     assert!(!has_text(&rt, "Two"));

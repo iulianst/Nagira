@@ -26,12 +26,12 @@ pub(in crate::page) fn letter(rt: &mut Runtime<State>, new: &str) {
     press(rt, Key::Text(new.to_owned()));
 }
 
-pub(super) fn go(rt: &mut Runtime<State>, way: Way) {
+pub(in crate::page) fn go(rt: &mut Runtime<State>, way: Way) {
     rt.update(move |s: &mut State, tx| crate::undo::go(s, tx, way));
     settle(rt);
 }
 
-pub(super) fn repeat(rt: &mut Runtime<State>, key: Key) {
+pub(in crate::page) fn repeat(rt: &mut Runtime<State>, key: Key) {
     rt.repeat_key(KeyEvent {
         key,
         mods: Mods::default(),

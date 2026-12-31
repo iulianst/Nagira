@@ -22,9 +22,9 @@ use engine::{check, draw};
 use open::Open;
 pub(crate) use open::{Owner, Seen};
 pub(crate) use picture::Picture;
-pub(crate) use places::{ArrowPlace, Places};
 #[cfg(test)]
-pub(crate) use places::{BoxPlace, TextPlace};
+pub(crate) use places::TextPlace;
+pub(crate) use places::{ArrowPlace, BoxPlace, Places};
 
 #[cfg(test)]
 mod tests;

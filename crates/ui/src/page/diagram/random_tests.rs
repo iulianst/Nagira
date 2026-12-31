@@ -1,0 +1,241 @@
+//! Random clicks on the parts of charts, with keys between them. What is deleted is gone from the chart, all else of the
+//! document keeps its bytes, and Undo brings each step back.
+
+use nagira_markdown::flowchart::{Chart, ChartPart, End};
+use proptest::prelude::*;
+use proptest::sample::{Index, select};
+use rune::{Key, Runtime};
+
+use super::super::on_block::tests::repeat;
+use super::super::tests::{page, text};
+use super::tests::{click_part, drawn_in, wait};
+use super::*;
+use crate::document::undo::Way;
+use crate::tests::acts::{Act, go, has_open_row, make, pressed, steps};
+
+/// Large enough for all of a chart.
+const WINDOW: (f32, f32) = (1_600.0, 3_000.0);
+
+const LINES: [&str; 18] = [
+    "A[One] --> B{Two}",
+    "B -->|yes| C",
+    "B -- no --> D((Four))",
+    "A & B --> C & D",
+    "C -.-> A --> E",
+    "D ==> D",
+    "E[\"f(x) #quot;\"]",
+    "subgraph s [Group]",
+    "end",
+    "s --> A",
+    "A ~~~ E",
+    "style B fill:#eee",
+    "class A,B hot",
+    "linkStyle 1 stroke:red",
+    "click B \"https://example.com\"",
+    "%% a note",
+    "a.b --> c",
+    "",
+];
+
+/// A document with a chart as its second block, in one of several surroundings.
+fn document() -> impl Strategy<Value = String> {
+    let lines = prop::collection::vec(select(&LINES[..]), 1..9);
+    let around = select(vec![("", ""), ("> ", ">"), ("  ", "")]);
+    (lines, around, any::<bool>()).prop_map(|(lines, (start, blank), has_crlf)| {
+        let mut all = vec!["a", "", "```mermaid", "flowchart LR"];
+        all.extend(lines);
+        all.extend(["```", "", "b", ""]);
+        let mut text = String::new();
+        for (number, line) in all.iter().enumerate() {
+            // The first line of an item has its marker.
+            let start = if number == 0 && start == "  " {
+                "- "
+            } else {
+                start
+            };
+            text += if line.is_empty() { blank } else { start };
+            text += line;
+            text += if has_crlf { "\r\n" } else { "\n" };
+        }
+        text
+    })
+}
+
+#[derive(Clone, Debug)]
+enum Step {
+    Click(Index),
+    /// A key that deletes, and how often it is repeated.
+    Delete(Key, usize),
+    Undo,
+    Redo,
+    Press(Key),
+}
+
+fn step() -> impl Strategy<Value = Step> {
+    let other = vec![
+        Key::Escape,
+        Key::Enter,
+        Key::Tab,
+        Key::Down,
+        Key::Up,
+        Key::Text("x".to_owned()),
+    ];
+    prop_oneof![
+        4 => any::<Index>().prop_map(Step::Click),
+        4 => (select(vec![Key::Backspace, Key::Delete]), 0..3_usize)
+            .prop_map(|(key, count)| Step::Delete(key, count)),
+        2 => Just(Step::Undo),
+        1 => Just(Step::Redo),
+        1 => select(other).prop_map(Step::Press),
+    ]
+}
+
+/// The boxes of a chart, and the ends of its arrows.
+#[derive(Debug, Eq, PartialEq)]
+struct Drawn {
+    boxes: Vec<String>,
+    arrows: Vec<[String; 2]>,
+}
+
+impl Drawn {
+    fn of(chart: &Chart) -> Self {
+        let name = |end| match end {
+            End::Box(number) => chart.boxes()[number as usize].name.clone(),
+            End::Subgraph(number) => format!("subgraph {number}"),
+        };
+        let arrows = chart.arrows().iter();
+        Self {
+            boxes: chart.boxes().iter().map(|own| own.name.clone()).collect(),
+            arrows: arrows.map(|own| [name(own.from), name(own.to)]).collect(),
+        }
+    }
+
+    fn without(mut self, part: ChartPart) -> Self {
+        match part {
+            ChartPart::Box(number) => {
+                let name = self.boxes.remove(number as usize);
+                self.arrows.retain(|ends| !ends.contains(&name));
+            }
+            ChartPart::Arrow(number) => {
+                self.arrows.remove(number as usize);
+            }
+        }
+        self
+    }
+
+    /// Without what the order says. A box that stands for a subgraph without one comes and goes with its arrows.
+    fn sorted(mut self) -> Self {
+        self.boxes.retain(|name| name != "s");
+        self.boxes.sort();
+        self.arrows.sort();
+        self
+    }
+}
+
+/// The chart, and the document without its code.
+fn read_chart(rt: &Runtime<State>) -> Option<(Chart, String)> {
+    let own = page(rt).split.pieces.get(1)?;
+    let source = text(rt);
+    let code = code_of(source, &page(rt).split.pieces, 1);
+    let content = own.content.start as usize..own.content.end as usize;
+    let rest = [&source[..content.start], &source[content.end..]].concat();
+    Some((read(&code, &LIMITS).ok()?, rest))
+}
+
+/// The parts of the second block that the mouse can select.
+fn seen_parts(rt: &Runtime<State>) -> Vec<ChartPart> {
+    let Some(own) = page(rt).split.pieces.get(1) else {
+        return Vec::new();
+    };
+    if !own.is_diagram(text(rt)) {
+        return Vec::new();
+    }
+    let code = code_of(text(rt), &page(rt).split.pieces, 1);
+    let picture = rt.state.diagrams.picture(&code);
+    let Some(places) = picture.as_ref().and_then(|picture| picture.places.as_ref()) else {
+        return Vec::new();
+    };
+    let boxes = (0..).zip(&places.boxes);
+    let boxes = boxes.filter_map(|(number, own)| own.as_ref().map(|_| ChartPart::Box(number)));
+    let arrows = (0..).zip(&places.arrows);
+    let has_line = |own: &crate::diagrams::ArrowPlace| !own.line.is_empty();
+    let arrows = arrows.filter_map(|(number, own)| {
+        let is_there = own.as_ref().is_some_and(has_line);
+        is_there.then_some(ChartPart::Arrow(number))
+    });
+    boxes.chain(arrows).collect()
+}
+
+fn delete(rt: &mut Runtime<State>, key: &Key, repeats: usize) -> Result<(), TestCaseError> {
+    let own = page(rt).own_part();
+    let before = read_chart(rt);
+    let (source, count) = (text(rt).to_owned(), steps(rt, Way::Undo));
+    make(rt, &Act::Press(pressed(key.clone(), false)));
+    let after = text(rt).to_owned();
+    for _ in 0..repeats {
+        repeat(rt, key.clone());
+    }
+    let Some(own) = own else {
+        return Ok(());
+    };
+    prop_assert_eq!(text(rt), &after, "a held key takes one part");
+    if after == source {
+        prop_assert_eq!(page(rt).own_part(), Some(own), "refused");
+        prop_assert_eq!(steps(rt, Way::Undo), count);
+        return Ok(());
+    }
+    prop_assert_eq!(steps(rt, Way::Undo), count + 1);
+    let (chart, rest) = before.expect("a chart before");
+    let (chart_after, rest_after) = read_chart(rt).expect("a chart after");
+    prop_assert_eq!(rest_after, rest, "all around the code stays");
+    let wanted = Drawn::of(&chart).without(own.part).sorted();
+    prop_assert_eq!(
+        Drawn::of(&chart_after).sorted(),
+        wanted,
+        "{:?} of {:?}",
+        own.part,
+        source
+    );
+    prop_assert!(
+        page(rt).own_part().is_some() || matches!(page(rt).active.place, Where::On(1)),
+        "the caret stays in the diagram"
+    );
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    #[test]
+    fn parts_are_deleted_and_brought_back(
+        source in document(),
+        all in prop::collection::vec(step(), 1..14),
+    ) {
+        let mut rt = drawn_in(&source, WINDOW);
+        for step in all {
+            match step {
+                Step::Click(pick) => {
+                    let parts = seen_parts(&rt);
+                    if !parts.is_empty() {
+                        click_part(&mut rt, 1, *pick.get(&parts));
+                    }
+                }
+                Step::Delete(key, repeats) => delete(&mut rt, &key, repeats)?,
+                Step::Undo if steps(&rt, Way::Undo) > 0 => go(&mut rt, Way::Undo, false),
+                Step::Redo if steps(&rt, Way::Redo) > 0 => go(&mut rt, Way::Redo, false),
+                Step::Undo | Step::Redo => {}
+                Step::Press(key) => {
+                    make(&mut rt, &Act::Press(pressed(key, false)));
+                }
+            }
+            wait(&mut rt);
+        }
+        // A new row that is not written yet goes without a step.
+        while steps(&rt, Way::Undo) > 0 || has_open_row(&rt) {
+            let before = (steps(&rt, Way::Undo), has_open_row(&rt));
+            go(&mut rt, Way::Undo, false);
+            prop_assert_ne!((steps(&rt, Way::Undo), has_open_row(&rt)), before);
+        }
+        prop_assert_eq!(text(&rt), source);
+    }
+}

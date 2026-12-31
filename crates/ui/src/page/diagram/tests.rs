@@ -225,7 +225,7 @@ fn a_part_of_a_wide_chart_that_is_scrolled() {
 }
 
 /// A chart of 26 boxes below each other, `N0` to `N25`.
-fn tall_chart() -> String {
+pub(super) fn tall_chart() -> String {
     let links = (0..25).map(|number| format!("N{number} --> N{}\n", number + 1));
     let links: String = links.collect();
     format!("a\n\n```mermaid\nflowchart TD\n{links}```\n\nb\n")
@@ -262,7 +262,7 @@ fn a_part_of_a_chart_that_is_taller_than_the_window() {
 #[test]
 fn what_a_part_does_not_take_scrolls_nothing() {
     let source = tall_chart();
-    let ways: [(&str, Select); 6] = [
+    let ways: [(&str, Select); 5] = [
         ("a letter", |rt| letter(rt, "q")),
         ("text being composed", |rt| {
             rt.ime(Ime::Preedit("か".to_owned(), None, Vec::new()));
@@ -276,7 +276,6 @@ fn what_a_part_does_not_take_scrolls_nothing() {
         ("Ctrl+C", |rt| {
             rt.key(primary('c'));
         }),
-        ("Delete", |rt| press(rt, Key::Delete)),
     ];
     for part in [Box(16), Arrow(16)] {
         for (name, act) in &ways {
@@ -478,8 +477,6 @@ fn what_a_part_does_not_take_yet() {
         for key in [
             Key::Enter,
             Key::Tab,
-            Key::Backspace,
-            Key::Delete,
             Key::Left,
             Key::Right,
             Key::Up,
@@ -492,7 +489,7 @@ fn what_a_part_does_not_take_yet() {
             press(&mut rt, key.clone());
             check(&rt, &format!("{key:?}"));
         }
-        for key in [Key::Enter, Key::Tab, Key::Backspace, Key::Delete] {
+        for key in [Key::Enter, Key::Tab] {
             press_with(&mut rt, key.clone(), shift());
             check(&rt, &format!("Shift and {key:?}"));
         }
@@ -501,7 +498,7 @@ fn what_a_part_does_not_take_yet() {
             settle(&mut rt);
             check(&rt, &format!("Ctrl and {key}"));
         }
-        for key in [Key::Home, Key::End, Key::Left, Key::Up, Key::Backspace] {
+        for key in [Key::Home, Key::End, Key::Left, Key::Up] {
             let mods = Mods {
                 ctrl: true,
                 ..Mods::default()

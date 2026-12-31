@@ -160,7 +160,8 @@ impl Page {
         if !is_repeat {
             self.is_press_spent = false;
         }
-        deletes && is_repeat && (self.is_press_spent || self.own_drawn().is_some())
+        let is_on_drawn = self.own_drawn().is_some() || self.own_part().is_some();
+        deletes && is_repeat && (self.is_press_spent || is_on_drawn)
     }
 }
 

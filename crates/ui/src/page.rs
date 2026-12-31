@@ -94,6 +94,8 @@ pub(crate) struct Page {
     has_moved: bool,
     /// Backspace or Delete deleted a drawn block and is still held down. Its repeats do nothing.
     is_press_spent: bool,
+    /// A deletion selected the part with the caret, which is scrolled to once its diagram is drawn.
+    is_part_awaited: bool,
     float: Float,
     open: Option<Open>,
     /// The line with the caret, for Enter on the line of a fence. `None` until it is looked at.
@@ -192,6 +194,7 @@ impl Page {
             edits: 0,
             has_moved: false,
             is_press_spent: false,
+            is_part_awaited: false,
             float: Float::default(),
             open: None,
             line: None,
@@ -436,6 +439,7 @@ impl Page {
     fn go_to(&mut self, text: &str, place: Where, caret: u32) {
         self.drop_formula();
         self.has_moved = true;
+        self.is_part_awaited = false;
         self.selected = None;
         self.started_in = None;
         self.column = None;

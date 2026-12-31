@@ -1,0 +1,184 @@
+//! What is done with a part of a flowchart that is selected. [`Page::act`] is the only way from the page into a chart.
+
+use nagira_core::BlockId;
+use nagira_core::history::StepKind;
+use nagira_i18n::{Localizer, Message};
+use nagira_markdown::code_of;
+use nagira_markdown::edit::{Fenced, Spot};
+use nagira_markdown::flowchart::{Action, Chart, ChartPart, End, Refused, change, read};
+use rune::{LiveRegion, Tx};
+
+use super::PartPlace;
+use super::draw::{box_key, part_in, top_of};
+use super::find::{middle_of, nearest};
+use crate::State;
+use crate::diagrams::{LIMITS, Seen};
+use crate::document::Document;
+use crate::page::{Page, Where};
+
+/// A part that is gone, by what it showed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum Deleted {
+    Box(String),
+    Arrow { from: String, to: String },
+}
+
+impl Deleted {
+    /// `None` if the chart has no such part.
+    fn of(code: &str, chart: &Chart, part: ChartPart) -> Option<Self> {
+        let of_box = |number: u32| Some(chart.boxes().get(number as usize)?.text.clone());
+        let end = |end: End| match end {
+            End::Box(number) => of_box(number),
+            End::Subgraph(number) => {
+                let title = chart.subgraphs().get(number as usize)?.title;
+                Some(code[title.start as usize..title.end as usize].to_owned())
+            }
+        };
+        match part {
+            ChartPart::Box(number) => Some(Self::Box(of_box(number)?)),
+            ChartPart::Arrow(number) => {
+                let arrow = chart.arrows().get(number as usize)?;
+                Some(Self::Arrow {
+                    from: end(arrow.from)?,
+                    to: end(arrow.to)?,
+                })
+            }
+        }
+    }
+
+    /// What is told of it.
+    fn text(&self, localizer: &Localizer) -> String {
+        match self {
+            Self::Box(name) => localizer.text_with(Message::DeletedBox, &[("name", name)]),
+            Self::Arrow { from, to } => {
+                localizer.text_with(Message::DeletedArrow, &[("from", from), ("to", to)])
+            }
+        }
+    }
+}
+
+impl State {
+    /// Deletes the part that is selected, for a new press of a key. Then the nearest box that is left is selected.
+    pub(in crate::page) fn delete_part(&mut self, tx: &mut Tx) {
+        let seen = self.seen_part();
+        let deleted = self.on_page(|page, doc| {
+            // What the key repeats while it is held is not for the next part.
+            page.is_press_spent = true;
+            let seen = seen.as_ref()?;
+            let kind = match page.own_part()?.part {
+                ChartPart::Box(_) => StepKind::DeleteBox,
+                ChartPart::Arrow(_) => StepKind::DeleteArrow,
+            };
+            doc.end_run();
+            let deleted = page.recorded(doc, kind, |page, doc| page.delete_own_part(doc, seen));
+            doc.end_run();
+            deleted.ok()
+        });
+        if let Some(deleted) = deleted.flatten() {
+            self.reveal_page_caret(tx);
+            if let Some(page) = &mut self.page {
+                page.is_part_awaited = true;
+            }
+            self.reveal_part(tx);
+            tx.announce(deleted.text(&self.localizer), LiveRegion::Polite);
+        }
+    }
+
+    /// Scrolls to the box that a deletion selected, once the drawing of the new code is there. The caret of the page is only
+    /// as high up as the box, and a wide diagram scrolls sideways.
+    pub(crate) fn reveal_part(&mut self, tx: &mut Tx) {
+        let (Some(page), Some(doc)) = (&mut self.page, &self.doc) else {
+            return;
+        };
+        if !page.is_part_awaited {
+            return;
+        }
+        let own = page.own_part().zip(page.part_code(doc.text()));
+        let Some((PartPlace { part, .. }, (id, code))) = own else {
+            page.is_part_awaited = false;
+            return;
+        };
+        if self.diagrams.picture(&code).is_none() {
+            return;
+        }
+        page.is_part_awaited = false;
+        if let ChartPart::Box(number) = part {
+            tx.scroll_into_view(box_key(id, number));
+        }
+    }
+
+    /// The drawing in which the selected part is seen. `None` if it is not: nobody would see what an edit changes. So it is
+    /// after an edit that cannot be drawn, and after an undo or redo whose drawing is not there yet.
+    fn seen_part(&self) -> Option<Seen> {
+        let (page, doc) = self.page.as_ref().zip(self.doc.as_ref())?;
+        let (id, code) = page.part_code(doc.text())?;
+        let seen = self.diagrams.seen((self.page_count, id), &code)?;
+        let part = part_in(&seen, page.own_part()?.part, &code)?;
+        let is_there = top_of(seen.picture.places.as_ref()?, part).is_some();
+        (is_there && seen.failure.is_none()).then_some(seen)
+    }
+}
+
+impl Page {
+    /// Does not scroll to the part that a deletion selected any more.
+    pub(crate) fn forget_awaited_part(&mut self) {
+        self.is_part_awaited = false;
+    }
+
+    /// The id and the code of the diagram with the selected part.
+    fn part_code(&self, text: &str) -> Option<(BlockId, String)> {
+        let piece = self.own_part()?.piece;
+        Some((self.ids[piece], code_of(text, &self.split.pieces, piece)))
+    }
+
+    fn delete_own_part(&mut self, doc: &mut Document, seen: &Seen) -> Result<Deleted, Refused> {
+        let PartPlace { part, .. } = self.own_part().ok_or(Refused::Unwritable)?;
+        let mut deleted = None;
+        self.act(doc, &Action::Delete(part), |code, before, after| {
+            deleted = Deleted::of(code, before, part);
+            let places = seen.picture.places.as_ref()?;
+            let from = middle_of(places, before, part, seen.is_old)?;
+            let next = nearest(places, from, |name| number_of(after, name).is_some())?;
+            number_of(after, next).map(ChartPart::Box)
+        })?;
+        deleted.ok_or(Refused::Unwritable)
+    }
+
+    /// Makes `action` in the diagram that has the selected part. `next` gets the code, its chart and the chart after the
+    /// action, and says what is selected then. Without that, the caret goes on the diagram. `Err` changes nothing.
+    fn act(
+        &mut self,
+        doc: &mut Document,
+        action: &Action,
+        next: impl FnOnce(&str, &Chart, &Chart) -> Option<ChartPart>,
+    ) -> Result<(), Refused> {
+        let PartPlace { piece, .. } = self.own_part().ok_or(Refused::Unwritable)?;
+        let at = Spot {
+            text: doc.text(),
+            ending: doc.ending(),
+            split: &self.split,
+            piece,
+        };
+        let block = Fenced::new(at).ok_or(Refused::Unwritable)?;
+        let code = block.code();
+        let chart = read(code, &LIMITS).map_err(|_| Refused::Unwritable)?;
+        let changed = change(code, &chart, action, &LIMITS)?;
+        let next = next(code, &chart, &changed.chart);
+        let caret = next.map_or(0, |part| changed.chart.place(part).start);
+        let edited = block.write(&changed.changes, caret);
+        let edited = edited.ok_or(Refused::Unwritable)?;
+        let made = doc.replace_at(edited.made, edited.caret);
+        let (made, caret) = made.ok_or(Refused::Unwritable)?;
+        self.update(doc.text(), &made, caret);
+        // The diagram is the piece that it was, since its fences and all around it stay.
+        if let Some(part) = next.filter(|_| self.active.place == Where::On(piece)) {
+            self.go_to(doc.text(), Where::Part(PartPlace { piece, part }), caret);
+        }
+        Ok(())
+    }
+}
+
+fn number_of(chart: &Chart, name: &str) -> Option<u32> {
+    let mut boxes = (0..).zip(chart.boxes());
+    boxes.find_map(|(number, own)| (own.name == name).then_some(number))
+}

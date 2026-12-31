@@ -100,25 +100,27 @@ pub(in crate::page) fn around_drawing(
     [below, above.child(layer().data(under))]
 }
 
-/// A place with a name for each part, by which tests find it.
+/// The name of the place of a box.
+pub(super) fn box_key(id: BlockId, number: u32) -> String {
+    format!("chart-{id}-box-{number}")
+}
+
+/// A place with a name for each part, by which the page scrolls to a box, and tests find it.
 fn places_of(id: BlockId, places: &Places, scale: f32) -> Vec<El> {
-    let named = |kind, number, [left, top, width, height]: [f32; 4]| {
-        el().key(format!("chart-{id}-{kind}-{number}"))
-            .absolute(left, top)
-            .size(width, height)
+    let named = |key: String, [left, top, width, height]: [f32; 4]| {
+        el().key(key).absolute(left, top).size(width, height)
     };
-    let boxes = places.boxes.iter().enumerate();
+    let boxes = (0..).zip(&places.boxes);
     let boxes = boxes.filter_map(|(number, place)| {
         let rect = place.as_ref()?.rect;
-        Some(named("box", number, rect.map(|side| side * scale)))
+        Some(named(box_key(id, number), rect.map(|side| side * scale)))
     });
     let arrows = places.arrows.iter().enumerate();
     let arrows = arrows.filter_map(|(number, place)| {
         let [x, y] = middle(&place.as_ref()?.line)?.map(|side| side * scale);
         let [left, top] = [x, y].map(|side| side - ARROW_PLACE / 2.0);
         Some(named(
-            "arrow",
-            number,
+            format!("chart-{id}-arrow-{number}"),
             [left, top, ARROW_PLACE, ARROW_PLACE],
         ))
     });

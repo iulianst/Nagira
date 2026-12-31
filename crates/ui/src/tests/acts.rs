@@ -165,7 +165,7 @@ pub(crate) fn steps(rt: &Runtime<State>, way: Way) -> usize {
     rt.state.doc.as_ref().expect("a document").steps(way).len()
 }
 
-fn has_open_row(rt: &Runtime<State>) -> bool {
+pub(crate) fn has_open_row(rt: &Runtime<State>) -> bool {
     rt.state.page.as_ref().is_some_and(Page::has_open_row)
 }
 

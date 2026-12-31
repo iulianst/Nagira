@@ -130,6 +130,12 @@ pub enum Message {
     DiagramFailed,
     ShowInSource,
     DeleteDiagram,
+    DeleteBox,
+    DeleteArrow,
+    /// Told once it is deleted, with `name`.
+    DeletedBox,
+    /// Told once it is deleted, with `from` and `to`.
+    DeletedArrow,
     Formula,
     FormulaRefused,
     FormulaFailed,
@@ -149,7 +155,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 135] = [
+    pub const ALL: [Self; 139] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -270,6 +276,10 @@ impl Message {
         Self::DiagramFailed,
         Self::ShowInSource,
         Self::DeleteDiagram,
+        Self::DeleteBox,
+        Self::DeleteArrow,
+        Self::DeletedBox,
+        Self::DeletedArrow,
         Self::Formula,
         Self::FormulaRefused,
         Self::FormulaFailed,
@@ -412,6 +422,10 @@ impl Message {
             Self::DiagramFailed => "diagram-failed",
             Self::ShowInSource => "show-in-source",
             Self::DeleteDiagram => "delete-diagram",
+            Self::DeleteBox => "delete-box",
+            Self::DeleteArrow => "delete-arrow",
+            Self::DeletedBox => "deleted-box",
+            Self::DeletedArrow => "deleted-arrow",
             Self::Formula => "formula",
             Self::FormulaRefused => "formula-refused",
             Self::FormulaFailed => "formula-failed",
@@ -597,7 +611,7 @@ mod tests {
     use super::*;
 
     /// Arguments for every placeholder the catalogs use, so each message can be formatted.
-    const ARGS: [(&str, &str); 9] = [
+    const ARGS: [(&str, &str); 11] = [
         ("name", "notes.md"),
         ("path", "/notes/notes.md"),
         ("mode", "Read"),
@@ -607,6 +621,8 @@ mod tests {
         ("line", "3"),
         ("row", "2"),
         ("column", "1"),
+        ("from", "One"),
+        ("to", "Two"),
     ];
 
     /// A second catalog, to show that a language is picked and read like the English one.

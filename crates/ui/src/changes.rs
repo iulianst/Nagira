@@ -45,6 +45,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.diagrams.take_arrived() {
         // Else the labels of an old drawing would fade to their colors in the new one.
         tx.instant();
+        s.reveal_part(tx);
         arrived = true;
     }
     s.take_drawings() || arrived

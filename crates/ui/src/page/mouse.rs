@@ -127,8 +127,8 @@ impl Mouse {
         }
         match &mut press.aim {
             Aim::At(at) | Aim::In(_, at) => *at = made.moved(*at),
-            // The diagram can have other parts now.
-            Aim::Part(..) => press.aim = Aim::At(press.found.start),
+            // The diagram can have other parts now, and the edit can have selected one.
+            Aim::Part(..) => press.aim = Aim::Stay,
             Aim::End | Aim::Stay => {}
         }
     }
@@ -612,6 +612,8 @@ impl Page {
             Aim::In(target, at) => self.go_to_target(text, target, at),
             Aim::Part(id, part) => self.select_part(text, id, part),
             Aim::End => self.set_caret_at_end(text),
+            // The drag selected the diagram whose part was pressed, and an edit since then took the part.
+            Aim::Stay if is_on_block => self.set_caret(text, range.start),
             Aim::Stay => {}
         }
         self.take_focus();

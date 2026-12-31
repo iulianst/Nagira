@@ -174,7 +174,7 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.on_page(|page, doc| page.tag_key(doc, ev, is_all)) == Some(true) {
         return true;
     }
-    if let Some(is_taken) = part_key(s, ev, deletes, is_all) {
+    if let Some(is_taken) = part_key(s, ev, deletes, is_all, tx) {
         return is_taken;
     }
     if is_all {

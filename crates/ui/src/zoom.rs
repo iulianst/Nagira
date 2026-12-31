@@ -127,8 +127,12 @@ pub(crate) fn zoom(s: &mut State, tx: &mut Tx, notches: f32) {
     });
 }
 
-/// Handles Ctrl + wheel on platforms where it arrives as a wheel event (macOS).
+/// Handles Ctrl + wheel on platforms where it arrives as a wheel event (macOS). Any other wheel scrolls, and the page does
+/// not scroll back from there to a part of a diagram.
 pub(crate) fn wheel_zoom(s: &mut State, e: WheelEvent, tx: &mut Tx) -> bool {
+    if let Some(page) = &mut s.page {
+        page.forget_awaited_part();
+    }
     if !e.mods.ctrl || e.mods.alt || e.touch || e.cancelled {
         return false;
     }

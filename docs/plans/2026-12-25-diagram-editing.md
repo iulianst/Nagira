@@ -87,8 +87,9 @@ boxes and arrows can be deleted, after S12 all texts can be changed, and S13 to 
   the last picture, its code, and why the newest code has none. A chart without boxes shows its reason at once and not
   the last picture, which has a box that is no more (task 26). If the picture failed, only Undo and leaving work.
   `OpenDrawing` is a commit of its own before S4: Undo and a change on disk give a new code already. S4 also needs
-  `nearest` without a side (task 12), and `allows` (task 15), which `act` asks for each code. After Undo or Redo of a
-  delete the part is selected that `Held` has as its place. For that, `restore` reads the chart again.
+  `nearest` without a side (task 12). `allows` (task 15) comes with S6: `change` itself keeps to the limits of the engine,
+  and a delete makes no diagram larger than the engine takes. After Undo or Redo of a delete the part is selected that
+  `Held` has as its place. Its number still holds, since the code is the same again.
   Deleting is the first thing that can lose text, so S4 has its random test on the page: clicks on parts, Backspace and
   Delete with repeats, and Undo, in the documents of the test for S1.
 - **Before the first release with S4,** the random edits run once over 100,000 charts, as task 21 says. This was never

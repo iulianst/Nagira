@@ -1,6 +1,6 @@
 //! The keys on a part that is selected.
 
-use rune::{Key, KeyEvent};
+use rune::{Key, KeyEvent, Tx};
 
 use crate::State;
 
@@ -11,6 +11,7 @@ pub(in crate::page) fn part_key(
     ev: &KeyEvent,
     deletes: bool,
     is_all: bool,
+    tx: &mut Tx,
 ) -> Option<bool> {
     s.page.as_ref()?.own_part()?;
     let is_motion = matches!(
@@ -32,6 +33,10 @@ pub(in crate::page) fn part_key(
         // The selection is of blocks, and starts with the diagram.
         s.on_page(|page, doc| page.leave_part(doc.text()));
         return None;
+    }
+    if matches!(ev.key, Key::Backspace | Key::Delete) {
+        s.delete_part(tx);
+        return Some(true);
     }
     // These do nothing. Any other is left to the field, which is empty and gives nothing to the document.
     Some(is_motion || deletes || matches!(ev.key, Key::Enter | Key::Tab))

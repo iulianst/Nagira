@@ -148,3 +148,7 @@ box-brackets = Brackets
 box-text = Text
 box-group = Group
 box-cell = Row { $row }, column { $column }
+delete-box = Delete box
+delete-arrow = Delete arrow
+deleted-box = Deleted box { $name }.
+deleted-arrow = Deleted arrow { $from } to { $to }.

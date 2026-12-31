@@ -148,3 +148,7 @@ box-brackets = Paréntesis
 box-text = Texto
 box-group = Grupo
 box-cell = Fila { $row }, columna { $column }
+delete-box = Eliminar cuadro
+delete-arrow = Eliminar flecha
+deleted-box = Se eliminó el cuadro { $name }.
+deleted-arrow = Se eliminó la flecha de { $from } a { $to }.

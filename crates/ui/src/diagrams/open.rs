@@ -6,7 +6,7 @@ use std::sync::Arc;
 use nagira_core::BlockId;
 use nagira_markdown::flowchart;
 
-use super::{Diagrams, Drawing, Failure, LIMITS, Picture, Shown};
+use super::{Diagrams, Drawing, Failure, LIMITS, Picture, Shown, check};
 
 /// The diagram that a drawing is of: the count of the page, and the block on it.
 pub(crate) type Owner = (u64, BlockId);
@@ -65,7 +65,8 @@ impl Diagrams {
                 return Some(Seen::now(picture.clone()));
             }
             Some(Drawing::Failed(failure)) => Some(failure.clone()),
-            _ => None,
+            // What the engine may not get has no entry.
+            _ => check(code).err(),
         };
         let open = self.open.borrow();
         let open = open.as_ref().filter(|open| open.owner == owner)?;

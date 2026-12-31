@@ -1,8 +1,8 @@
 //! Which part of a drawn flowchart is at a point.
 
-use nagira_markdown::flowchart::ChartPart;
+use nagira_markdown::flowchart::{Chart, ChartPart};
 
-use crate::diagrams::Places;
+use crate::diagrams::{BoxPlace, Places};
 
 /// How far from a line a click still hits it, in points of the screen.
 const REACH: f32 = 6.0;
@@ -79,10 +79,62 @@ pub(super) fn middle(line: &[Point]) -> Option<Point> {
     line.last().copied()
 }
 
+/// The middle of a part of `chart`. In an old drawing the numbers are others, so only a box can be found there, by its
+/// name.
+pub(super) fn middle_of(
+    places: &Places,
+    chart: &Chart,
+    part: ChartPart,
+    is_old: bool,
+) -> Option<Point> {
+    match part {
+        ChartPart::Box(number) => {
+            let name = &*chart.boxes().get(number as usize)?.name;
+            let mut boxes = places.boxes.iter().flatten();
+            boxes.find(|own| *own.name == *name).map(BoxPlace::middle)
+        }
+        ChartPart::Arrow(_) if is_old => None,
+        ChartPart::Arrow(number) => {
+            let place = places.arrows.get(number as usize)?.as_ref()?;
+            let text = || place.text.as_ref().map(|text| middle_of_rect(text.rect));
+            middle(&place.line).or_else(text)
+        }
+    }
+}
+
+/// The name of the box that is nearest to `from`, of those for which `is_left` holds.
+pub(super) fn nearest(
+    places: &Places,
+    from: Point,
+    is_left: impl Fn(&str) -> bool,
+) -> Option<&str> {
+    let left = places
+        .boxes
+        .iter()
+        .flatten()
+        .filter(|own| is_left(&own.name));
+    let far = |own: &BoxPlace| {
+        let [x, y] = own.middle();
+        (x - from[0]).hypot(y - from[1])
+    };
+    let nearest = left.min_by(|a, b| far(a).total_cmp(&far(b)));
+    nearest.map(|own| &*own.name)
+}
+
+fn middle_of_rect([left, top, width, height]: [f32; 4]) -> Point {
+    [left + width / 2.0, top + height / 2.0]
+}
+
+impl BoxPlace {
+    fn middle(&self) -> Point {
+        middle_of_rect(self.rect)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::diagrams::{ArrowPlace, BoxPlace, TextPlace};
+    use crate::diagrams::{ArrowPlace, TextPlace};
 
     fn rect([left, top, width, height]: [f32; 4]) -> Vec<Point> {
         let (right, bottom) = (left + width, top + height);

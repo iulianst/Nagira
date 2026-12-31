@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 236
+Next number: 237
 
 Entry format:
 
@@ -735,8 +735,9 @@ Entry format:
 - **Found:** 2026-12-25
 - **Problem:** `A&B` without spaces is one box in Mermaid and two here. A box that is named in two subgraphs is in the
   first of them here, and in the one that ends first in Mermaid. `style X` for a box that does not exist makes one in
-  Mermaid's drawing and none here, and so does `style A,B`, which is a style for both here. After `direction LR` or
-  `accTitle:` Mermaid does not read the rest of the line.
+  Mermaid's drawing and none here, and so does `style A,B`, which is a style for both here. When B is deleted in Edit
+  mode, `style A` is left, and A has the color in Mermaid too. After `direction LR` or `accTitle:` Mermaid does not read
+  the rest of the line.
   `A---oB` ends at the box `B` with a round head in Mermaid, and at the box `oB` here. The text of
   `A -- no--> B` is `n` there. An edit beside such a letter can leave a chart that Mermaid refuses. Behind an arrow
   named `e1`, all of `e1@{ label: "L" } & A` is a setting of that arrow here, and Mermaid also reads the box `A`. An
@@ -1832,3 +1833,14 @@ Entry format:
 - **Problem:** in `A["<b k="1">x</b>"]` the reader ends the text at the second quote mark, and Mermaid does not.
 - **Reproduce:** make A in that chart round.
 - **Suggested fix:** let the reader leave out the quote marks of a tag, as `with_single_quotes` does.
+
+## 236. In a flowchart with a lone CR, a deletion can write the line break of a blank line anew
+
+- **Where:** the split of a replacement into lines, `crates/markdown/src/edit/fenced.rs`
+- **Severity:** low: no line is lost or joined, it needs a lone CR beside an LF in one chart, and an undo brings it back
+- **Found:** 2026-12-31
+- **Problem:** if the line before the deleted one ends with a lone CR, and a blank line that ends with an LF is behind it,
+  that LF becomes a CR and an LF, so that the two line breaks stay two.
+- **Reproduce:** delete the box A of a chart in Edit mode where a line that ends with a CR is before `A[One]`, and a blank
+  line with an LF after it.
+- **Suggested fix:** keep the line break of the deleted line in place of that of the line before.
