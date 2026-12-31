@@ -1,0 +1,10 @@
+{
+  "about": "A command typed in a drawn formula shows as TeX until it is ended",
+  "allow": ["x+\\alpha"],
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "End" },
+    { "type": "type", "text": "+\\alpha" }
+  ]
+}

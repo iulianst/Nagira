@@ -35,6 +35,10 @@ scenarios! {
     formula_in_line
     formula_deleted
     money
+    formula_emptied
+    formula_tex_line
+    formula_in_cell
+    chemistry
 }
 
 /// Runs the scenario, and checks the file that it saves and what is on the screen. Then runs it again, and undoes all of it. Neither run may tell

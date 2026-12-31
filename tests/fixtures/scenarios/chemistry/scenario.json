@@ -1,0 +1,9 @@
+{
+  "about": "A chemical formula typed in text",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "field-1" },
+    { "type": "key", "name": "End" },
+    { "type": "type", "text": "$\\ce{H2O}$" }
+  ]
+}

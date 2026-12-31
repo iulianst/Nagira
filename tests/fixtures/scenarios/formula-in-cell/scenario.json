@@ -1,0 +1,9 @@
+{
+  "about": "A formula typed in a cell of a table, beside one that is there",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "cell-1-1-0" },
+    { "type": "key", "name": "End" },
+    { "type": "type", "text": " $z^2$ x" }
+  ]
+}
