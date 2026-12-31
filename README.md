@@ -34,7 +34,7 @@ styles and table padding stay as they were. See [round-trip fidelity](docs/round
 - Keeps your open files in a side panel and reopens them at the next start.
 - Shows images, animated ones too. Those from the web load only when you turn that on in Settings.
 - Shows LaTeX formulas and chemistry when you read a document: `$…$`, `$$…$$` and `math` code blocks.
-- Draws Mermaid diagrams when you read a document: flowcharts, sequence, class and state diagrams, Gantt and pie charts
+- Draws Mermaid diagrams when you read or edit a document: flowcharts, sequence, class and state diagrams, Gantt and pie charts
   and eleven more types.
 - Light and dark themes that follow the system, with a choice of accent colour.
 - English (US and UK), Spanish and French.

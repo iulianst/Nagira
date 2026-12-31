@@ -319,6 +319,36 @@ fn a_math_block_is_one_piece() {
 }
 
 #[test]
+fn a_diagram_is_one_piece() {
+    let count = |text: &str| split(text).pieces.len();
+    let block = |info: &str, code: &str| format!("```{info}\n{code}```\n");
+    let lines = "x\n".repeat(100);
+    let [middle, long] = [20, 40].map(|kilobytes| "x --> y\n".repeat(kilobytes * 1024 / 8));
+    for code in [&lines, &middle, &long] {
+        for info in ["mermaid", " Mermaid  x", "MERMAID"] {
+            let text = block(info, code);
+            let piece = only(&text);
+            assert_eq!(piece.place, Place::Only, "{info:?}");
+            assert!(piece.is_diagram(&text) && piece.is_drawn(&text), "{info:?}");
+            assert!(!piece.is_math(&text), "{info:?}");
+        }
+        // Without its end it is code.
+        assert!(count(&format!("```mermaid\n{code}")) > 1);
+        assert!(count(&block("rs", code)) > 1);
+        assert!(count(&block("mermaidx", code)) > 1);
+        let quoted = block("mermaid", code).replace('\n', "\n> ");
+        assert_eq!(count(&format!("> {}", quoted.trim_end_matches("> "))), 1);
+    }
+    // As the parser reads it, which Read mode does too.
+    for info in ["&#109;ermaid", "mermaid&nbsp;x", "Mermaid \\`&amp;"] {
+        let text = block(info, &lines).replace("```", "~~~");
+        assert!(only(&text).is_diagram(&text), "{info:?}");
+    }
+    let open = "```mermaid\nx";
+    assert!(!only(open).is_drawn(open));
+}
+
+#[test]
 fn a_paragraph_over_the_limit_is_source() {
     let line = "x".repeat(127) + "\n";
     let limit = line.repeat(PIECE_BYTES / 128);

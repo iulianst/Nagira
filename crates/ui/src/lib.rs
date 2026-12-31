@@ -52,7 +52,7 @@ use std::time::SystemTime;
 
 use colors::Colors;
 use copied::Copied;
-use diagrams::Diagrams;
+use diagrams::{Diagrams, codes_of};
 use dialog::Dialog;
 use document::Document;
 use files::{Listed, Loaded, file_name, load_file, run_next};
@@ -356,7 +356,16 @@ impl State {
             page.take_focus();
             page
         });
+        self.keep_diagrams();
         self.take_drawings();
+    }
+
+    /// Lets go of the diagrams that the page does not have any more.
+    fn keep_diagrams(&mut self) {
+        if let (Some(page), Some(doc)) = (&self.page, &self.doc) {
+            let codes = page.diagram_codes(doc.text());
+            self.diagrams.keep(codes.iter().map(String::as_str));
+        }
     }
 }
 
@@ -412,7 +421,7 @@ fn show_mode(s: &mut State, tx: &mut Tx, mode: Mode) {
         s.items = reading_items(doc.text());
         s.items_revision += 1;
         s.formulas.keep(math::of_items(&s.items));
-        s.diagrams.keep(&s.items);
+        s.diagrams.keep(codes_of(&s.items));
     }
     s.mode = mode;
     s.remember_mode();

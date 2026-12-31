@@ -83,6 +83,7 @@ pub(crate) fn page_el(
             scale.to_bits(),
             s.images.revision,
             s.formulas.revision,
+            s.diagrams.revision,
             width.to_bits(),
             pixels.to_bits(),
         ))
@@ -144,6 +145,7 @@ fn page_row(s: &State, index: usize, look: &Look) -> El {
     let Some(page) = &s.page else {
         return el();
     };
+    s.diagrams.row_built();
     let text = text_of(s);
     match page.slot(text, index) {
         Slot::Piece(piece) => {

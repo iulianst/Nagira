@@ -118,6 +118,12 @@ pub(super) fn switch_code(at: Spot<'_>, blocks: &[Spot<'_>]) -> Vec<Step> {
     if blocks.iter().all(|block| is_code(*block)) {
         return blocks.iter().map(|block| as_markdown(*block)).collect();
     }
+    // By itself a diagram stays a drawing.
+    if let [block] = blocks
+        && block.piece().is_diagram(block.text)
+    {
+        return Vec::new();
+    }
     if let [block] = blocks
         && let Some(step) = without_marker(*block)
     {

@@ -1,0 +1,9 @@
+{
+  "about": "Backspace deletes the diagram with the caret whole, in a quote with Windows line breaks, and leaves the other one",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "key", "name": "Backspace" },
+    { "type": "type", "text": "gone" }
+  ]
+}

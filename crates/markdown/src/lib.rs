@@ -32,7 +32,7 @@ pub use fenced_text::{code_of, language_name};
 pub use inline::{InlineKind, InlineRange, Signs, inlines};
 pub use pieces::{
     Definitions, Fence, Item, Level, PIECE_BYTES, PIECE_LINES, Piece, PieceKind, Place, Resplit,
-    Split, is_math, split,
+    Split, is_diagram, is_math, split,
 };
 pub use rune_markdown::Alignment;
 pub use table::{Cell, CellText, Grid};

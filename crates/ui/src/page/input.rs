@@ -30,6 +30,10 @@ impl State {
         change: impl FnOnce(&mut Page, &mut Document) -> T,
     ) -> Option<T> {
         let made = change(self.page.as_mut()?, self.doc.as_mut()?);
+        // Each edit of a diagram gives it another code. No key looks through a long document for them.
+        if self.diagrams.has_many() {
+            self.keep_diagrams();
+        }
         self.take_drawings();
         Some(made)
     }

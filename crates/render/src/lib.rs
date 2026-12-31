@@ -19,7 +19,9 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use nagira_core::ByteRange;
-use nagira_markdown::{Alignment, Block, Definitions, Grid, Inline, Piece, Task, parse};
+use nagira_markdown::{
+    Alignment, Block, Definitions, Grid, Inline, Piece, Task, is_diagram, parse,
+};
 
 pub use code::{COLORED_BYTES, Code, CodeKind, CodeSpan, Language, tag_of_piece};
 pub use field::{Field, Unit, UnitKind, cell_field, field};
@@ -381,8 +383,7 @@ fn cells_of(cells: &[Vec<Inline<'_>>], columns: usize, addresses: &mut Addresses
 
 /// The role of a code block with this info string.
 fn code_role(info: Option<&str>, closed: bool) -> Role {
-    let language = info.and_then(|info| info.split_whitespace().next());
-    if closed && language.is_some_and(|language| language.eq_ignore_ascii_case("mermaid")) {
+    if closed && info.is_some_and(is_diagram) {
         Role::Diagram
     } else {
         Role::CodeBlock

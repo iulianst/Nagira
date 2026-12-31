@@ -389,9 +389,14 @@ impl Page {
         }
     }
 
-    /// The first piece of the code with the caret. `None` for code without a tag, and elsewhere.
+    /// The first piece of the code with the caret. `None` for code without a tag, for a diagram, whose code would show with
+    /// its tag, and elsewhere.
     fn own_tag(&self, text: &str) -> Option<usize> {
         let first = self.own_block()?;
+        // Also while it is selected.
+        if self.active.place == Where::On(first) && self.split.pieces[first].is_diagram(text) {
+            return None;
+        }
         let is_code = matches!(self.split.pieces[first].kind, PieceKind::Code(_));
         (is_code && self.info(text, first).is_some()).then_some(first)
     }

@@ -64,6 +64,44 @@ fn check(text: &str, edits: &[Edit]) -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn edits_around_a_long_diagram() {
+    let code = "a --> b\n".repeat(200);
+    let text = format!("top\n\n```mermaid\n{code}```\n\nend\n");
+    let at = |part: &str| text.find(part).expect("a place");
+    let closing = text.rfind("```").expect("a fence");
+    for (from, to, new) in [
+        (at("top"), at("top"), "x"),
+        (at("end"), at("end") + 3, ""),
+        (at("--> b") + 800, at("--> b") + 803, "---"),
+        (at("--> b") + 800, at("--> b") + 800, "\n```\n"),
+        (at("mermaid") + 7, at("mermaid") + 7, "x"),
+        (at("mermaid"), at("mermaid") + 7, ""),
+        (at("mermaid"), at("mermaid") + 7, "math"),
+        (closing, closing + 3, ""),
+        (closing + 2, closing + 3, ""),
+        (at("```mermaid"), at("mermaid"), ""),
+    ] {
+        let made = Replacement {
+            range: ByteRange::new(from as u32, to as u32),
+            text: new.to_owned(),
+        };
+        let mut pieces = split(&text);
+        let mut now = text.clone();
+        // There and back.
+        let back = Replacement {
+            range: ByteRange::new(from as u32, (from + new.len()) as u32),
+            text: text[from..to].to_owned(),
+        };
+        for made in [made, back] {
+            now = made.apply(&now).expect("the range fits");
+            pieces.update(&now, &made);
+            assert_eq!(pieces, split(&now), "{from}..{to} {new:?}");
+        }
+        assert_eq!(now, text);
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(4_000))]
 

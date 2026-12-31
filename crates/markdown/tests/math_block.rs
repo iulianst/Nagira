@@ -1,4 +1,5 @@
-//! A closed `math` block stays one while it is edited, and is deleted as a block without text of its own.
+//! A block that is drawn is deleted as a block without text of its own. A closed `math` block stays one while it is
+//! edited.
 
 use nagira_core::newline::dominant;
 use nagira_core::{ByteRange, Replacement};
@@ -8,6 +9,7 @@ use nagira_markdown::edit::{
 use nagira_markdown::{Piece, PieceKind, split};
 
 const MATH: &str = "```math\nx\n```";
+const DIAGRAM: &str = "```mermaid\nx\n```";
 const TABLE: &str = "| a |\n|---|";
 
 /// The edit that `act` makes in the only code of `text`.
@@ -155,7 +157,7 @@ fn deleted(text: &str, range: ByteRange) -> String {
 }
 
 #[test]
-fn a_math_block_goes_whole() {
+fn a_drawn_block_goes_whole() {
     for (template, wanted) in [
         ("a\n\n{}\n\nb\n", "a\n\n¦\n\nb\n"),
         ("{}\n", "¦\n"),
@@ -174,7 +176,7 @@ fn a_math_block_goes_whole() {
     ] {
         for ending in ["\n", "\r\n", "\r"] {
             let template = template.replace('\n', ending);
-            let [math, table] = [MATH, TABLE].map(|block| {
+            let [math, diagram, table] = [MATH, DIAGRAM, TABLE].map(|block| {
                 let (text, range) = with_block(&template.replace(ending, "\n"), block);
                 let start = text[..range.start as usize].replace('\n', ending).len();
                 let end = text[..range.end as usize].replace('\n', ending).len();
@@ -183,39 +185,57 @@ fn a_math_block_goes_whole() {
             });
             assert_eq!(math, wanted.replace('\n', ending), "{template:?}");
             assert_eq!(math, table, "{template:?}");
+            assert_eq!(math, diagram, "{template:?}");
         }
     }
 }
 
 #[test]
-fn a_selection_takes_a_math_block_whole_or_not_at_all() {
-    let text = format!("ab\n\n{MATH}\n\ncd\n");
-    let at = |part: &str| text.find(part).expect("a place") as u32;
-    let block = at("```math");
-    let end = block + MATH.len() as u32;
-    assert_eq!(deleted(&text, ByteRange::new(1, at("d"))), "a¦d\n");
-    assert_eq!(deleted(&text, ByteRange::new(1, end)), "a¦\n\ncd\n");
-    assert_eq!(deleted(&text, ByteRange::new(block, at("d"))), "ab\n\n¦d\n");
-    let copied = |start, end| {
-        let range = ByteRange::new(start, end);
-        source_between(&text, dominant(&text), &split(&text), range)
-    };
-    assert_eq!(copied(block, end), MATH);
-    assert_eq!(copied(1, end), format!("b\n\n{MATH}"));
-    // An end within the block leaves it, for a copy too.
-    let inside = at("x");
-    assert_eq!(
-        deleted(&text, ByteRange::new(1, inside)),
-        format!("a¦\n\n{MATH}\n\ncd\n")
-    );
-    assert_eq!(copied(1, inside), "b");
+fn a_selection_takes_a_drawn_block_whole_or_not_at_all() {
+    for drawn in [MATH, DIAGRAM] {
+        is_taken_whole(drawn);
+    }
     // One that has no end, or is too long for a formula, is code.
     let long = format!("ab\n\n```math\n{}```\n", "xy\n".repeat(6000));
     let to = long.len() as u32 - 6;
     assert!(deleted(&long, ByteRange::new(1, to)).ends_with("¦\n\n```math\ny\n```\n"));
+    // A diagram of any length is drawn.
+    let long = long.replace("math", "mermaid");
+    let to = long.len() as u32 - 6;
+    assert_eq!(
+        deleted(&long, ByteRange::new(1, to)),
+        long.replacen('b', "¦", 1)
+    );
 }
+
+fn is_taken_whole(drawn: &str) {
+    let text = format!("ab\n\n{drawn}\n\ncd\n");
+    let at = |part: &str| text.find(part).expect("a place") as u32;
+    let block = at("```m");
+    let end = block + drawn.len() as u32;
+    assert_eq!(deleted(&text, ByteRange::new(1, at("\ncd") + 2)), "a¦d\n");
+    assert_eq!(deleted(&text, ByteRange::new(1, end)), "a¦\n\ncd\n");
+    assert_eq!(
+        deleted(&text, ByteRange::new(block, at("\ncd") + 2)),
+        "ab\n\n¦d\n"
+    );
+    let copied = |start, end| {
+        let range = ByteRange::new(start, end);
+        source_between(&text, dominant(&text), &split(&text), range)
+    };
+    assert_eq!(copied(block, end), drawn);
+    assert_eq!(copied(1, end), format!("b\n\n{drawn}"));
+    // An end within the block leaves it, for a copy too.
+    let inside = at("\nx") + 1;
+    assert_eq!(
+        deleted(&text, ByteRange::new(1, inside)),
+        format!("a¦\n\n{drawn}\n\ncd\n")
+    );
+    assert_eq!(copied(1, inside), "b");
+}
+
 #[test]
-fn text_right_below_a_math_block_that_goes_stays_a_block() {
+fn text_right_below_a_drawn_block_that_goes_stays_a_block() {
     for (template, wanted) in [
         ("{}\na\n---\n", "¦\n\na\n---\n"),
         ("> {}\na\nb\n---\n", "> ¦\n\na\nb\n---\n"),
@@ -223,12 +243,13 @@ fn text_right_below_a_math_block_that_goes_stays_a_block() {
         ("> - {}\n>   a\n", "> - ¦\n>   a\n"),
         ("{}\n- a\n", "¦\n- a\n"),
     ] {
-        let [math, rule] = [MATH, "***"].map(|block| {
+        let [math, diagram, rule] = [MATH, DIAGRAM, "***"].map(|block| {
             let (text, range) = with_block(template, block);
             deleted(&text, range)
         });
         assert_eq!(math, wanted, "{template:?}");
         assert_eq!(math, rule, "{template:?}");
+        assert_eq!(math, diagram, "{template:?}");
     }
     // One that stays needs no blank line below it.
     let text = format!("{MATH}\nab\n\ncd\n");

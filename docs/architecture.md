@@ -64,7 +64,8 @@ the visible part has to be drawn ([math](specs/2026-12-24-math.md)).
 
 A diagram is worked out on a thread that runs `rune-mermaid` up to its SVG and reads that back into shapes and labels.
 A second thread gives up a diagram that takes too long. Both run only while a diagram near the visible part has to be
-drawn ([diagrams](specs/2026-12-24-diagrams.md)).
+drawn ([diagrams](specs/2026-12-24-diagrams.md)). In Edit mode a diagram is one piece, and its code never shows
+([editing them](specs/2026-12-25-diagram-editing.md)).
 
 A click on a link in Read mode asks `nagira-core` what its address means (`links.rs`). An address of the web or of mail
 goes to the system, which opens the browser or the mail program. A heading is found by its name, and the page scrolls. A

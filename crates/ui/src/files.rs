@@ -5,6 +5,7 @@ mod loads;
 use std::path::{Path, PathBuf};
 
 use crate::changes::watch_shown;
+use crate::diagrams::codes_of;
 use crate::dialog::{Dialog, Failure, Next};
 use crate::document::Document;
 use crate::edits;
@@ -96,7 +97,7 @@ impl State {
         self.items_revision += 1;
         self.formulas.keep(math::of_items(&self.items));
         if self.mode == Mode::Read {
-            self.diagrams.keep(&self.items);
+            self.diagrams.keep(codes_of(&self.items));
         }
         self.open_page();
     }

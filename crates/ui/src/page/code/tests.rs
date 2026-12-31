@@ -76,7 +76,9 @@ fn heads_in(mode: Mode, markdown: &str, caret: u32) -> Vec<Head> {
 
 #[test]
 fn both_modes_have_the_same_line() {
-    for (markdown, tag) in kinds() {
+    // Edit mode never shows a diagram as code.
+    let is_code = |(markdown, _): &(String, Option<String>)| !markdown.contains("mermaid");
+    for (markdown, tag) in kinds().into_iter().filter(is_code) {
         // The caret is outside of the code. Only text after it can follow front matter.
         let (markdown, caret) = if markdown.starts_with("---") {
             let markdown = format!("{markdown}\nEnd.\n");

@@ -130,6 +130,7 @@ diagram-type = Nagira cannot draw this type of diagram: { $type }.
 diagram-too-large = This diagram is too large to draw.
 diagram-line = Line { $line } of this diagram cannot be read.
 diagram-failed = This diagram cannot be drawn.
+delete-diagram = Delete diagram
 
 formula = Formula
 formula-refused = These signs cannot be written in this place.

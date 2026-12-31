@@ -323,12 +323,12 @@ impl Page {
         }
     }
 
-    /// Selects as [`Page::select`] does, with whole tables and formulas.
+    /// Selects as [`Page::select`] does, with whole tables and drawn blocks.
     pub(super) fn select_whole(&mut self, text: &str, selected: Selected) {
         self.select(text, self.with_whole_tables(text, selected));
     }
 
-    /// `selected`, with all of a table where it leaves a cell, and with all of a formula that it touches. It has
+    /// `selected`, with all of a table where it leaves a cell, and with all of a drawn block that it touches. It has
     /// to be asked before the caret goes out of the cell that the selection starts in.
     pub(super) fn with_whole_tables(&self, text: &str, selected: Selected) -> Selected {
         let selected = self.with_start_block(text, selected);
@@ -372,7 +372,7 @@ impl Page {
         self.bounds(text, own.piece)
     }
 
-    /// The end or start of the table or formula that `at` is inside of, or `at` elsewhere. An end in the empty item above
+    /// The end or start of the table or drawn block that `at` is inside of, or `at` elsewhere. An end in the empty item above
     /// a formula takes nothing of it.
     fn table_edge(&self, text: &str, at: u32, is_end: bool) -> u32 {
         let whole = self

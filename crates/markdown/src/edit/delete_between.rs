@@ -483,7 +483,7 @@ fn line_between(at: Spot<'_>, above: &str, block: &str, shared: usize, is_item: 
     let piece = at.piece();
     let is_apart = is_line_above_blank(above, above.len());
     let is_closed = match piece.kind {
-        // Text can be in the place of the rule or formula now.
+        // Text can be in the place of the rule or drawing now.
         PieceKind::Rule => ends_in_marks(above),
         PieceKind::Code(Some(_)) if at.is_bare() => ends_in_marks(above),
         PieceKind::Code(Some(fence)) => fence.closed,

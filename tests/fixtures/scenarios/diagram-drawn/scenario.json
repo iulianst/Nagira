@@ -1,0 +1,13 @@
+{
+  "about": "The arrow keys go onto a diagram and past it, and text typed on it starts a paragraph below. Its code never shows",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "type", "text": "Right below it." },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "key", "name": "End" },
+    { "type": "key", "name": "Backspace" },
+    { "type": "type", "text": "!" }
+  ]
+}

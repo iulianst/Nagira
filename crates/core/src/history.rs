@@ -186,6 +186,8 @@ pub enum StepKind {
     TableColumn,
     /// A table was deleted.
     DeleteTable,
+    /// The diagram with the caret was deleted.
+    DeleteDiagram,
     /// Any other edit, such as one of an assistive tool.
     Other,
 }

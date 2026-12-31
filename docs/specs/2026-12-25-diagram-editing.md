@@ -1,6 +1,6 @@
 # Diagrams in Edit mode
 
-Date: 2026-12-25. Status: **approved**. The code of flowcharts can be changed, nothing shows on the page yet.
+Date: 2026-12-25. Status: **in progress**. Edit mode shows diagrams as pictures, and one can delete, copy and quote them.
 Milestone M4 of [the roadmap](../plans/2026-12-19-development-roadmap.md). It builds on [diagrams](2026-12-24-diagrams.md) in Read
 mode and on [Edit mode](2026-12-22-live-preview-editing.md).
 
@@ -418,9 +418,10 @@ on the diagram needs another sign there, such as the time between them.
 
 Stages 2 to 4 are built as small tasks, in the order of
 [the plan](../plans/2026-12-25-diagram-editing.md#the-first-version-in-small-tasks), and can be released on the way. The
-first version changes texts, adds boxes, and deletes boxes and arrows. The bar comes later, and until then the notes are
-in the panel that formulas have. The sizes are guesses in lines,
-with tests.
+first version changes texts, adds boxes, and deletes boxes and arrows. It does not connect two boxes that are there
+already: that comes right after it. The bar comes later too. Until then the mouse adds and deletes through the
+right-click menu and a plain plus on the selected box, and the notes are in the panel that formulas have. The sizes are
+guesses in lines, with tests.
 
 | Stage | What it brings | Lines |
 |---|---|---|

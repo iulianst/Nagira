@@ -138,18 +138,28 @@ impl Piece {
     /// Whether the piece is a whole `math` block with a closing fence, which has a formula and no text to edit.
     #[must_use]
     pub fn is_math(&self, text: &str) -> bool {
-        matches!(self.kind, PieceKind::Code(Some(fence)) if fence.closed)
-            && self.place == Place::Only
-            && self.content.len() as usize <= PIECE_BYTES
-            && self
-                .language(text)
-                .is_some_and(|info| is_math_source(&text[info.start as usize..info.end as usize]))
+        self.content.len() as usize <= PIECE_BYTES && self.is_closed_code(text, is_math)
+    }
+
+    /// Whether the piece is a whole diagram with a closing fence, however long it is.
+    #[must_use]
+    pub fn is_diagram(&self, text: &str) -> bool {
+        self.is_closed_code(text, is_diagram)
     }
 
     /// Whether Edit mode shows the block as a picture in place of its code.
     #[must_use]
     pub fn is_drawn(&self, text: &str) -> bool {
-        self.is_math(text)
+        self.is_math(text) || self.is_diagram(text)
+    }
+
+    /// Whether the piece is a whole block of code with a closing fence, and in a language that `is_language` names.
+    fn is_closed_code(&self, text: &str, is_language: fn(&str) -> bool) -> bool {
+        matches!(self.kind, PieceKind::Code(Some(fence)) if fence.closed)
+            && self.place == Place::Only
+            && self.language(text).is_some_and(|info| {
+                is_source_of(&text[info.start as usize..info.end as usize], is_language)
+            })
     }
 
     /// The content of the piece without what the quotes and items around it add to its lines.
@@ -466,14 +476,21 @@ pub fn is_math(info: &str) -> bool {
     info.split_whitespace().next() == Some("math")
 }
 
-/// The same for an info string as the document has it, which can have character references.
-fn is_math_source(info: &str) -> bool {
+/// Whether code with this info string is a diagram: its first word is `mermaid`, in any case.
+#[must_use]
+pub fn is_diagram(info: &str) -> bool {
+    let language = info.split_whitespace().next();
+    language.is_some_and(|language| language.eq_ignore_ascii_case("mermaid"))
+}
+
+/// What `is_language` says of an info string as the document has it, which can have character references.
+fn is_source_of(info: &str, is_language: fn(&str) -> bool) -> bool {
     if !info.contains('&') {
-        return is_math(info);
+        return is_language(info);
     }
     let fence = format!("~~~ {info}\n");
     let start = Parser::new(&fence).next();
-    matches!(start, Some(Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info)))) if is_math(&info))
+    matches!(start, Some(Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info)))) if is_language(&info))
 }
 
 /// The run of fence characters `line` starts with.

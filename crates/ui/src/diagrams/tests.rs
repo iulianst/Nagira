@@ -132,6 +132,14 @@ impl Diagrams {
         self.entries.borrow().len()
     }
 
+    /// The code of each diagram that is kept.
+    pub(crate) fn codes(&self) -> Vec<String> {
+        let entries = self.entries.borrow();
+        let mut codes: Vec<_> = entries.keys().map(ToString::to_string).collect();
+        codes.sort();
+        codes
+    }
+
     pub(crate) fn has_entries(&self) -> bool {
         self.count() > 0
     }
@@ -275,7 +283,7 @@ fn only_the_code_that_is_left_is_kept() {
     t.get("c", LIGHT);
     t.signals.begins();
     t.get("d", LIGHT);
-    t.diagrams.keep(&document(&["a"]).items);
+    t.diagrams.keep(["a"].into_iter());
     assert_eq!((t.diagrams.count(), t.waiting()), (1, 0));
     assert!(!t.next(), "nothing has the code any more");
     assert!(Arc::ptr_eq(&first, &picture(&t.get("a", LIGHT))));
@@ -478,7 +486,7 @@ fn without_a_diagram_there_is_no_worker() {
     assert_eq!(diagrams.count(), 0);
     diagrams.start(Arc::new(|| {}));
     assert!(!diagrams.take_arrived());
-    diagrams.keep(&document(&["a"]).items);
+    diagrams.keep(["a"].into_iter());
     diagrams.drop_waiting();
     diagrams.clear();
     assert!(diagrams.worker.get().is_none());

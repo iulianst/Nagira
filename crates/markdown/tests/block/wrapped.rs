@@ -2,7 +2,9 @@
 
 use nagira_core::ByteRange;
 use nagira_core::newline::LineEnding;
-use nagira_markdown::edit::BlockType::{BulletList, Code, Paragraph, Quote};
+use nagira_markdown::edit::BlockType::{
+    BulletList, Code, Heading, NumberedList, Paragraph, Quote, TaskList,
+};
 use nagira_markdown::edit::{block_state, block_type, set_block};
 use nagira_markdown::split;
 
@@ -33,8 +35,13 @@ fn a_part_of_a_formula_is_in_its_block() {
 }
 
 #[test]
-fn a_formula_is_no_code_that_becomes_text() {
-    let formula = "```math\nx\n```";
+fn what_is_drawn_is_no_code_that_becomes_text() {
+    for drawn in ["```math\nx\n```", "```mermaid\nx\n```"] {
+        stays_drawn(drawn);
+    }
+}
+
+fn stays_drawn(formula: &str) {
     does_nothing(Paragraph, &format!("«{formula}»\n"));
     makes(
         Paragraph,
@@ -46,7 +53,57 @@ fn a_formula_is_no_code_that_becomes_text() {
     makes(Code, &format!("«a\n\n{formula}»\n"), &code);
     makes(Code, &code, &format!("«a\n\n{formula}»\n"));
     let split = split(formula);
-    assert_eq!(block_type(formula, &split, 8), None);
+    assert_eq!(block_type(formula, &split, formula.len() as u32 - 4), None);
+}
+
+#[test]
+fn commands_and_a_diagram() {
+    let diagram = "```mermaid\nA\n```";
+    let quoted = "> ```mermaid\n> A\n> ```";
+    for (to, new) in [
+        (Quote, "> «```mermaid\n> A\n> ```»"),
+        (BulletList, "- «```mermaid\n  A\n  ```»"),
+        (NumberedList, "1. «```mermaid\n   A\n   ```»"),
+    ] {
+        makes(to, &format!("«{diagram}»\n"), &format!("{new}\n"));
+        makes(
+            to,
+            &format!("a\n\n«{diagram}»\n\nb\n"),
+            &format!("a\n\n{new}\n\nb\n"),
+        );
+        makes(to, &format!("{new}\n"), &format!("«{diagram}»\n"));
+    }
+    for to in [Paragraph, Heading(2), TaskList, Code] {
+        does_nothing(to, &format!("«{diagram}»\n"));
+        does_nothing(to, &format!("a\n\n«{diagram}»\n\nb\n"));
+    }
+    // Beside code, which is text, and beside another diagram.
+    let code = "```\nb\n```";
+    makes(
+        Quote,
+        &format!("«{diagram}\n\n{diagram}»\n"),
+        &format!("«{quoted}\n>\n{quoted}»\n").replacen("«> ", "> «", 1),
+    );
+    makes(
+        Paragraph,
+        &format!("«{diagram}\n\n{code}»\n"),
+        &format!("«{diagram}\n\nb»\n"),
+    );
+    makes(
+        Code,
+        &format!("«{diagram}\n\n{code}»\n"),
+        &format!("````\n«{diagram}\n\n{code}»\n````\n"),
+    );
+    makes(
+        Code,
+        &format!("«{diagram}\n\n{diagram}»\n"),
+        &format!("````\n«{diagram}\n\n{diagram}»\n````\n"),
+    );
+    makes(
+        TaskList,
+        &format!("«a\n\n{diagram}»\n"),
+        &format!("- [ ] «a\n\n{diagram}»\n"),
+    );
 }
 
 #[test]

@@ -1,12 +1,13 @@
 //! Draws the diagrams of the page in place of their code.
 
+use nagira_core::BlockId;
 use nagira_i18n::{Localizer, Message};
 use nagira_render::Row;
 use rune::{Color, El, TextStyle, col, el, text, tok};
 
 use crate::diagrams::{Failure, Look, Picture, Shown};
-use crate::style::{body_font, is_dark_theme};
-use crate::view::items::{INDENT, code_el};
+use crate::style::{BORDER_WIDTH, body_font, is_dark_theme};
+use crate::view::items::{CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, INDENT, code_el};
 use crate::view::pictures::Pictures;
 
 #[cfg(test)]
@@ -21,6 +22,12 @@ const NARROW_PAGE: f32 = 480.0;
 /// The size of a text that is not seen, in points. A text without a height would be left out of a copy.
 const UNSEEN: f32 = 0.01;
 
+/// The room on each side of a drawing in Edit mode, in points.
+const DRAWING_PAD: f32 = 8.0;
+
+/// How high the room for a diagram is in Edit mode whose size is not known yet, in points.
+const WAITING_HEIGHT: f32 = 48.0;
+
 /// Between the code of a diagram and the reason why it is not drawn, in points.
 const REASON_GAP: f32 = 4.0;
 
@@ -29,11 +36,7 @@ const REASON_GAP: f32 = 4.0;
 /// The text with the code has the same place in the row in each case. Else Rune would drop a selection over it when one
 /// takes the place of another.
 pub(crate) fn diagram_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> El {
-    let look = Look {
-        dark: is_dark_theme(t),
-        // The page and not the row, since a diagram that is on it twice has one drawing.
-        narrow: pictures.width < NARROW_PAGE,
-    };
+    let look = look_of(t, pictures.width);
     let indent = row.depth as f32 * INDENT;
     let pictures = pictures.within(pictures.width - indent);
     let drawn = col().w_full().pl(indent).gap(REASON_GAP);
@@ -44,22 +47,80 @@ pub(crate) fn diagram_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> E
         }
         Shown::Room(size) => drawn.child(figure_el(&row.text, size, None, pictures)),
         Shown::Working => drawn.child(code()),
-        Shown::Failed(failure) => {
-            let why = reason(&failure, &pictures.s.localizer);
-            // Not selectable, so that a copy has only the code.
-            let line = text(why)
-                .w_full()
-                .font(body_font(pictures.scale))
-                .color(t.text_secondary)
-                // The type of a diagram can be one long word.
-                .wrap_anywhere();
-            drawn.child(code()).child(line)
-        }
+        Shown::Failed(failure) => drawn.child(code()).child(reason_el(&failure, t, pictures)),
+    }
+}
+
+/// The diagram with this `code` in Edit mode, where that never shows: its drawing with room around it, an empty room until
+/// there is one, or a frame with the reason why there is none. It is `indent` points from the start of the line. The key
+/// of what scrolls has the `id` of the block.
+pub(crate) fn in_page(
+    code: &str,
+    id: BlockId,
+    indent: f32,
+    t: &tok::Theme,
+    pictures: Pictures<'_>,
+) -> El {
+    let look = look_of(t, pictures.width);
+    let pictures = pictures.within(pictures.width - indent - 2.0 * DRAWING_PAD);
+    let place = el().w_full().pl(indent);
+    let drawing = |size, picture| {
+        let key = format!("diagram-scroll-{id}");
+        let drawing = drawing_el(size, picture, key, pictures);
+        el().w_full().px(DRAWING_PAD).py(DRAWING_PAD).child(drawing)
+    };
+    place.child(match pictures.s.diagrams.get(code, look) {
+        Shown::Picture(picture) => drawing(picture.size, Some(&*picture)),
+        Shown::Room(size) => drawing(size, None),
+        Shown::Working => el().w_full().h(WAITING_HEIGHT),
+        Shown::Failed(failure) => el()
+            .w_full()
+            .px(CODE_PAD_X)
+            .py(CODE_PAD_Y)
+            .border(BORDER_WIDTH, t.card_border)
+            .radius(CARD_RADIUS)
+            .child(reason_el(&failure, t, pictures)),
+    })
+}
+
+/// The line that says why a diagram is not drawn.
+fn reason_el(failure: &Failure, t: &tok::Theme, pictures: Pictures<'_>) -> El {
+    // Not selectable, so that a copy has only the code.
+    text(reason(failure, &pictures.s.localizer))
+        .w_full()
+        .font(body_font(pictures.scale))
+        .color(t.text_secondary)
+        // The type of a diagram can be one long word.
+        .wrap_anywhere()
+}
+
+/// Which layout and colors a page wants whose text is `page_width` points wide. It is the page and not the row, since a
+/// diagram that is on it twice has one drawing.
+fn look_of(t: &tok::Theme, page_width: f32) -> Look {
+    Look {
+        dark: is_dark_theme(t),
+        narrow: page_width < NARROW_PAGE,
     }
 }
 
 /// The drawing of `code`, or an empty room of its `size`, as wide as `pictures` has room.
 fn figure_el(code: &str, size: [f32; 2], picture: Option<&Picture>, pictures: Pictures<'_>) -> El {
+    let drawing = drawing_el(size, picture, "diagram-scroll".to_owned(), pictures);
+    el().role("figure")
+        .label(pictures.s.localizer.text(Message::Diagram))
+        .description(code)
+        .w_full()
+        .child(copied(code))
+        .child(drawing)
+}
+
+/// A drawing of this `size`, or an empty room for it. One that is too wide scrolls, in an element with the key `scroll`.
+fn drawing_el(
+    size: [f32; 2],
+    picture: Option<&Picture>,
+    scroll: String,
+    pictures: Pictures<'_>,
+) -> El {
     let room = pictures.width;
     let scale = drawn_scale(size[0], pictures.scale, room);
     let [width, height] = size.map(|side| side * scale);
@@ -69,20 +130,11 @@ fn figure_el(code: &str, size: [f32; 2], picture: Option<&Picture>, pictures: Pi
     };
     let drawing = drawing.a11y_hidden();
     let is_too_wide = size[0] * pictures.scale * LEAST_SHARE > room;
-    let drawing = if is_too_wide {
-        el().key("diagram-scroll")
-            .w_full()
-            .scroll_x()
-            .child(drawing)
+    if is_too_wide {
+        el().key(scroll).w_full().scroll_x().child(drawing)
     } else {
         drawing
-    };
-    el().role("figure")
-        .label(pictures.s.localizer.text(Message::Diagram))
-        .description(code)
-        .w_full()
-        .child(copied(code))
-        .child(drawing)
+    }
 }
 
 /// The line under a diagram that stays code.

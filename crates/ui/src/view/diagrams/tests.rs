@@ -1,4 +1,4 @@
-//! Headless tests of the diagrams on the page of Read mode.
+//! Headless tests of the diagrams on the page of Read mode. Those of Edit mode are in [`edit_mode`].
 
 use std::fs;
 use std::path::PathBuf;
@@ -22,6 +22,7 @@ use crate::tests::helpers::{
 };
 use crate::{State, is_settled, show_mode, view};
 
+mod edit_mode;
 mod reasons;
 
 const FENCE: &str = "```mermaid\ngraph LR\nA[One]-->B[Two]\n```\n";
@@ -444,34 +445,32 @@ fn a_diagram_above_the_view_does_not_move_the_text() {
 }
 
 #[test]
-fn edit_mode_and_source_edit_show_the_code() {
-    for mode in [Mode::Edit, Mode::Source] {
-        let mut s = State::default();
-        s.show_loaded(loaded(FENCE));
-        let mut page = window(s, WINDOW);
-        page.wait();
-        for mode in [mode, Mode::Read] {
-            page.show(mode);
-            let is_read = mode == Mode::Read;
-            assert_eq!(has_text(&page.rt, "One"), is_read, "{mode:?}");
-            assert!(!page.rt.state.diagrams.is_asking());
-            let doc = page.rt.state.doc.as_ref().expect("a document");
-            assert_eq!(doc.text(), FENCE);
-        }
-
-        let mut s = State {
-            mode,
-            ..State::default()
-        };
-        s.show_loaded(loaded(FENCE));
-        let page = window(s, WINDOW);
-        let shows_code = page.rt.elements().iter().any(|e| {
-            let text = e.text.as_deref();
-            text.is_some_and(|text| text.contains(CODE))
-        });
-        assert!(shows_code, "{mode:?}");
-        assert!(!page.rt.state.diagrams.has_worker(), "{mode:?}");
+fn source_edit_shows_the_code() {
+    let mut s = State::default();
+    s.show_loaded(loaded(FENCE));
+    let mut page = window(s, WINDOW);
+    page.wait();
+    for mode in [Mode::Source, Mode::Read] {
+        page.show(mode);
+        let is_read = mode == Mode::Read;
+        assert_eq!(has_text(&page.rt, "One"), is_read, "{mode:?}");
+        assert!(!page.rt.state.diagrams.is_asking());
+        let doc = page.rt.state.doc.as_ref().expect("a document");
+        assert_eq!(doc.text(), FENCE);
     }
+
+    let mut s = State {
+        mode: Mode::Source,
+        ..State::default()
+    };
+    s.show_loaded(loaded(FENCE));
+    let page = window(s, WINDOW);
+    let shows_code = page.rt.elements().iter().any(|e| {
+        let text = e.text.as_deref();
+        text.is_some_and(|text| text.contains(CODE))
+    });
+    assert!(shows_code);
+    assert!(!page.rt.state.diagrams.has_worker());
 }
 
 #[test]

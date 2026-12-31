@@ -29,8 +29,8 @@ button.
 
 - Editing images, math and diagrams (M4). Here images and math show as in Read mode, but an image in a line with other
   text shows its alt text. The caret goes past them, and they can be selected, copied and deleted whole. The content of
-  an image is changed in Source Edit. Formulas came later, with [a spec of their own](2026-12-25-formula-editing.md). Diagrams show as code here until a later step, and Read mode draws them
-  ([spec](2026-12-24-diagrams.md)). Tables came later, with [a spec of their own](2026-12-24-tables.md).
+  an image is changed in Source Edit. Formulas came later, with [a spec of their own](2026-12-25-formula-editing.md). So did diagrams, which show
+  as pictures here too ([spec](2026-12-25-diagram-editing.md)), and tables, with [a spec of their own](2026-12-24-tables.md).
 - Editing on Android and iOS. Phones stay read-only until M5 brings touch selection.
 - A faster Source Edit. It keeps its single field, so it still takes about 3 s to show 20k lines
   ([known issue 1](../known-issues.md)). The fields built here can replace it after M3.

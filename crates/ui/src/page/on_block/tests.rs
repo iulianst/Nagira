@@ -22,16 +22,16 @@ use crate::{State, show_mode};
 
 const ONE: &str = "a\n\n```math\nx\n```\n\nb\n";
 
-fn letter(rt: &mut Runtime<State>, new: &str) {
+pub(super) fn letter(rt: &mut Runtime<State>, new: &str) {
     press(rt, Key::Text(new.to_owned()));
 }
 
-fn go(rt: &mut Runtime<State>, way: Way) {
+pub(super) fn go(rt: &mut Runtime<State>, way: Way) {
     rt.update(move |s: &mut State, tx| crate::undo::go(s, tx, way));
     settle(rt);
 }
 
-fn repeat(rt: &mut Runtime<State>, key: Key) {
+pub(super) fn repeat(rt: &mut Runtime<State>, key: Key) {
     rt.repeat_key(KeyEvent {
         key,
         mods: Mods::default(),
@@ -39,12 +39,12 @@ fn repeat(rt: &mut Runtime<State>, key: Key) {
     settle(rt);
 }
 
-fn place(rt: &Runtime<State>) -> Where {
+pub(super) fn place(rt: &Runtime<State>) -> Where {
     page(rt).active.place
 }
 
 /// Where the row of a piece is drawn.
-fn row(rt: &Runtime<State>, piece: usize) -> [f32; 4] {
+pub(super) fn row(rt: &Runtime<State>, piece: usize) -> [f32; 4] {
     rect_of(rt, &rt.state.page_row_key(page(rt).ids[piece]))
 }
 

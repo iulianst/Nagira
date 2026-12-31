@@ -7,7 +7,7 @@ use rune_markdown::{CodeBlockKind, Event, Tag, TagEnd};
 
 use super::{
     Fence, Item, Level, PIECE_BYTES, PIECE_LINES, Piece, PieceKind, Place, closing_marks,
-    fence_marks, is_math_source, line_end, line_start, trim_break,
+    fence_marks, is_diagram, is_math, is_source_of, line_end, line_start, trim_break,
 };
 use crate::indent::{CODE_INDENT, Walk};
 
@@ -379,7 +379,10 @@ impl<'a> Splitter<'a> {
             first..code_end.map_or(first, |at| self.end_of_lines(at))
         };
         let bytes = trim_break(self.text, lines.end).saturating_sub(lines.start);
-        if closed && bytes <= PIECE_BYTES && is_math_source(&opening[fence.len()..]) {
+        let info = &opening[fence.len()..];
+        let is_drawn =
+            (bytes <= PIECE_BYTES && is_source_of(info, is_math)) || is_source_of(info, is_diagram);
+        if closed && is_drawn {
             let content = lines.start..lines.start + bytes;
             self.push(kind, line..end, content, Place::Only);
             return;

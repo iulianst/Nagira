@@ -32,6 +32,17 @@ const WORK: Settings = Settings {
 /// How much memory the drawings can take. Those of the rows in view stay, whatever they take.
 const KEPT_BYTES: usize = 16 * 1024 * 1024;
 
+/// So many diagrams are kept without a look at whether the page still has them.
+const FEW: usize = 16;
+
+/// The codes of the diagrams in `items`.
+pub(crate) fn codes_of(items: &[Item]) -> impl Iterator<Item = &str> {
+    items.iter().filter_map(|item| match item {
+        Item::Row(row) if row.role == Role::Diagram => Some(row.text.as_str()),
+        _ => None,
+    })
+}
+
 /// The diagrams of the shown document, by their code.
 #[derive(Default)]
 pub(crate) struct Diagrams {
@@ -45,6 +56,8 @@ pub(crate) struct Diagrams {
     pub(crate) revision: u64,
     /// The revision in which the page built a row last, one with a diagram or any other.
     built: Cell<u64>,
+    /// How many entries [`Self::keep`] left.
+    left: usize,
 }
 
 #[derive(Default)]
@@ -68,7 +81,7 @@ enum Drawing {
     Failed(Failure),
 }
 
-/// What a row shows for a diagram.
+/// What a row shows for a diagram. Edit mode never shows its code.
 pub(crate) enum Shown {
     Picture(Arc<Picture>),
     /// Room for a drawing of this size, which is drawn again.
@@ -111,19 +124,21 @@ impl Diagrams {
         }
     }
 
-    /// Lets go of all that is kept for code that `items` do not have.
-    pub(crate) fn keep(&mut self, items: &[Item]) {
+    /// Lets go of all that is kept for code that is not among `codes`.
+    pub(crate) fn keep<'a>(&mut self, codes: impl Iterator<Item = &'a str>) {
         let entries = self.entries.get_mut();
-        if entries.is_empty() {
-            return;
+        if !entries.is_empty() {
+            let codes: HashSet<&str> = codes.collect();
+            entries.retain(|code, _| codes.contains(&**code));
         }
-        let diagrams = items.iter().filter_map(|item| match item {
-            Item::Row(row) if row.role == Role::Diagram => Some(row.text.as_str()),
-            _ => None,
-        });
-        let codes: HashSet<&str> = diagrams.collect();
-        entries.retain(|code, _| codes.contains(&**code));
+        self.left = entries.len();
         self.keep_waiting(|_| true);
+    }
+
+    /// Whether so much came since [`Self::keep`] that it is worth to look through the page for what it still has.
+    pub(crate) fn has_many(&self) -> bool {
+        let count = self.entries.borrow().len();
+        count > FEW && count > 2 * self.left
     }
 
     /// Drops what waits to be drawn. A row that still shows it asks again.

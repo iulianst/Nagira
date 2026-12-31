@@ -33,6 +33,10 @@ pub(super) fn edit_selection(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool 
         copy(s, tx);
     }
     s.on_page(|page, doc| {
+        let kind = match kind {
+            StepKind::Deletion if page.own_diagram(doc.text()).is_some() => StepKind::DeleteDiagram,
+            kind => kind,
+        };
         page.is_press_spent = page.takes_drawn(doc.text());
         page.recorded(doc, kind, Page::delete_selected);
         if page.is_press_spent {

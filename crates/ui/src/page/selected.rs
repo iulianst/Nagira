@@ -169,7 +169,7 @@ impl Page {
         }
     }
 
-    /// Whether a selection that goes over an edge of a piece takes all of it: a table or a formula.
+    /// Whether a selection that goes over an edge of a piece takes all of it: a table or a drawn block.
     pub(super) fn is_whole(&self, text: &str, piece: usize) -> bool {
         self.is_table(piece) || self.is_drawn(text, piece)
     }
@@ -252,7 +252,7 @@ impl Page {
     }
 
     /// The nearest block with text after or before the caret, or after or before the end of the selection. That
-    /// passes tables and formulas, which it takes whole.
+    /// passes tables and drawn blocks, which it takes whole.
     pub(super) fn next_text(&self, text: &str, forward: bool, is_extending: bool) -> Option<usize> {
         if !is_extending {
             return self.beside(text, forward);
@@ -323,7 +323,7 @@ impl Page {
     }
 
     /// What is selected of the field with the caret. The language of code is, if Delete takes it: with all of
-    /// the code, when the selection goes on in the next block, and with a formula, which it takes whole. A cell shows
+    /// the code, when the selection goes on in the next block, and with a drawn block, which it takes whole. A cell shows
     /// nothing, as the tint over its table does.
     pub(super) fn selected_in_active(&self, text: &str) -> Option<std::ops::Range<usize>> {
         let len = self.active.field.text.len();

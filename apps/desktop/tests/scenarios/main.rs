@@ -49,6 +49,8 @@ scenarios! {
     code_fence
     task_box
     blocks_replaced
+    diagram_drawn
+    diagram_deleted
 }
 
 /// Runs the scenario, and checks the file that it saves and what is on the screen. Then runs it again, and undoes all of it. Neither run may tell

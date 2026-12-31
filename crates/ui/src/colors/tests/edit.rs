@@ -8,6 +8,7 @@ use rune::{Ime, Key, KeyEvent, Mods, PaintCluster, PaintTextRun};
 
 use super::time::{Slow, blocks};
 use super::*;
+use crate::commands::Command;
 use crate::edit_tests::typed;
 use crate::page::tests::{open_at, page, state};
 use crate::style::code_font;
@@ -130,7 +131,11 @@ fn front_matter_and_html_have_colors() {
 
 #[test]
 fn diagrams_and_formulas_have_the_colors_of_code() {
-    let mut rt = open_at(DIAGRAM, 0);
+    // The code of a diagram shows only while its language is typed.
+    let mut rt = open_at(&DIAGRAM.replacen("mermaid", "", 1), 0);
+    rt.update(|s, tx| Command::Language.run(s, tx));
+    rt.frame(0.1);
+    type_in(&mut rt, "mermaid");
     assert_eq!(ink(&mut rt, "graph"), color(CodeKind::Keyword));
     let formula = state(FORMULA, 0);
     // Without its engine it is code from the start.

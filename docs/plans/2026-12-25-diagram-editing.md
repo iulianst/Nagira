@@ -26,7 +26,6 @@ caret on the block (`Where::On`), its frame, held keys, deleting, copying, selec
 diagram joins them where they ask `is_math` today.
 
 **Each task** is one commit with its gate, and leaves an app that could be released, but for S4, which needs S5.
-**?** marks what waits for an [answer of the owner](#open-questions).
 
 **"Scenario"** is its folder in `tests/fixtures/scenarios/`. The file has to differ at the end, so one that only selects
 or walks ends with an edit: `box-selected` leaves the diagram and types below it, and `diagram-broken` and
@@ -53,11 +52,11 @@ in `nagira-ui`, since a scenario cannot show it.
 | S12 | Draw the open diagram with a thread of its own | 13 | `large-flowchart` | Typing in a chart of 150 boxes stays fast |
 | S13 | Add a box behind the selected one | 23 | `box-added` | Ctrl+Enter on a box, then type its text |
 | S14 | Add a box alone, and begin an empty flowchart | 23, 26 | `flowchart-begun` | Ctrl+Enter on the diagram. A click on the plus of an empty one |
-| S15 **?** | Add and delete with the right-click menu | 5, 25 | None: a scenario cannot open a menu of the system. Tests in `nagira-ui` | Right-click a box: Add box, Delete, Cut, Copy, Paste |
-| S16 **?** | Add a box with a plus on the selected one | 22, without pulling | `box-plus` | Click the plus on the selected box |
+| S15 | Add and delete with the right-click menu | 5, 25 | None: a scenario cannot open a menu of the system. Tests in `nagira-ui` | Right-click a box: Add box, Delete, Cut, Copy, Paste |
+| S16 | Add a box with a plus on the selected one | 22, without pulling | `box-plus` | Click the plus on the selected box |
 | S17 | Name the parts for screen readers | 17 | None: tests of the tree | Narrator reads "Box Ready?, 2 of 4" |
 | S18 | Press random keys, look, measure and document | 6, 18, 27, 28 | Those before | The first version is done |
-| S19 **?** | Connect two boxes by pulling the plus | 22 | `boxes-connected` | Only if the owner wants it in the first version |
+| S19 | Connect two boxes by pulling the plus | 22 | `boxes-connected` | Pull the plus of a box onto another one. It comes after the first version |
 
 **What can be released early:** after S2, diagrams are pictures in Edit mode, and are changed in Source Edit. After S5
 boxes and arrows can be deleted, after S12 all texts can be changed, and S13 to S18 complete the first version.
@@ -134,14 +133,14 @@ of the tasks named above.
 | S18 | `diagram/random_tests.rs`, `measure/diagrams.rs`, `docs/` | What is left of 6, 18, 27 and 28 |
 | S19 | **`diagram/connect.rs`** | Those of 22 |
 
-**Later:** pulling an arrow (22) unless S19 is wanted, connecting with the keys (23), the bar with shape, kind and
+**Later:** pulling an arrow (22), which is S19, connecting with the keys (23), the bar with shape, kind and
 direction (25), Insert flowchart (stage 5 of the spec). The code for shape, kind and direction is there and waits.
 
-### Open questions
+### Decided on 2026-12-31
 
-1. **Can two boxes that are there be connected in the first version?** Suggested: no. S19 depends on it.
-2. **How does one add and delete with the mouse before there is a bar?** Suggested: the right-click menu and a plain
-   plus on the selected box. S15 and S16 depend on it. With another answer S1 to S14 stay as they are.
+1. The first version does not connect two boxes that are there already. S19 comes after it.
+2. Before there is a bar, one adds and deletes with the mouse through the right-click menu (S15) and a plain plus on the
+   selected box (S16).
 
 ## Rules for every task
 

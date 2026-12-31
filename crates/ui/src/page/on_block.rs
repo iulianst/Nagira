@@ -1,10 +1,11 @@
-//! The caret on a block that is drawn in place of its code: a `math` block. It has no text on the page, so the whole
+//! The caret on a block that is drawn in place of its code: a `math` block or a diagram. It has no text on the page, so the whole
 //! block has the caret, and a frame shows it.
 
 use std::convert::identity;
 
 use nagira_core::ByteRange;
 use nagira_i18n::Message;
+use nagira_markdown::code_of;
 use nagira_render::math_row;
 use rune::tok::Theme;
 use rune::{Color, El, el, text};
@@ -13,6 +14,7 @@ use super::draw::{Drawn, active_el};
 use super::float::owner;
 use super::selected::Selected;
 use super::{Page, Where};
+use crate::view::diagrams::in_page;
 use crate::view::formulas::alone_el;
 use crate::view::items::{CARD_RADIUS, INDENT, code_card, indented};
 
@@ -53,7 +55,7 @@ impl Page {
         self.is_drawn(text, piece) || self.has_field(text, piece)
     }
 
-    /// Whether the caret is in the language of a piece, and `range` too. While `math` is typed there, the block shows as
+    /// Whether the caret is in the language of a piece, and `range` too. While `math` or `mermaid` is typed there, the block shows as
     /// code.
     pub(super) fn is_in_language(&self, text: &str, piece: usize, range: ByteRange) -> bool {
         let is_own =
@@ -68,6 +70,19 @@ impl Page {
             Where::On(piece) if self.selected.is_none() => Some(piece),
             _ => None,
         }
+    }
+
+    /// The diagram with the caret, unless something is selected.
+    pub(super) fn own_diagram(&self, text: &str) -> Option<usize> {
+        let piece = self.own_drawn()?;
+        self.split.pieces[piece].is_diagram(text).then_some(piece)
+    }
+
+    /// The code of each diagram of the page.
+    pub(crate) fn diagram_codes(&self, text: &str) -> Vec<String> {
+        let pieces = &self.split.pieces;
+        let diagrams = (0..pieces.len()).filter(|piece| pieces[*piece].is_diagram(text));
+        diagrams.map(|piece| code_of(text, pieces, piece)).collect()
     }
 
     /// Whether the caret is on a drawn block, in its language or in an item just emptied above it, unless something is
@@ -125,9 +140,27 @@ impl Page {
     }
 }
 
+/// A drawn block without what the caret adds to it.
+struct Block {
+    drawn: El,
+    /// What it is, for a screen reader.
+    name: Message,
+    /// Its code, for a screen reader.
+    code: String,
+}
+
 impl Drawn<'_> {
-    /// A block that is drawn in place of its code, with a frame if it has the caret.
-    pub(super) fn block(&self) -> El {
+    fn diagram(&self) -> Block {
+        let code = code_of(self.text, &self.page.split.pieces, self.index);
+        let indent = self.piece.levels.len() as f32 * INDENT;
+        Block {
+            drawn: in_page(&code, self.id, indent, &self.look.t, self.pictures),
+            name: Message::Diagram,
+            code,
+        }
+    }
+
+    fn formula(&self) -> Block {
         let row = math_row(self.text, self.piece);
         let t = &self.look.t;
         let drawn = if let Some(math) = row.math.first() {
@@ -136,16 +169,34 @@ impl Drawn<'_> {
             let source = text(row.text.as_str()).w_full().font(self.font()).wrap();
             indented(self.with_head(code_card(t).child(source.inert())), &row)
         };
-        let name = self.pictures.s.localizer.text(Message::Formula);
-        if self.page.active.place != Where::On(self.index) {
-            let place = el().w_full().child(drawn);
-            return place
-                .key(self.page.target(self.index).key())
-                .role("figure")
-                .label(name)
-                .description(row.text);
+        Block {
+            drawn,
+            name: Message::Formula,
+            code: row.text,
         }
-        let indent = row.depth as f32 * INDENT;
+    }
+
+    /// A block that is drawn in place of its code, with a frame if it has the caret.
+    pub(super) fn block(&self) -> El {
+        let is_diagram = self.piece.is_diagram(self.text);
+        let Block { drawn, name, code } = if is_diagram {
+            self.diagram()
+        } else {
+            self.formula()
+        };
+        let name = self.pictures.s.localizer.text(name);
+        // With the caret and without it, the drawing is at the same place in the tree. Else one that is scrolled sideways
+        // would jump back to its start.
+        let drawn = el().key("drawn").w_full().child(drawn);
+        if self.page.active.place != Where::On(self.index) {
+            let edge = Some(0.0);
+            let target = el()
+                .pin(edge, edge, edge, edge)
+                .key(self.page.target(self.index).key());
+            let place = el().w_full().child(target).child(drawn);
+            return place.role("figure").label(name).description(code);
+        }
+        let indent = self.piece.levels.len() as f32 * INDENT;
         // It has the keyboard, and nothing of it is seen.
         let look = self.look;
         let field = active_el(
@@ -159,7 +210,7 @@ impl Drawn<'_> {
         .caret_color(Color::TRANSPARENT)
         .caret_blink(false)
         .label(name)
-        .description(row.text)
+        .description(code)
         .w_full();
         let edge = Some(-FRAME_GAP);
         let frame = el()
@@ -172,5 +223,7 @@ impl Drawn<'_> {
     }
 }
 
+#[cfg(test)]
+mod diagram_tests;
 #[cfg(test)]
 mod tests;
