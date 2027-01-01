@@ -217,7 +217,7 @@ fn leaving_before_the_drawing_is_there_does_not_flash() {
         click_at(&mut rt, x, y);
         assert_eq!(place(&rt), was);
         wait(&mut rt);
-        assert!(has_text(&rt, "S") && !has_text(&rt, "Two"));
+        assert!(has_text(&rt, "TwoS") && !has_text(&rt, "Two"));
     }
 }
 
@@ -238,8 +238,8 @@ fn theme_and_width_change_while_a_text_is_open() {
     wait(&mut rt);
     assert_eq!(part_of(&rt, 1), Some(ChartPart::Box(1)));
     assert!(page(&rt).is_text_open());
-    assert_eq!(page(&rt).shown_text(), "Six");
-    assert!(super::super::tests::text(&rt).contains("B[Six]"));
+    assert_eq!(page(&rt).shown_text(), "TwoSix");
+    assert!(super::super::tests::text(&rt).contains("B[TwoSix]"));
 }
 
 #[test]

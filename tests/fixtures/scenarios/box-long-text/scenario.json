@@ -10,7 +10,7 @@
     { "type": "type", "text": " and read each page of it twice" },
     { "type": "key", "name": "Enter" },
     { "type": "tap", "key": "chart-3-arrow-2" },
-    { "type": "type", "text": "not before" },
+    { "type": "type", "text": ", not before" },
     { "type": "type", "text": " tomorrow" },
     { "type": "key", "name": "Escape" },
     { "type": "key", "name": "Escape" },

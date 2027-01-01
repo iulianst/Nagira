@@ -115,7 +115,7 @@ fn tab_ends_an_open_text() {
     press(&mut rt, Key::Tab);
     assert_eq!(part_of(&rt, 1), Some(Arrow(0)));
     letter(&mut rt, "z");
-    assert_eq!(text(&rt), document("flowchart LR\nA[x] -->|z| B[y]"));
+    assert_eq!(text(&rt), document("flowchart LR\nA[Ax] -->|z| B[By]"));
     press_with(&mut rt, Key::Tab, shift());
     assert_eq!(part_of(&rt, 1), Some(Box(1)));
     press(&mut rt, Key::Enter);

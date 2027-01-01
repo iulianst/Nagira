@@ -199,8 +199,22 @@ fn the_menu_offers_what_a_part_can_do() {
 }
 
 #[test]
-fn a_paste_of_the_same_text_opens_it() {
+fn a_paste_goes_to_the_end_of_a_text() {
+    let (mut rt, _) = selected("A[One] --> B", Box(0), " more");
+    rt.key(primary('v'));
+    settle(&mut rt);
+    assert_eq!(text(&rt), document("A[One more] --> B"));
+    assert!(page(&rt).is_text_open());
+    letter(&mut rt, "x");
+    assert_eq!(text(&rt), document("A[One morex] --> B"));
+}
+
+#[test]
+fn a_paste_over_the_same_text_changes_nothing() {
     let (mut rt, _) = selected("A[One] --> B", Box(0), "One");
+    press(&mut rt, Key::Enter);
+    rt.key(primary('a'));
+    settle(&mut rt);
     rt.key(primary('v'));
     settle(&mut rt);
     assert_eq!(steps(&rt, Way::Undo), 0);
@@ -472,6 +486,9 @@ fn a_paste_in_place_of_a_longer_text_fits() {
     let size = "flowchart LR\n".len() + code.len();
     assert!(size <= LIMITS.bytes && LIMITS.bytes < size + new.len());
     let (mut rt, _) = selected(&code, Box(0), new);
+    press(&mut rt, Key::Enter);
+    rt.key(primary('a'));
+    settle(&mut rt);
     rt.key(primary('v'));
     settle(&mut rt);
     assert_eq!(text(&rt), document(&code.replace(old, new)));

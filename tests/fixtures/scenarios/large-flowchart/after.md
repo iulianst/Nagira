@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart TD
-  n1[The first step]
+  n1[Step 1 goes first]
   n2[Step 2 or 3]
   n3[Step 3]
   n4[Step 4]

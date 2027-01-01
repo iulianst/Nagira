@@ -241,7 +241,7 @@ impl Drawn<'_> {
             new: None,
             color: frame_color(self.look.link, &self.look.t),
             text: &shown,
-            is_open: self.page.is_text_open(),
+            is_shown: self.page.is_text_shown(),
             field: &field,
         });
         let owner = self.pictures.s.diagram_owner();
@@ -301,7 +301,7 @@ impl Drawn<'_> {
         self.pictures.s.diagrams.hold_box(name);
     }
 
-    /// The field with the text of the part that is selected. Nothing of it is seen until that is open.
+    /// The field with the text of the part that is selected. Nothing of it is seen until that shows.
     fn field_of_part(&self, place: &FieldPlace, code: &str) -> El {
         let field = active_el(
             self.page,
@@ -311,8 +311,14 @@ impl Drawn<'_> {
             self.pictures,
             identity,
         );
-        let field = if self.page.is_text_open() {
+        let field = if self.page.is_text_shown() {
             let field = field.color(place.color.unwrap_or(self.look.t.text));
+            // The caret is not in a text that is only marked.
+            let field = if self.page.is_text_open() {
+                field
+            } else {
+                field.caret_color(Color::TRANSPARENT).caret_blink(false)
+            };
             if place.has_ground {
                 field.fill(self.look.t.bg)
             } else {

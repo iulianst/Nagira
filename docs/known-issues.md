@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 243
+Next number: 245
 
 Entry format:
 
@@ -1989,3 +1989,14 @@ Entry format:
 - **Reproduce:** make a `mermaid` block with the one line `%%`, click the plus in Edit mode, and open the file on
   GitHub.
 - **Suggested fix:** read these lines as Mermaid does, and show the reason in place of the plus.
+
+## 244. Typing at the end of a flowchart text that ends in two or more line breaks writes one more
+
+- **Where:** `aligned` in `crates/markdown/src/flowchart/edit/text/old.rs`
+- **Severity:** low
+- **Found:** 2027-01-01
+- **Problem:** the field shows all breaks but the last, and the code counts all of them as not seen. So a letter at the
+  end of `a<br><br>` gives `a<br>x<br><br>`, with one break more than needed. No text is lost. The first Undo changes
+  nothing, and the next ones bring the old code back.
+- **Reproduce:** select the box of `A[a<br><br>]` in Edit mode and type `x`.
+- **Suggested fix:** let `seen` and the text of a part agree on which breaks at the end show.

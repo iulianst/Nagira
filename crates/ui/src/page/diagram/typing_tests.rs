@@ -87,13 +87,13 @@ const ROWS: [Row; 14] = [
         "A --> B",
         Box(1),
         false,
-        &[("H", "A --> B[H]"), ("i", "A --> B[Hi]")],
+        &[("H", "A --> B[BH]"), ("i", "A --> B[BHi]")],
     ),
     (
         "A --> B[Hi]",
         Box(1),
         false,
-        &[("N", "A --> B[N]"), ("o", "A --> B[No]")],
+        &[("N", "A --> B[HiN]"), ("o", "A --> B[HiNo]")],
     ),
     (
         "A --> B[Hi]",
@@ -124,7 +124,7 @@ const ROWS: [Row; 14] = [
         "A{Go}",
         Box(0),
         false,
-        &[("]", "A{\"]\"}"), ("|", "A{\"]|\"}")],
+        &[("]", "A{\"Go]\"}"), ("|", "A{\"Go]|\"}")],
     ),
     (
         "A[Go]",
@@ -234,7 +234,7 @@ fn typing_is_one_step() {
     assert_eq!(doc(&rt), [StepKind::Typing]);
     press(&mut rt, Key::Left);
     letter(&mut rt, "y");
-    assert_eq!(text(&rt), document("A[Two yx] --> B"));
+    assert_eq!(text(&rt), document("A[OneTwo yx] --> B"));
     assert_eq!(doc(&rt), [StepKind::Typing; 2]);
     press(&mut rt, Key::Backspace);
     press(&mut rt, Key::Backspace);
@@ -243,7 +243,7 @@ fn typing_is_one_step() {
     press(&mut rt, Key::Enter);
     letter(&mut rt, "z");
     assert_eq!(steps(&rt, Way::Undo), 4, "opened again");
-    for code in ["A[Twox]", "A[Two yx]", "A[Two x]", "A[One]"] {
+    for code in ["A[OneTwox]", "A[OneTwo yx]", "A[OneTwo x]", "A[One]"] {
         go(&mut rt, Way::Undo);
         assert_eq!(text(&rt), document(&format!("{code} --> B")));
         assert_eq!(part_of(&rt, 1), Some(Box(0)));
@@ -252,7 +252,7 @@ fn typing_is_one_step() {
     for _ in 0..4 {
         go(&mut rt, Way::Redo);
     }
-    assert_eq!(text(&rt), document("A[Twoxz] --> B"));
+    assert_eq!(text(&rt), document("A[OneTwoxz] --> B"));
 }
 
 #[test]
@@ -287,11 +287,17 @@ fn a_composed_text_waits() {
             let elements = rt.elements();
             let own = elements.iter().find(|e| e.focused).expect("a field");
             assert_eq!(own.key.as_deref(), Some(&*own_key(&rt)));
-            assert_eq!(page(&rt).shown_text(), draft, "it is seen");
+            let start = if is_open { "" } else { "One" };
+            assert_eq!(
+                page(&rt).shown_text(),
+                format!("{start}{draft}"),
+                "it is seen"
+            );
         }
         commit(&mut rt, "日本");
-        assert_eq!(text(&rt), document("A[日本] --> B"));
-        assert_eq!(field(&rt), "日本|");
+        let start = if is_open { "" } else { "One" };
+        assert_eq!(text(&rt), document(&format!("A[{start}日本] --> B")));
+        assert_eq!(field(&rt), format!("{start}日本|"));
         assert_eq!(steps(&rt, Way::Undo), 1);
         go(&mut rt, Way::Undo);
         assert_eq!(text(&rt), document("A[One] --> B"));
@@ -318,11 +324,11 @@ fn a_click_and_undo_write_what_is_composed() {
     click_at(&mut rt, x, y);
     wait(&mut rt);
     settle(&mut rt);
-    assert_eq!(text(&rt), document("A[家] --> B[Two]"));
+    assert_eq!(text(&rt), document("A[One家] --> B[Two]"));
     let (x, y) = centre(field_rect(&rt, 2));
     compose(&mut rt, "家");
     click_at(&mut rt, x, y);
-    assert_eq!(text(&rt), document("A[家家] --> B[Two]"));
+    assert_eq!(text(&rt), document("A[One家家] --> B[Two]"));
     assert_eq!(place(&rt), Where::Piece(2));
     let mut rt = selected("A[One] --> B[Two]", Box(0));
     compose(&mut rt, "家");
@@ -393,7 +399,7 @@ fn the_same_code_twice() {
     let mut rt = drawn(&format!("{block}\n{block}"));
     click_part(&mut rt, 1, Box(0));
     letter(&mut rt, "x");
-    let changed = block.replace("One", "x");
+    let changed = block.replace("One", "Onex");
     assert_eq!(text(&rt), format!("{block}\n{changed}"));
 }
 
@@ -401,7 +407,7 @@ fn the_same_code_twice() {
 fn a_second_click_opens() {
     let code = "A[Somewhere] --> B";
     let mut rt = selected(code, Box(0));
-    assert_eq!(field(&rt), "[Somewhere]");
+    assert_eq!(field(&rt), "Somewhere|");
     let x_of = |rt: &Runtime<State>, letters: usize| {
         let [left, top, width, height] = rect_of(rt, &own_key(rt));
         let share = rune::text::measure(&"Somewhere"[..letters], &[], text_font(false), None).0
@@ -559,12 +565,12 @@ fn delete_in_an_open_text() {
 }
 
 #[test]
-fn a_line_break_does_not_take_the_place_of_a_text() {
+fn a_line_break_does_not_open_a_text() {
     // As Ctrl+O gives on a Mac.
     let mut rt = selected("A[One] --> B", Box(0));
     letter(&mut rt, "\n");
     assert_eq!(text(&rt), document("A[One] --> B"));
-    assert_eq!(field(&rt), "[One]");
+    assert_eq!(field(&rt), "One|");
     assert!(!page(&rt).is_text_open());
 }
 
@@ -798,15 +804,15 @@ fn save_in_the_middle_of_a_word() {
     letter(&mut rt, "w");
     save(&mut rt);
     let saved = |file: &std::path::Path| std::fs::read_to_string(file).expect("reads");
-    assert_eq!(saved(&file), before.replace("One", "Tw"));
-    assert_eq!(field(&rt), "Tw|");
+    assert_eq!(saved(&file), before.replace("One", "OneTw"));
+    assert_eq!(field(&rt), "OneTw|");
     assert_focused(&rt, "after the save");
     letter(&mut rt, "o");
     letter(&mut rt, " ");
     compose(&mut rt, "に");
     save(&mut rt);
-    assert_eq!(saved(&file), before.replace("One", "Two に"));
-    assert_eq!(field(&rt), "Two に|");
+    assert_eq!(saved(&file), before.replace("One", "OneTwo に"));
+    assert_eq!(field(&rt), "OneTwo に|");
     letter(&mut rt, "x");
     assert_eq!(steps(&rt, Way::Undo), 3, "a save ends a step");
 }
@@ -850,8 +856,14 @@ fn a_right_click_in_an_open_text_keeps_it() {
 }
 
 #[test]
-fn a_text_that_begins_as_the_old_one() {
-    let mut rt = selected("A --> B", Box(0));
+fn a_marked_text_that_begins_as_the_old_one() {
+    let all = |code: &str| {
+        let mut rt = opened(code, Box(0));
+        rt.key(primary('a'));
+        settle(&mut rt);
+        rt
+    };
+    let mut rt = all("A --> B");
     letter(&mut rt, "A");
     assert!(page(&rt).is_text_open());
     assert_eq!(field(&rt), "A|");
@@ -859,7 +871,7 @@ fn a_text_that_begins_as_the_old_one() {
     letter(&mut rt, "b");
     assert_eq!(text(&rt), document("A[Ab] --> B"));
     // An input method writes all of it at once.
-    let mut rt = selected("A[日本] --> B", Box(0));
+    let mut rt = all("A[日本] --> B");
     commit(&mut rt, "日本");
     letter(&mut rt, "x");
     assert_eq!(text(&rt), document("A[日本x] --> B"));
@@ -896,7 +908,7 @@ fn a_closed_text_is_never_seen_beside_the_drawing() {
     // The last drawing lacks the box until the next one is there.
     go(&mut rt, Way::Undo);
     assert!(rt.state.diagrams.is_asking());
-    assert_eq!(field(&rt), "[Two]");
+    assert_eq!(field(&rt), "Two|");
     let elements = rt.elements();
     let own = elements.iter().find(|e| e.focused).expect("a field");
     assert_eq!(own.text.as_deref(), Some("Two"));
@@ -915,7 +927,7 @@ fn a_caret_key_of_a_mac_does_not_open_a_text() {
         press_with(&mut rt, Key::Text(sign.into()), control);
         assert!(!page(&rt).is_text_open(), "Control and {sign}");
         letter(&mut rt, "x");
-        assert_eq!(text(&rt), document("A[x] --> B"), "Control and {sign}");
+        assert_eq!(text(&rt), document("A[Onex] --> B"), "Control and {sign}");
     }
 }
 
@@ -985,7 +997,7 @@ fn a_letter_while_the_button_is_down_and_the_mouse_moves() {
     rt.pointer_up(left + 8.0, top + 5.0);
     settle(&mut rt);
     letter(&mut rt, "w");
-    assert_eq!(text(&rt), document("A[Tw] --> B"));
+    assert_eq!(text(&rt), document("A[OneTw] --> B"));
 }
 
 #[test]

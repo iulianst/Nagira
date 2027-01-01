@@ -125,6 +125,9 @@ impl State {
             });
             doc.end_run();
             page.part.refused = made.err().map(Refusal::New);
+            if made.is_ok() {
+                page.mark_new();
+            }
             made.is_ok()
         });
         let text = || self.localizer.text(Message::NewBox);

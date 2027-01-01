@@ -139,7 +139,7 @@ open follows these rules too ([formulas](2026-12-25-formula-editing.md)).
 | Action | Mouse | Keys | Touch (M5) |
 |---|---|---|---|
 | Select | Click | Enter on the diagram, then Tab and Shift+Tab through boxes and then arrows in the order of the code. The arrow keys go to the nearest box on that side | Tap |
-| Change a text | Click again, or double-click: the caret is where the click was | Type: the text is replaced. Enter: the caret is at its end | Tap again |
+| Change a text | Click again, or double-click: the caret is where the click was | Type: it goes to the end of the text. Enter: the caret is at its end | Tap again |
 | End the text | Click elsewhere | Enter or Escape. Tab goes to the next part, Shift+Tab to the one before | Tap elsewhere |
 | Line break in a text | | Shift+Enter | Key of the keyboard |
 | Connect two | Drag from ⊕ to a box, or Connect and a click on it | Connect in the bar (F6), then the arrow keys and Enter | As with the mouse |
@@ -154,10 +154,15 @@ open follows these rules too ([formulas](2026-12-25-formula-editing.md)).
 - **In an open text** no key that moves the caret leaves it, and Ctrl+A selects the text. Backspace at its start and
   Delete at its end do nothing. A pasted line break becomes a `<br>`.
 - **F6** goes into the bar, and Escape from there back to the diagram.
-- **A new box** has the text "New" and is selected like any other box, with its text not open. Typing replaces the text,
-  the arrow keys go to other boxes, Ctrl+Enter makes the next box, and Backspace deletes the new one. The owner decided
-  this on 2027-01-01. It goes where Mermaid puts it, not where the mouse was. It is in the subgraph of the box that it
-  was made from.
+- **Text is replaced only where it is drawn as marked.** Typing, composing or pasting on a selected box or arrow opens
+  its text and goes to the end of it. The owner decided this on 2027-01-01. Before, it replaced the text, and nothing
+  showed that it would.
+- **A new box** has the text "New" and is selected like any other box, with its text not open. Its text is drawn as
+  marked, so what is typed, composed or pasted replaces it. That ends when the box is left, opened or changed: then
+  "New" is a text like any other, also after Undo and Redo. The arrow keys go to other boxes, Ctrl+Enter makes the next
+  box, and Backspace deletes the new one, as the owner decided on 2027-01-01. For the moment until it is drawn, a letter
+  replaces "New" too. It goes where Mermaid puts it, not where
+  the mouse was. It is in the subgraph of the box that it was made from.
 - **An arrow without a text** gets one in the middle of its line: select it and type. A text that is deleted whole takes
   its marks (`|yes|`) along. A box without a text stays an empty box. The small shapes that show no text, such as start,
   stop and junction, take none.
@@ -175,7 +180,7 @@ open follows these rules too ([formulas](2026-12-25-formula-editing.md)).
 - **An arrow dropped outside the diagram** makes nothing. The diagram ends where its frame is drawn.
 - **Copy, cut and paste** with a box or an arrow selected act on its text, never on the whole diagram. Copy takes all of
   the text as it shows, so with a line break and not with `<br>`. Cut also deletes it, as any text that is deleted
-  whole. Paste replaces it with the plain text of the clipboard, and gives one to an arrow without. After both the text
+  whole. Paste puts the plain text of the clipboard at its end, and gives one to an arrow without. After both the text
   is open, with the caret at its end, as after typing. So Backspace after a cut does not delete the box. Without a text,
   or with only spaces, copy and cut do nothing. Nor does paste where a part takes no text, or when the clipboard has no
   plain text. The right-click menu has the same.

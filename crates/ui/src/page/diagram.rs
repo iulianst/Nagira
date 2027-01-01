@@ -32,11 +32,21 @@ pub(crate) struct PartPlace {
     pub(super) part: ChartPart,
 }
 
+/// What the field of a part shows of its text.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) enum PartText {
+    /// Nothing. The caret is at its end.
+    #[default]
+    Closed,
+    /// All of it as marked, and what is typed takes its place: it is a new box that nobody has left or changed.
+    New,
+    Open,
+}
+
 /// What is known of the selected part while the caret stays.
 #[derive(Clone, Debug, Default)]
 pub(super) struct PartState {
-    /// Whether its text is open. Else its field is clear, and all of its text is selected.
-    pub(super) is_text_open: bool,
+    pub(super) text: PartText,
     /// Why its last edit was not made. It goes with the next key.
     pub(super) refused: Option<Refusal>,
     /// A key selected it, and it is scrolled to once its diagram is drawn.

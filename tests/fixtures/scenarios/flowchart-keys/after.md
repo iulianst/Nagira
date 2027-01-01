@@ -2,8 +2,8 @@
 
 ```mermaid
 flowchart TD
-  Start --> Left[West] & Middle & Right
-  Middle -->|then| Last[Done]
+  Start --> Left[Left side] & Middle & Right
+  Middle -->|then| Last[Last one]
 ```
 
 After it.

@@ -65,7 +65,7 @@ impl Page {
             return;
         }
         if self.own_part().is_some() {
-            self.put_in_text(doc, "", StepKind::Cut);
+            self.cut_text(doc);
             return;
         }
         if self.selected.is_none() && self.own_drawn().is_none() {

@@ -5,7 +5,7 @@
     { "type": "key", "name": "ArrowDown" },
     { "type": "key", "name": "ArrowDown" },
     { "type": "tap", "key": "chart-3-box-1" },
-    { "type": "type", "text": "Go on" },
+    { "type": "type", "text": " goes on" },
     { "type": "key", "name": "Enter" },
     { "type": "tap", "key": "chart-3-box-0" },
     { "type": "key", "name": "Enter" },

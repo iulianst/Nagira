@@ -2,7 +2,7 @@
 
 > ```mermaid
 > flowchart TD
->   A[Once] --> B["[new] 100%"]
+>   A[Once] --> B["Two [new] 100%"]
 >   B --> C
 > ```
 

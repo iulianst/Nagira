@@ -53,20 +53,20 @@ fn undo_and_redo_in_a_diagram() {
     letter(&mut rt, "z");
     check(&rt, "A[Onze] --> B", Box(0), Some("Onz|e"));
 
-    // The edit had replaced all of it.
+    // A letter had opened it.
     let mut rt = drawn(&document("A[One] --> B"));
     click_part(&mut rt, 1, Box(0));
     letter(&mut rt, "x");
     go(&mut rt, Way::Undo);
     check(&rt, "A[One] --> B", Box(0), Some("One|"));
     go(&mut rt, Way::Redo);
-    check(&rt, "A[x] --> B", Box(0), Some("x|"));
+    check(&rt, "A[Onex] --> B", Box(0), Some("Onex|"));
     // It is not open any more.
     press(&mut rt, Key::Escape);
     go(&mut rt, Way::Undo);
     check(&rt, "A[One] --> B", Box(0), None);
     go(&mut rt, Way::Redo);
-    check(&rt, "A[x] --> B", Box(0), None);
+    check(&rt, "A[Onex] --> B", Box(0), None);
 
     // Another text of the diagram.
     press(&mut rt, Key::Tab);
@@ -74,9 +74,9 @@ fn undo_and_redo_in_a_diagram() {
     press_with(&mut rt, Key::Tab, shift());
     press(&mut rt, Key::Enter);
     go(&mut rt, Way::Undo);
-    check(&rt, "A[x] --> B", Box(1), None);
+    check(&rt, "A[Onex] --> B", Box(1), None);
     go(&mut rt, Way::Redo);
-    check(&rt, "A[x] --> B[y]", Box(1), None);
+    check(&rt, "A[Onex] --> B[By]", Box(1), None);
 
     // A box with the same number was deleted before.
     let mut rt = drawn(&document("A --> B[One]\nA --> C[Two]"));
@@ -298,7 +298,7 @@ fn nothing_is_selected_after_all_was_replaced() {
     go(&mut rt, Way::Undo);
     is_at_end(&rt);
 
-    // Composed over a text that was not open.
+    // Composed on a box whose text was not open.
     let mut rt = drawn(&document("A[One] --> B"));
     click_part(&mut rt, 1, Box(0));
     for ime in [
@@ -308,7 +308,7 @@ fn nothing_is_selected_after_all_was_replaced() {
         rt.ime(ime);
         settle(&mut rt);
     }
-    assert_eq!(text(&rt), document("A[x] --> B"));
+    assert_eq!(text(&rt), document("A[Onex] --> B"));
     go(&mut rt, Way::Undo);
     is_at_end(&rt);
 }

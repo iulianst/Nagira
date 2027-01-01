@@ -9,7 +9,7 @@ use rune::{Key, Runtime};
 use super::super::on_block::tests::repeat;
 use super::super::tests::{page, text};
 use super::back_tests::reload;
-use super::new_tests::add_key;
+use super::new_tests::{add_key, marked};
 use super::tests::{click_part, drawn_in, wait};
 use super::*;
 use crate::document::undo::Way;
@@ -296,6 +296,13 @@ fn write(rt: &mut Runtime<State>, act: &Act) -> Result<(), TestCaseError> {
     let own = page(rt).own_part();
     let before = read_chart(rt);
     let count = steps(rt, Way::Undo);
+    let writes = match act {
+        Act::Press(key) => matches!(key.key, Key::Text(_)) && !key.mods.cmd,
+        Act::Compose { .. } | Act::Paste(_) => true,
+        _ => false,
+    };
+    let is_closed = own.is_some() && !page(rt).is_text_open();
+    let only_adds = writes && is_closed && marked(rt).is_none();
     make(rt, act);
     let (Some(own), Some((chart, rest))) = (own, before) else {
         return Ok(());
@@ -316,6 +323,11 @@ fn write(rt: &mut Runtime<State>, act: &Act) -> Result<(), TestCaseError> {
     };
     let (mut old, mut new) = (texts(&chart), texts(&after));
     let is_same = old == new;
+    if only_adds {
+        let (old, new) = (lines_of(&old[index]), lines_of(&new[index]));
+        let (old, new) = (old.join("\n"), new.join("\n"));
+        prop_assert!(new.starts_with(&old), "{old:?} became {new:?}");
+    }
     for texts in [&mut old, &mut new] {
         texts.remove(index);
     }

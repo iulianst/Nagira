@@ -33,14 +33,29 @@ impl State {
 }
 
 impl Page {
-    /// What is selected in the field of a part. Nothing of a text that is only blanks.
+    /// What is selected in the text of a part, which is all of it until that is open. Nothing of a text that is only blanks.
     pub(in crate::page) fn selected_in_text(&self) -> &str {
         let edit = &self.active.edit;
-        let (from, to) = edit.range();
+        let (from, to) = if self.is_text_open() {
+            edit.range()
+        } else {
+            (0, edit.text.len())
+        };
         if edit.text.trim().is_empty() {
             return "";
         }
         &edit.text[from..to]
+    }
+
+    /// Deletes what is selected in the text of a part, which is all of it until that is open.
+    pub(in crate::page) fn cut_text(&mut self, doc: &mut Document) {
+        if !self.is_text_open() {
+            self.select_text();
+        }
+        self.put_in_text(doc, "", StepKind::Cut);
+        if !self.is_text_open() {
+            self.rest_text();
+        }
     }
 
     /// Puts `new` in place of what is selected in the field of a part, and that into the chart.

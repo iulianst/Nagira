@@ -6,7 +6,7 @@ Some text above it.
 flowchart TD
   A[Start] --> B{Ready?}
   B -->|yes| C[Go on to the next chapter and read each page of it twice]
-  B -->|not before tomorrow| D[Wait]
+  B -->|no, not before tomorrow| D[Wait]
 ```
 
 After it.

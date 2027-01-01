@@ -1,6 +1,6 @@
-//! Types the text of a box or an arrow. The field with the caret has that text. It is clear while the box is only selected, with all of
-//! its text selected, so that a letter takes its place. Once the text is open, the field shows it in the place of the
-//! picture's.
+//! Types the text of a box or an arrow. The field with the caret has that text. It is clear while the box is only selected,
+//! and what is typed goes to its end. Once the text is open, the field shows it in the place of the picture's. What is typed
+//! takes the place only of what is drawn as marked: that is also all of the text of a new box.
 
 use nagira_core::history::StepKind;
 use nagira_core::newline::{LineEnding, normalize};
@@ -8,8 +8,8 @@ use nagira_markdown::edit::{Fenced, Spot};
 use nagira_markdown::flowchart::{Action, ChartPart, Refused, read};
 use rune::{Ime, Tx};
 
-use super::PartPlace;
 use super::note::Refusal;
+use super::{PartPlace, PartText};
 use crate::State;
 use crate::diagrams::LIMITS;
 use crate::document::Document;
@@ -85,7 +85,28 @@ impl State {
 impl Page {
     /// Whether the text of the selected part is open.
     pub(in crate::page) fn is_text_open(&self) -> bool {
-        self.part.is_text_open
+        self.part.text == PartText::Open
+    }
+
+    /// Whether the field of the selected part shows its text: it is open, or that of a new box.
+    pub(in crate::page) fn is_text_shown(&self) -> bool {
+        self.part.text != PartText::Closed
+    }
+
+    /// Marks the text of the new box that is selected.
+    pub(super) fn mark_new(&mut self) {
+        if self.own_part().is_some() {
+            self.part.text = PartText::New;
+            self.rest_text();
+        }
+    }
+
+    /// Selects in a text that is not open what a letter takes the place of: all of it in a new box, else nothing at its end.
+    pub(super) fn rest_text(&mut self) {
+        let end = self.active.field.text.len();
+        let is_marked = self.part.text == PartText::New;
+        let start = if is_marked { 0 } else { end };
+        self.active.select(start, end);
     }
 
     /// The field of the selected part.
@@ -127,14 +148,14 @@ impl Page {
             return;
         }
         doc.end_run();
-        self.part.is_text_open = true;
+        self.part.text = PartText::Open;
         let at = at.unwrap_or(self.active.field.text.len());
         self.active.select(at, at);
     }
 
     /// Closes the open text. The part stays selected. What waits at the ends of the text goes. Returns whether one was open.
     pub(super) fn close_text(&mut self, doc: &mut Document) -> bool {
-        let Some(own) = self.own_part().filter(|_| self.part.is_text_open) else {
+        let Some(own) = self.own_part().filter(|_| self.is_text_open()) else {
             return false;
         };
         doc.end_run();
@@ -149,11 +170,11 @@ impl Page {
         self.active.select(0, self.active.field.text.len());
     }
 
-    /// Text is being composed in the field of the selected part, which opens it. All of it is still selected, and stays if
-    /// the composition is cancelled.
+    /// Text is being composed in the field of the selected part, which opens it. What was marked still is, and stays if the
+    /// composition is cancelled.
     pub(in crate::page) fn compose_text(&mut self, text: &str, own: PartPlace) {
         if self.text_of_part(text, own).is_some() {
-            self.part.is_text_open = true;
+            self.part.text = PartText::Open;
         } else {
             let none = Ime::Preedit(String::new(), None, Vec::new());
             self.active.edit.ime(&none);
@@ -179,10 +200,9 @@ impl Page {
         };
         self.part.refused = None;
         let old = self.text_of_part(doc.text(), own);
-        // Only what is typed or set takes the place of a text that is not open. A key that deletes takes the whole part, and
-        // a line break would leave nothing of the text.
+        // Only what is typed or set goes into a text that is not open. A key that deletes takes the whole part.
         let is_new = matches!(kind, StepKind::Typing | StepKind::Paste | StepKind::Cut);
-        let old = old.filter(|_| self.part.is_text_open || is_new);
+        let old = old.filter(|_| self.is_text_open() || is_new);
         let Some(old) = old else {
             self.show_last_text();
             return;
@@ -215,9 +235,12 @@ impl Page {
     /// Shows in the field what it had before an edit that is not made.
     fn show_last_text(&mut self) {
         let last = self.last_shown();
-        let is_open = self.part.is_text_open;
+        let before = self.part.text;
         self.show_text(&last);
-        self.part.is_text_open = is_open;
+        self.part.text = before;
+        if before != PartText::Open {
+            self.rest_text();
+        }
     }
 
     /// What the field had before an edit in it that is not taken yet.
@@ -237,12 +260,12 @@ impl Page {
 
     /// The same if the text is open, for [`Page::show_text`].
     pub(in crate::page) fn open_shown(&self) -> Option<Shown> {
-        self.part.is_text_open.then(|| self.last_shown())
+        self.is_text_open().then(|| self.last_shown())
     }
 
     /// Shows this text, open, in the field of the selected part.
     pub(in crate::page) fn show_text(&mut self, shown: &Shown) {
-        self.part.is_text_open = true;
+        self.part.text = PartText::Open;
         self.active.field.text.clone_from(&shown.text);
         self.active.edit.replace_text(shown.text.as_str());
         self.active.select(shown.anchor, shown.caret);
@@ -261,15 +284,14 @@ impl Page {
         if edit.text != field.text || edit.is_composing() {
             return false;
         }
-        // Rune tells of no edit if what is typed over all of a clear text is the same. Only the caret is behind it then, and
-        // more can follow.
+        // Rune tells of no edit if what is typed over a marked text is the same. Only the caret is behind it then, and more
+        // can follow.
         let end = field.text.len();
-        if end > 0 && edit.range() == (end, end) {
-            self.part.is_text_open = true;
+        if self.part.text == PartText::New && end > 0 && edit.range() == (end, end) {
+            self.part.text = PartText::Open;
         }
-        if !self.part.is_text_open {
-            // All of a clear text stays selected.
-            self.select_text();
+        if !self.is_text_open() {
+            self.rest_text();
             return false;
         }
         let has_moved =
@@ -295,7 +317,7 @@ impl Page {
 
     /// The text of the part in the document, if the open field has another one. Blanks alone don't wait: nobody sees them.
     fn waited_on(&self, text: &str) -> Option<String> {
-        let own = self.own_part().filter(|_| self.part.is_text_open)?;
+        let own = self.own_part().filter(|_| self.is_text_open())?;
         let last = self.text_of_part(text, own)?;
         let shown = &self.active.field.text;
         (last != *shown && !shown.trim().is_empty()).then_some(last)

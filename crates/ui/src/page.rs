@@ -30,7 +30,7 @@ mod vertical;
 use crate::document::undo::Stop;
 use cells::CellPlace;
 use commands::Known;
-use diagram::{PartPlace, PartState};
+use diagram::{PartPlace, PartState, PartText};
 use draw::{Part, Target};
 use fence::Line;
 use float::Float;
@@ -225,7 +225,7 @@ impl Page {
         mut kept: Kept,
     ) {
         self.drop_formula();
-        self.part.is_text_open = false;
+        self.part.text = PartText::Closed;
         let backslashes = std::mem::take(&mut kept.backslashes);
         let line = self.moved_line(made, typed);
         self.tag = self.tag.take().and_then(|tag| tag.after(made));
@@ -499,7 +499,7 @@ impl Page {
             None => caret,
         };
         if let Where::Part(_) = place {
-            edit.set_selection(0, field.text.len());
+            edit.set_caret(field.text.len());
         }
         edit.focused = focused;
         let before = (row, self.active.id);

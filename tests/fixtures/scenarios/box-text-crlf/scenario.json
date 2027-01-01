@@ -4,7 +4,7 @@
     { "type": "tap", "key": "mode-edit" },
     { "type": "key", "name": "ArrowDown" },
     { "type": "tap", "key": "chart-2-box-1" },
-    { "type": "type", "text": "[new] 100%" },
+    { "type": "type", "text": " [new] 100%" },
     { "type": "key", "name": "Escape" },
     { "type": "tap", "key": "chart-2-box-0" },
     { "type": "key", "name": "Enter" },

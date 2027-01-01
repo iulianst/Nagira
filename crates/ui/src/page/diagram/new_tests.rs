@@ -6,7 +6,7 @@ use rune::{Ime, Key, KeyEvent, Mods, Runtime};
 
 use super::super::keys::tests::{press, press_with};
 use super::super::on_block::tests::{go, place};
-use super::super::tests::{assert_focused, page, rect_of, text};
+use super::super::tests::{assert_focused, click_at, page, rect_of, text};
 use super::tests::{click_part, drawn, go_onto, part_of, part_rect, wait};
 use super::*;
 use crate::document::undo::Way;
@@ -220,8 +220,96 @@ fn undo_of_a_new_box() {
     go(&mut rt, Way::Redo);
     assert_eq!(part_of(&rt, 1), Some(Box(2)));
     wait(&mut rt);
+    // It is not the box that was just added any more, and nothing of it is marked.
     letters(&mut rt, "x");
-    assert_eq!(code(&rt), "flowchart LR\nA --> B\nB --> C[x]");
+    assert_eq!(code(&rt), "flowchart LR\nA --> B\nB --> C[Newx]");
+}
+
+/// What is marked in the field with the keyboard, if one sees it.
+pub(super) fn marked(rt: &Runtime<State>) -> Option<String> {
+    let elements = rt.elements();
+    let own = elements.iter().find(|e| e.focused).expect("a field");
+    let edit = &page(rt).active.edit;
+    let (from, to) = edit.range();
+    let is_seen = own.text_color.is_none_or(|color| color.a > 0.0);
+    (is_seen && from < to).then(|| edit.text[from..to].to_owned())
+}
+
+#[test]
+fn only_what_is_marked_is_replaced() {
+    let before = "flowchart LR\nA --> B\n";
+    let new = |name: &str| format!("flowchart LR\nA --> B\nB --> C[{name}]");
+    let added = || {
+        let mut rt = open(before);
+        click_part(&mut rt, 1, Box(1));
+        add(&mut rt);
+        wait(&mut rt);
+        assert_eq!(marked(&rt).as_deref(), Some("New"));
+        assert!(!page(&rt).is_text_open());
+        rt
+    };
+    let mut rt = added();
+    letters(&mut rt, "Go");
+    assert_eq!(code(&rt), new("Go"));
+    let mut rt = added();
+    rt.use_clipboard(&rune::clipboard::memory());
+    rt.key(primary('c'));
+    settle(&mut rt);
+    assert_eq!(
+        marked(&rt).as_deref(),
+        Some("New"),
+        "a copy changes nothing"
+    );
+    rt.key(primary('v'));
+    settle(&mut rt);
+    assert_eq!(code(&rt), new("New"), "a paste replaces it too");
+    // A theme and a save are no change of the box.
+    let mut rt = added();
+    rt.set_system_dark(true);
+    settle(&mut rt);
+    wait(&mut rt);
+    assert_eq!(marked(&rt).as_deref(), Some("New"));
+
+    // Once it was left or opened, it is a text like any other.
+    let leave: [&[Key]; 4] = [
+        &[Key::Tab, Key::Tab, Key::Tab, Key::Enter],
+        &[Key::Left, Key::Right],
+        &[Key::Enter],
+        &[Key::Enter, Key::Escape],
+    ];
+    for keys in leave {
+        let mut rt = added();
+        for key in keys {
+            press(&mut rt, key.clone());
+        }
+        let (x, y) = centre(part_rect(&rt, 1, Box(2)));
+        if part_of(&rt, 1) != Some(Box(2)) {
+            click_at(&mut rt, x, y);
+        }
+        assert_eq!(part_of(&rt, 1), Some(Box(2)), "{keys:?}");
+        assert_eq!(marked(&rt), None, "{keys:?}");
+        letters(&mut rt, "er");
+        assert_eq!(code(&rt), new("Newer"), "{keys:?}");
+    }
+}
+
+#[test]
+fn a_text_composed_into_a_new_box_replaces_its_own() {
+    let mut rt = open("flowchart LR\nA --> B\n");
+    click_part(&mut rt, 1, Box(1));
+    add(&mut rt);
+    wait(&mut rt);
+    let compose = |rt: &mut Runtime<State>, draft: &str| {
+        rt.ime(Ime::Preedit(draft.into(), None, Vec::new()));
+        settle(rt);
+    };
+    compose(&mut rt, "に");
+    compose(&mut rt, "");
+    assert_eq!(marked(&rt).as_deref(), Some("New"), "cancelled");
+    compose(&mut rt, "に");
+    rt.ime(Ime::Commit("日".into()));
+    settle(&mut rt);
+    assert_eq!(code(&rt), "flowchart LR\nA --> B\nB --> C[日]");
 }
 
 #[test]

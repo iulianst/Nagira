@@ -43,8 +43,8 @@ pub(in crate::page) struct Own<'a> {
     pub(in crate::page) color: Color,
     /// What the field of the part shows.
     pub(in crate::page) text: &'a str,
-    /// Whether that is open, and not only there to be typed over.
-    pub(in crate::page) is_open: bool,
+    /// Whether the field shows it, and not the picture.
+    pub(in crate::page) is_shown: bool,
     /// Builds the field of the part.
     pub(in crate::page) field: &'a dyn Fn(&FieldPlace) -> El,
 }
@@ -249,7 +249,7 @@ pub(in crate::page) fn around_drawing(
         let field = own.part.and_then(of_part);
         let field = field.or_else(|| own.new.map(of_new));
         above = above.children(field.map(|place| (own.field)(&place)));
-        if own.is_open {
+        if own.is_shown {
             hidden = own
                 .part
                 .and_then(|part| text_of(places, part))

@@ -101,6 +101,10 @@ boxes and arrows can be deleted, after S12 all texts can be changed, and S13 to 
 - **S6** has the field with `Origin::Own`. Composed text waits, also on a box that is only selected: that belongs to S6,
   since else wrong bytes are written. It adds the blanks that wait at the ends of a text. Until S10, Undo selects the
   part with its text closed, and after a change on disk the caret is on the diagram.
+- **S6, S7, S9 and S13** first let what is typed on a selected part replace its text. The owner changed that on
+  2027-01-01, after trying S14: text is replaced only where it is drawn as marked. So a letter, composed text and a paste
+  go to the end of the text, and only a new box, until it is left or changed, has all of its text marked and replaced.
+  `PartText::New` says that it is such a box. The tasks below say what counts now.
 - **S6 and S7** each write every key at once. A box without a text of its own, one in quotes, in an item and with CRLF
   are in the scenarios. The random test gets the letters and signs of task 18 with S6, and what each later task adds
   with that task.
@@ -110,8 +114,8 @@ boxes and arrows can be deleted, after S12 all texts can be changed, and S13 to 
   both, else a scenario looks at the page too early.
 - **S13:** until the picture has the new box, its field is where the plus would be. So `runs` and `handle` of task 22
   come with S13. S16 only draws the plus there and takes the click. The new box is selected and its text is not open, as
-  the owner decided on 2027-01-01: typing replaces "New", the arrow keys go to other boxes, Ctrl+Enter makes the next
-  box, and Backspace deletes the new one.
+  the owner decided on 2027-01-01: typing replaces "New", which is drawn as marked, the arrow keys go to other boxes,
+  Ctrl+Enter makes the next box, and Backspace deletes the new one.
 - **S14:** "Empty flowchart" replaces the reason that S1 gives such a chart. The box that it makes is selected as one of
   S13 is.
 - **S15:** "Delete element" is the one name for a box and an arrow, as the owner decided on 2027-01-01. The steps of Undo
@@ -1225,10 +1229,10 @@ pub(super) struct Lay { pub(super) scale: f32, pub(super) at: [f32; 2] }
   is left that no type shows: `ends` and `selection` say that nothing is selected in it. So the keys of a part are taken
   before `take_key` asks them, and `selected_source` gives what the field has selected.
 - **Clear** means a transparent text, caret and selection. The picture keeps its label. No key moves the caret of a
-  clear field, not with Ctrl either, so all of its text stays selected. Once the text is open the field draws it, and
+  clear field, not with Ctrl either, so it stays at the end of the text. Once the text is open the field draws it, and
   the picture leaves out `TextPlace::labels`.
 - A second click on the selected part opens it with the caret where the click was, and so does a double-click. Enter
-  opens it with the caret at the end. A letter opens it and replaces the text (task 15 writes it).
+  opens it with the caret at the end. A letter opens it and goes to its end (task 15 writes it).
 - **In an open text** the arrow keys, Home and End stay in it, and Ctrl+A selects the text. Shift+Enter is a line break.
   Enter and Escape close it, and Tab and Shift+Tab go to the next part. Backspace at the start and Delete at the end do
   nothing. A click elsewhere closes it, and one in it sets the caret. For that `found` in `mouse.rs` asks for the field
@@ -1352,7 +1356,7 @@ pub(super) fn chart_name(chart: &Chart, localizer: &Localizer) -> String;
 pub(super) fn part_name(chart: &Chart, part: ChartPart, localizer: &Localizer) -> [String; 2];
 ```
 
-- **Copy, cut, paste** on a part act on its whole text, since all of it is selected in the clear field. **Paste and the
+- **Copy and cut** on a part act on its whole text, and **paste** goes to the end of it. **Paste and the
   Cut of the menu** come through `replace_selected` and `delete_selected`, not through `take_edit`. For a part these
   change the text of the field and call `act`, and `edited` gives `None`, so that no other way is left. The menu asks
   the field, not `ends`, whether there is something to cut. Cut and paste open the text with the caret at its end. Line

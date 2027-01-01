@@ -4,7 +4,7 @@
     { "type": "tap", "key": "mode-edit" },
     { "type": "key", "name": "ArrowDown" },
     { "type": "key", "name": "Enter" },
-    { "type": "type", "text": "The first step" },
+    { "type": "type", "text": " goes first" },
     { "type": "key", "name": "Escape" },
     { "type": "key", "name": "ArrowDown" },
     { "type": "key", "name": "Enter" },
