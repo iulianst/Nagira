@@ -318,6 +318,77 @@ fn the_direction_is_that_of_the_engine() {
 }
 
 #[test]
+fn a_subgraph_can_have_a_direction_of_its_own() {
+    use Direction::{Down, Left, Right, Up};
+    for (code, scopes) in [
+        ("graph TD\nsubgraph s\nA\nend", vec![(None, Down)]),
+        (
+            "graph TD\nsubgraph s\ndirection LR\nA --> B\nend",
+            vec![(Some(0), Right)],
+        ),
+        // The last one counts, also behind an arrow.
+        (
+            "graph TD\nsubgraph s\ndirection LR\nA --> B\ndirection RL\nend",
+            vec![(Some(0), Left)],
+        ),
+        (
+            "graph LR\nsubgraph s\ndirection LR\nA\nend",
+            vec![(Some(0), Right)],
+        ),
+        // An arrow out of it, and into it.
+        (
+            "graph TD\nsubgraph s\ndirection LR\nA --> B\nend\nB --> C",
+            vec![(None, Down)],
+        ),
+        (
+            "graph TD\nsubgraph s\ndirection LR\nA --> B\nend\nC --> A",
+            vec![(None, Down)],
+        ),
+        // One to the subgraph itself.
+        (
+            "graph TD\nsubgraph s\ndirection LR\nA --> B\nend\nC --> s",
+            vec![(Some(0), Right)],
+        ),
+        // One from inside it to the subgraph itself ends at a box in it.
+        (
+            "graph TD\nsubgraph s\ndirection LR\nA --> B --> s\nend",
+            vec![(Some(0), Right)],
+        ),
+        (
+            "graph TD\nsubgraph s\ndirection LR\nA\ns --> A\ns --> s\nend",
+            vec![(Some(0), Right)],
+        ),
+        // The first box of the outer one is in the inner one, or not.
+        (
+            "graph TD\nsubgraph o\nsubgraph s\ndirection LR\nA --> B --> o\nend\nC\nend",
+            vec![(None, Down), (Some(1), Right)],
+        ),
+        (
+            "graph TD\nsubgraph o\nC\nsubgraph s\ndirection LR\nA --> B --> o\nend\nend",
+            vec![(None, Down), (None, Down)],
+        ),
+        // The inner one without a direction goes as the outer one.
+        (
+            "graph TD\nsubgraph s\ndirection LR\nsubgraph t\nA\nend\nend",
+            vec![(Some(0), Right), (Some(0), Right)],
+        ),
+        // An arrow from the one to the other leaves both, but not the one around them.
+        (
+            "graph LR\nsubgraph o\ndirection TB\nsubgraph s\ndirection RL\nA\nend\n\
+             subgraph t\ndirection BT\nB\nend\nA --> B\nend",
+            vec![(Some(0), Down), (Some(0), Down), (Some(0), Down)],
+        ),
+        (
+            "graph LR\nsubgraph o\ndirection TB\nsubgraph s\ndirection RL\nA\nend\n\
+             subgraph t\ndirection BT\nB\nend\ns --> t\nend",
+            vec![(Some(0), Down), (Some(1), Left), (Some(2), Up)],
+        ),
+    ] {
+        assert_eq!(chart(code).scopes(), scopes, "{code:?}");
+    }
+}
+
+#[test]
 fn what_stands_before_the_header_is_left_out() {
     let code = "---\ntitle: a [b\n---\n%%{init: {\n\"a\": 1}}%%\n\n  %% note [x\ngraph LR\nA";
     assert_eq!(parts_of(code), ["A|A|Rectangle|A"]);

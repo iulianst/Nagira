@@ -28,8 +28,6 @@ type Point = [f32; 2];
 pub(crate) struct Places {
     pub(crate) boxes: Vec<Option<BoxPlace>>,
     pub(crate) arrows: Vec<ArrowPlace>,
-    /// That of the code. The engine can have turned the chart.
-    pub(crate) direction: Direction,
 }
 
 #[derive(Clone, Debug)]
@@ -40,6 +38,10 @@ pub(crate) struct BoxPlace {
     /// Its outline, or the corners of `rect`.
     pub(crate) outline: Vec<Point>,
     pub(crate) text: Option<TextPlace>,
+    /// The innermost subgraph around it whose `direction` line counts, if there is one.
+    pub(crate) scope: Option<u32>,
+    /// The direction there in the code. The engine can have turned the chart.
+    pub(crate) direction: Direction,
 }
 
 /// Without a line and a text the arrow has no place, and only its ends count: others can have the same.
@@ -48,6 +50,8 @@ pub(crate) struct ArrowPlace {
     /// The names of its ends in the code. That can be a subgraph.
     pub(crate) from: Box<str>,
     pub(crate) to: Box<str>,
+    /// As of a box. Both ends have the same.
+    pub(crate) scope: Option<u32>,
     /// Its line from start to end, without the heads. It goes on under the text. Empty for an arrow that is not seen.
     pub(crate) line: Vec<Point>,
     pub(crate) text: Option<TextPlace>,
@@ -64,12 +68,18 @@ pub(crate) struct TextPlace {
 /// other boxes and arrows than `chart`.
 pub(super) fn places(tree: &El, chart: &Chart, picture: &Picture) -> Option<Places> {
     let mut drawn = Drawn::of(tree, picture).ok()?;
-    let boxes = chart.boxes().iter().map(|own| drawn.take_box(own));
+    let scopes = chart.scopes();
+    let scope_of = |subgraph: Option<u32>| {
+        let scope = subgraph.and_then(|number| scopes.get(number as usize));
+        *scope.unwrap_or(&(None, chart.direction()))
+    };
+    let boxes = chart.boxes().iter();
+    let boxes = boxes.map(|own| drawn.take_box(own, scope_of(own.subgraph)));
     let boxes = boxes.collect::<Result<_, _>>().ok()?;
     let mut repeats = HashMap::new();
     let arrows = chart.arrows().iter().map(|arrow| {
         let ends = [(arrow.from, false), (arrow.to, true)];
-        let [from, to] = ends.map(|(end, is_first)| drawn_end(chart, end, is_first));
+        let [from, to] = ends.map(|(end, is_first)| chart.drawn_end(end, is_first));
         let (from, to) = (&*from.ok_or(Unlike)?.name, &*to.ok_or(Unlike)?.name);
         let repeat = repeats.entry((from, to)).or_insert(0_u32);
         let key = match *repeat {
@@ -77,32 +87,10 @@ pub(super) fn places(tree: &El, chart: &Chart, picture: &Picture) -> Option<Plac
             count => format!("e:{from}>{to}~{count}"),
         };
         *repeat += 1;
-        drawn.take_arrow(chart, arrow, &key)
+        drawn.take_arrow(chart, arrow, &key, scope_of(chart.home(arrow)).0)
     });
     let arrows = arrows.collect::<Result<_, _>>().ok()?;
-    drawn.is_all_taken().then_some(Places {
-        boxes,
-        arrows,
-        direction: chart.direction(),
-    })
-}
-
-/// The box that an arrow is drawn to: for a subgraph the first one in it, or the last one if the arrow starts there.
-pub(super) fn drawn_end(chart: &Chart, end: End, is_first: bool) -> Option<&ChartBox> {
-    let subgraph = match end {
-        End::Box(number) => return chart.boxes().get(number as usize),
-        End::Subgraph(number) => number,
-    };
-    let is_in = |own: &&ChartBox| {
-        let parent = |&own: &u32| chart.subgraphs().get(own as usize)?.parent;
-        std::iter::successors(own.subgraph, parent).any(|own| own == subgraph)
-    };
-    let mut inner = chart.boxes().iter().filter(is_in);
-    if is_first {
-        inner.next()
-    } else {
-        inner.next_back()
-    }
+    drawn.is_all_taken().then_some(Places { boxes, arrows })
 }
 
 /// The drawing is not that of the chart, or the engine has changed.
@@ -160,7 +148,11 @@ impl<'a> Drawn<'a> {
     }
 
     /// The place of a box. An error if the engine has no such box.
-    fn take_box(&mut self, own: &ChartBox) -> Result<Option<BoxPlace>, Unlike> {
+    fn take_box(
+        &mut self,
+        own: &ChartBox,
+        (scope, direction): (Option<u32>, Direction),
+    ) -> Result<Option<BoxPlace>, Unlike> {
         let key = format!("n:{}", own.name);
         let text = self.take_text(&key);
         let ink = self.ink.remove(&*key);
@@ -185,6 +177,8 @@ impl<'a> Drawn<'a> {
             rect,
             outline: outline.unwrap_or_else(|| corners(rect).to_vec()),
             text,
+            scope,
+            direction,
         }))
     }
 
@@ -194,6 +188,7 @@ impl<'a> Drawn<'a> {
         chart: &Chart,
         arrow: &Arrow,
         key: &str,
+        scope: Option<u32>,
     ) -> Result<ArrowPlace, Unlike> {
         let text = self.take_text(key);
         let ink = self.ink.remove(key);
@@ -205,6 +200,7 @@ impl<'a> Drawn<'a> {
         Ok(ArrowPlace {
             from: end_name(chart, arrow.from).ok_or(Unlike)?,
             to: end_name(chart, arrow.to).ok_or(Unlike)?,
+            scope,
             line,
             text,
         })

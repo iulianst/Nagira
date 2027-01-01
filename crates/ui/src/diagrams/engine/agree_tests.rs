@@ -12,7 +12,6 @@ use proptest::test_runner::TestRunner;
 use rune::El;
 use rune_mermaid::{Hover, prepare_drawing, try_prepare_drawing, try_render_svg_bare};
 
-use super::super::places::drawn_end;
 use super::{LIMITS, Look, MAX_ITEMS, backslash, draw, style};
 
 #[path = "../../../../markdown/tests/common/charts.rs"]
@@ -122,7 +121,7 @@ fn found(chart: &Chart) -> Shown {
     for arrow in chart.arrows() {
         let text = spaced(arrow.text.as_deref().unwrap_or_default());
         let [from, to] = [(arrow.from, false), (arrow.to, true)].map(|(end, is_first)| {
-            let own = drawn_end(chart, end, is_first).expect("a box for each end");
+            let own = chart.drawn_end(end, is_first).expect("a box for each end");
             own.name.clone()
         });
         // Of an unseen arrow only the text is drawn, and not that of one from a box to itself.

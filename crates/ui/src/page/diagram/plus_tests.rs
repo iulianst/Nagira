@@ -90,6 +90,99 @@ fn a_click_adds_a_box() {
     }
 }
 
+/// A subgraph can run to another side than the chart.
+#[test]
+fn the_plus_is_where_the_new_box_comes() {
+    let many = (0..14).map(|at| format!("n{at}[A box with a text] --> n{}\n", at + 1));
+    let turned = format!(
+        "flowchart LR\nsubgraph s\ndirection LR\nA --> B\nend\n{}",
+        many.collect::<String>()
+    );
+    let subgraph = |at| format!("subgraph s{at}\ndirection TB\na{at} --> b{at}\nend\n");
+    let names: Vec<_> = (0..9).map(|at| format!("s{at}")).collect();
+    let around = format!(
+        "flowchart LR\nStart --> {}\n{}",
+        names.join(" --> "),
+        (0..9).map(subgraph).collect::<String>()
+    );
+    for (code, number) in [
+        // The engine turns the chart, but not the subgraph.
+        (&*turned, 1),
+        // It turns the chart, whose arrows all end at a subgraph.
+        (&*around, 0),
+        // An arrow from a box to the subgraph around it.
+        ("flowchart TD\nsubgraph s\ndirection LR\nA --> s\nend\n", 0),
+        (
+            "flowchart TD\nsubgraph s\ndirection LR\nA --> B\nend\nC --> s\n",
+            1,
+        ),
+        (
+            "flowchart TD\nsubgraph s\ndirection LR\nA --> B\nend\nC --> s\n",
+            2,
+        ),
+        ("flowchart TD\nsubgraph s\ndirection LR\nA\nend\n", 0),
+        (
+            "flowchart LR\nsubgraph s\ndirection BT\nA\nend\nC --> s\n",
+            0,
+        ),
+        // Two that cancel each other out in the whole chart.
+        (
+            "flowchart TD\nsubgraph s\ndirection LR\nA --> B\nend\n\
+             subgraph t\ndirection RL\nD --> E\nend\n",
+            1,
+        ),
+        (
+            "flowchart TD\nsubgraph s\ndirection LR\nA --> B\nend\n\
+             subgraph t\ndirection RL\nD --> E\nend\n",
+            3,
+        ),
+        // An arrow leaves it, so it runs as the chart.
+        (
+            "flowchart TD\nsubgraph s\ndirection LR\nA --> B\nend\nB --> C\n",
+            2,
+        ),
+        (
+            "flowchart TD\nsubgraph s\ndirection LR\nA\nend\nA --> C\n",
+            0,
+        ),
+        // One in the other.
+        (
+            "flowchart LR\nsubgraph o\ndirection TB\nsubgraph s\ndirection RL\nA --> B\nend\n\
+             subgraph t\nC --> D\nend\nend\n",
+            1,
+        ),
+        (
+            "flowchart LR\nsubgraph o\ndirection TB\nsubgraph s\ndirection RL\nA --> B\nend\n\
+             subgraph t\nC --> D\nend\nend\n",
+            3,
+        ),
+    ] {
+        let mut rt = open(code);
+        click_part(&mut rt, 1, Box(number));
+        let middle = |rt: &Runtime<State>, number| centre(part_rect(rt, 1, Box(number)));
+        let (at, own) = (plus(&rt), middle(&rt, number));
+        let to_plus = (at.0 - own.0, at.1 - own.1);
+        click_plus(&mut rt);
+        wait(&mut rt);
+        // It comes behind its box in the code too, so that one keeps its number.
+        let Some(Box(new)) = part_of(&rt, 1).filter(|new| *new != Box(number)) else {
+            panic!("no new box: {code}");
+        };
+        let (new, own) = (middle(&rt, new), middle(&rt, number));
+        let to_new = (new.0 - own.0, new.1 - own.1);
+        // The way to the plus is along one axis, and the new box is farther off along that one.
+        let (along, across) = if to_plus.0.abs() > to_plus.1.abs() {
+            (to_new.0 * to_plus.0.signum(), to_new.1)
+        } else {
+            (to_new.1 * to_plus.1.signum(), to_new.0)
+        };
+        assert!(
+            along > across.abs(),
+            "box {number}: the plus is at {to_plus:?}, the new box at {to_new:?}\n{code}"
+        );
+    }
+}
+
 #[test]
 fn where_there_is_a_plus() {
     let mut rt = open("flowchart LR\nA --> B\n");

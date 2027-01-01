@@ -119,7 +119,7 @@ pub(in crate::page) fn place_of_new(seen: &Seen, part: ChartPart, code: &str) ->
     let drawn = |from: u32| {
         let name = &*chart.boxes().get(from as usize)?.name;
         let mut drawn = places.boxes.iter().flatten();
-        drawn.find(|own| *own.name == *name).map(|own| own.rect)
+        drawn.find(|own| *own.name == *name)
     };
     loop {
         let arrows = chart.arrows().iter();
@@ -127,8 +127,8 @@ pub(in crate::page) fn place_of_new(seen: &Seen, part: ChartPart, code: &str) ->
             (End::Box(from), End::Box(to)) if to == number => Some(from),
             _ => None,
         });
-        if let Some(rect) = before.clone().find_map(drawn) {
-            return Some(handle(rect, runs(places)));
+        if let Some(own) = before.clone().find_map(drawn) {
+            return Some(handle(own.rect, runs(places, own)));
         }
         // A new box is behind the one that it was made from. So this also ends in a circle.
         number = before.find(|from| *from < number)?;
@@ -288,9 +288,9 @@ fn plus_on(
     let ChartPart::Box(number) = part else {
         return None;
     };
-    let rect = places.boxes.get(number as usize)?.as_ref()?.rect;
-    let rect = rect.map(|side| side * scale);
-    let [x, y] = handle(rect, runs(places));
+    let own = places.boxes.get(number as usize)?.as_ref()?;
+    let rect = own.rect.map(|side| side * scale);
+    let [x, y] = handle(rect, runs(places, own));
     let size = plus_size([rect[2], rect[3]]);
     let [left, top] = [x, y].map(|side| side - size / 2.0);
     Some(plus(part, size).absolute(left, top).size(size, size))

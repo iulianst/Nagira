@@ -86,9 +86,11 @@ impl<'a> Builder<'a> {
                 }
                 None => kind = Kind::Unknown,
             },
-            Kind::Direction(_, direction) if subgraph.is_none() && self.arrows.is_empty() => {
-                self.direction = *direction;
-            }
+            Kind::Direction(_, direction) => match subgraph {
+                Some(own) => self.subgraphs[own as usize].direction = Some(*direction),
+                None if self.arrows.is_empty() => self.direction = *direction,
+                None => {}
+            },
             _ => {}
         }
         if kind == Kind::Unknown {
@@ -120,6 +122,7 @@ impl<'a> Builder<'a> {
             name: name.map(|name| self.text(name).to_owned()),
             title,
             parent: self.open.last().copied(),
+            direction: None,
             start: self.statements.len() as u32,
             end: None,
         });

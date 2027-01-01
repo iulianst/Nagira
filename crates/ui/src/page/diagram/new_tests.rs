@@ -493,7 +493,9 @@ fn where_the_chart_runs() {
         let code = code.trim_end();
         let picture = rt.state.diagrams.picture(code).expect("a picture");
         let places = picture.places.as_ref().expect("places");
-        assert_eq!(runs(places), side, "{code}");
+        for own in places.boxes.iter().flatten() {
+            assert_eq!(runs(places, own), side, "{code}");
+        }
     }
 }
 

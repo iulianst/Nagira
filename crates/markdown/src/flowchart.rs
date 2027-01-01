@@ -203,6 +203,8 @@ pub struct Subgraph {
     pub title: ByteRange,
     /// The subgraph that it is in.
     pub parent: Option<u32>,
+    /// That of its last `direction` line.
+    direction: Option<Direction>,
     /// The statement that opens it.
     start: u32,
     /// Its `end`, if there is one.
@@ -309,6 +311,78 @@ impl Chart {
     #[must_use]
     pub fn direction(&self) -> Direction {
         self.direction
+    }
+
+    /// For each subgraph, the innermost one around its boxes, or itself, whose `direction` line counts, and that
+    /// direction. `None` is the whole chart. As in Mermaid, the line does not count if an arrow goes from inside the
+    /// subgraph to outside it. One that says the same as the chart counts too: the engine can turn the chart, and leaves
+    /// the subgraph as it is.
+    #[must_use]
+    pub fn scopes(&self) -> Vec<(Option<u32>, Direction)> {
+        let arrows: Vec<_> = self.arrows.iter().map(|arrow| self.homes(arrow)).collect();
+        let mut scopes: Vec<(Option<u32>, Direction)> = Vec::new();
+        // A subgraph comes after the one that it is in.
+        for (number, own) in (0..).zip(&self.subgraphs) {
+            let around = own.parent.and_then(|parent| scopes.get(parent as usize));
+            let around = around.copied().unwrap_or((None, self.direction));
+            let goes_out = |&[from, to]: &[Option<u32>; 2]| {
+                self.is_within(from, number) != self.is_within(to, number)
+            };
+            scopes.push(match own.direction {
+                Some(direction) if !arrows.iter().any(goes_out) => (Some(number), direction),
+                _ => around,
+            });
+        }
+        scopes
+    }
+
+    /// The innermost subgraph around the start of an arrow. The scope there is that of the whole arrow: the `direction` line
+    /// of a subgraph does not count if an arrow goes out of it.
+    #[must_use]
+    pub fn home(&self, arrow: &Arrow) -> Option<u32> {
+        self.homes(arrow)[0]
+    }
+
+    /// The innermost subgraph around each end of an arrow. An end at a subgraph is outside that one. But if the other end
+    /// is in it, the engine draws the arrow to a box in it.
+    fn homes(&self, arrow: &Arrow) -> [Option<u32>; 2] {
+        let around = |end| match end {
+            End::Box(own) => self.boxes.get(own as usize)?.subgraph,
+            End::Subgraph(own) => Some(own),
+        };
+        let home = |end, other, is_first| match end {
+            End::Subgraph(own) if !self.is_within(around(other), own) => self.parent(own),
+            _ => self.drawn_end(end, is_first)?.subgraph,
+        };
+        [
+            home(arrow.from, arrow.to, false),
+            home(arrow.to, arrow.from, true),
+        ]
+    }
+
+    /// The box that an arrow is drawn to: for a subgraph the first one in it, or the last one if the arrow starts there.
+    #[must_use]
+    pub fn drawn_end(&self, end: End, is_first: bool) -> Option<&ChartBox> {
+        let subgraph = match end {
+            End::Box(number) => return self.boxes.get(number as usize),
+            End::Subgraph(number) => number,
+        };
+        let mut inner = self.boxes.iter();
+        let is_in = |own: &&ChartBox| self.is_within(own.subgraph, subgraph);
+        if is_first {
+            inner.find(is_in)
+        } else {
+            inner.rfind(is_in)
+        }
+    }
+
+    /// Whether the subgraph `own` is `number` or in it.
+    fn is_within(&self, own: Option<u32>, number: u32) -> bool {
+        std::iter::successors(own, |&own| self.parent(own)).any(|own| own == number)
+    }
+
+    fn parent(&self, subgraph: u32) -> Option<u32> {
+        self.subgraphs.get(subgraph as usize)?.parent
     }
 
     /// The lines with something that is not understood, counted from 1.

@@ -139,19 +139,26 @@ pub(super) fn nearest(
     nearest.map(|(own, _)| &*own.name)
 }
 
-/// The side to which a chart runs as it is drawn. Each arrow between two boxes counts for where its end is in height and in
-/// width, and two in opposite directions cancel each other out: the boxes behind one spread to both sides, and can be
-/// farther apart than the rows. If neither way wins, it is the direction of the code, which alone does not tell: the
+/// The side to which a chart runs at the box `own` as it is drawn. Each arrow counts for where its end is in height and in
+/// width, by the middles of its boxes, or by its line if an end is a subgraph, and two in opposite directions cancel each other out: the boxes behind one spread to both
+/// sides, and can be farther apart than the rows. Only arrows in the scope of `own` count, since a subgraph can run to
+/// another side than the chart. If neither way wins, it is the direction of the code, which alone does not tell: the
 /// engine turns a wide chart around.
-pub(super) fn runs(places: &Places) -> Side {
+pub(super) fn runs(places: &Places, own: &BoxPlace) -> Side {
     let middle = |name: &str| {
         let mut boxes = places.boxes.iter().flatten();
-        boxes.find(|own| *own.name == *name).map(BoxPlace::middle)
+        boxes.find(|end| *end.name == *name).map(BoxPlace::middle)
     };
     let way = |off: f32| i32::from(off > LEAST_OFF) - i32::from(off < -LEAST_OFF);
     let (mut across, mut down) = (0, 0);
-    for arrow in &places.arrows {
-        if let Some((from, to)) = middle(&arrow.from).zip(middle(&arrow.to)) {
+    for arrow in places
+        .arrows
+        .iter()
+        .filter(|arrow| arrow.scope == own.scope)
+    {
+        let boxes = middle(&arrow.from).zip(middle(&arrow.to));
+        let line = || Some((*arrow.line.first()?, *arrow.line.last()?));
+        if let Some((from, to)) = boxes.or_else(line) {
             across += way(to[0] - from[0]);
             down += way(to[1] - from[1]);
         }
@@ -161,7 +168,7 @@ pub(super) fn runs(places: &Places) -> Side {
         Ordering::Greater => Side::Left,
         Ordering::Less if down > 0 => Side::Down,
         Ordering::Less => Side::Up,
-        Ordering::Equal => match places.direction {
+        Ordering::Equal => match own.direction {
             Direction::Up => Side::Up,
             Direction::Down => Side::Down,
             Direction::Left => Side::Left,
@@ -213,6 +220,8 @@ mod tests {
             rect: place,
             outline,
             text: None,
+            scope: None,
+            direction: Direction::Down,
         }
     }
 
@@ -220,6 +229,7 @@ mod tests {
         ArrowPlace {
             from: "A".into(),
             to: "B".into(),
+            scope: None,
             line: line.to_vec(),
             text: text.map(|rect| TextPlace { rect, labels: 0..1 }),
         }
@@ -251,7 +261,6 @@ mod tests {
                 arrow(&[], Some([0.0, 200.0, 20.0, 20.0])),
                 arrow(&[[0.0, 300.0], [50.0, 300.0], [50.0, 350.0]], None),
             ],
-            direction: Direction::Down,
         };
         let own = |number| Some(ChartPart::Box(number));
         let line = |number| Some(ChartPart::Arrow(number));
@@ -298,7 +307,6 @@ mod tests {
         let places = Places {
             boxes: boxes.into_iter().map(Some).chain([None]).collect(),
             arrows: Vec::new(),
-            direction: Direction::Down,
         };
         let find = |from, side| nearest(&places, from, side, |_| true);
         for (side, name) in [

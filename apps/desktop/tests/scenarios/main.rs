@@ -63,6 +63,7 @@ scenarios! {
     box_text_crlf
     arrow_text
     flowchart_keys
+    subgraph_direction
     box_lines
     box_long_text
     large_flowchart

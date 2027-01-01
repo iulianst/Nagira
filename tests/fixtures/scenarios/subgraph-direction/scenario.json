@@ -1,0 +1,16 @@
+{
+  "about": "A chart whose subgraphs run to other sides than the chart gets a box in one with the plus, and a key leads on to the other one",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "tap", "key": "chart-2-box-2" },
+    { "type": "tap", "key": "chart-2-plus" },
+    { "type": "type", "text": "Serve" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "type", "text": " dough" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "ArrowDown" }
+  ]
+}
