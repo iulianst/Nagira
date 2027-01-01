@@ -1,11 +1,11 @@
 //! What the caret adds to the drawing of a diagram: the frame of the part that is selected, and the field with its text.
 
 use nagira_core::BlockId;
-use nagira_markdown::flowchart::{Arrow, Chart, ChartPart, read};
+use nagira_markdown::flowchart::{Arrow, Chart, ChartPart, End, read};
 use rune::text::measure;
 use rune::{Color, El, Shape, TextStyle, canvas, el};
 
-use super::find::{middle, middle_of_rect};
+use super::find::{handle, middle, middle_of_rect, runs};
 use crate::diagrams::{ArrowPlace, LIMITS, Places, Seen, TextPlace, end_name, scaled, text_font};
 use crate::page::mouse::Under;
 use crate::view::diagrams::Layers;
@@ -38,6 +38,8 @@ const MOST_CODE: f32 = 320.0;
 pub(in crate::page) struct Own<'a> {
     /// The part that is selected. Without one the caret is on the diagram.
     pub(in crate::page) part: Option<ChartPart>,
+    /// Where a selected box has its field that is not in the drawing yet, in points of the drawing.
+    pub(in crate::page) new: Option<[f32; 2]>,
     pub(in crate::page) color: Color,
     /// What the field of the part shows.
     pub(in crate::page) text: &'a str,
@@ -74,7 +76,6 @@ fn field_place(seen: &Seen, part: ChartPart, text: &str, scale: f32) -> Option<F
         }
         (None, ChartPart::Arrow(number)) => middle(&places.arrows.get(number as usize)?.line)?,
     };
-    let [x, y] = at.map(|side| side * scale);
     let look = shown.and_then(|text| picture.look_of(&text.labels));
     let is_arrow = matches!(part, ChartPart::Arrow(_));
     let mut font = text_font(is_arrow);
@@ -82,16 +83,54 @@ fn field_place(seen: &Seen, part: ChartPart, text: &str, scale: f32) -> Option<F
     if let Some(size) = code {
         font = TextStyle { size, ..font }.mono();
     }
-    let [width, height] = size_of(text, font, code.is_some());
-    let width = (width + CARET_ROOM) * scale + CARET_ROOM;
     Some(FieldPlace {
+        color: look.map(|look| look.color),
+        has_ground: is_arrow && shown.is_none() || is_late,
+        ..field_at(at, text, font, code.is_some(), scale)
+    })
+}
+
+/// The field with `text` whose middle is at this point of the drawing.
+fn field_at(at: [f32; 2], text: &str, font: TextStyle, is_code: bool, scale: f32) -> FieldPlace {
+    let [x, y] = at.map(|side| side * scale);
+    let [width, height] = size_of(text, font, is_code);
+    let width = (width + CARET_ROOM) * scale + CARET_ROOM;
+    FieldPlace {
         left: x - width / 2.0,
         top: y - height * scale / 2.0,
         width,
         font: scaled(font, scale),
-        color: look.map(|look| look.color),
-        has_ground: is_arrow && shown.is_none() || is_late,
-    })
+        color: None,
+        has_ground: true,
+    }
+}
+
+/// Where a box has its field that the drawing lacks: on the side of the box that an arrow comes from, to which the chart
+/// runs. If the drawing lacks that one too, since both were made at once, it is the one before. `None` if there is none.
+/// `code` is that of now.
+pub(in crate::page) fn place_of_new(seen: &Seen, part: ChartPart, code: &str) -> Option<[f32; 2]> {
+    let ChartPart::Box(mut number) = part else {
+        return None;
+    };
+    let chart = read(code, &LIMITS).ok()?;
+    let places = seen.picture.places.as_ref()?;
+    let drawn = |from: u32| {
+        let name = &*chart.boxes().get(from as usize)?.name;
+        let mut drawn = places.boxes.iter().flatten();
+        drawn.find(|own| *own.name == *name).map(|own| own.rect)
+    };
+    loop {
+        let arrows = chart.arrows().iter();
+        let mut before = arrows.filter_map(|arrow| match (arrow.from, arrow.to) {
+            (End::Box(from), End::Box(to)) if to == number => Some(from),
+            _ => None,
+        });
+        if let Some(rect) = before.clone().find_map(drawn) {
+            return Some(handle(rect, runs(places, chart.direction())));
+        }
+        // A new box is behind the one that it was made from. So this also ends in a circle.
+        number = before.find(|from| *from < number)?;
+    }
 }
 
 /// How large the lines of a text are, as the engine breaks them: a text that is too wide gets the least width that has as
@@ -205,9 +244,10 @@ pub(in crate::page) fn around_drawing(
             }
             None => {}
         }
-        let field = own
-            .part
-            .and_then(|part| field_place(seen, part, own.text, scale));
+        let of_part = |part| field_place(seen, part, own.text, scale);
+        let of_new = |at| field_at(at, own.text, text_font(false), false, scale);
+        let field = own.part.and_then(of_part);
+        let field = field.or_else(|| own.new.map(of_new));
         above = above.children(field.map(|place| (own.field)(&place)));
         if own.is_open {
             hidden = own

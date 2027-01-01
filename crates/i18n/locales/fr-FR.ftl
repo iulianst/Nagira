@@ -148,6 +148,7 @@ box-brackets = Parenthèses
 box-text = Texte
 box-group = Groupe
 box-cell = Ligne { $row }, colonne { $column }
+new-box = Nouvelle boîte
 delete-box = Supprimer la boîte
 delete-arrow = Supprimer la flèche
 deleted-box = Boîte { $name } supprimée.
@@ -156,6 +157,7 @@ diagram-source-only = Ce diagramme ne peut être modifié que dans Édition du c
 delete-refused = Cet élément ne peut être supprimé que dans Édition du code source.
 arrows-counted = Impossible d’ajouter ou de supprimer des flèches tant qu’une ligne de ce diagramme n’est pas comprise.
 text-refused = Ce texte ne peut pas être écrit dans un organigramme.
+new-box-refused = Une nouvelle boîte ne peut être ajoutée à ce diagramme que dans Édition du code source.
 grows-too-large = Cela rendrait le diagramme trop grand.
 lines-not-shown =
     { $count ->

@@ -130,6 +130,7 @@ pub enum Message {
     DiagramFailed,
     ShowInSource,
     DeleteDiagram,
+    NewBox,
     DeleteBox,
     DeleteArrow,
     /// Told once it is deleted, with `name`.
@@ -141,6 +142,8 @@ pub enum Message {
     DeleteRefused,
     ArrowsCounted,
     TextRefused,
+    /// Why no new box is made.
+    NewBoxRefused,
     GrowsTooLarge,
     /// With the number `count`.
     LinesNotShown,
@@ -163,7 +166,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 145] = [
+    pub const ALL: [Self; 147] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -284,6 +287,7 @@ impl Message {
         Self::DiagramFailed,
         Self::ShowInSource,
         Self::DeleteDiagram,
+        Self::NewBox,
         Self::DeleteBox,
         Self::DeleteArrow,
         Self::DeletedBox,
@@ -292,6 +296,7 @@ impl Message {
         Self::DeleteRefused,
         Self::ArrowsCounted,
         Self::TextRefused,
+        Self::NewBoxRefused,
         Self::GrowsTooLarge,
         Self::LinesNotShown,
         Self::Formula,
@@ -436,6 +441,7 @@ impl Message {
             Self::DiagramFailed => "diagram-failed",
             Self::ShowInSource => "show-in-source",
             Self::DeleteDiagram => "delete-diagram",
+            Self::NewBox => "new-box",
             Self::DeleteBox => "delete-box",
             Self::DeleteArrow => "delete-arrow",
             Self::DeletedBox => "deleted-box",
@@ -443,6 +449,7 @@ impl Message {
             Self::DiagramSourceOnly => "diagram-source-only",
             Self::DeleteRefused => "delete-refused",
             Self::ArrowsCounted => "arrows-counted",
+            Self::NewBoxRefused => "new-box-refused",
             Self::TextRefused => "text-refused",
             Self::GrowsTooLarge => "grows-too-large",
             Self::LinesNotShown => "lines-not-shown",

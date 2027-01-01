@@ -2,6 +2,7 @@
 
 Date: 2026-12-25. Status: **in progress**. Edit mode shows diagrams as pictures, and one can delete, copy and quote them.
 A box or an arrow of a flowchart can be selected with a click and deleted, and its text is typed on the picture.
+Ctrl+Enter adds a box.
 Milestone M4 of [the roadmap](../plans/2026-12-19-development-roadmap.md). It builds on [diagrams](2026-12-24-diagrams.md) in Read
 mode and on [Edit mode](2026-12-22-live-preview-editing.md).
 
@@ -140,7 +141,7 @@ open follows these rules too ([formulas](2026-12-25-formula-editing.md)).
 | Line break in a text | | Shift+Enter | Key of the keyboard |
 | Connect two | Drag from ⊕ to a box, or Connect and a click on it | Connect in the bar (F6), then the arrow keys and Enter | As with the mouse |
 | New connected box | Click on ⊕, or drag it to an empty place, or Box | Ctrl+Enter | As with the mouse |
-| New box alone | Box, with nothing selected | The same with F6 | The same |
+| New box alone | Box, with nothing selected | Ctrl+Enter on the diagram or on an arrow | The same |
 | Shape, kind, direction | The lists in the bar | F6, then the arrow keys | The same |
 | Delete | Delete in the bar | Backspace or Delete | The bar |
 | Leave | Click beside it | Escape: from text to box, from box to diagram | Tap beside it |
@@ -150,8 +151,10 @@ open follows these rules too ([formulas](2026-12-25-formula-editing.md)).
 - **In an open text** no key that moves the caret leaves it, and Ctrl+A selects the text. Backspace at its start and
   Delete at its end do nothing. A pasted line break becomes a `<br>`.
 - **F6** goes into the bar, and Escape from there back to the diagram.
-- **A new box** has the text "New", selected, so that typing replaces it. It goes where Mermaid puts it, not where the
-  mouse was. It is in the subgraph of the box that it was made from.
+- **A new box** has the text "New" and is selected like any other box, with its text not open. Typing replaces the text,
+  the arrow keys go to other boxes, Ctrl+Enter makes the next box, and Backspace deletes the new one. The owner decided
+  this on 2027-01-01. It goes where Mermaid puts it, not where the mouse was. It is in the subgraph of the box that it
+  was made from.
 - **An arrow without a text** gets one in the middle of its line: select it and type. A text that is deleted whole takes
   its marks (`|yes|`) along. A box without a text stays an empty box. The small shapes that show no text, such as start,
   stop and junction, take none.

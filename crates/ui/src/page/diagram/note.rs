@@ -25,6 +25,7 @@ pub(in crate::page) enum Note {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::page) enum Refusal {
     Delete(Refused),
+    New(Refused),
     Text(Refused),
 }
 
@@ -41,10 +42,13 @@ impl Note {
 impl Refusal {
     const fn message(self) -> Message {
         match self {
-            Self::Delete(Refused::Counted) | Self::Text(Refused::Counted) => Message::ArrowsCounted,
+            Self::Delete(Refused::Counted)
+            | Self::New(Refused::Counted)
+            | Self::Text(Refused::Counted) => Message::ArrowsCounted,
             Self::Delete(Refused::Unwritable | Refused::TooLarge) => Message::DeleteRefused,
+            Self::New(Refused::Unwritable) => Message::NewBoxRefused,
             Self::Text(Refused::Unwritable) => Message::TextRefused,
-            Self::Text(Refused::TooLarge) => Message::GrowsTooLarge,
+            Self::New(Refused::TooLarge) | Self::Text(Refused::TooLarge) => Message::GrowsTooLarge,
         }
     }
 }

@@ -1,6 +1,8 @@
 //! Which part of a drawn flowchart is at a point.
 
-use nagira_markdown::flowchart::ChartPart;
+use std::cmp::Ordering;
+
+use nagira_markdown::flowchart::{ChartPart, Direction};
 
 use crate::diagrams::{BoxPlace, Places};
 
@@ -14,7 +16,7 @@ const LEAST_OFF: f32 = 1.0;
 type Point = [f32; 2];
 
 /// Where to look from a part.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Side {
     Up,
     Down,
@@ -132,6 +134,48 @@ pub(super) fn nearest(
     let left = left.filter_map(|own| Some((own, far(own)?)));
     let nearest = left.min_by(|a, b| a.1.total_cmp(&b.1));
     nearest.map(|(own, _)| &*own.name)
+}
+
+/// The side to which a chart runs as it is drawn. Each arrow between two boxes counts for where its end is in height and in
+/// width, and two in opposite directions cancel each other out: the boxes behind one spread to both sides, and can be
+/// farther apart than the rows. If neither way wins, it is the `direction` of the code, which alone does not tell: the
+/// engine turns a wide chart around.
+pub(super) fn runs(places: &Places, direction: Direction) -> Side {
+    let middle = |name: &str| {
+        let mut boxes = places.boxes.iter().flatten();
+        boxes.find(|own| *own.name == *name).map(BoxPlace::middle)
+    };
+    let way = |off: f32| i32::from(off > LEAST_OFF) - i32::from(off < -LEAST_OFF);
+    let (mut across, mut down) = (0, 0);
+    for arrow in &places.arrows {
+        if let Some((from, to)) = middle(&arrow.from).zip(middle(&arrow.to)) {
+            across += way(to[0] - from[0]);
+            down += way(to[1] - from[1]);
+        }
+    }
+    match across.abs().cmp(&down.abs()) {
+        Ordering::Greater if across > 0 => Side::Right,
+        Ordering::Greater => Side::Left,
+        Ordering::Less if down > 0 => Side::Down,
+        Ordering::Less => Side::Up,
+        Ordering::Equal => match direction {
+            Direction::Up => Side::Up,
+            Direction::Down => Side::Down,
+            Direction::Left => Side::Left,
+            Direction::Right => Side::Right,
+        },
+    }
+}
+
+/// The middle of this side of a box, where a new one goes on from it.
+pub(super) fn handle([left, top, width, height]: [f32; 4], side: Side) -> Point {
+    let [x, y] = middle_of_rect([left, top, width, height]);
+    match side {
+        Side::Up => [x, top],
+        Side::Down => [x, top + height],
+        Side::Left => [left, y],
+        Side::Right => [left + width, y],
+    }
 }
 
 pub(super) fn middle_of_rect([left, top, width, height]: [f32; 4]) -> Point {
@@ -262,6 +306,18 @@ mod tests {
             name != "right"
         });
         assert_eq!(right, Some("aside"));
+    }
+
+    #[test]
+    fn a_handle_is_on_the_middle_of_a_side() {
+        for (side, at) in [
+            (Side::Up, [30.0, 20.0]),
+            (Side::Down, [30.0, 60.0]),
+            (Side::Left, [10.0, 40.0]),
+            (Side::Right, [50.0, 40.0]),
+        ] {
+            assert_eq!(handle([10.0, 20.0, 40.0, 40.0], side), at, "{side:?}");
+        }
     }
 
     #[test]

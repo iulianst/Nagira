@@ -148,6 +148,7 @@ box-brackets = Brackets
 box-text = Text
 box-group = Group
 box-cell = Row { $row }, column { $column }
+new-box = New box
 delete-box = Delete box
 delete-arrow = Delete arrow
 deleted-box = Deleted box { $name }.
@@ -156,6 +157,7 @@ diagram-source-only = This diagram can only be changed in Source Edit.
 delete-refused = This can only be deleted in Source Edit.
 arrows-counted = Arrows cannot be added or deleted while a line of this diagram is not understood.
 text-refused = This text cannot be written in a flowchart.
+new-box-refused = A new box can only be added to this diagram in Source Edit.
 grows-too-large = This would make the diagram too large.
 lines-not-shown =
     { $count ->

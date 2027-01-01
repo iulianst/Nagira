@@ -12,7 +12,7 @@ use nagira_render::math_row;
 use rune::tok::Theme;
 use rune::{Align, Color, El, Tx, el, row, text};
 
-use super::diagram::draw::{FieldPlace, Own, around_drawing, part_in, top_of};
+use super::diagram::draw::{FieldPlace, Own, around_drawing, part_in, place_of_new, top_of};
 use super::draw::{Drawn, active_el};
 use super::float::owner;
 use super::mouse::Under;
@@ -232,6 +232,7 @@ impl Drawn<'_> {
         let shown = self.page.shown_text();
         let own = self.has_caret().then(|| Own {
             part: self.own_part(),
+            new: None,
             color: frame_color(self.look.link, &self.look.t),
             text: &shown,
             is_open: self.page.is_text_open(),
@@ -242,9 +243,14 @@ impl Drawn<'_> {
             self.pictures.s.diagrams.leave_open(owner);
         }
         let around = |seen: &Seen, scale| {
-            let own = own.map(|own| Own {
-                part: own.part.and_then(|part| part_in(seen, part, &code)),
-                ..own
+            let own = own.map(|own| {
+                let part = own.part.and_then(|part| part_in(seen, part, &code));
+                let lacks = own.part.filter(|_| part.is_none());
+                Own {
+                    part,
+                    new: lacks.and_then(|part| place_of_new(seen, part, &code)),
+                    ..own
+                }
             });
             if own.is_some() {
                 self.hold_box(seen, own.and_then(|own| own.part));

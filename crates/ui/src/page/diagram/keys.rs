@@ -6,7 +6,7 @@ use super::find::Side;
 use crate::State;
 use crate::page::Page;
 
-/// Handles a key while a part is selected, and Enter on a diagram. `is_all` and `is_far` say that it selects all, and that
+/// Handles a key while a part is selected, and on a diagram Enter and the one for a new box. `is_all` and `is_far` say that it selects all, and that
 /// it goes to an end of the document. `None`: there is no part, or the key goes on from its diagram.
 pub(in crate::page) fn part_key(
     s: &mut State,
@@ -18,6 +18,13 @@ pub(in crate::page) fn part_key(
     let is_plain = ev.mods == Mods::default();
     let is_enter = ev.key == Key::Enter && is_plain && !tx.key_repeat();
     let page = s.page.as_ref()?;
+    let is_here = || page.diagram_here(s.doc.as_ref()?.text());
+    if is_chord("mod+enter", ev, tx) && is_here().is_some() {
+        if !tx.key_repeat() {
+            s.new_box(tx);
+        }
+        return Some(true);
+    }
     if page.own_part().is_none() {
         return (is_enter && s.enter_diagram(tx)).then_some(true);
     }

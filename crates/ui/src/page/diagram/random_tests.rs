@@ -9,6 +9,7 @@ use rune::{Key, Runtime};
 use super::super::on_block::tests::repeat;
 use super::super::tests::{page, text};
 use super::back_tests::reload;
+use super::new_tests::add_key;
 use super::tests::{click_part, drawn_in, wait};
 use super::*;
 use crate::document::undo::Way;
@@ -68,6 +69,8 @@ enum Step {
     Click(Index),
     /// A key that deletes, and how often it is repeated.
     Delete(Key, usize),
+    /// The key for a new box.
+    New,
     Undo,
     Redo,
     Press(Key),
@@ -103,6 +106,7 @@ fn step() -> impl Strategy<Value = Step> {
         4 => any::<Index>().prop_map(Step::Click),
         4 => (select(vec![Key::Backspace, Key::Delete]), 0..3_usize)
             .prop_map(|(key, count)| Step::Delete(key, count)),
+        2 => Just(Step::New),
         2 => Just(Step::Undo),
         1 => Just(Step::Redo),
         3 => select(other).prop_map(Step::Press),
@@ -237,6 +241,51 @@ fn delete(rt: &mut Runtime<State>, key: &Key, repeats: usize) -> Result<(), Test
     Ok(())
 }
 
+/// Presses the key for a new box. Nothing of the chart that was there changes, and the new box is selected.
+fn add(rt: &mut Runtime<State>) -> Result<(), TestCaseError> {
+    let own = page(rt).own_part();
+    let is_here = own.is_some() || matches!(page(rt).active.place, Where::On(_));
+    let before = read_chart(rt);
+    let (source, count) = (text(rt).to_owned(), steps(rt, Way::Undo));
+    make(rt, &Act::Press(add_key()));
+    if text(rt) == source {
+        prop_assert_eq!(page(rt).own_part(), own);
+        prop_assert_eq!(steps(rt, Way::Undo), count);
+        return Ok(());
+    }
+    prop_assert!(is_here, "only in a diagram");
+    prop_assert_eq!(steps(rt, Way::Undo), count + 1);
+    // Without the block above it the diagram is the first one, and the chart is not read there.
+    let Some(new) = page(rt).own_part().filter(|own| own.piece == 1) else {
+        return Ok(());
+    };
+    let (chart, rest) = before.expect("a chart before");
+    let (after, rest_after) = read_chart(rt).expect("a chart after");
+    prop_assert_eq!(rest_after, rest, "all around the code stays");
+    let ChartPart::Box(number) = new.part else {
+        return Err(TestCaseError::fail("no box is selected"));
+    };
+    let made = &after.boxes()[number as usize];
+    prop_assert_eq!(&*made.text, "New");
+    let mut wanted = Drawn::of(&chart);
+    wanted.boxes.push(made.name.clone());
+    if let Some(PartPlace {
+        part: ChartPart::Box(from),
+        ..
+    }) = own
+    {
+        let old = &chart.boxes()[from as usize];
+        wanted.arrows.push([old.name.clone(), made.name.clone()]);
+        prop_assert_eq!(made.subgraph, old.subgraph);
+    }
+    prop_assert_eq!(Drawn::of(&after).sorted(), wanted.sorted());
+    for old in chart.boxes() {
+        let now = after.boxes().iter().find(|own| own.name == old.name);
+        prop_assert_eq!(now.map(|own| &own.text), Some(&old.text));
+    }
+    Ok(())
+}
+
 /// The lines of a text without the blanks around them, and without empty ones at its ends.
 fn lines_of(text: &str) -> Vec<&str> {
     text.trim().lines().map(str::trim).collect()
@@ -316,6 +365,7 @@ proptest! {
                     }
                 }
                 Step::Delete(key, repeats) => delete(&mut rt, &key, repeats)?,
+                Step::New => add(&mut rt)?,
                 Step::Undo if steps(&rt, Way::Undo) > 0 => go(&mut rt, Way::Undo, false),
                 Step::Redo if steps(&rt, Way::Redo) > 0 => go(&mut rt, Way::Redo, false),
                 Step::Undo | Step::Redo => {}

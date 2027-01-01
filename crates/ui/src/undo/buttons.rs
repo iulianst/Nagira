@@ -135,6 +135,7 @@ const fn name_of(kind: StepKind) -> Message {
         StepKind::TableColumn => Message::TableColumn,
         StepKind::DeleteTable => Message::DeleteTable,
         StepKind::DeleteDiagram => Message::DeleteDiagram,
+        StepKind::NewBox => Message::NewBox,
         StepKind::DeleteBox => Message::DeleteBox,
         StepKind::DeleteArrow => Message::DeleteArrow,
         StepKind::Other => Message::StepOther,

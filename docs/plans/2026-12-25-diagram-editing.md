@@ -1,7 +1,7 @@
 # Plan: diagrams in Edit mode
 
 Date: 2026-12-25. Spec: [diagrams in Edit mode](../specs/2026-12-25-diagram-editing.md). Status: **S1 to
-S12 of the first version are built**.
+S13 of the first version are built**.
 
 **Goal:** Edit mode shows diagrams as Read mode does, and a flowchart is changed on its picture: click a box and type,
 pull an arrow, delete. This plan has stages 1 to 4 of the spec. What is built next, and in which order, is in
@@ -109,8 +109,11 @@ boxes and arrows can be deleted, after S12 all texts can be changed, and S13 to 
 - **S12** adds the thread of its own and the pause of a very large drawing. `is_settled` in `settled.rs` has to wait for
   both, else a scenario looks at the page too early.
 - **S13:** until the picture has the new box, its field is where the plus would be. So `runs` and `handle` of task 22
-  come with S13. S16 only draws the plus there and takes the click.
-- **S14:** "Empty flowchart" replaces the reason that S1 gives such a chart.
+  come with S13. S16 only draws the plus there and takes the click. The new box is selected and its text is not open, as
+  the owner decided on 2027-01-01: typing replaces "New", the arrow keys go to other boxes, Ctrl+Enter makes the next
+  box, and Backspace deletes the new one.
+- **S14:** "Empty flowchart" replaces the reason that S1 gives such a chart. The box that it makes is selected as one of
+  S13 is.
 - **S18** runs the 100,000 charts again with all actions, and has what is left of the random test.
 
 **Where it goes, and which tests come along.** Files of the page are in `crates/ui/src/page/`. The interfaces are those
@@ -1623,8 +1626,9 @@ pub(super) enum By { /** The pointer, at this point of the drawing. */ Pointer([
 pub(super) enum Dropped { On(u32), Empty, Outside }
 ```
 
-- `runs`: each arrow between two boxes counts one for the side on which its end is, by the longer of the two distances
-  between their middles. The most wins. Without such arrows it is the direction of the code.
+- `runs`: each arrow between two boxes counts one for where its end is in height, and one for where it is in width. Two
+  in opposite directions cancel each other out, since the boxes behind one spread to both sides. The larger sum wins. If
+  they are equal it is the direction of the code.
 - The handle is a circle with a plus sign in the accent color, on the middle of that side. It is on the selected box
   only, and not while a text is open.
 - **A press** on it begins a `Pull`, and the arrow is made on the release. Less than 3 points is a click (task 23). The

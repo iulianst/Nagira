@@ -148,6 +148,7 @@ box-brackets = Paréntesis
 box-text = Texto
 box-group = Grupo
 box-cell = Fila { $row }, columna { $column }
+new-box = Cuadro nuevo
 delete-box = Eliminar cuadro
 delete-arrow = Eliminar flecha
 deleted-box = Se eliminó el cuadro { $name }.
@@ -156,6 +157,7 @@ diagram-source-only = Este diagrama solo se puede cambiar en Edición de código
 delete-refused = Esto solo se puede eliminar en Edición de código fuente.
 arrows-counted = No se pueden añadir ni eliminar flechas mientras no se entienda una línea de este diagrama.
 text-refused = Este texto no se puede escribir en un diagrama de flujo.
+new-box-refused = Solo se puede añadir un cuadro nuevo a este diagrama en Edición de código fuente.
 grows-too-large = Esto haría que el diagrama fuera demasiado grande.
 lines-not-shown =
     { $count ->

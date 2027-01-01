@@ -138,7 +138,9 @@ impl Page {
             return false;
         };
         doc.end_run();
+        let is_awaited = self.part.is_awaited;
         self.go_to(doc.text(), Where::Part(own), self.active.caret);
+        self.part.is_awaited = is_awaited;
         true
     }
 

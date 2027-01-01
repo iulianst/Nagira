@@ -1,0 +1,15 @@
+{
+  "about": "Ctrl+Enter on a box adds a box behind it, whose text is typed at once",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "tap", "key": "chart-2-box-1" },
+    { "type": "key", "name": "Enter", "cmd": true },
+    { "type": "type", "text": "Go" },
+    { "type": "key", "name": "Enter", "cmd": true },
+    { "type": "type", "text": "Done" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "ArrowDown" }
+  ]
+}

@@ -78,16 +78,56 @@ impl State {
             page.part.refused = deleted.as_ref().err().copied().map(Refusal::Delete);
             deleted.ok()
         });
-        if let Some(deleted) = deleted.flatten() {
-            self.reveal_page_caret(tx);
-            if let Some(page) = &mut self.page {
-                page.part.is_awaited = true;
+        self.tell_made(deleted.flatten().map(|own| own.text(&self.localizer)), tx);
+    }
+
+    /// Makes a new box in the diagram with the caret, for a new press of a key. If a box is selected, an arrow goes from it
+    /// to the new one, which is selected then.
+    pub(super) fn new_box(&mut self, tx: &mut Tx) {
+        let is_drawn = self.is_diagram_drawn();
+        let made = self.on_page(|page, doc| {
+            if !is_drawn {
+                return false;
             }
-            self.reveal_part(tx);
-            tx.announce(deleted.text(&self.localizer), LiveRegion::Polite);
-        } else {
+            let action = match page.own_part().map(|own| own.part) {
+                Some(ChartPart::Box(from)) => Action::NewFrom(from),
+                Some(ChartPart::Arrow(_)) | None => Action::NewAlone,
+            };
+            doc.end_run();
+            let made = page.recorded(doc, StepKind::NewBox, |page, doc| {
+                page.act(doc, &action, |_, _, changed| changed.part)
+            });
+            doc.end_run();
+            page.part.refused = made.err().map(Refusal::New);
+            made.is_ok()
+        });
+        let text = || self.localizer.text(Message::NewBox);
+        self.tell_made((made == Some(true)).then(text), tx);
+    }
+
+    /// Whether the diagram with the caret has a drawing in which its parts can be selected.
+    fn is_diagram_drawn(&self) -> bool {
+        let seen = || {
+            let (page, doc) = self.page.as_ref().zip(self.doc.as_ref())?;
+            let piece = page.diagram_here(doc.text())?;
+            let code = code_of(doc.text(), &page.split.pieces, piece);
+            self.diagrams.seen(self.diagram_owner(), &code)
+        };
+        seen().is_some_and(|seen| seen.failure.is_none() && seen.picture.places.is_some())
+    }
+
+    /// Shows the part that is selected after an action, and tells of it with `text`. Without that it was not made.
+    fn tell_made(&mut self, text: Option<String>, tx: &mut Tx) {
+        let Some(text) = text else {
             self.tell_diagram_note(tx);
+            return;
+        };
+        self.reveal_page_caret(tx);
+        if let Some(page) = &mut self.page {
+            page.part.is_awaited = true;
         }
+        self.reveal_part(tx);
+        tx.announce(text, LiveRegion::Polite);
     }
 
     /// Scrolls to the part that a key selected, once the drawing of the code of now is there. The caret of the page is only
@@ -178,7 +218,7 @@ impl Page {
         deleted.ok_or(Refused::Unwritable)
     }
 
-    /// Makes `action` in the diagram that has the selected part. `next` gets the code, its chart and what the action
+    /// Makes `action` in the diagram with the caret. `next` gets the code, its chart and what the action
     /// changes, and says what is selected then. Without that, the caret goes on the diagram. `Err` changes nothing.
     pub(super) fn act(
         &mut self,
@@ -186,7 +226,8 @@ impl Page {
         action: &Action,
         next: impl FnOnce(&str, &Chart, &Changed) -> Option<ChartPart>,
     ) -> Result<(), Refused> {
-        let PartPlace { piece, .. } = self.own_part().ok_or(Refused::Unwritable)?;
+        let piece = self.diagram_here(doc.text());
+        let piece = piece.ok_or(Refused::Unwritable)?;
         let at = Spot {
             text: doc.text(),
             ending: doc.ending(),
@@ -211,10 +252,13 @@ impl Page {
         let edited = edited.ok_or(Refused::Unwritable)?;
         let made = doc.replace_at(edited.made, edited.caret);
         let (made, caret) = made.ok_or(Refused::Unwritable)?;
+        let is_awaited = self.part.is_awaited;
         self.update(doc.text(), &made, caret);
         // The diagram is the piece that it was, since its fences and all around it stay.
         if let Some(part) = next.filter(|_| self.active.place == Where::On(piece)) {
             self.go_to(doc.text(), Where::Part(PartPlace { piece, part }), caret);
+            // What is typed into a new box can come before its drawing.
+            self.part.is_awaited = is_awaited;
         }
         Ok(())
     }
