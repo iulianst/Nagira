@@ -42,7 +42,7 @@ const LINES: [&str; 18] = [
 
 /// A document with a chart as its second block, in one of several surroundings.
 fn document() -> impl Strategy<Value = String> {
-    let lines = prop::collection::vec(select(&LINES[..]), 1..9);
+    let lines = prop::collection::vec(select(&LINES[..]), 0..9);
     let around = select(vec![("", ""), ("> ", ">"), ("  ", "")]);
     (lines, around, any::<bool>()).prop_map(|(lines, (start, blank), has_crlf)| {
         let mut all = vec!["a", "", "```mermaid", "flowchart LR"];

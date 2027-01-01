@@ -10,8 +10,9 @@ use nagira_markdown::code_of;
 use nagira_markdown::flowchart::ChartPart;
 use nagira_render::math_row;
 use rune::tok::Theme;
-use rune::{Align, Color, El, Tx, el, row, text};
+use rune::{Align, Color, El, Tx, el, icon, row, text};
 
+use super::diagram::actions::begin_chart;
 use super::diagram::draw::{FieldPlace, Own, around_drawing, part_in, place_of_new, top_of};
 use super::draw::{Drawn, active_el};
 use super::float::owner;
@@ -20,6 +21,7 @@ use super::selected::Selected;
 use super::{Page, Where};
 use crate::State;
 use crate::diagrams::{Seen, scaled, text_font};
+use crate::icons;
 use crate::style::body_font;
 use crate::view::diagrams::{Placed, in_page, top_in_page};
 use crate::view::formulas::alone_el;
@@ -33,6 +35,9 @@ const FRAME_GAP: f32 = 3.0;
 
 /// How wide the field of an open text is without a place in the drawing, in points.
 const WITHOUT_PLACE: f32 = 200.0;
+
+/// The size of the button that makes the first box of a diagram, in points.
+const BEGIN_SIZE: f32 = 20.0;
 
 /// The least contrast of the frame to the page.
 const FRAME_CONTRAST: f32 = 3.0;
@@ -223,6 +228,7 @@ impl Drawn<'_> {
         let code = code_of(self.text, &self.page.split.pieces, self.index);
         let indent = self.piece.levels.len() as f32 * INDENT;
         let to_source = |kind, text| self.to_source(kind, text);
+        let begin = || self.begin();
         let has_field = Cell::new(false);
         let field = |place: &FieldPlace| {
             has_field.set(true);
@@ -263,7 +269,14 @@ impl Drawn<'_> {
             owner: own.map(|_| owner),
             around: &around,
         };
-        let drawn = in_page(&code, &placed, &self.look.t, self.pictures, to_source);
+        let drawn = in_page(
+            &code,
+            &placed,
+            &self.look.t,
+            self.pictures,
+            begin,
+            to_source,
+        );
         Block {
             drawn,
             name: Message::Diagram,
@@ -354,6 +367,19 @@ impl Drawn<'_> {
             .data(Under::Source(id))
             // The mouse is with the layer over the page. This is for a screen reader.
             .on_press(move |s: &mut State, tx: &mut Tx| show_source(s, tx, id))
+    }
+
+    /// The button that makes the first box of a diagram.
+    fn begin(&self) -> El {
+        let id = self.id;
+        let size = BEGIN_SIZE * self.look.scale;
+        el().key(format!("begin-{id}"))
+            .role("button")
+            .label(self.pictures.s.localizer.text(Message::NewBox))
+            .child(icon(&icons::NEW_BOX, size).color(frame_color(self.look.link, &self.look.t)))
+            .data(Under::Begin(id))
+            // As for the button to Source Edit.
+            .on_press(move |s: &mut State, tx: &mut Tx| begin_chart(s, tx, id))
     }
 
     fn formula(&self) -> Block {

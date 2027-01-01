@@ -148,6 +148,11 @@ pub(crate) fn remember_click(s: &mut State, tx: &Tx) {
     s.link_click = (!tx.by_keys()).then(|| tx.clock());
 }
 
+/// Does the same for the press that came last. What Rune answers about the page has no clock.
+pub(crate) fn remember_press(s: &mut State) {
+    s.link_click = Some(s.last_press.time);
+}
+
 /// Remembers that a press which comes soon is the rest of a double click: after a pick from a menu, or after the system
 /// took an address. While a menu of the system is open or an address is opened, Rune draws nothing and its clock stands
 /// still, so this takes the time of the day.

@@ -196,7 +196,7 @@ impl Page {
             Ok(())
         } else {
             let action = Action::Text(own.part, new.text.clone());
-            self.act(doc, &action, |_, _, changed| changed.part)
+            self.act(doc, &action, |_, changed| changed.part)
         };
         // Else the caret is on the diagram.
         let is_there = self.own_part() == Some(own);

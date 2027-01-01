@@ -5,7 +5,7 @@ use std::ops::Range;
 use nagira_core::BlockId;
 use nagira_i18n::{Localizer, Message};
 use nagira_render::Row;
-use rune::{Color, El, TextStyle, col, el, text, tok};
+use rune::{Color, El, TextStyle, col, el, row, text, tok};
 
 use crate::diagrams::{Failure, Look, Owner, Picture, Room, Seen, Shown};
 use crate::style::{BORDER_WIDTH, body_font, is_dark_theme};
@@ -32,6 +32,9 @@ const WAITING_HEIGHT: f32 = 48.0;
 
 /// Between the code of a diagram and the reason why it is not drawn, in points.
 const REASON_GAP: f32 = 4.0;
+
+/// Between the button of an empty diagram and its name, in points.
+const EMPTY_GAP: f32 = 8.0;
 
 /// A row that is a diagram: its drawing or, until there is one, its code. If it cannot be drawn, a line says why.
 ///
@@ -79,13 +82,15 @@ pub(crate) struct Placed<'a> {
 }
 
 /// The diagram with this `code` in Edit mode, where that never shows: its drawing with room around it, an empty room until
-/// there is one, or a frame with the reason why there is none. A note under the drawing tells of lines
-/// that are not in it. `to_source` makes a button of a kind, for its key, and a text. It leads to the line to look at.
+/// there is one, or a frame with the reason why there is none. A note under the drawing tells of lines that are not in it.
+/// `begin` is the button that makes the first box of one that has nothing to draw. `to_source` makes a button of a kind,
+/// for its key, and a text. It leads to the line to look at.
 pub(crate) fn in_page(
     code: &str,
     placed: &Placed<'_>,
     t: &tok::Theme,
     pictures: Pictures<'_>,
+    begin: impl FnOnce() -> El,
     to_source: impl Fn(&'static str, String) -> El,
 ) -> El {
     let Placed {
@@ -152,6 +157,12 @@ pub(crate) fn in_page(
         }
         Shown::Room(size, unknown) => place(drawing(size, None), unknown),
         Shown::Working => place(el().w_full().h(WAITING_HEIGHT), 0),
+        Shown::Failed(Failure::NoBoxes) => {
+            place(empty_el(Message::EmptyFlowchart, begin(), t, pictures), 0)
+        }
+        Shown::Failed(Failure::NoCode) => {
+            place(empty_el(Message::EmptyDiagram, begin(), t, pictures), 0)
+        }
         Shown::Failed(failure) => {
             let text = localizer.text(Message::ShowInSource);
             let reason = reason_el(&failure, t, pictures);
@@ -169,6 +180,24 @@ pub(crate) fn in_page(
             place(card, 0)
         }
     }
+}
+
+/// The frame in place of a diagram that has nothing to draw: what it is, behind the button that makes the first box.
+fn empty_el(name: Message, begin: El, t: &tok::Theme, pictures: Pictures<'_>) -> El {
+    let name = text(pictures.s.localizer.text(name))
+        .font(body_font(pictures.scale))
+        .color(t.text_secondary)
+        .unselectable();
+    row()
+        .w_full()
+        .min_h(WAITING_HEIGHT)
+        .items_center()
+        .justify_center()
+        .gap(EMPTY_GAP)
+        .border(BORDER_WIDTH, t.card_border)
+        .radius(CARD_RADIUS)
+        .child(begin)
+        .child(name)
 }
 
 /// How far below the top of its row the point `y` of a drawing is that [`in_page`] shows.
@@ -282,7 +311,9 @@ pub(crate) fn reason(failure: &Failure, localizer: &Localizer) -> String {
         Failure::Line(line) => {
             localizer.text_with(Message::DiagramLine, &[("line", &line.to_string())])
         }
-        Failure::Other => localizer.text(Message::DiagramFailed),
+        Failure::NoBoxes | Failure::NoCode | Failure::Other => {
+            localizer.text(Message::DiagramFailed)
+        }
     }
 }
 

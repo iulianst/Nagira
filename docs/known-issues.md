@@ -1976,3 +1976,16 @@ Entry format:
 - **Reproduce:** in a box `A["#35;<br>#9829; a"]`, select the first `#` and type a space. The file gets
   `#35;9829; a` instead of `#9829; a`.
 - **Suggested fix:** let `aligned` prefer a whole code to its first sign.
+
+## 243. Mermaid refuses some code without boxes that counts as empty in Nagira
+
+- **Where:** the comments and the front matter in `crates/markdown/src/flowchart/lines.rs`
+- **Severity:** low: no text is lost, and Nagira draws the chart. Other apps show an error
+- **Found:** 2027-01-01
+- **Problem:** a line with only `%%` is no comment in Mermaid, and a blank behind it makes it one. Front matter is also
+  not read by Mermaid if it is behind a blank line or a comment, has an indented end, or has nothing between its lines.
+  A line with only U+0085 is not blank there. Nagira skips all of these. So it shows "Empty diagram", and the first box
+  makes a chart that Mermaid does not read.
+- **Reproduce:** make a `mermaid` block with the one line `%%`, click the plus in Edit mode, and open the file on
+  GitHub.
+- **Suggested fix:** read these lines as Mermaid does, and show the reason in place of the plus.

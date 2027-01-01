@@ -8,6 +8,7 @@ use rune::{Cursor, Drag, El, Phase, Pick, Picked, PointerEvent, PointerPress, Te
 
 use super::cells::CellPlace;
 use super::diagram::PartPlace;
+use super::diagram::actions::begin_chart;
 use super::draw::{PAGE_KEY, Part, Target};
 use super::formula::drawing::OVER;
 use super::on_block::show_source;
@@ -19,7 +20,7 @@ use super::{Page, Where, menu};
 use crate::State;
 use crate::copied::{CodeAt, copy_code};
 use crate::document::Document;
-use crate::links::{hear_presses, is_rest_of_click, remember_click};
+use crate::links::{hear_presses, is_rest_of_click, remember_click, remember_press};
 
 /// How far the pointer goes with the button down before it selects, in points.
 const SLOP: f32 = 3.0;
@@ -52,6 +53,8 @@ pub(super) enum Under {
     Copy(BlockId),
     /// The button that shows this line of the code of a diagram in Source Edit.
     Source(BlockId),
+    /// The button that makes the first box of a diagram.
+    Begin(BlockId),
     /// The rest of the line at the top of code.
     Head(BlockId),
     /// The space below the last block.
@@ -194,7 +197,9 @@ fn show_under(tx: &mut Tx, [x, y]: [f32; 2]) {
     tx.element_at_in_with(PAGE_KEY, x, y, Pick::new(), |s: &mut State, hit, tx| {
         let (cursor, icon) = match under(hit.as_ref()) {
             Some(Under::Copy(id)) => (Cursor::Pointer, Some(id)),
-            Some(Under::Box(_) | Under::Tag(_) | Under::Source(..)) => (Cursor::Pointer, None),
+            Some(Under::Box(_) | Under::Tag(_) | Under::Source(_) | Under::Begin(_)) => {
+                (Cursor::Pointer, None)
+            }
             _ => (Cursor::Text, None),
         };
         let mouse = s.page.as_mut().map(|page| &mut page.mouse);
@@ -484,6 +489,10 @@ fn press(s: &mut State, hit: Option<&TextHit>, grain: Grain, has_shift: bool, tx
         Some(Under::Source(id)) => {
             remember_click(s, tx);
             return show_source(s, tx, id);
+        }
+        Some(Under::Begin(id)) => {
+            remember_press(s);
+            return begin_chart(s, tx, id);
         }
         _ => {}
     }
@@ -805,6 +814,7 @@ impl Page {
             Some(
                 own @ (Under::Block(id)
                 | Under::Source(id)
+                | Under::Begin(id)
                 | Under::Drawing(id)
                 | Under::Part(id, _)),
             ) => {

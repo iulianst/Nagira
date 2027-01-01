@@ -15,7 +15,7 @@ mod statement;
 use nagira_core::ByteRange;
 
 use build::Builder;
-pub use edit::{Action, Changed, Offered, Refused, change};
+pub use edit::{Action, Changed, Offered, Refused, change, first_box};
 use label::Site;
 use statement::Statement;
 

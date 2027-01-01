@@ -54,19 +54,23 @@ impl Refusal {
 }
 
 impl State {
-    /// What there is to say about the diagram with the caret. One without any drawing has its reason in its place.
+    /// What there is to say about the diagram with the caret. One without any drawing has its reason in its place, so only
+    /// a refused edit is left to say.
     pub(in crate::page) fn diagram_note(&self) -> Option<Note> {
         let (page, doc) = self.page.as_ref().zip(self.doc.as_ref())?;
         let piece = page.diagram_here(doc.text())?;
         let code = code_of(doc.text(), &page.split.pieces, piece);
-        let seen = self.diagrams.seen(self.diagram_owner(), &code)?;
+        let refused = page.part.refused.map(Note::Refused);
+        let Some(seen) = self.diagrams.seen(self.diagram_owner(), &code) else {
+            return refused;
+        };
         if let Some(failure) = seen.failure {
             return Some(Note::Failed(failure));
         }
         if seen.picture.places.is_none() {
             return Some(Note::SourceOnly);
         }
-        page.part.refused.map(Note::Refused)
+        refused
     }
 
     /// Tells assistive tools that the last edit of the text was refused.

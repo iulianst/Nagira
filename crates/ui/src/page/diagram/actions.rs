@@ -7,7 +7,9 @@ use nagira_core::history::StepKind;
 use nagira_i18n::{Localizer, Message};
 use nagira_markdown::code_of;
 use nagira_markdown::edit::{Fenced, Spot};
-use nagira_markdown::flowchart::{Action, Changed, Chart, ChartPart, End, Refused, change, read};
+use nagira_markdown::flowchart::{
+    Action, Changed, Chart, ChartPart, End, Refused, Unread, change, first_box, read,
+};
 use rune::{LiveRegion, Tx};
 
 use super::PartPlace;
@@ -15,7 +17,7 @@ use super::draw::{part_in, part_key, top_of};
 use super::find::{middle_of, nearest};
 use super::note::Refusal;
 use crate::State;
-use crate::diagrams::{LIMITS, Seen, allows};
+use crate::diagrams::{LIMITS, Seen, allows, emptiness};
 use crate::document::Document;
 use crate::page::{Page, Where};
 
@@ -60,6 +62,30 @@ impl Deleted {
     }
 }
 
+/// Makes the first box of the diagram `id`, which has nothing to draw, once the text being composed is written.
+pub(in crate::page) fn begin_chart(s: &mut State, tx: &mut Tx, id: BlockId) {
+    s.when_written(tx, move |s, tx| {
+        let is_empty = s.on_page(|page, doc| {
+            let text = doc.text();
+            let pieces = &page.split.pieces;
+            // Since the press, another one can have made the box, or the file can have changed on the disk.
+            let piece = page.ids.iter().position(|other| *other == id);
+            let piece = piece.filter(|piece| {
+                pieces[*piece].is_diagram(text)
+                    && emptiness(&code_of(text, pieces, *piece)).is_some()
+            });
+            if let Some(piece) = piece {
+                page.go_into(text, piece, true);
+                page.take_focus();
+            }
+            piece.is_some()
+        });
+        if is_empty == Some(true) {
+            s.new_box(tx);
+        }
+    });
+}
+
 impl State {
     /// Deletes the part that is selected, for a new press of a key. Then the nearest box that is left is selected.
     pub(in crate::page) fn delete_part(&mut self, tx: &mut Tx) {
@@ -84,9 +110,9 @@ impl State {
     /// Makes a new box in the diagram with the caret, for a new press of a key. If a box is selected, an arrow goes from it
     /// to the new one, which is selected then.
     pub(super) fn new_box(&mut self, tx: &mut Tx) {
-        let is_drawn = self.is_diagram_drawn();
+        let takes_box = self.takes_new_box();
         let made = self.on_page(|page, doc| {
-            if !is_drawn {
+            if !takes_box {
                 return false;
             }
             let action = match page.own_part().map(|own| own.part) {
@@ -95,7 +121,7 @@ impl State {
             };
             doc.end_run();
             let made = page.recorded(doc, StepKind::NewBox, |page, doc| {
-                page.act(doc, &action, |_, _, changed| changed.part)
+                page.act(doc, &action, |_, changed| changed.part)
             });
             doc.end_run();
             page.part.refused = made.err().map(Refusal::New);
@@ -105,15 +131,19 @@ impl State {
         self.tell_made((made == Some(true)).then(text), tx);
     }
 
-    /// Whether the diagram with the caret has a drawing in which its parts can be selected.
-    fn is_diagram_drawn(&self) -> bool {
-        let seen = || {
+    /// Whether the diagram with the caret has a drawing in which its parts can be selected, or nothing to draw yet.
+    fn takes_new_box(&self) -> bool {
+        let takes = || {
             let (page, doc) = self.page.as_ref().zip(self.doc.as_ref())?;
             let piece = page.diagram_here(doc.text())?;
             let code = code_of(doc.text(), &page.split.pieces, piece);
-            self.diagrams.seen(self.diagram_owner(), &code)
+            if emptiness(&code).is_some() {
+                return Some(true);
+            }
+            let seen = self.diagrams.seen(self.diagram_owner(), &code)?;
+            Some(seen.failure.is_none() && seen.picture.places.is_some())
         };
-        seen().is_some_and(|seen| seen.failure.is_none() && seen.picture.places.is_some())
+        takes() == Some(true)
     }
 
     /// Shows the part that is selected after an action, and tells of it with `text`. Without that it was not made.
@@ -207,8 +237,8 @@ impl Page {
         self.act(
             doc,
             &Action::Delete(part),
-            |code, before, Changed { chart: after, .. }| {
-                deleted = Deleted::of(code, before, part);
+            |code, Changed { chart: after, .. }| {
+                deleted = Deleted::of(code, &read(code, &LIMITS).ok()?, part);
                 let places = seen.picture.places.as_ref()?;
                 let from = middle_of(places, part_in(seen, part, code)?)?;
                 let next = nearest(places, from, None, |name| number_of(after, name).is_some())?;
@@ -218,13 +248,13 @@ impl Page {
         deleted.ok_or(Refused::Unwritable)
     }
 
-    /// Makes `action` in the diagram with the caret. `next` gets the code, its chart and what the action
+    /// Makes `action` in the diagram with the caret. `next` gets the code and what the action
     /// changes, and says what is selected then. Without that, the caret goes on the diagram. `Err` changes nothing.
     pub(super) fn act(
         &mut self,
         doc: &mut Document,
         action: &Action,
-        next: impl FnOnce(&str, &Chart, &Changed) -> Option<ChartPart>,
+        next: impl FnOnce(&str, &Changed) -> Option<ChartPart>,
     ) -> Result<(), Refused> {
         let piece = self.diagram_here(doc.text());
         let piece = piece.ok_or(Refused::Unwritable)?;
@@ -236,8 +266,11 @@ impl Page {
         };
         let block = Fenced::new(at).ok_or(Refused::Unwritable)?;
         let code = block.code();
-        let chart = read(code, &LIMITS).map_err(|_| Refused::Unwritable)?;
-        let changed = change(code, &chart, action, &LIMITS)?;
+        let changed = match read(code, &LIMITS) {
+            Ok(chart) => change(code, &chart, action, &LIMITS)?,
+            Err(Unread::Empty) if *action == Action::NewAlone => first_box(code, &LIMITS)?,
+            Err(_) => return Err(Refused::Unwritable),
+        };
         if changed.changes.is_empty() {
             return Ok(());
         }
@@ -246,7 +279,7 @@ impl Page {
         if !allows(&changed.code, items) {
             return Err(Refused::TooLarge);
         }
-        let next = next(code, &chart, &changed);
+        let next = next(code, &changed);
         let caret = next.map_or(0, |part| changed.chart.place(part).start);
         let edited = block.write(&changed.changes, caret);
         let edited = edited.ok_or(Refused::Unwritable)?;

@@ -1,0 +1,17 @@
+{
+  "about": "A click on the plus of an empty diagram makes its first box, and Ctrl+Enter on the diagram a box alone",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "tap", "key": "begin-3" },
+    { "type": "type", "text": "Start" },
+    { "type": "key", "name": "Enter", "cmd": true },
+    { "type": "type", "text": "End" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "Enter", "cmd": true },
+    { "type": "type", "text": "Alone" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "ArrowDown" }
+  ]
+}

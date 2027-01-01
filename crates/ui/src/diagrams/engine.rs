@@ -2,7 +2,7 @@
 
 use std::panic::catch_unwind;
 
-use nagira_markdown::flowchart::{self, Limits};
+use nagira_markdown::flowchart::{self, Limits, Unread};
 use rune::TextStyle;
 use rune_mermaid::{DiagramStyle, DrawingModel, Hover, MermaidError, try_prepare_drawing};
 
@@ -88,6 +88,10 @@ pub(crate) enum Failure {
     TooLarge,
     /// No line can be read. This is the first, counted from 1.
     Line(usize),
+    /// A flowchart without a box, all of which is understood.
+    NoBoxes,
+    /// Nothing but blank lines and comments.
+    NoCode,
     Other,
 }
 
@@ -96,7 +100,7 @@ impl Failure {
     pub(crate) fn line(&self) -> usize {
         match self {
             Self::Line(line) => *line,
-            Self::Type(_) | Self::TooLarge | Self::Other => 1,
+            Self::Type(_) | Self::TooLarge | Self::NoBoxes | Self::NoCode | Self::Other => 1,
         }
     }
 }
@@ -135,6 +139,17 @@ pub(crate) fn text_font(is_of_arrow: bool) -> TextStyle {
     }
 }
 
+/// Why the flowchart `source` has nothing to draw, if that is no fault: a first box can be made in it.
+pub(crate) fn emptiness(source: &str) -> Option<Failure> {
+    match flowchart::read(source, &LIMITS) {
+        Ok(chart) if chart.boxes().is_empty() && chart.unknown_lines().is_empty() => {
+            Some(Failure::NoBoxes)
+        }
+        Err(Unread::Empty) => Some(Failure::NoCode),
+        _ => None,
+    }
+}
+
 /// Draws `source`. This can take seconds, so it runs on a thread of its own.
 pub(super) fn draw(source: &str, look: Look) -> Result<Picture, Failure> {
     check(source)?;
@@ -153,7 +168,11 @@ fn draw_checked(source: &str, look: Look) -> Result<Picture, Failure> {
         None => text,
     };
     let given = copy.as_deref().unwrap_or(source);
-    let drawing = drawing(source, given, &style(look)).map_err(|err| failure(err, shown))?;
+    let drawing =
+        drawing(source, given, &style(look)).map_err(|err| match failure(err, shown) {
+            failure @ (Failure::Line(_) | Failure::Other) => emptiness(source).unwrap_or(failure),
+            failure => failure,
+        })?;
     let svg = drawing.to_svg_bare();
     if svg.len() > MAX_SVG {
         return Err(Failure::TooLarge);

@@ -130,6 +130,8 @@ diagram-type = Nagira no puede dibujar este tipo de diagrama: { $type }.
 diagram-too-large = Este diagrama es demasiado grande para dibujarlo.
 diagram-line = No se entiende la línea { $line } de este diagrama.
 diagram-failed = Este diagrama no se puede dibujar.
+empty-flowchart = Diagrama de flujo vacío
+empty-diagram = Diagrama vacío
 show-in-source = Mostrar en Edición de código fuente
 delete-diagram = Eliminar diagrama
 

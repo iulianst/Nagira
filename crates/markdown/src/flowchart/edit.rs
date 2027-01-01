@@ -150,6 +150,41 @@ pub fn change(
     carry_out(code, chart, plan, limits)
 }
 
+/// Makes the first box in `code`, which has no header yet: that goes below the comments, and the box, with the text
+/// "New", below it.
+///
+/// # Errors
+///
+/// Fails if the code is not [`Unread::Empty`], or if the chart would not have just that box.
+pub fn first_box(code: &str, limits: &Limits) -> Result<Changed, Refused> {
+    if read(code, limits) != Err(Unread::Empty) {
+        return Err(Refused::Unwritable);
+    }
+    let last_line = code.rsplit(['\n', '\r']).next().unwrap_or_default();
+    let before = if last_line.trim().is_empty() {
+        ""
+    } else {
+        "\n"
+    };
+    let text = format!("{before}flowchart TD\n    A[{}]", insert::TEXT);
+    let changes = vec![put(code.len() as u32, text)];
+    let after = apply(code, &changes).ok_or(Refused::Unwritable)?;
+    let chart = read(&after, limits).map_err(|unread| match unread {
+        Unread::TooLarge => Refused::TooLarge,
+        _ => Refused::Unwritable,
+    })?;
+    let is_wanted = chart.boxes.len() == 1 && chart.unknown_lines.is_empty();
+    if !is_wanted {
+        return Err(Refused::Unwritable);
+    }
+    Ok(Changed {
+        changes,
+        code: after,
+        chart,
+        part: Some(ChartPart::Box(0)),
+    })
+}
+
 /// The part that `action` changes. `None` for a new one, or one that goes.
 fn part_of(action: &Action) -> Option<ChartPart> {
     match *action {

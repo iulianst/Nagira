@@ -56,6 +56,7 @@ scenarios! {
     diagram_broken
     box_selected
     box_added
+    flowchart_begun
     box_deleted
     box_text
     box_text_crlf

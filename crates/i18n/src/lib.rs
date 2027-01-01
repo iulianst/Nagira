@@ -128,6 +128,10 @@ pub enum Message {
     DiagramTooLarge,
     DiagramLine,
     DiagramFailed,
+    /// In place of a flowchart without a box.
+    EmptyFlowchart,
+    /// In place of a diagram without code.
+    EmptyDiagram,
     ShowInSource,
     DeleteDiagram,
     NewBox,
@@ -166,7 +170,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 147] = [
+    pub const ALL: [Self; 149] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -285,6 +289,8 @@ impl Message {
         Self::DiagramTooLarge,
         Self::DiagramLine,
         Self::DiagramFailed,
+        Self::EmptyFlowchart,
+        Self::EmptyDiagram,
         Self::ShowInSource,
         Self::DeleteDiagram,
         Self::NewBox,
@@ -438,6 +444,8 @@ impl Message {
             Self::DiagramType => "diagram-type",
             Self::DiagramTooLarge => "diagram-too-large",
             Self::DiagramLine => "diagram-line",
+            Self::EmptyFlowchart => "empty-flowchart",
+            Self::EmptyDiagram => "empty-diagram",
             Self::DiagramFailed => "diagram-failed",
             Self::ShowInSource => "show-in-source",
             Self::DeleteDiagram => "delete-diagram",

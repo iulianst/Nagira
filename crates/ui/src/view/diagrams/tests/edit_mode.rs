@@ -177,7 +177,8 @@ fn a_diagram_that_cannot_be_drawn_says_why() {
     for (code, reason) in [
         ("kanban\n  Todo", "type of diagram: kanban."),
         ("graph LR\n%%\n((", "of this diagram cannot be read."),
-        ("graph LR", "This diagram cannot be drawn."),
+        ("graph LR", "Empty flowchart"),
+        ("%% a note", "Empty diagram"),
         (&"x".repeat(2_000), "This diagram is too large to draw."),
     ] {
         let mut page = edited(&format!("a\n\n```mermaid\n{code}\n```\n"), WINDOW);
@@ -363,7 +364,6 @@ fn the_reason_has_a_button() {
             "- a\n\n  ```mermaid\n  kanban\n    Todo\n  ```\n",
             "- a\n\n  ```mermaid\n  |kanban\n    Todo\n  ```\n",
         ),
-        ("a\n\n```mermaid\n```\n", "a\n\n```mermaid\n|```\n"),
     ] {
         let mut page = edited(markdown, WINDOW);
         page.wait();

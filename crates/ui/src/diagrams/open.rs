@@ -4,7 +4,7 @@
 use std::mem;
 use std::sync::Arc;
 
-use nagira_markdown::flowchart;
+use nagira_markdown::flowchart::{self, Unread};
 
 use super::{Diagrams, Drawing, Failure, LIMITS, Picture, Shown, check};
 
@@ -99,6 +99,11 @@ impl Diagrams {
             }
             return None;
         }
+        if has_no_box(code) {
+            // Nor does it come back with the next box.
+            *open = None;
+            return None;
+        }
         drop(open);
         self.seen(owner, code)
     }
@@ -175,7 +180,10 @@ impl Diagrams {
     }
 }
 
-/// Whether this is the code of a flowchart without a box.
+/// Whether this is the code of a flowchart without a box, or none at all.
 pub(super) fn has_no_box(code: &str) -> bool {
-    flowchart::read(code, &LIMITS).is_ok_and(|chart| chart.boxes().is_empty())
+    match flowchart::read(code, &LIMITS) {
+        Ok(chart) => chart.boxes().is_empty(),
+        Err(unread) => unread == Unread::Empty,
+    }
 }

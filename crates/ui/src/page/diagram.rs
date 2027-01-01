@@ -1,6 +1,6 @@
 //! A box or an arrow of a flowchart that is selected on the page.
 
-mod actions;
+pub(super) mod actions;
 pub(super) mod back;
 mod clipboard;
 pub(super) mod draw;
@@ -144,6 +144,8 @@ impl Page {
 
 #[cfg(test)]
 mod back_tests;
+#[cfg(test)]
+mod begin_tests;
 #[cfg(test)]
 mod clipboard_tests;
 #[cfg(test)]

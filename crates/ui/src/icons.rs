@@ -32,6 +32,12 @@ pub(crate) static OPEN: Icon = lucide!(
 /// Closes a file.
 pub(crate) static CLOSE: Icon = lucide!("x", r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#);
 
+/// Makes the first box of a flowchart.
+pub(crate) static NEW_BOX: Icon = lucide!(
+    "circle-plus",
+    r#"<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/>"#
+);
+
 /// Hides the panel.
 pub(crate) static CHEVRON_LEFT: Icon = lucide!("chevron-left", r#"<path d="m15 18-6-6 6-6"/>"#);
 

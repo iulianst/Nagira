@@ -391,3 +391,39 @@ fn a_box_that_is_not_there_gets_no_arrow() {
         assert_eq!(made, Err(Refused::Unwritable), "{action:?}");
     }
 }
+
+#[test]
+fn the_first_box() {
+    for (code, after) in [
+        ("", "flowchart TD\n    A[New]"),
+        ("\n", "\nflowchart TD\n    A[New]"),
+        ("%% note", "%% note\nflowchart TD\n    A[New]"),
+        ("%% note\n\n", "%% note\n\nflowchart TD\n    A[New]"),
+        (
+            "%%{init: {\"theme\": \"dark\"}}%%",
+            "%%{init: {\"theme\": \"dark\"}}%%\nflowchart TD\n    A[New]",
+        ),
+        (
+            "---\ntitle: x\n---",
+            "---\ntitle: x\n---\nflowchart TD\n    A[New]",
+        ),
+    ] {
+        let made = first_box(code, &LIMITS).expect("a box");
+        assert_eq!(made.code, after, "{code:?}");
+        assert_eq!(made.part, Some(ChartPart::Box(0)));
+        assert_eq!(read(after, &LIMITS).as_ref(), Ok(&made.chart));
+        assert_eq!(made.chart.boxes()[0].text, "New");
+    }
+    // One that has a header, another type, a comment that hides what follows, and no room.
+    let full = format!("%% {}", "x".repeat(900));
+    let full = [&*full; 37].join("\n");
+    for (code, refused) in [
+        ("flowchart LR", Refused::Unwritable),
+        ("pie", Refused::Unwritable),
+        ("%%{init: {", Refused::Unwritable),
+        ("---\ntitle: x", Refused::Unwritable),
+        (&full[..LIMITS.bytes - 9], Refused::TooLarge),
+    ] {
+        assert_eq!(first_box(code, &LIMITS).err(), Some(refused));
+    }
+}

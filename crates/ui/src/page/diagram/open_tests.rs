@@ -80,7 +80,7 @@ fn a_chart_without_boxes_shows_no_box() {
     assert!(!has_text(&rt, "Two"));
     wait(&mut rt);
     let id = page(&rt).ids[1];
-    rect_of(&rt, &format!("source-{id}"));
+    rect_of(&rt, &format!("begin-{id}"));
 }
 
 #[test]
@@ -256,10 +256,10 @@ fn a_text_grows_over_a_very_large_drawing_until_a_pause() {
     rt.poll = Some(poll);
     click_part(&mut rt, 1, ChartPart::Box(0));
     typed(&mut rt, "S");
-    let old = rt.state.diagrams.seen(rt.state.diagram_owner(), "");
+    let old = rt.state.diagrams.seen(rt.state.diagram_owner(), "another");
     let old = old.expect("the last one").picture;
     let shows_old = |rt: &Runtime<State>| {
-        let seen = rt.state.diagrams.seen(rt.state.diagram_owner(), "");
+        let seen = rt.state.diagrams.seen(rt.state.diagram_owner(), "another");
         std::sync::Arc::ptr_eq(&seen.expect("a drawing").picture, &old)
     };
     let start = std::time::Instant::now();

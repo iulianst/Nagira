@@ -9,7 +9,7 @@ use crate::flowchart::statement::Statement;
 use crate::flowchart::{Arrow, Chart, ChartBox, ChartPart};
 
 /// The text of a new box, in all languages of the app.
-const TEXT: &str = "New";
+pub(super) const TEXT: &str = "New";
 
 /// What `action`, which makes something new, is meant to do. `name` is for a new box, and `before` what the chart says.
 pub(super) fn plan<'a>(
