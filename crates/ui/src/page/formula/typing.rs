@@ -201,7 +201,16 @@ impl Page {
             return false;
         };
         let selected = (open.edit.anchor, open.edit.focus);
-        let is_edited = open.edit.text != open.seen || open.edit.is_composing();
+        if open.edit.is_composing() && open.edit.text == open.seen {
+            // An input method can choose another place meanwhile, but the text goes where the drawing shows it.
+            if let Some(at) = open.drawing().map(|own| own.place.at as usize)
+                && selected != (at, at)
+            {
+                open.edit.set_selection(at, at);
+            }
+            return false;
+        }
+        let is_edited = open.edit.text != open.seen;
         if is_edited || selected == open.selected {
             return false;
         }

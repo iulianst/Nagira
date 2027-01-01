@@ -53,6 +53,8 @@ fn window(mut s: State) -> Page {
     let mut rt = Runtime::new(s, view, WINDOW, env());
     // Rune's own check builds the view after a scroll.
     rt.check_live_only(false);
+    // Else what is painted in a scroll area has places in that area, not in the window.
+    rt.set_spatial_nodes_enabled(false);
     settle(&mut rt);
     Page { rt, wakes }
 }

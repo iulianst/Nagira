@@ -155,6 +155,19 @@ impl State {
     }
 }
 
+/// The usual key for cutting, if `ev` is Shift+Delete where that cuts: Rune does so in each field, but not on a Mac.
+fn as_cut(ev: &KeyEvent, tx: &Tx) -> Option<KeyEvent> {
+    let is_cut = tx.key_platform() != KeyPlatform::Mac
+        && Chord::parse("shift+delete").is_ok_and(|chord| chord.matches_tx(ev, tx));
+    is_cut.then(|| KeyEvent {
+        key: Key::Command('x'),
+        mods: Mods {
+            ctrl: true,
+            ..Mods::default()
+        },
+    })
+}
+
 /// An input method keeps the keys while it composes.
 fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.is_composing() {
@@ -192,6 +205,8 @@ fn take_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if let Some(is_taken) = part_key(s, ev, is_all, is_far, tx) {
         return is_taken;
     }
+    let cut = as_cut(ev, tx);
+    let ev = cut.as_ref().unwrap_or(ev);
     if is_all {
         return s.on_page(|page, doc| page.select_all(doc.text())).is_some();
     }

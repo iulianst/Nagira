@@ -97,7 +97,7 @@ The Android app also needs the Android SDK and NDK (27.2.12479018), a JDK, `kotl
 CLI:
 
 ```sh
-cargo install --locked --git https://github.com/anomalyco/rune --rev 8a0a7bd74a68ae85f100450e9be3883fde8e5bce rune-cli
+cargo install --locked --git https://github.com/anomalyco/rune --rev 5f6a44bebfe71ff04f8e9eadd8fa63f0735800f2 rune-cli
 rune android build -p nagira-android --abi arm64-v8a
 ```
 

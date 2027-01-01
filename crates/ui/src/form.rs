@@ -1,6 +1,7 @@
 //! The small form over the page of Edit mode, with the text and the address of a link.
 
 use nagira_i18n::Message;
+use rune::clipboard::ClipboardContent;
 use rune::tok::{self, type_};
 use rune::{El, TextEdit, Tx, col, edit_access_opt, el, row, text, text_input};
 
@@ -127,6 +128,25 @@ fn apply(s: &mut State, tx: &mut Tx) {
     }
 }
 
+/// Pastes an address that is broken over several lines in one piece. Rune would put a space for each break, which ends up
+/// in the link. Returns whether it was one.
+fn paste_address(s: &mut State, index: usize, content: &ClipboardContent) -> bool {
+    let is_break = |sign: char| matches!(sign, '\n' | '\r' | '\u{2028}' | '\u{2029}');
+    let Some(Dialog::Form(form)) = &mut s.dialog else {
+        return false;
+    };
+    let input = form.fields.get_mut(index);
+    let Some(input) = input.filter(|input| input.can_change) else {
+        return false;
+    };
+    if !content.has_plain() || !content.text().contains(is_break) {
+        return false;
+    }
+    input.edit.paste(&content.text().replace(is_break, ""));
+    form.is_refused = false;
+    true
+}
+
 /// The form over the window: its fields and buttons on a card. The card is modal, so Escape closes it and the keys of
 /// the document do nothing.
 pub(crate) fn scrim_of(s: &State, form: &Form, t: &tok::Theme, link: rune::Color) -> El {
@@ -193,6 +213,13 @@ fn field(s: &State, input: &Input, index: usize, t: &tok::Theme) -> El {
             }
         })
         .on_submit(apply);
+    let edit = if input.name == Message::LinkAddress {
+        edit.on_input_paste(move |s: &mut State, content, _: &mut Tx| {
+            paste_address(s, index, content)
+        })
+    } else {
+        edit
+    };
     col()
         .w_full()
         .gap(FIELD_GAP)

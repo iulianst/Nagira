@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rune::a11y::{Action, ActionData};
+use rune::rune_a11y::TextEdit;
 use rune::{Ime, Key, KeyEvent, KeyPlatform, Mods, QuitResponse, Runtime};
 
 use crate::dialog::{Dialog, Next, Prompt};
@@ -9,6 +10,7 @@ use crate::document::Document;
 use crate::files::Loaded;
 use crate::mode::Mode;
 use crate::page::Where;
+use crate::page::code::tests::{on, with_clipboard};
 use crate::page::selected::Selected;
 use crate::page::tests::{
     assert_focused, click_at, click_box, field_rect, open, open_at, page, put_caret, shown, text,
@@ -359,6 +361,66 @@ fn text_set_by_an_assistive_tool_is_one_change() {
     assert!(rt.accessibility_action(&key, Action::ReplaceSelectedText, data));
     settle(&mut rt);
     assert_eq!(shown(&rt), "a\r\n\r\n**bx|** c\r\n");
+}
+
+/// Only what was asked for goes, and nothing else that is selected.
+#[test]
+fn a_tool_cuts_and_copies_a_part_while_blocks_are_selected() {
+    for (markdown, edit, after, copied) in [
+        (
+            "one\n\ntw|o\n\nthree\n",
+            TextEdit::Cut(0, 2),
+            "one\n\no\n\nthree\n",
+            "tw",
+        ),
+        (
+            "abcdef|gh\n\nb\n",
+            TextEdit::Cut(4, 5),
+            "abcdfgh\n\nb\n",
+            "e",
+        ),
+        (
+            "one\n\ntw|o\n\nthree\n",
+            TextEdit::Copy(0, 2),
+            "one\n\ntwo\n\nthree\n",
+            "tw",
+        ),
+    ] {
+        let mut rt = open(markdown);
+        let board = with_clipboard(&mut rt);
+        while page(&rt).selected.is_none() {
+            rt.key(primary('a'));
+            settle(&mut rt);
+        }
+        let (key, data) = (page(&rt).active_key(), ActionData::Edit(edit));
+        assert!(rt.accessibility_action(&key, Action::ReplaceSelectedText, Some(data)));
+        settle(&mut rt);
+        assert_eq!((text(&rt), &*on(&board)), (after, copied));
+    }
+}
+
+/// The place counts, and what is selected in other blocks stays.
+#[test]
+fn a_tool_puts_text_at_a_place_while_blocks_are_selected() {
+    for (edit, after) in [
+        (TextEdit::Insert(1, "X".into()), "one\n\ntXwo\n\nthree\n"),
+        (TextEdit::Delete(0, 2), "one\n\no\n\nthree\n"),
+        // What stands in for the selection is not at a place.
+        (TextEdit::Replace("X".into()), "X\n"),
+    ] {
+        let mut rt = open("one\n\ntw|o\n\nthree\n");
+        while page(&rt).selected.is_none() {
+            rt.key(primary('a'));
+            settle(&mut rt);
+        }
+        let (key, data) = (page(&rt).active_key(), ActionData::Edit(edit));
+        assert!(rt.accessibility_action(&key, Action::ReplaceSelectedText, Some(data)));
+        settle(&mut rt);
+        assert_eq!(text(&rt), after);
+        rt.key(primary('z'));
+        settle(&mut rt);
+        assert_eq!(text(&rt), "one\n\ntwo\n\nthree\n");
+    }
 }
 
 /// Two files in a folder of their own, the first with these bytes.

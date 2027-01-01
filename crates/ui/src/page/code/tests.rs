@@ -4,7 +4,7 @@ use rune::a11y::Action;
 use rune::clipboard::MemoryClipboard;
 use rune::{Cursor, Ime, Key, PopupEntry, Runtime};
 
-use super::super::keys::tests::press;
+use super::super::keys::tests::{press, press_with, shift};
 use super::super::mouse::tests::selected;
 use super::super::selected::Selected;
 use super::super::tests::{
@@ -14,7 +14,7 @@ use super::*;
 use crate::mode::Mode;
 use crate::tests::helpers::{answered, centre, drag, env, primary, settle, text_rect};
 use crate::view::code_head::tests::{Head, check_places, heads, kinds, tags};
-use crate::{poll, view};
+use crate::{State, poll, view};
 
 /// More lines than a piece has.
 const LINES: usize = 300;
@@ -26,7 +26,7 @@ fn cut() -> (String, String) {
     (format!("On|e\n\n```rust\n{code}\n```\n\nEnd.\n"), code)
 }
 
-pub(super) fn with_clipboard(rt: &mut Runtime<State>) -> MemoryClipboard {
+pub(in crate::page) fn with_clipboard(rt: &mut Runtime<State>) -> MemoryClipboard {
     let board = rune::clipboard::memory();
     board.set_text("old");
     rt.use_clipboard(&board);
@@ -34,7 +34,7 @@ pub(super) fn with_clipboard(rt: &mut Runtime<State>) -> MemoryClipboard {
 }
 
 /// The text on the clipboard.
-pub(super) fn on(board: &MemoryClipboard) -> String {
+pub(in crate::page) fn on(board: &MemoryClipboard) -> String {
     let content = board.content().expect("a text");
     content.text().to_owned()
 }
@@ -360,29 +360,66 @@ fn press_in(mut rt: Runtime<State>, composed: &str, part: &str) -> (Runtime<Stat
     (rt, on(&board))
 }
 
+/// The press writes the text first, as a click does.
 #[test]
 fn a_screen_reader_copies_code_while_text_is_composed() {
-    for (markdown, composed, code) in [
-        ("|\n\n```rust\na\n```\n", "日", "a"),
-        // The composed text would give the item an indent, end it, or make a fence that has all below it.
-        ("- a\n\n- |\n\n      b\n", "日", "  b"),
-        ("``|\n\nb\n\n```js\na\n```\n", "`", "a"),
-        ("|\r\n\r\n<div>\r\nb", "日", "<div>\nb"),
+    for (markdown, composed, code, after) in [
+        (
+            "|\n\n```rust\na\n```\n",
+            "日",
+            "a",
+            "日|\n\n```rust\na\n```\n",
+        ),
+        // The text gives the item an indent, and the code has less of it then.
+        (
+            "- a\n\n- |\n\n      b\n",
+            "日",
+            "b",
+            "- a\n\n- 日|\n\n      b\n",
+        ),
+        // It makes a fence that has all below it.
+        (
+            "``|\n\nb\n\n```js\na\n```\n",
+            "`",
+            "old",
+            "```|\n\nb\n\n```js\na\n```\n",
+        ),
+        (
+            "|\r\n\r\n<div>\r\nb",
+            "日",
+            "<div>\nb",
+            "日|\r\n\r\n<div>\r\nb",
+        ),
+        // It makes a paragraph of the HTML.
+        ("<b|c>\n", "日", "old", "<b日|c>\n"),
     ] {
-        let (mut rt, copied) = press_while_composing(markdown, composed, "copy");
+        let (rt, copied) = press_while_composing(markdown, composed, "copy");
         assert_eq!(copied, code, "{markdown:?}");
-        assert_eq!(shown(&rt), markdown, "nothing is written for it");
-        assert!(rt.state.is_composing());
-        rt.ime(Ime::Commit(composed.into()));
-        settle(&mut rt);
-        assert!(text(&rt).contains(composed), "it is written later");
+        assert_eq!(shown(&rt), after);
+        assert!(!rt.state.is_composing());
     }
     // An item without text gets the text, though the caret is in the code below it.
     let mut rt = open("- b|\n  ```js\n  a");
     press(&mut rt, Key::Backspace);
     let (rt, copied) = press_in(rt, "日", "copy");
     assert_eq!(copied, "a");
-    assert!(rt.state.is_composing());
+    assert_eq!(shown(&rt), "- 日|\n  ```js\n  a");
+    // Right above the code is an empty fence, whose text would start on the same line.
+    let (rt, copied) = press_in(open("1. ```\n>     |a\n"), "日", "copy");
+    assert_eq!(copied, "日a");
+    assert_eq!(shown(&rt), "1. ```\n>     日|a\n");
+    // Over what is selected from the start of the code on.
+    for (markdown, code, after) in [
+        ("```js\n|abc\n```\n", "日c", "```js\n日|c\n```\n"),
+        ("    |abc\n", "日c", "    日|c\n"),
+    ] {
+        let mut rt = open(markdown);
+        for _ in 0..2 {
+            press_with(&mut rt, Key::Right, shift());
+        }
+        let (rt, copied) = press_in(rt, "日", "copy");
+        assert_eq!((&*copied, &*shown(&rt)), (code, after));
+    }
     // In the code itself.
     let (rt, copied) = press_while_composing("```c\r\na|\r\n```\r\n", "日", "copy");
     assert_eq!(copied, "a日");

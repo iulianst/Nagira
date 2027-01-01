@@ -3,9 +3,11 @@
 //! The reader knows only the forms that this engine writes. Anything else is refused, so that a change in the engine
 //! never shows half a drawing.
 
+use std::f32::consts::FRAC_PI_2;
 use std::mem;
 use std::ops::Range;
 
+use rune::shape::StrokeStyle;
 use rune::text::{measure, measure_lines};
 use rune::tok::Family;
 use rune::{Align, Color, El, LineCap, Shape, Span, TextStyle, canvas, el, text};
@@ -16,6 +18,12 @@ use crate::style::UI_FONT_FAMILY;
 
 /// How much wider than measured a label is, in points, so that rounding never wraps it.
 const SLACK: f32 = 2.0;
+
+/// How many lines a round corner is drawn as. The engine makes as many of it in its own drawing.
+const CORNER_LINES: usize = 6;
+
+/// How much the sides of a round corner can differ from its radius, since the engine rounds all of them to hundredths.
+const CORNER_SLACK: f32 = 0.05;
 
 /// The weight of text that names none.
 const REGULAR: f32 = 400.0;
@@ -242,19 +250,25 @@ impl<'a> Reader<'a> {
 
     fn path(&mut self, tag: &Tag) -> Option<()> {
         let (points, is_closed) = points(tag.get("d")?, self.offset)?;
-        let shape = mem::take(&mut self.shape);
-        self.shape = if tag.get("fill")? == "none" {
+        let is_filled = tag.get("fill")? != "none";
+        let is_stroked = tag.get("stroke").is_some();
+        if !is_stroked && (!is_filled || tag.get("stroke-dasharray").is_some()) {
+            return None;
+        }
+        let mut shape = mem::take(&mut self.shape);
+        if is_filled {
+            shape = shape.fill(points.clone(), tag.color("fill", "fill-opacity")?);
+        }
+        if is_stroked {
+            let (width, style) = (tag.number("stroke-width")?, tag.stroke_style(is_closed)?);
             let color = tag.color("stroke", "stroke-opacity")?;
-            let cap = match tag.get("stroke-linecap")? {
-                "butt" => LineCap::Butt,
-                "round" => LineCap::Round,
-                "square" => LineCap::Square,
-                _ => return None,
+            shape = if style.is_dashed() {
+                shape.stroke_styled(points, is_closed, width, style, color)
+            } else {
+                shape.stroke_with(points, is_closed, width, style.cap(), color)
             };
-            shape.stroke_with(points, is_closed, tag.number("stroke-width")?, cap, color)
-        } else {
-            shape.fill(points, tag.color("fill", "fill-opacity")?)
-        };
+        }
+        self.shape = shape;
         Some(())
     }
 
@@ -413,6 +427,25 @@ impl<'a> Tag<'a> {
         Some(Color::srgb(rgb).alpha(self.number_or(opacity, 1.0)?))
     }
 
+    /// The ends of a line and its dashes. One that `is_closed` has no ends, so it can go without them.
+    fn stroke_style(&self, is_closed: bool) -> Option<StrokeStyle> {
+        let dashes = self.get("stroke-dasharray");
+        let cap = match self.get("stroke-linecap") {
+            Some("butt") => LineCap::Butt,
+            Some("round") => LineCap::Round,
+            Some("square") => LineCap::Square,
+            None if is_closed && dashes.is_none() => LineCap::Butt,
+            _ => return None,
+        };
+        let style = StrokeStyle::new().with_cap(cap);
+        let Some(dashes) = dashes else {
+            return Some(style);
+        };
+        let (on, off) = dashes.split_once(' ')?;
+        let style = style.with_dash_array([number(on)?, number(off)?]);
+        style.is_dashed().then_some(style)
+    }
+
     fn family(&self) -> Option<Family> {
         let is_mono = self.get("font-family")?.contains("monospace");
         Some(if is_mono {
@@ -436,6 +469,7 @@ fn known_attributes(tag: &str) -> Option<&'static [&'static str]> {
             "stroke-opacity",
             "stroke-width",
             "stroke-linecap",
+            "stroke-dasharray",
             "stroke-linejoin",
         ],
         "text" => &[
@@ -466,17 +500,55 @@ fn translation(transform: &str) -> Option<[f32; 2]> {
     Some([number(x)?, number(y)?])
 }
 
-/// The points of a path `Mx y Lx y …`, moved by `offset`, and whether a `Z` closes it.
+/// The points of a path, moved by `offset`, and whether a `Z` closes it. It starts with `Mx y` and goes on with `Lx y`,
+/// `Hx`, `Vy` and the round corners of [`quarter`].
 fn points(path: &str, offset: [f32; 2]) -> Option<(Vec<[f32; 2]>, bool)> {
-    let open = path.strip_suffix(" Z");
-    let mut words = open.unwrap_or(path).split(' ');
-    let mut points = Vec::new();
-    while let Some(word) = words.next() {
-        let x = word.strip_prefix(if points.is_empty() { 'M' } else { 'L' })?;
-        let y = words.next()?;
-        points.push([number(x)? + offset[0], number(y)? + offset[1]]);
+    let open = path.strip_suffix('Z');
+    let mut rest = open.unwrap_or(path);
+    let mut points: Vec<[f32; 2]> = Vec::new();
+    while let Some(command) = rest.chars().next() {
+        rest = &rest[command.len_utf8()..];
+        let end = rest.find(|sign: char| sign.is_ascii_alphabetic());
+        let (numbers, next) = rest.split_at(end.unwrap_or(rest.len()));
+        rest = next;
+        let numbers: Option<Vec<f32>> = numbers.split(' ').map(number).collect();
+        match (command, &*numbers?, points.last().copied()) {
+            ('M', &[x, y], None)
+            | ('L', &[x, y], Some(_))
+            | ('H', &[x], Some([_, y]))
+            | ('V', &[y], Some([x, _])) => points.push([x, y]),
+            ('A', &[width, height, 0.0, 0.0, 1.0, x, y], Some(from)) => {
+                points.extend(quarter(from, [x, y], [width, height])?);
+            }
+            _ => return None,
+        }
+    }
+    for [x, y] in &mut points {
+        *x += offset[0];
+        *y += offset[1];
     }
     Some((points, open.is_some()))
+}
+
+/// The points of a quarter of a circle after `from`, clockwise on the screen up to `to`. `None` for another arc.
+fn quarter(from: [f32; 2], to: [f32; 2], radii: [f32; 2]) -> Option<[[f32; 2]; CORNER_LINES]> {
+    let way = [to[0] - from[0], to[1] - from[1]];
+    let is_quarter = (0..2).all(|axis| (way[axis].abs() - radii[axis]).abs() < CORNER_SLACK);
+    if !is_quarter {
+        return None;
+    }
+    // At a right top or left bottom corner it starts across, at the others up or down.
+    let is_across = (way[0] > 0.0) == (way[1] > 0.0);
+    Some(std::array::from_fn(|line| {
+        let turn = FRAC_PI_2 * (line + 1) as f32 / CORNER_LINES as f32;
+        let (ahead, aside) = (turn.sin(), 1.0 - turn.cos());
+        let [x, y] = if is_across {
+            [ahead, aside]
+        } else {
+            [aside, ahead]
+        };
+        [from[0] + way[0] * x, from[1] + way[1] * y]
+    }))
 }
 
 fn unescaped(content: &str) -> String {

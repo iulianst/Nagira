@@ -24,7 +24,7 @@ same bytes, and an edit changes only the bytes it has to. Rules and tests are in
 | Layer | Choice | Notes |
 |---|---|---|
 | Language | **Rust** | Single native binary per platform, no webview, no JS runtime |
-| UI framework | **Rune** (`github.com/anomalyco/rune`, MIT) | GPU-rendered (Metal / DX12 / Vulkan, WebGPU on the web). Runs on macOS, Windows, Linux, iOS and Android. Own text, layout and animation stack. Runs headless, for automated UI tests. Pin to a specific git commit (`8a0a7bd74a68ae85f100450e9be3883fde8e5bce` is used in production by OpenCode's desktop app, a known-good reference) |
+| UI framework | **Rune** (`github.com/anomalyco/rune`, MIT) | GPU-rendered (Metal / DX12 / Vulkan, WebGPU on the web). Runs on macOS, Windows, Linux, iOS and Android. Own text, layout and animation stack. Runs headless, for automated UI tests. Pin to a specific git commit (`5f6a44bebfe71ff04f8e9eadd8fa63f0735800f2` is used in production by OpenCode's desktop app, a known-good reference) |
 | Text editing | **`rune-edit`** | Caret, selection, multi-caret, undo history, IME, paste. Used as the engine over the **raw Markdown text**, not its rich-text formatting model |
 | Markdown parsing | **`rune-markdown`** | CommonMark + GFM, no dependencies, `pulldown-cmark`-style events with exact byte offsets. Re-parse incrementally by block |
 | Large documents | Rune's `virtual-list` and `partial-damage` features | Lay out and redraw only visible blocks |

@@ -1733,6 +1733,25 @@ fn a_composed_text_is_written_when_it_is_done() {
     check_caret(&page);
 }
 
+/// The input method chooses another place while it composes, but the caret is seen where it was.
+#[test]
+fn a_composed_text_goes_where_the_drawing_has_its_caret() {
+    for place in [2..2, 2..5, 0..9] {
+        let mut page = open_drawing("a $\\frac{x|}{y}$ b");
+        for event in [
+            rune::Ime::Preedit("d".to_owned(), Some((1, 1)), Vec::new()),
+            rune::Ime::Select(place.clone()),
+            rune::Ime::Commit("z".to_owned()),
+        ] {
+            page.rt.ime(event);
+            settle(&mut page.rt);
+        }
+        page.rest();
+        assert_eq!(text(&page.rt), "a $\\frac{xz}{y}$ b", "{place:?}");
+        check_caret(&page);
+    }
+}
+
 #[test]
 fn a_shortcut_and_alt_gr_reach_the_drawing() {
     let mut page = open_drawing("a $x|$ b");

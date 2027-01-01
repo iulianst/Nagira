@@ -408,8 +408,7 @@ impl Drawn<'_> {
             .label(name)
             .child(label)
             .data(Under::Source(id))
-            // The mouse is with the layer over the page. This is for a screen reader.
-            .on_press(move |s: &mut State, tx: &mut Tx| show_source(s, tx, id))
+            .on_press(self.on_block(show_source))
     }
 
     /// The button that makes the first box of a diagram.
@@ -421,8 +420,7 @@ impl Drawn<'_> {
             .label(self.pictures.s.localizer.text(Message::AddBox))
             .child(icon(&icons::NEW_BOX, size).color(frame_color(self.look.link, &self.look.t)))
             .data(Under::Begin(id))
-            // As for the button to Source Edit.
-            .on_press(move |s: &mut State, tx: &mut Tx| begin_chart(s, tx, id))
+            .on_press(self.on_block(begin_chart))
     }
 
     /// The plus of this size on a box of a diagram, which makes a new one behind it.
@@ -436,8 +434,7 @@ impl Drawn<'_> {
             .radius(size / 2.0)
             .child(icon(&icons::NEW_BOX, size).color(color))
             .data(Under::Plus(id, part))
-            // As for the button to Source Edit.
-            .on_press(move |s: &mut State, tx: &mut Tx| go_on_from(s, tx, id, part))
+            .on_press(self.on_block(move |s, tx, id| go_on_from(s, tx, id, part)))
     }
 
     fn formula(&self) -> Block {

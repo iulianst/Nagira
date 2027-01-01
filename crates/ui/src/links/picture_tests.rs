@@ -10,7 +10,7 @@ use rune::{Cursor, ElementInfo, Key, KeyEvent, Mods, PointerButton, Runtime, Tou
 use super::tests::{links_of, place_of, window};
 use super::*;
 use crate::mode::Mode;
-use crate::tests::helpers::{centre, config_folder, opened, settle};
+use crate::tests::helpers::{centre, config_folder, opened, primary, settle};
 use crate::{Phone, set_mode};
 
 const NO_ADDRESS: [&str; 0] = [];
@@ -295,13 +295,65 @@ fn a_picture_without_a_link_is_none() {
 
 #[test]
 fn a_badge_is_no_link_in_edit_mode() {
-    let mut rt = pictured("badge-edit", BADGE);
+    for text in [BADGE, &format!("| a | {BADGE} |\n|---|---|\n| c | d |\n")] {
+        let mut rt = pictured("badge-edit", text);
+        rt.update(|s, tx| set_mode(s, tx, Mode::Edit));
+        settle(&mut rt);
+        assert_eq!(links_of(&rt).len(), 0, "{text}");
+        let elements = rt.elements();
+        // A table shows the alt text, which starts on the left of its cell.
+        let is_badge = |role: &str| matches!(role, "image" | "columnheader");
+        let badge = elements.iter().find(|e| is_badge(e.role));
+        let [x, y, _, height] = badge.expect("a badge").rect;
+        let at = (x + 16.0, y + height / 2.0);
+        click_at(&mut rt, at);
+        assert_eq!(rt.take_url_requests(), NO_ADDRESS, "{text}");
+    }
+}
+
+/// Both the picture that is all of a block, and one that is all of a cell.
+#[test]
+fn a_screen_reader_hears_of_the_pictures_in_edit_mode() {
+    let text = "a\n\n![one](a.svg)\n\n- ![two](a.svg) ![three](a.svg)\n\n\
+                | b | ![four](a.svg) |\n|---|---|\n| c | d |\n";
+    let mut rt = pictured("told-edit", text);
     rt.update(|s, tx| set_mode(s, tx, Mode::Edit));
     settle(&mut rt);
-    assert_eq!(links_of(&rt).len(), 0);
+    let tree = rt.accessibility_tree();
+    let told = tree
+        .nodes
+        .iter()
+        .flat_map(|(_, node)| [node.label(), node.value()]);
+    let told: Vec<_> = told.flatten().collect();
+    for alt in ["one", "two", "three", "four"] {
+        assert!(
+            told.iter().any(|name| name.contains(alt)),
+            "{alt} in {told:?}"
+        );
+    }
+}
+
+/// With the focus on a button, Rune selects and copies all text that the mouse could select. Edit mode has none.
+#[test]
+fn select_all_beside_the_page_leaves_a_picture_in_a_table() {
+    let mut rt = pictured(
+        "all-edit",
+        &format!("| a | {BADGE} |\n|---|---|\n| c | d |\n"),
+    );
+    rt.update(|s, tx| set_mode(s, tx, Mode::Edit));
+    settle(&mut rt);
+    let board = rune::clipboard::memory();
+    board.set_text("old");
+    rt.use_clipboard(&board);
     let elements = rt.elements();
-    let picture = elements.iter().find(|e| e.role == "image");
-    let at = centre(picture.expect("a picture").rect);
-    click_at(&mut rt, at);
-    assert_eq!(rt.take_url_requests(), NO_ADDRESS);
+    let is_button = |e: &&ElementInfo| e.key.as_deref() == Some("panel-toggle");
+    let button = elements.iter().find(is_button).expect("a button").rect;
+    click_at(&mut rt, centre(button));
+    for key in ['a', 'c'] {
+        rt.key(primary(key));
+        settle(&mut rt);
+    }
+    assert_eq!(rt.selected_text(), None);
+    let copied = board.content().expect("a text");
+    assert_eq!(copied.text(), "old");
 }

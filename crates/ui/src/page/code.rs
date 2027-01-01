@@ -7,13 +7,12 @@ use nagira_i18n::Message;
 use nagira_markdown::{Piece, PieceKind, Place, code_of};
 use nagira_render::tag_of_piece;
 use rune::tok;
-use rune::{El, Tx, el, row};
+use rune::{El, el, row};
 
 use super::draw::{Drawn, active_el};
 use super::mouse::Under;
 use super::tag::open_tag;
 use super::{Page, Where};
-use crate::State;
 use crate::copied::{CodeAt, copy_code};
 use crate::style::BORDER_WIDTH;
 use crate::view::code_head::{copy_el, tag_el, with_head};
@@ -41,8 +40,7 @@ impl Drawn<'_> {
             // The card of a block that was cut does not cut off its corners.
             .corners([0.0, CARD_RADIUS, 0.0, 0.0])
             .data(Under::Copy(id))
-            // The mouse is with the layer over the page. This is for a screen reader.
-            .on_press(move |s: &mut State, tx: &mut Tx| copy_code(s, tx, CodeAt::Block(id)));
+            .on_press(self.on_block(|s, tx, id| copy_code(s, tx, CodeAt::Block(id))));
         let copy = if is_under_mouse {
             copy.fill(self.look.t.hover)
         } else {
@@ -87,7 +85,7 @@ impl Drawn<'_> {
             .key(format!("tag-{id}"))
             .role("button")
             .data(Under::Tag(id))
-            .on_press(move |s: &mut State, tx: &mut Tx| open_tag(s, tx, id));
+            .on_press(self.on_block(open_tag));
         place.child(tag).child(space)
     }
 }
@@ -168,10 +166,11 @@ impl Page {
         matches!(kind, PieceKind::Code(_) | PieceKind::Html)
     }
 
-    /// The code of the block that starts with the piece `id`.
+    /// The code of the block that starts with the piece `id`. `None` if it is no code, or no longer.
     pub(crate) fn code_text(&self, text: &str, id: BlockId) -> Option<String> {
         let first = self.ids.iter().position(|other| *other == id)?;
-        Some(code_of(text, &self.split.pieces, first))
+        self.is_code(first)
+            .then(|| code_of(text, &self.split.pieces, first))
     }
 
     /// Where the code of a piece starts, behind the marks and the indent of its first line. A fence with no line after it
@@ -187,4 +186,4 @@ impl Page {
 #[cfg(test)]
 mod random_tests;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

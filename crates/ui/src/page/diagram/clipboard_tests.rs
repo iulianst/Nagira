@@ -306,9 +306,9 @@ fn a_drag_in_an_open_text() {
         settle(&mut rt);
         let to = before_letter(&rt, to);
         drag_to(&mut rt, to);
-        // On the diagram, but past the text, and back.
-        drag_to(&mut rt, (to.0, to.1 + 12.0));
-        rt.pointer_up(to.0, to.1 + 12.0);
+        // On the diagram, but past the text, and back. Below its last line all of it would be selected.
+        drag_to(&mut rt, (to.0, to.1 - 12.0));
+        rt.pointer_up(to.0, to.1 - 12.0);
         settle(&mut rt);
         assert_eq!(copies(&mut rt), expected);
         assert!(page(&rt).is_text_open());

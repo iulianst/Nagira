@@ -436,3 +436,37 @@ stands above all of `stress-20k.md`:
 - The Windows app has 54.9 MB. That is 660 KB more than before the first diagram in Edit mode. The plan expected less
   than 300 KB. About 290 KB is the code that writes the changes of a chart. It has the shapes, the kinds of arrows and
   the directions already, which the page does not offer yet. The rest is mostly the page itself.
+
+## Upgrade of Rune (2027-01-01)
+
+From `8a0a7bd` to `5f6a44b`, old and new in turns on the dev PC, with other programs running. Each measure is the middle
+one of 5 to 9 runs, of 3 for links, tables and the largest drawings:
+
+| Document | Measure | Before | After | Budget |
+| --- | --- | --- | --- | --- |
+| `stress-20k.md`, Read mode | First frame, including setup | 57.8 ms | 49.5 ms | 500 ms |
+| | Steady scroll, p50 / p95 | 0.64 / 1.05 ms | 0.62 / 0.99 ms | p95 8 ms |
+| | Fling, p50 / p95 | 1.59 / 2.21 ms | 2.30 / 3.01 ms | not budgeted |
+| | Peak memory | 34.8 MB | 35.2 MB | 250 MB |
+| `stress-20k.md`, Edit mode | First frame, including the split | 37.5 ms | 33.1 ms | 500 ms |
+| | Steady scroll, p50 / p95 | 2.31 / 3.49 ms | 2.79 / 4.23 ms | p95 8 ms |
+| | Fling, p50 / p95 | 4.71 / 6.66 ms | 7.62 / 9.73 ms | not budgeted |
+| | A letter in the middle, p50 / p95 | 4.05 / 5.49 ms | 4.96 / 5.98 ms | 16 ms |
+| | Peak memory | 83.7 MB | 78.3 MB | 250 MB |
+| `diagrams.md` | Until the last drawing | 91 ms | 85 ms | |
+| | Steady scroll, p50 / p95 | 0.74 / 2.04 ms | 0.89 / 2.32 ms | p95 8 ms |
+| | A letter in the flowchart, p50 / p95 | 0.79 / 1.24 ms | 1.45 / 2.09 ms | 16 ms |
+| 10,000 links | A move of the mouse, p50 / p95 | 7.3 / 8.7 ms | 9.1 / 10.3 ms | 16 ms |
+| | A jump to a heading, p50 / p95 | 7.5 / 7.9 ms | 10.1 / 11.2 ms | 16 ms |
+| | Peak memory | 43.2 MB | 49.0 MB | 250 MB |
+| Table of 1,000 rows, Edit mode | A letter in the middle, p50 | 251 ms | 314 ms | 16 ms |
+| Git graph of 53 branches | Until it shows | 62 ms | 18 ms | |
+| | Steady scroll, p50 / p95 | 7.4 / 9.0 ms | 1.1 / 1.9 ms | p95 8 ms |
+| | Peak memory | 61.8 MB | 39.4 MB | 250 MB |
+| The Windows app | Size | 54.9 MB | 59.9 MB | |
+
+- Only the first fling is slower. Over 7,500 frames of flings in one run, both versions take the same: 1.46 ms before
+  and 1.39 ms after, at p50. No function of Rune stands out in the samples.
+- The table was far over the budget before (issue 49). Two thirds of each frame are one loop of Rune in both versions:
+  for each text field of the frame before, it goes through all the fields of the new one.
+- Everything else that was within its budget still is.

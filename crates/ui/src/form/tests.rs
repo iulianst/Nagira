@@ -207,3 +207,25 @@ fn a_form_does_not_take_the_place_of_a_prompt() {
     settle(&mut rt);
     assert_eq!(rt.state.dialog, Some(prompt));
 }
+
+/// An address that was broken over two lines, as in a mail, is one again. In a text the break is a space.
+#[test]
+fn a_pasted_address_has_no_line_breaks() {
+    for (pasted, address) in [
+        ("http://a.b/c\nd", "http://a.b/cd"),
+        ("http://a.b/c\r\nd\r\n", "http://a.b/cd"),
+        ("http://a.b/c", "http://a.b/c"),
+    ] {
+        let mut rt = open_form("one tw|o\n", Command::Link);
+        rt.paste(pasted);
+        settle(&mut rt);
+        assert_eq!(values(&rt), ["two", address], "{pasted:?}");
+        hit(&mut rt, enter());
+        settle(&mut rt);
+        assert_eq!(text(&rt), format!("one [two]({address})\n"));
+    }
+    let mut rt = open_form("|", Command::Link);
+    rt.paste("a\nb");
+    settle(&mut rt);
+    assert_eq!(values(&rt), ["a b", ""]);
+}

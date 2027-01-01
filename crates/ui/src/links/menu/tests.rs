@@ -225,6 +225,20 @@ fn copy_knows_a_selection_that_starts_and_ends_far_away() {
     assert!(offers_copy(&mut rt));
 }
 
+/// Two texts beside each other get a tab between them. A row that was just built was taken for one of these.
+#[test]
+fn copy_has_a_line_for_each_paragraph_far_beyond_the_view() {
+    let (mut rt, board) = page(&"line *e*\n\n".repeat(300), false);
+    rt.key(primary('a'));
+    settle(&mut rt);
+    rt.wheel(450.0, 350.0, -2_000.0);
+    settle(&mut rt);
+    let on_a_paragraph = (290.0, 300.0);
+    right_click(&mut rt, on_a_paragraph);
+    pick(&mut rt, COPY, false);
+    assert_eq!(copied(&board).text(), ["line e"; 300].join("\n"));
+}
+
 #[test]
 fn a_task_box_has_copy_and_select_all() {
     let text = "- [ ] one\n";

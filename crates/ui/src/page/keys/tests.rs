@@ -1,7 +1,8 @@
-use rune::{Key, KeyEvent, Mods, Runtime};
+use rune::{Key, KeyEvent, KeyPlatform, Mods, Runtime};
 
 use super::shows;
 use crate::State;
+use crate::page::code::tests::{on, with_clipboard};
 use crate::page::tests::{
     SAMPLE, assert_focused, click_at, field_rect, open, open_at, page, shown, text,
 };
@@ -935,4 +936,34 @@ fn what_a_deletion_makes_of_a_block_is_there_at_once() {
         assert_ne!(before, first, "{source:?}");
         assert_eq!(first, places(&rt), "{source:?}");
     }
+}
+
+/// As in each field of Rune. On a Mac, the key only deletes.
+#[test]
+fn shift_delete_cuts() {
+    for (before, right, after, cut) in [
+        ("one t|wo\n\nthree\n", 5, "one t|ree\n", "wo\n\nth"),
+        ("one t|wo\n", 2, "one t|\n", "wo"),
+        // Nothing is selected.
+        ("one t|wo\n\nthree\n", 0, "one t|wo\n\nthree\n", "old"),
+        ("one|\n\nthree\n", 0, "one|\n\nthree\n", "old"),
+        ("a|**b**\n", 0, "a|**b**\n", "old"),
+    ] {
+        let mut rt = open(before);
+        rt.set_key_platform(KeyPlatform::Windows);
+        let board = with_clipboard(&mut rt);
+        for _ in 0..right {
+            press_with(&mut rt, Key::Right, shift());
+        }
+        press_with(&mut rt, Key::Delete, shift());
+        assert_eq!((&*shown(&rt), &*on(&board)), (after, cut), "{before:?}");
+    }
+    let mut rt = open("one t|wo\n\nthree\n");
+    rt.set_key_platform(KeyPlatform::Mac);
+    let board = with_clipboard(&mut rt);
+    for _ in 0..5 {
+        press_with(&mut rt, Key::Right, shift());
+    }
+    press_with(&mut rt, Key::Delete, shift());
+    assert_eq!((&*shown(&rt), &*on(&board)), ("one t|ree\n", "old"));
 }

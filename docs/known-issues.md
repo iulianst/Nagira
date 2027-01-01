@@ -6,7 +6,7 @@ it's fixed (reference it in the fix commit).
 Each entry has a number that stays with it. A new entry takes the next one, and the numbers of removed
 entries are not used again.
 
-Next number: 245
+Next number: 253
 
 Entry format:
 
@@ -38,13 +38,15 @@ Entry format:
 
 ## 2. Rune does not cull off-screen `text_input`s when scrolling
 
-- **Where:** upstream Rune at `8a0a7bd` (`rune-el` text input under a scroll viewport)
+- **Where:** upstream Rune at `5f6a44b`, `classify_replaced_input` in `rune-runtime`
 - **Severity:** medium
 - **Found:** 2026-12-21
 - **Problem:** Plain `text` children of a scroll column are culled: 5,798 of them scroll at about 2 ms a
   frame. The same count of `text_input`s costs 250 to 320 ms a frame while scrolling, even though only
   about 30 are on screen. The idle frame costs 0.3 ms, so the cost is in scrolling. The cost is in the
-  input itself: a bare input with no overlay, no handlers and no label is as slow.
+  input itself: a bare input with no overlay, no handlers and no label is as slow. For each input of the frame
+  before, Rune goes through all the inputs of the new one. The upgrade of January 2027 did not change it: 271 ms
+  before and 273 ms after.
 - **Reproduce:** `block-fields-spike --measure` on a 20k-line document: the "bare text input per block"
   row against "plain text per block".
 - **Suggested fix:** report upstream with the repro. Until fixed, Nagira mounts only the fields near the
@@ -517,8 +519,10 @@ Entry format:
 - **Severity:** medium, only for very large tables
 - **Found:** 2026-12-24
 - **Problem:** each key lays out all of the table again, because its columns are as wide as their widest cell. A key
-  takes about 2 ms in a table of 20 rows and 5 columns, 15 ms in one of 200 rows and 195 ms in one of 1,000 rows. Nine
-  tenths of that are in Rune. Leaving out the cells that did not change (`rune::memo`) saves only a quarter.
+  takes about 2 ms in a table of 20 rows and 5 columns, 15 ms in one of 200 rows and 195 ms in one of 1,000 rows, where
+  it was 251 ms before and 314 ms after the upgrade of Rune of January 2027. Nine tenths of that are in Rune, and two
+  thirds are the loop over all fields of issue 2. Leaving out the cells that did not change (`rune::memo`) saves only a
+  quarter.
 - **Reproduce:** type in a table of 1,000 rows in Edit mode. Source Edit is not affected.
 - **Suggested fix:** keep the widths of the columns while the caret is in the table, and make each of its rows a row of
   the page, so that only those in view are laid out.
@@ -607,8 +611,8 @@ Entry format:
   lines are not shown, and leads to the first. Read mode and the other types of diagrams still say nothing.
 - **Reproduce:** open a closed `mermaid` fence with the lines `flowchart TD`, `A[One] --> B[Two]` and
   `this is not a line` in Read mode. The two boxes are drawn, and nothing tells of the last line.
-- **Suggested fix:** ask Rune to report the lines that were left out. Then show them under the drawing, like the reason
-  why a diagram is not drawn.
+- **Suggested fix:** show the lines that the engine left out under the drawing, like the reason why a diagram is not
+  drawn. Since the last upgrade Rune can name them (`rune_mermaid::skipped_statements`).
 
 ## 58. Inline code in the labels of a diagram has no tint behind it
 
@@ -1203,18 +1207,6 @@ Entry format:
   A backslash typed behind it and deleted again leaves two: in `C:\new`, Markdown reads the one of the file and the first
   typed one as a pair, and Backspace takes the other. What is seen stays right, and an undo brings the bytes back.
 - **Suggested fix:** none for now. The backslash can be deleted and typed again.
-
-## 161. Copy in the menu can put a tab between two lines of a selection far beyond the view
-
-- **Where:** `pick_of_text` in `crates/ui/src/links/menu.rs`, and `beside` in Rune's `selection/selectable.rs`
-- **Severity:** low: only the copied plain text differs, no file does, and Ctrl+C right before copied it right
-- **Found:** 2026-12-27
-- **Problem:** Copy in the right-click menu of Read mode sends the keys of Copy after the pick. Rune puts a tab between texts
-  that are drawn beside each other. After the menu, two paragraphs of a long selection can count as such, probably because
-  a row that was just built has no place yet.
-- **Reproduce:** open `line *e*` and a blank line, 300 times, in Read mode in a window of 900 × 700, press Ctrl+A, turn the
-  wheel by 2,000 points, right-click a paragraph and choose Copy. One of the 299 line breaks is a tab.
-- **Suggested fix:** find out in Rune which row has no place. Sending the keys one frame later does not help.
 
 ## 162. In Edit mode, a typed backslash does not always follow when its text becomes a formula or code
 
@@ -2023,3 +2015,79 @@ Entry format:
   ends the composing, and then the press is no longer one on the plus.
 - **Reproduce:** only in a test: select a box, begin to compose, and click where the plus was before the next frame.
 - **Suggested fix:** remember the press on the plus until the composed text is written.
+
+## 247. The text of an unseen arrow from a box to itself is not drawn
+
+- **Where:** Rune's `rune-mermaid` crate, which draws the diagrams
+- **Severity:** low: nothing else is missing, and the text stays in the file
+- **Found:** 2027-01-01, with the upgrade of Rune
+- **Problem:** the engine gives an arrow that is not seen no place if both of its ends are the same box, so its text has
+  none either. Mermaid 11.12.2 draws the text. Between two boxes it is drawn here too.
+- **Reproduce:** open a flowchart with the line `A ~~~|text| A`.
+- **Suggested fix:** report it to Rune.
+
+## 248. A subgraph without a direction can run to another side than in Mermaid
+
+- **Where:** Rune's `rune-mermaid` crate, `src/layout/nested.rs`
+- **Severity:** low: all is drawn, and the plus and the keys of Edit mode follow the drawing
+- **Found:** 2027-01-01
+- **Problem:** if no arrow goes from inside a subgraph to outside it, Mermaid 11.12.2 draws it by itself. Without a
+  `direction` line it then runs down in a chart to the right, and to the right in some charts that run down. Here it
+  runs as what is around it. One with a `direction` line is the same in both.
+- **Reproduce:** open `flowchart LR` with a subgraph `s` that has `A --> B` in it, and an arrow `X --> s`. A and B are
+  beside each other here, and below each other in Mermaid.
+- **Suggested fix:** report it to Rune.
+
+## 249. In a very wide flowchart with many dotted arrows, a click does not select the last of them
+
+- **Where:** `ink` and `shaft` in `crates/ui/src/diagrams/places.rs`, and `MAX_SCENE_DASH_STEPS` in Rune's
+  `rune-mermaid` crate, `src/canvas/builder.rs`
+- **Severity:** low: all arrows are drawn, and no text changes by itself. A click on such an arrow can select another
+  one that is within reach, which is seen before anything is done with it
+- **Found:** 2027-01-01, with the upgrade of Rune
+- **Problem:** the places of the arrows come from the elements of the engine, which have each dash as a line of its own.
+  Since the upgrade all dashes of a drawing share one limit of 65,536 steps, where each line had 20,000. The arrows
+  after it have no line there, and one has only the start of it. The SVG has all of them.
+- **Reproduce:** open a flowchart that runs down, with the 100 arrows `A -.-> B0[Box 0]` to `A -.-> B99[Box 99]`. 19 of
+  them have no line in `Places`, and with longer texts in the boxes 77.
+- **Suggested fix:** take the lines of dotted arrows from the SVG, which has each as one line, or ask Rune for elements
+  with dashed lines.
+
+## 250. Line breaks become spaces in a link address or a code tag when they come in by other ways than a paste
+
+- **Where:** the address in `crates/ui/src/form.rs` and the tag in `crates/ui/src/page/code.rs`, and `sanitize_with` in
+  Rune's `rune-edit` crate, `src/replace.rs`
+- **Severity:** low: the space is seen in the field, for an address before anything is written
+- **Found:** 2027-01-01, with the upgrade of Rune
+- **Problem:** Rune puts a space for line breaks in a field of one line, where it left them out before. A paste into the
+  address takes them out. Text that is dropped there, or comes from an input method or an assistive tool, keeps the
+  space. In the tag of a code block these give `a b` for two lines, and so does a paste while text is composed, where
+  the first line alone should come in.
+- **Reproduce:** drop `http://a.b/c`, a line break and `d` on the address in the form of a link.
+- **Suggested fix:** ask Rune for a hook that sees all text before it goes into a field.
+
+## 251. What a screen reader on Linux puts in or cuts exactly at the caret can take the selection along
+
+- **Where:** `Page::take_set` and `Page::follow_caret` in `crates/ui/src/page/input.rs`, and `Page::follow_text` in
+  `crates/ui/src/page/diagram/typing.rs`
+- **Severity:** low: only with several blocks selected, an undo brings all back, and what was cut is on the clipboard
+- **Found:** 2027-01-01, with the upgrade of Rune, which has these actions since then
+- **Problem:** while several blocks are selected, text that a tool puts in exactly where the caret is takes the place of
+  the selection, as typed text does, and a cut that starts exactly there takes all up to its end. To the app, these look
+  the same as an action that replaces what is selected, and as Shift with an arrow key. At any other place they are
+  right, unless only hidden text is between it and the caret.
+  On a selected part of a flowchart whose text is not open, a paste goes to the end of the text, and a cut of a part of
+  it does nothing.
+- **Reproduce:** select all blocks in Edit mode, and insert a letter at the caret through AT-SPI's `EditableText`.
+- **Suggested fix:** ask Rune to say which action an edit or a selection comes from.
+
+## 252. A comment pasted on a line of its own into `\text{}` can take a space along
+
+- **Where:** `as_one_line` in `crates/ui/src/page/formula/typing.rs`
+- **Severity:** low: one space less in the drawing, only for a comment between two line breaks within `\text{}`
+- **Found:** 2027-01-02, by `a_paste_in_one_line_draws_the_same`, which finds it once in many runs. It is older than
+  that
+- **Problem:** a paste into a formula leaves out its comments. In `\text{` the line break before the comment is a space,
+  and it goes with the comment.
+- **Reproduce:** paste a line break and `%` between `\text{a` and a line break with `b}`.
+- **Suggested fix:** keep one space for the line break before a comment that is left out.

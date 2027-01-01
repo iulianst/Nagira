@@ -254,8 +254,10 @@ impl Page {
             self.make(doc, None);
             return;
         };
-        if self.selected.is_some() && !is_all && range.is_empty() {
-            // The field has none of a selection over several blocks, so what replaces it comes in at the caret.
+        let is_at_rest = range.is_empty() && from == self.active.placed;
+        if self.selected.is_some() && !is_all && is_at_rest {
+            // The field has none of a selection over several blocks, so what replaces it comes in at the caret. A tool can
+            // also put text at another place, which leaves what is selected.
             self.replace_selected(doc, &new, Input::Set);
             return;
         }
@@ -417,35 +419,60 @@ impl Page {
         if self.own_part().is_some() {
             return self.follow_text();
         }
-        let is_edited = self.active.edit.text != self.active.field.text;
-        if is_edited || self.active.edit.is_composing() {
+        if self.active.edit.text != self.active.field.text {
             return false;
+        }
+        if self.is_composing() {
+            return self.follow_replaced();
         }
         self.leave_formula();
         if let Some(selected) = self.selected {
             let edit = &self.active.edit;
-            if edit.anchor != edit.focus {
+            // A tool that selects a part of the field starts anew, mostly somewhere else.
+            let is_empty = edit.anchor == edit.focus;
+            if !is_empty && edit.anchor == self.active.placed {
                 // Shift and a key took the end of the selection along.
                 self.kept = Kept::default();
                 let caret = self.place_in_field(edit.focus).unwrap_or(selected.caret);
                 self.select_whole(text, Selected { caret, ..selected });
                 return true;
             }
-            if self.caret() == self.active.caret {
+            if is_empty && self.caret() == self.active.caret {
                 return false;
             }
             self.selected = None;
         }
         let caret = self.caret();
         let has_moved = caret != self.active.caret;
-        self.active.from = self.active.edit.range().0;
+        (self.active.from, self.active.placed) = self.active.edit.range();
         self.active.is_backward = self.active.edit.anchor > self.active.edit.focus;
         if has_moved {
             self.active.caret = caret;
-            self.active.placed = self.active.edit.range().1;
             self.kept = Kept::default();
             self.see_line(text, self.same_line());
             self.see_tag(text);
+        }
+        has_moved
+    }
+
+    /// Follows what the composed text will replace. An input method or a tool can choose something else meanwhile.
+    /// Returns whether the caret moved.
+    fn follow_replaced(&mut self) -> bool {
+        let caret = self.caret();
+        let active = &mut self.active;
+        let (from, to) = active.edit.range();
+        if (
+            active.from.min(active.placed),
+            active.from.max(active.placed),
+        ) == (from, to)
+        {
+            return false;
+        }
+        let has_moved = caret != active.caret;
+        active.is_backward = active.edit.anchor > active.edit.focus;
+        (active.from, active.placed, active.caret) = (from, to, caret);
+        if has_moved {
+            self.kept = Kept::default();
         }
         has_moved
     }

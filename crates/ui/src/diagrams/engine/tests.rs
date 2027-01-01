@@ -2,6 +2,7 @@ use std::fmt::Write;
 use std::thread;
 
 use nagira_render::{Item, Role};
+use rune::shape::Op;
 use rune::{Cx, El, Env, Runtime};
 
 use super::super::picture::{Label, read};
@@ -131,6 +132,17 @@ fn every_type_is_drawn() {
     }
 }
 
+/// Each branch is a dashed line as wide as the drawing.
+#[test]
+fn a_git_graph_with_many_branches_is_drawn() {
+    let branches = (0..60).fold("gitGraph\ncommit\n".to_owned(), |mut all, i| {
+        let _ = write!(all, "branch b{i}\ncommit\ncheckout main\nmerge b{i}\n");
+        all
+    });
+    let picture = drawn(&branches, LIGHT);
+    assert!(picture.bytes < MAX_SVG / 20, "{}", picture.bytes);
+}
+
 #[test]
 fn what_cannot_be_drawn_says_why() {
     let chain = (0..401).fold("flowchart TD\n".to_owned(), |mut all, i| {
@@ -145,10 +157,6 @@ fn what_cannot_be_drawn_says_why() {
     let mut huge = format!("{}\n", "%".repeat(99)).repeat(MAX_BYTES / 100 + 1);
     huge.truncate(MAX_BYTES + 1);
     let long = format!("flowchart TD\nA[{}]", "a".repeat(MAX_LINE + 1));
-    let branches = (0..60).fold("gitGraph\ncommit\n".to_owned(), |mut all, i| {
-        let _ = write!(all, "branch b{i}\ncommit\ncheckout main\nmerge b{i}\n");
-        all
-    });
     let of_type = |name: &str| Failure::Type(name.to_owned());
     let cases = [
         ("kanban\n  Todo", of_type("kanban")),
@@ -165,7 +173,6 @@ fn what_cannot_be_drawn_says_why() {
         (&nested, Failure::TooLarge),
         (&huge, Failure::TooLarge),
         (&long, Failure::TooLarge),
-        (&branches, Failure::TooLarge),
     ];
     for (source, expected) in cases {
         let start: String = source.chars().take(60).collect();
@@ -415,7 +422,7 @@ fn a_drawing_with_too_many_lines_is_refused() {
 
 #[test]
 fn what_the_reader_does_not_know_is_refused() {
-    let path = "    <path d=\"M1 2 L3 4 L5 6 Z\" fill=\"#102030\"/>\n";
+    let path = "    <path d=\"M1 2L3 4L5 6Z\" fill=\"#102030\"/>\n";
     let known = svg(&format!("{path}{TEXT}"));
     assert!(try_read(&known).is_ok());
     let unknown = [
@@ -434,6 +441,91 @@ fn what_the_reader_does_not_know_is_refused() {
     for svg in unknown {
         let read = try_read(&svg).map(|_| ());
         assert_eq!(read, Err(Failure::Other), "{svg}");
+    }
+}
+
+/// The forms of a path that the engine writes, and what they are drawn as.
+#[test]
+fn a_path_is_read_as_it_is_written() {
+    let ops = |path: &str| try_read(&svg(path)).map(|picture| picture.shape.ops.clone());
+    let of = |op: &Op| match op {
+        Op::Fill { points, .. } => (points.clone(), None),
+        Op::Stroke {
+            points,
+            closed,
+            width,
+            ..
+        } => (points.clone(), Some((*closed, *width, Vec::new()))),
+        Op::StrokeStyled(op) => {
+            let dashes = op.style.dash_array().to_vec();
+            (op.points.clone(), Some((op.closed, op.width, dashes)))
+        }
+        op => panic!("{op:?}"),
+    };
+    let sides =
+        "<path d=\"M1 2H5V4.5H1Z\" fill=\"#102030\" stroke=\"#405060\" stroke-width=\"2\"/>\n";
+    let read: Vec<_> = ops(sides)
+        .expect("an area and its line")
+        .iter()
+        .map(of)
+        .collect();
+    let corners = vec![[1.0, 2.0], [5.0, 2.0], [5.0, 4.5], [1.0, 4.5]];
+    assert_eq!(
+        read,
+        [
+            (corners.clone(), None),
+            (corners, Some((true, 2.0, vec![])))
+        ]
+    );
+
+    let dashed = "<path d=\"M1 2L30 2\" fill=\"none\" stroke=\"#405060\" stroke-width=\"1.5\" stroke-linecap=\"butt\" stroke-dasharray=\"4 3\"/>\n";
+    let read: Vec<_> = ops(dashed).expect("a dashed line").iter().map(of).collect();
+    assert_eq!(
+        read,
+        [(
+            vec![[1.0, 2.0], [30.0, 2.0]],
+            Some((false, 1.5, vec![4.0, 3.0]))
+        )]
+    );
+
+    for unknown in [
+        dashed.replace("4 3", "4"),
+        dashed.replace("4 3", "4 3 2"),
+        dashed.replace("4 3", "0 0"),
+        dashed.replace("4 3", "-4 3"),
+        dashed.replace("fill=\"none\"", ""),
+        // An open line without its ends.
+        dashed.replace(" stroke-linecap=\"butt\"", ""),
+        sides.replace("H5", "H5 6"),
+        sides.replace("M1 2H5", "H5"),
+        sides.replace("H5", "h5"),
+        sides.replace("H5", "M5 2"),
+    ] {
+        assert!(ops(&unknown).is_err(), "{unknown}");
+    }
+}
+
+/// The corners of a round box go from side to side, and bulge to the outside.
+#[test]
+fn a_round_corner_is_a_quarter_of_a_circle() {
+    let round = "<path d=\"M4 0H16A4 4 0 0 1 20 4V6A4 4 0 0 1 16 10H4A4 4 0 0 1 0 6V4A4 4 0 0 1 4 0Z\" fill=\"#102030\"/>\n";
+    let picture = try_read(&svg(round)).expect("a round box");
+    let [Op::Fill { points, .. }] = &*picture.shape.ops else {
+        panic!("one area");
+    };
+    assert_eq!(points.len(), 1 + 4 + 4 * 6);
+    for &[x, y] in points {
+        let middle = [x.clamp(4.0, 16.0), y.clamp(4.0, 6.0)];
+        let away = (x - middle[0]).hypot(y - middle[1]);
+        assert!((away - 4.0).abs() < 0.001, "{x} {y}");
+    }
+    for unknown in [
+        round.replace("A4 4 0 0 1 20 4", "A4 4 0 1 1 20 4"),
+        round.replace("A4 4 0 0 1 20 4", "A4 4 0 0 0 20 4"),
+        round.replace("A4 4 0 0 1 20 4", "A4 4 0 0 1 20 9"),
+        round.replace("A4 4 0 0 1 20 4", "A4 4 0 0 1 20"),
+    ] {
+        assert!(try_read(&svg(&unknown)).is_err(), "{unknown}");
     }
 }
 

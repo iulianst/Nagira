@@ -19,6 +19,7 @@ pub(crate) mod mouse;
 mod on_block;
 mod origin;
 mod pictures;
+mod pressed;
 mod quotes;
 mod reading;
 mod replaced;
@@ -91,6 +92,7 @@ pub(crate) struct Page {
     revision: u64,
     /// Counts the edits. After one, the id of a block can be the one of another block.
     pub(crate) edits: u64,
+    last_edit: Option<pressed::Place>,
     /// Whether the caret was put somewhere since the last edit, even if it came back.
     has_moved: bool,
     /// Backspace or Delete deleted a drawn block and is still held down. Its repeats do nothing.
@@ -194,6 +196,7 @@ impl Page {
             known: Known::default(),
             revision: 0,
             edits: 0,
+            last_edit: None,
             has_moved: false,
             is_press_spent: false,
             part: PartState::default(),
@@ -288,6 +291,7 @@ impl Page {
         }
         self.revision += 1;
         self.edits += 1;
+        self.last_edit = Some(pressed::Place::of(made));
         self.activate(text, id, place, caret);
         self.left.backslashes = backslashes;
         self.see_line(text, line);

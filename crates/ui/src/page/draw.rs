@@ -5,7 +5,9 @@ use std::convert::identity;
 
 use nagira_core::BlockId;
 use nagira_markdown::{Cell, Level, Piece, PieceKind};
-use nagira_render::{Field, Quotes, Role, Row, Style, Table, field, item_marker, row_of, table_of};
+use nagira_render::{
+    Field, Image, Quotes, Role, Row, Style, Table, field, item_marker, row_of, table_of,
+};
 use rune::tok::{self, TextStyle};
 use rune::{
     Align, El, GrowthSpec, TextEdit, TextHighlight, Tx, col, edit_access_opt, el, row, text,
@@ -492,7 +494,8 @@ impl Drawn<'_> {
                     |own: &Cell| self.is_active(*own) || self.page.has_cell_text(self.text, *own);
                 match own.filter(is_field) {
                     Some(own) => in_grid(self.cell(own, slot, pictures), slot, alignment, &t),
-                    None => cell_el(cell, slot, alignment, &t, link, pictures).inert(),
+                    // A screen reader gets nothing of what is inert, so only its text cannot be selected.
+                    None => cell_el(cell, slot, alignment, &t, link, pictures).selectable(false),
                 }
             },
         );
@@ -564,13 +567,17 @@ impl Drawn<'_> {
         let drawn = || pictures.in_row(&row, row_el(&row, &t, link, scale));
         pictures
             .has_any(&row.images)
-            .then(|| self.without_field(drawn()))
+            .then(|| self.without_field(&row.images, drawn()))
     }
 
-    /// What has no field. The caret goes below it.
-    fn without_field(&self, drawn: El) -> El {
+    /// Images without a field. The caret goes below them. A screen reader gets nothing of what is inert, so it has their
+    /// alt texts from what is around it.
+    fn without_field(&self, images: &[Image], drawn: El) -> El {
+        let alts: Vec<_> = images.iter().map(|image| image.alt.as_str()).collect();
         el().w_full()
             .key(self.page.target(self.index).key())
+            .role("figure")
+            .label(alts.join(" "))
             .child(drawn.inert())
     }
 }

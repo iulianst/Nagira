@@ -102,8 +102,8 @@ fn the_bar_goes_along_all_kinds_of_blocks_without_a_gap() {
 
 #[test]
 fn the_text_is_right_of_the_bar_at_the_indent() {
-    for rt in in_both_modes("a\n\n> b\n>\n> > c\n", 5) {
-        let left = |content| text_of(&rt, content).rect[0] + text_of(&rt, content).inset[0];
+    for rt in &in_both_modes("a\n\n> b\n>\n> > c\n", 5) {
+        let left = |content| text_of(rt, content).rect[0] + text_of(rt, content).inset[0];
         assert!((left("b") - left("a") - INDENT).abs() < 0.01);
         assert!((left("c") - left("a") - 2.0 * INDENT).abs() < 0.01);
     }
@@ -151,7 +151,7 @@ fn text_in_a_quote_is_gray_and_code_is_not() {
 #[test]
 fn markers_in_a_quote_are_gray_too() {
     let t = theme(false);
-    for rt in in_both_modes("> - a\n>\n> - ```\n>   code\n>   ```\n", 0) {
+    for rt in &in_both_modes("> - a\n>\n> - ```\n>   code\n>   ```\n", 0) {
         let elements = rt.elements();
         let has_marker =
             |e: &&ElementInfo| e.text.as_deref().is_some_and(|text| text.starts_with('•'));
@@ -184,7 +184,7 @@ fn a_bar_is_no_text_and_takes_no_click() {
 #[test]
 fn only_rows_near_the_view_have_bars() {
     let markdown = "> a\n>\n".repeat(5000);
-    for rt in in_both_modes(&markdown, 0) {
+    for rt in &in_both_modes(&markdown, 0) {
         let color = quote_bar_color(&theme(false));
         let count = rt.elements().iter().filter(|e| e.fill == color).count();
         assert!((1..300).contains(&count), "{count}");

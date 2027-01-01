@@ -49,4 +49,6 @@ impl Page {
 }
 
 #[cfg(test)]
+mod random_tests;
+#[cfg(test)]
 mod tests;

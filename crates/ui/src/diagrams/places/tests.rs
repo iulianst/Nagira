@@ -109,15 +109,33 @@ fn is_in(at: Point, [x, y, width, height]: [f32; 4], room: f32) -> bool {
         && (y - room..=y + height + room).contains(&at[1])
 }
 
-/// The points of all shapes of `picture`.
-fn ink_of(picture: &Picture) -> Vec<Point> {
+/// The sides of all shapes of `picture`.
+fn ink_of(picture: &Picture) -> Vec<[Point; 2]> {
     let ops = picture.shape.ops.iter();
-    ops.flat_map(|op| match op {
-        Op::Fill { points, .. } | Op::Stroke { points, .. } => points.clone(),
-        Op::Segment { a, b, .. } => vec![*a, *b],
-        op => panic!("{op:?}"),
+    ops.flat_map(|op| {
+        let points = match op {
+            Op::Fill { points, .. } | Op::Stroke { points, .. } => points.clone(),
+            Op::StrokeStyled(op) => op.points.clone(),
+            Op::Segment { a, b, .. } => vec![*a, *b],
+            op => panic!("{op:?}"),
+        };
+        let next = points.iter().cycle().skip(1);
+        let sides: Vec<_> = points.iter().zip(next).map(|(&a, &b)| [a, b]).collect();
+        sides
     })
     .collect()
+}
+
+/// How far `at` is from the line between two points.
+fn distance(at: Point, [a, b]: [Point; 2]) -> f32 {
+    let (way, own) = ([b[0] - a[0], b[1] - a[1]], [at[0] - a[0], at[1] - a[1]]);
+    let length = way[0].powi(2) + way[1].powi(2);
+    let part = if length > 0.0 {
+        ((own[0] * way[0] + own[1] * way[1]) / length).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (own[0] - part * way[0]).hypot(own[1] - part * way[1])
 }
 
 /// The lines of `text` in one.
@@ -136,10 +154,8 @@ fn check(code: &str, look: Look) {
     let picture = drawn(code, look);
     let places = picture.places.as_ref().expect("places");
     let ink = ink_of(&picture);
-    let is_ink = |at: &Point| {
-        ink.iter()
-            .any(|own| (own[0] - at[0]).abs() < 0.03 && (own[1] - at[1]).abs() < 0.03)
-    };
+    // A dashed line is one in the picture, and its dashes have points of their own in the places.
+    let is_ink = |at: &Point| ink.iter().any(|&side| distance(*at, side) < 0.03);
     assert_eq!(places.boxes.len(), chart.boxes().len());
     for (number, (own, place)) in (0..).zip(chart.boxes().iter().zip(&places.boxes)) {
         let place = place
@@ -171,7 +187,13 @@ fn check(code: &str, look: Look) {
         );
         assert_eq!(place.line.is_empty(), !is_seen);
         assert!(place.line.iter().all(is_ink), "{place:?}");
-        let text = arrow.text.as_deref().unwrap_or_default();
+        // The engine leaves out the text of an unseen arrow from a box to itself.
+        let is_drawn = is_seen || arrow.from != arrow.to;
+        let text = arrow
+            .text
+            .as_deref()
+            .filter(|_| is_drawn)
+            .unwrap_or_default();
         assert_eq!(
             words(&picture, place.text.as_ref()),
             text.replace('\n', " ")

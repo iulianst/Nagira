@@ -31,10 +31,19 @@ use texts::text;
 struct Shown {
     /// The name and the text of each box.
     boxes: Vec<(String, String)>,
-    /// The boxes at both ends of each arrow, and its text.
+    /// The boxes at both ends of each arrow, and its text. Sorted by the boxes, since the engine draws those in a
+    /// subgraph with its own direction first.
     arrows: Vec<(String, String, String)>,
-    /// The box and the text of each unseen arrow from a box to itself, of which only the text is drawn. They are sorted.
-    unseen: Vec<(String, String)>,
+}
+
+impl Shown {
+    fn sort_arrows(&mut self) {
+        // Arrows between the same boxes stay in their order.
+        self.arrows
+            .sort_by(|(from, to, _), (other_from, other_to, _)| {
+                (from, to).cmp(&(other_from, other_to))
+            });
+    }
 }
 
 const LOOK: Look = Look {
@@ -70,11 +79,11 @@ fn drawn(code: &str) -> Option<Shown> {
         }
     }
     let left = texts.iter().filter_map(|(key, text)| {
-        let (from, _) = ends(key)?;
-        Some((from, spaced(text)))
+        let (from, to) = ends(key)?;
+        Some((from, to, spaced(text)))
     });
-    shown.unseen = left.collect();
-    shown.unseen.sort();
+    shown.arrows.extend(left);
+    shown.sort_arrows();
     Some(shown)
 }
 
@@ -116,13 +125,12 @@ fn found(chart: &Chart) -> Shown {
             let own = drawn_end(chart, end, is_first).expect("a box for each end");
             own.name.clone()
         });
+        // Of an unseen arrow only the text is drawn, and not that of one from a box to itself.
         if arrow.kind.line != Line::Unseen || !text.is_empty() && from != to {
             shown.arrows.push((from, to, text));
-        } else if !text.is_empty() {
-            shown.unseen.push((from, text));
         }
     }
-    shown.unseen.sort();
+    shown.sort_arrows();
     shown
 }
 
