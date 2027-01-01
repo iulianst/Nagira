@@ -3,6 +3,7 @@
 
 mod engine;
 mod open;
+mod own;
 mod picture;
 mod places;
 
@@ -21,7 +22,8 @@ pub(crate) use engine::{Failure, LIMITS, Look, allows, text_font};
 use engine::{check, draw};
 use open::Open;
 pub(crate) use open::{Owner, Room, Seen, Swap};
-pub(crate) use picture::Picture;
+use own::{Own, forget_asked};
+pub(crate) use picture::{Picture, scaled};
 pub(crate) use places::{ArrowPlace, BoxPlace, Places, TextPlace, end_name};
 
 #[cfg(test)]
@@ -32,7 +34,15 @@ const WORK: Settings = Settings {
     name: "nagira-diagrams",
     stack: 2 * 1024 * 1024,
     limit: Duration::from_secs(2),
+    left_behind: 3,
 };
+
+type Drawer = Worker<Arc<str>, Look, Picture, Failure>;
+
+fn drawer(settings: Settings, wake: Waker) -> Drawer {
+    let work = |code: &Arc<str>, look: &Look| draw(code, *look);
+    Worker::new(settings, wake, Box::new(work))
+}
 
 /// How much memory the drawings can take. Those of the rows in view stay, whatever they take.
 const KEPT_BYTES: usize = 16 * 1024 * 1024;
@@ -56,7 +66,7 @@ pub(crate) struct Diagrams {
     /// `None` until the app has started, so nothing is drawn before there is a window.
     wake: Option<Waker>,
     /// Made by the first diagram.
-    worker: OnceCell<Worker<Arc<str>, Look, Picture, Failure>>,
+    worker: OnceCell<Drawer>,
     /// Counts the changes to what the rows show. They are built again after each one.
     pub(crate) revision: u64,
     /// The revision in which the page built a row last, one with a diagram or any other.
@@ -65,6 +75,8 @@ pub(crate) struct Diagrams {
     left: usize,
     /// The last drawing of the diagram with the caret.
     open: RefCell<Option<Open>>,
+    /// What draws that one.
+    own: RefCell<Own>,
 }
 
 #[derive(Default)]
@@ -74,6 +86,8 @@ struct Entry {
     asked: Option<Look>,
     /// The revision in which a row asked for it last.
     used: u64,
+    /// Whether only the diagram with the caret had this code.
+    is_typed: bool,
 }
 
 #[derive(Default)]
@@ -82,6 +96,8 @@ enum Drawing {
     None,
     /// The last drawing, which can be of another look than the page has now.
     Ready(Look, Arc<Picture>),
+    /// None yet. This is the last one of older code, from when the caret was on the diagram.
+    Last(Arc<Picture>),
     /// It was let go to save memory, and had this size and this many lines that are not understood.
     Dropped([f32; 2], usize),
     /// It cannot be drawn, in any look.
@@ -91,6 +107,8 @@ enum Drawing {
 /// What a row shows for a diagram. Edit mode never shows its code.
 pub(crate) enum Shown {
     Picture(Arc<Picture>),
+    /// A drawing of older code, until the one of now is there.
+    Last(Arc<Picture>),
     /// Room for a drawing of this size, which is drawn again, with the number of its lines that are not understood.
     Room([f32; 2], usize),
     /// Its code, until it is drawn.
@@ -127,6 +145,7 @@ impl Diagrams {
         // A new map, since an emptied one keeps its memory.
         *self.entries.get_mut() = HashMap::new();
         *self.open.get_mut() = None;
+        self.stop_own();
         if let Some(worker) = self.worker.get() {
             worker.stop();
         }
@@ -149,8 +168,9 @@ impl Diagrams {
         count > FEW && count > 2 * self.left
     }
 
-    /// Drops what waits to be drawn. A row that still shows it asks again.
+    /// The page goes. Drops what waits to be drawn. A row that still shows it asks again.
     pub(crate) fn drop_waiting(&mut self) {
+        self.close_open();
         self.keep_waiting(|_| false);
     }
 
@@ -161,9 +181,21 @@ impl Diagrams {
 
     /// What to show for the diagram with the code `source`. Asks for its drawing if there is none in this look.
     pub(crate) fn get(&self, source: &str, look: Look) -> Shown {
+        self.shown(source, look, None)
+    }
+
+    /// The same for the diagram with the caret, which a thread of its own draws.
+    pub(crate) fn get_open(&self, owner: Owner, source: &str, look: Look) -> Shown {
+        self.shown(source, look, Some(owner))
+    }
+
+    fn shown(&self, source: &str, look: Look, owner: Option<Owner>) -> Shown {
         let Some(wake) = &self.wake else {
             return Shown::Working;
         };
+        if let Some(owner) = owner {
+            self.follow_code(owner, source);
+        }
         if let Err(failure) = check(source) {
             return Shown::Failed(failure);
         }
@@ -172,12 +204,14 @@ impl Diagrams {
             Some((code, _)) => code.clone(),
             None => Arc::from(source),
         };
+        let is_new = !entries.contains_key(&code);
         let entry = entries.entry(code.clone()).or_default();
         entry.used = self.revision;
+        entry.is_typed = owner.is_some() && (is_new || entry.is_typed);
         let is_done = match &entry.drawing {
             Drawing::Ready(drawn, _) => *drawn == look,
             Drawing::Failed(_) => true,
-            Drawing::None | Drawing::Dropped(..) => false,
+            Drawing::None | Drawing::Last(_) | Drawing::Dropped(..) => false,
         };
         if is_done {
             // The page went back to this look before the other one was drawn.
@@ -187,11 +221,19 @@ impl Diagrams {
                 worker.keep(|job| job.key != code);
             }
         } else if entry.asked != Some(look) {
+            if owner.is_some() {
+                self.ask_own(wake, &mut entries, code.clone(), look);
+            } else {
+                self.ask(wake, code.clone(), look);
+            }
+        }
+        let entry = entries.entry(code).or_default();
+        if !is_done {
             entry.asked = Some(look);
-            self.ask(wake, code, look);
         }
         match &entry.drawing {
             Drawing::None => Shown::Working,
+            Drawing::Last(picture) => Shown::Last(picture.clone()),
             Drawing::Ready(_, picture) => Shown::Picture(picture.clone()),
             Drawing::Dropped(size, unknown) => Shown::Room(*size, *unknown),
             Drawing::Failed(failure) => Shown::Failed(failure.clone()),
@@ -232,36 +274,21 @@ impl Diagrams {
     }
 
     fn ask(&self, wake: &Waker, code: Arc<str>, look: Look) {
-        let worker = self.worker.get_or_init(|| {
-            let work = |code: &Arc<str>, look: &Look| draw(code, *look);
-            Worker::new(WORK, wake.clone(), Box::new(work))
-        });
+        let worker = self.worker.get_or_init(|| drawer(WORK, wake.clone()));
         // The page has one look at a time, so the one before is not needed any more.
         worker.keep(|job| job.key != code);
         worker.ask(code, look);
     }
 
-    /// Takes the drawings that have arrived. Returns whether the page has to be drawn again.
-    pub(crate) fn take_arrived(&mut self) -> bool {
-        let Some(worker) = self.worker.get() else {
-            return false;
-        };
+    /// Takes the drawings that have arrived until `now`. Returns whether the page has to be drawn again.
+    pub(crate) fn take_arrived(&mut self, now: f64) -> bool {
         let entries = self.entries.get_mut();
+        let mut arrived = self.own.get_mut().arrived(entries, now);
+        arrived.extend(self.worker.get().into_iter().flat_map(Worker::arrived));
         let mut any = false;
-        for (job, result) in worker.arrived() {
-            let Some(entry) = entries.get_mut(&job.key) else {
-                continue;
-            };
-            entry.drawing = match result {
-                Ok(picture) if entry.asked == Some(job.look) => {
-                    Drawing::Ready(job.look, Arc::new(picture))
-                }
-                Ok(_) => continue,
-                // It holds for every look.
-                Err(failure) => Drawing::Failed(failure),
-            };
-            entry.asked = None;
-            any = true;
+        for (job, result) in arrived {
+            let entry = entries.get_mut(&job.key);
+            any |= entry.is_some_and(|entry| entry.take(job.look, result));
         }
         if any {
             self.trim(KEPT_BYTES);
@@ -291,11 +318,7 @@ impl Diagrams {
             let entry = entries.get(&job.key);
             entry.is_some_and(|entry| entry.asked == Some(job.look) && is_wanted(entry))
         });
-        for job in dropped {
-            if let Some(entry) = entries.get_mut(&job.key) {
-                entry.asked = None;
-            }
-        }
+        forget_asked(entries, &dropped);
     }
 
     /// Lets go of drawings until they take at most `kept` bytes, those that no row has asked for the longest first.
@@ -314,8 +337,13 @@ impl Diagrams {
                 break;
             }
             total -= entry.bytes();
-            if let Drawing::Ready(_, picture) = &entry.drawing {
-                entry.drawing = Drawing::Dropped(picture.size, picture.unknown);
+            match &entry.drawing {
+                Drawing::Ready(_, picture) => {
+                    entry.drawing = Drawing::Dropped(picture.size, picture.unknown);
+                }
+                // What it did not understand can be gone from the code of now.
+                Drawing::Last(picture) => entry.drawing = Drawing::Dropped(picture.size, 0),
+                _ => {}
             }
         }
     }
@@ -334,10 +362,22 @@ impl Diagrams {
 }
 
 impl Entry {
+    /// Takes the drawing in this look, or why there is none. Returns whether it changes anything.
+    fn take(&mut self, look: Look, result: Result<Picture, Failure>) -> bool {
+        self.drawing = match result {
+            Ok(picture) if self.asked == Some(look) => Drawing::Ready(look, Arc::new(picture)),
+            Ok(_) => return false,
+            // It holds for every look.
+            Err(failure) => Drawing::Failed(failure),
+        };
+        self.asked = None;
+        true
+    }
+
     /// How much memory its drawing stands for.
     fn bytes(&self) -> usize {
         match &self.drawing {
-            Drawing::Ready(_, picture) => picture.bytes,
+            Drawing::Ready(_, picture) | Drawing::Last(picture) => picture.bytes,
             _ => 0,
         }
     }

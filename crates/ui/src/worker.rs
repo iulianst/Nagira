@@ -2,7 +2,8 @@
 //!
 //! `K` is what is worked on, `L` how it should look, `T` what comes of it and `E` why nothing does. A thread, the
 //! watcher, hands the jobs to another that works, and waits for each only so long. Work cannot be stopped, so the
-//! thread of a job that is given up is left behind, and ends when it is done. Without jobs no thread runs.
+//! thread of a job that is given up is left behind, and ends when it is done. Without jobs no thread runs, unless the
+//! worker is told to hold them.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
@@ -12,9 +13,6 @@ use rune::Waker;
 
 #[cfg(test)]
 mod tests;
-
-/// How many threads can work at a time, those left behind included.
-const MAX_ENGINES: usize = 3;
 
 /// Does a job. Not a `fn`, so that the one of a test can hold its signals.
 pub(crate) type Work<K, L, T, E> = dyn Fn(&K, &L) -> Result<T, E> + Send + Sync;
@@ -46,6 +44,8 @@ pub(crate) struct Settings {
     pub(crate) stack: usize,
     /// How long a job may take.
     pub(crate) limit: Duration,
+    /// How many threads can work at a time, those left behind included. With so many, the next job waits.
+    pub(crate) left_behind: usize,
 }
 
 /// Works on jobs, the latest first. Not `Clone`: when it is dropped, what waits goes.
@@ -53,7 +53,7 @@ pub(crate) struct Worker<K, L, T, E>(Arc<Shared<K, L, T, E>>);
 
 struct Shared<K, L, T, E> {
     queue: Mutex<Queue<K, L>>,
-    /// Told when a thread ends and when jobs are dropped.
+    /// Told when a thread ends, when jobs are dropped or come to a thread that is held, and when none is held any more.
     changed: Condvar,
     /// Never locked together with the queue.
     ended: Mutex<Vec<Ended<K, L, T, E>>>,
@@ -68,6 +68,8 @@ struct Queue<K, L> {
     /// Counts the stops. A job from before the last one is not wanted.
     stops: u64,
     is_watched: bool,
+    /// Whether the threads stay without a job.
+    is_held: bool,
     /// The threads that work, those left behind included.
     engines: usize,
     /// Whether the watcher waits for one of them to end.
@@ -88,6 +90,7 @@ where
             jobs: Vec::new(),
             stops: 0,
             is_watched: false,
+            is_held: false,
             engines: 0,
             #[cfg(test)]
             is_held_up: false,
@@ -110,7 +113,9 @@ where
         queue.jobs.push(Job { key, look, stops });
         let is_watched = mem::replace(&mut queue.is_watched, true);
         drop(queue);
-        if !is_watched {
+        if is_watched {
+            self.0.changed.notify_all();
+        } else {
             self.start_watcher();
         }
     }
@@ -123,6 +128,12 @@ where
             .collect();
         self.0.changed.notify_all();
         dropped
+    }
+
+    /// Has the threads stay without a job, so that the next one does not start them, or lets them go.
+    pub(crate) fn hold(&self, is_held: bool) {
+        lock(&self.0.queue).is_held = is_held;
+        self.0.changed.notify_all();
     }
 
     /// Takes what has ended since the last time and is still wanted.
@@ -152,11 +163,12 @@ where
 
 /// Without bounds, since `Drop` calls it and cannot have any that the struct does not have.
 impl<K, L, T, E> Worker<K, L, T, E> {
-    /// Makes all that was asked for so far not wanted.
+    /// Makes all that was asked for so far not wanted, and holds no thread any more.
     pub(crate) fn stop(&self) {
         let mut queue = lock(&self.0.queue);
         queue.jobs.clear();
         queue.stops += 1;
+        queue.is_held = false;
         self.0.changed.notify_all();
     }
 }
@@ -172,6 +184,11 @@ impl<K, L, T, E> Worker<K, L, T, E> {
     /// Waits until no thread is left.
     pub(crate) fn wait_until_idle(&self) {
         self.wait_until(|queue| !queue.is_watched && queue.engines == 0);
+    }
+
+    /// Waits until a job waits for a thread that is left behind.
+    pub(crate) fn wait_until_held_up(&self) {
+        self.wait_until(|queue| queue.is_held_up);
     }
 
     /// How many jobs wait.
@@ -215,16 +232,17 @@ where
 
     /// Takes the next job, and room for an engine if there is none. `None` ends the watcher.
     fn next(&self, has_engine: bool) -> Option<Job<K, L>> {
-        let is_held_up = |queue: &mut Queue<K, L>| {
-            let is_held_up = !has_engine && queue.engines == MAX_ENGINES && !queue.jobs.is_empty();
+        let has_to_wait = |queue: &mut Queue<K, L>| {
+            let has_no_room = !has_engine && queue.engines == self.settings.left_behind;
+            let is_held_up = has_no_room && !queue.jobs.is_empty();
             #[cfg(test)]
             {
                 queue.is_held_up = is_held_up;
                 self.changed.notify_all();
             }
-            is_held_up
+            is_held_up || queue.is_held && queue.jobs.is_empty()
         };
-        let wait = self.changed.wait_while(lock(&self.queue), is_held_up);
+        let wait = self.changed.wait_while(lock(&self.queue), has_to_wait);
         let mut queue = wait.unwrap_or_else(PoisonError::into_inner);
         let Some(job) = queue.jobs.pop() else {
             queue.is_watched = false;

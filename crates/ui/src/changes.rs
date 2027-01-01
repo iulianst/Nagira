@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::State;
 use crate::files::LoadRequest;
@@ -42,7 +43,11 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         | s.formulas.take_arrived()
         | s.formulas.is_time_to_let_go(now)
         | s.copied.is_over(now);
-    let has_drawing = s.diagrams.take_arrived();
+    s.diagrams.leave_open(s.diagram_owner());
+    let has_drawing = s.diagrams.take_arrived(now);
+    if let Some(left) = s.diagrams.pause_left(now) {
+        tx.wake_after(Duration::from_secs_f64(left));
+    }
     if has_drawing {
         // Else the labels of an old drawing would fade to their colors in the new one.
         tx.instant();

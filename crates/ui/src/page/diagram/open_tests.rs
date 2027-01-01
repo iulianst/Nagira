@@ -8,12 +8,13 @@ use super::super::commands::tests::run;
 use super::super::keys::tests::press;
 use super::super::on_block::tests::{go, place};
 use super::super::tests::{change, click_at, field_rect, page, rect_of};
-use super::tests::{click_part, drawn, part_of, wait};
+use super::tests::{click_part, drawn, drawn_in, part_of, wait};
 use super::*;
 use crate::commands::Command;
 use crate::document::undo::Way;
 use crate::tests::helpers::{centre, has_text, settle, text_rect};
 use crate::undo::travel;
+use crate::{is_settled, poll};
 
 const CHART: &str = "a\n\n```mermaid\nflowchart LR\nA[One] --> B[Two]\n```\n\nb\n";
 
@@ -183,4 +184,103 @@ fn an_edit_above_leaves_the_last_picture() {
     settle(&mut rt);
     assert_eq!(place(&rt), Where::On(1));
     assert!(has_text(&rt, "Two"));
+}
+
+/// Types a letter, and gives how high the row of the diagram is then, before its drawing is there.
+fn typed(rt: &mut Runtime<State>, letter: &str) -> f32 {
+    press(rt, Key::Text(letter.to_owned()));
+    assert!(rt.state.diagrams.is_asking());
+    height(rt)
+}
+
+fn height(rt: &Runtime<State>) -> f32 {
+    let row = rt.state.page_row_key(page(rt).ids[1]);
+    rect_of(rt, &row)[3]
+}
+
+#[test]
+fn leaving_before_the_drawing_is_there_does_not_flash() {
+    for way in [Key::Down, Key::Up] {
+        let mut rt = drawn(CHART);
+        click_part(&mut rt, 1, ChartPart::Box(1));
+        let before = typed(&mut rt, "S");
+        press(&mut rt, Key::Escape);
+        press(&mut rt, Key::Escape);
+        press(&mut rt, way.clone());
+        assert!(!matches!(place(&rt), Where::On(_) | Where::Part(_)));
+        assert!(rt.state.diagrams.is_asking());
+        assert!((height(&rt) - before).abs() < 1.0);
+        assert!(has_text(&rt, "Two") && !has_text(&rt, "flowchart LR"));
+        // Its parts are not those of the code of now, so a click finds none.
+        let was = place(&rt);
+        let (x, y) = centre(text_rect(&rt, "One"));
+        click_at(&mut rt, x, y);
+        assert_eq!(place(&rt), was);
+        wait(&mut rt);
+        assert!(has_text(&rt, "S") && !has_text(&rt, "Two"));
+    }
+}
+
+#[test]
+fn theme_and_width_change_while_a_text_is_open() {
+    let mut rt = drawn(CHART);
+    click_part(&mut rt, 1, ChartPart::Box(1));
+    typed(&mut rt, "S");
+    rt.set_system_dark(true);
+    settle(&mut rt);
+    wait(&mut rt);
+    press(&mut rt, Key::Text("i".to_owned()));
+    // A narrow page has another layout.
+    rt.set_viewport((360.0, 700.0), 2.0);
+    settle(&mut rt);
+    wait(&mut rt);
+    press(&mut rt, Key::Text("x".to_owned()));
+    wait(&mut rt);
+    assert_eq!(part_of(&rt, 1), Some(ChartPart::Box(1)));
+    assert!(page(&rt).is_text_open());
+    assert_eq!(page(&rt).shown_text(), "Six");
+    assert!(super::super::tests::text(&rt).contains("B[Six]"));
+}
+
+#[test]
+fn a_text_grows_over_a_very_large_drawing_until_a_pause() {
+    let lines = vec!["line"; 50].join("<br>");
+    let boxes: Vec<_> = (0..11)
+        .map(|number| format!("N{number}[{lines}]"))
+        .collect();
+    let chart = format!("flowchart LR\nA[One]\n{}", boxes.join("\n"));
+    let mut rt = drawn_in(
+        &format!("a\n\n```mermaid\n{chart}\n```\n"),
+        (1600.0, 3000.0),
+    );
+    rt.poll = Some(poll);
+    click_part(&mut rt, 1, ChartPart::Box(0));
+    typed(&mut rt, "S");
+    let old = rt.state.diagrams.seen(rt.state.diagram_owner(), "");
+    let old = old.expect("the last one").picture;
+    let shows_old = |rt: &Runtime<State>| {
+        let seen = rt.state.diagrams.seen(rt.state.diagram_owner(), "");
+        std::sync::Arc::ptr_eq(&seen.expect("a drawing").picture, &old)
+    };
+    let start = std::time::Instant::now();
+    let clock = |rt: &mut Runtime<State>| {
+        let (sender, now) = std::sync::mpsc::channel();
+        rt.update(move |_, tx| sender.send(tx.clock()).expect("a receiver"));
+        now.recv().expect("a time")
+    };
+    let typed_at = clock(&mut rt);
+    while rt.state.diagrams.pause_left(0.0).is_none() {
+        assert!(start.elapsed().as_secs() < 20, "the drawing does not come");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        rt.frame(0.0);
+    }
+    // It is there, and waits.
+    assert!(shows_old(&rt) && !is_settled(&rt.state));
+    while shows_old(&rt) {
+        assert!(clock(&mut rt) - typed_at < 1.0, "it never shows");
+        rt.frame(1.0 / 60.0);
+    }
+    let waited = clock(&mut rt) - typed_at;
+    assert!((0.28..0.36).contains(&waited), "{waited}");
+    assert!(is_settled(&rt.state));
 }

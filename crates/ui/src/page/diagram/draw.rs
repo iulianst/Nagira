@@ -6,7 +6,7 @@ use rune::text::measure;
 use rune::{Color, El, Shape, TextStyle, canvas, el};
 
 use super::find::{middle, middle_of_rect};
-use crate::diagrams::{ArrowPlace, LIMITS, Picture, Places, Seen, TextPlace, end_name, text_font};
+use crate::diagrams::{ArrowPlace, LIMITS, Places, Seen, TextPlace, end_name, scaled, text_font};
 use crate::page::mouse::Under;
 use crate::view::diagrams::Layers;
 
@@ -61,7 +61,10 @@ pub(in crate::page) struct FieldPlace {
 
 /// The place of the field of `part`, whose text is now `text`. It is over the text in the drawing, which is scaled by
 /// `scale`. `None` if the drawing does not have the part.
-fn field_place(picture: &Picture, part: ChartPart, text: &str, scale: f32) -> Option<FieldPlace> {
+fn field_place(seen: &Seen, part: ChartPart, text: &str, scale: f32) -> Option<FieldPlace> {
+    let picture = &seen.picture;
+    // The next one waits for a pause, and the text grows over this one until then.
+    let is_late = seen.is_old && picture.is_very_large();
     let places = picture.places.as_ref()?;
     let shown = text_of(places, part);
     let at = match (shown, part) {
@@ -87,16 +90,8 @@ fn field_place(picture: &Picture, part: ChartPart, text: &str, scale: f32) -> Op
         width,
         font: scaled(font, scale),
         color: look.map(|look| look.color),
-        has_ground: is_arrow && shown.is_none(),
+        has_ground: is_arrow && shown.is_none() || is_late,
     })
-}
-
-pub(in crate::page) fn scaled(font: TextStyle, scale: f32) -> TextStyle {
-    TextStyle {
-        size: font.size * scale,
-        line_height: font.line_height * scale,
-        ..font
-    }
 }
 
 /// How large the lines of a text are, as the engine breaks them: a text that is too wide gets the least width that has as
@@ -212,7 +207,7 @@ pub(in crate::page) fn around_drawing(
         }
         let field = own
             .part
-            .and_then(|part| field_place(picture, part, own.text, scale));
+            .and_then(|part| field_place(seen, part, own.text, scale));
         above = above.children(field.map(|place| (own.field)(&place)));
         if own.is_open {
             hidden = own

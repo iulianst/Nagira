@@ -47,7 +47,7 @@ pub(super) struct PartState {
 
 impl State {
     /// What the last drawing of the diagram with the caret is kept for.
-    pub(super) fn diagram_owner(&self) -> Owner {
+    pub(crate) fn diagram_owner(&self) -> Owner {
         let visit = self.page.as_ref().map_or(0, |page| page.visit);
         (self.page_count, visit)
     }

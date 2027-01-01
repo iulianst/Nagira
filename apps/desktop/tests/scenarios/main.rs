@@ -62,6 +62,7 @@ scenarios! {
     flowchart_keys
     box_lines
     box_long_text
+    large_flowchart
     box_undone
     chart_with_odd_line
     quote_edited

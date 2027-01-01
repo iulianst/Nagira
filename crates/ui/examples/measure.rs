@@ -1,6 +1,7 @@
 //! Headless timings of the viewer on one document, defaulting to the stress document. Run in release:
 //! `cargo run --release -p nagira-ui --example measure --features measure -- <file.md>`. With `--edit` after
-//! the file it times Edit mode, and with `--diagrams` the diagrams. `--worst` followed by `links`, `labels` or
+//! the file it times Edit mode, with `--diagrams` the diagrams, and with
+//! `--flowchart` letters typed in the flowchart at its start. `--worst` followed by `links`, `labels` or
 //! `branches` times one of the slowest diagrams known, and `--links` a page with many links. These need no file.
 
 use std::error::Error;
@@ -26,7 +27,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         [path] => measure::run(path, || open(Path::new(path)))?,
         [path, "--edit"] => measure::run_edit(path, || open(Path::new(path)))?,
         [path, "--diagrams"] => measure::run_diagrams(path, || open(Path::new(path)))?,
-        _ => return Err("expected a file, then --edit or --diagrams or nothing".into()),
+        [path, "--flowchart"] => measure::run_flowchart(path, || open(Path::new(path)))?,
+        _ => {
+            return Err(
+                "expected a file, then --edit, --diagrams or --flowchart or nothing".into(),
+            );
+        }
     }
     Ok(())
 }

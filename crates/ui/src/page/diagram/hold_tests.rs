@@ -452,7 +452,7 @@ fn a_drawing_that_moves_nothing_leaves_the_wheel_alone() {
     turn.notch = true;
     rt.wheel_event(turn);
     rt.frame(1.0 / 120.0);
-    while !rt.state.diagrams.take_arrived() {
+    while !rt.state.diagrams.take_arrived(0.0) {
         std::thread::sleep(Duration::from_millis(1));
     }
     rt.update(|s, tx| s.follow_part(true, tx));

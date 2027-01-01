@@ -53,6 +53,9 @@ pub(super) struct Label {
     pub(super) color: Color,
 }
 
+/// A drawing with more lines of text than this takes long in the frame that shows it for the first time.
+const MANY_LABELS: usize = 500;
+
 /// Reads what the engine has written: `Other` when it has anything unknown, `TooLarge` over `MAX_LABELS`.
 pub(super) fn read(svg: &str) -> Result<Picture, Failure> {
     let mut reader = Reader {
@@ -95,9 +98,16 @@ impl Picture {
         })
     }
 
+    /// Whether a frame that shows it for the first time takes long.
+    pub(crate) fn is_very_large(&self) -> bool {
+        self.labels.len() > MANY_LABELS
+    }
+
     /// Draws it at `scale`. It is scaled as a whole, since Rune would lay out all labels again for another font size,
-    /// which takes too long for each step of the zoom. The `hidden` lines of text are left out, by their places in `labels`.
-    pub(crate) fn el(&self, scale: f32, hidden: &Range<usize>) -> El {
+    /// which takes too long for each step of the zoom. With `is_sharp` it lays them out at their size on the screen, else
+    /// the text is soft in the first frames of each drawing. The `hidden` lines of text are left out, by their places in
+    /// `labels`.
+    pub(crate) fn el(&self, scale: f32, hidden: &Range<usize>, is_sharp: bool) -> El {
         let labels = self.labels.iter().zip(0..);
         let shown = labels.filter(|(_, number)| !hidden.contains(number));
         let [width, height] = self.size;
@@ -109,12 +119,19 @@ impl Picture {
             .size(width, height)
             .origin(0.0, 0.0)
             .scale(scale)
-            .child(shapes)
-            .children(shown.map(|(label, _)| label.el()));
+            .child(shapes);
+        let own_scale = if is_sharp { scale } else { 1.0 };
+        let labels = shown.map(|(label, _)| label.el(own_scale));
+        let (drawing, above) = if is_sharp {
+            (drawing, Some(labels))
+        } else {
+            (drawing.children(labels), None)
+        };
         // Nothing glides when the zoom changes.
         el().size(width * scale, height * scale)
             .instant_changes()
             .child(drawing)
+            .children(above.into_iter().flatten())
     }
 }
 
@@ -126,22 +143,34 @@ pub(crate) struct TextLook {
 }
 
 impl Label {
-    fn el(&self) -> El {
-        let [x, y] = self.at;
+    /// Laid out at `scale`.
+    fn el(&self, scale: f32) -> El {
+        let [x, y] = self.at.map(|side| side * scale);
         text(self.text.clone())
-            .spans(spans(&self.code))
-            .font(self.font)
+            .spans(spans(&self.code, scale))
+            .font(scaled(self.font, scale))
             .color(self.color)
             .align(Align::Center)
             .absolute(x - SLACK / 2.0, y)
-            .w(self.width + SLACK)
+            .w(self.width * scale + SLACK)
     }
 }
 
-/// The `code` of a label.
-fn spans(code: &[(Range<usize>, f32)]) -> Vec<Span> {
+/// The `font` at `scale`, with the letter spacing of its own size. That of the system font of a Mac depends on the size, so
+/// a smaller text would be wider than its share, and wrap.
+pub(crate) fn scaled(font: TextStyle, scale: f32) -> TextStyle {
+    TextStyle {
+        size: font.size * scale,
+        line_height: font.line_height * scale,
+        ..font
+    }
+    .optical_size(font.size)
+}
+
+/// The `code` of a label, at `scale`.
+fn spans(code: &[(Range<usize>, f32)], scale: f32) -> Vec<Span> {
     code.iter()
-        .map(|(range, size)| Span::new(range.start, range.end).mono().size(*size))
+        .map(|(range, size)| Span::new(range.start, range.end).mono().size(size * scale))
         .collect()
 }
 
@@ -284,7 +313,7 @@ impl<'a> Reader<'a> {
             return Some(());
         }
         let font = format.font;
-        let (width, height) = measure(&text, &spans(&code), font, None);
+        let (width, height) = measure(&text, &spans(&code, 1.0), font, None);
         let (_, above) = *measure_lines(&text, font, None).first()?;
         self.labels.push(Label {
             at: [

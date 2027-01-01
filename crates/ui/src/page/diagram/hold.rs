@@ -72,7 +72,7 @@ impl State {
             return false;
         };
         let lay = |size| Lay::of(size, swap.room);
-        let (before, after) = (lay(swap.old.picture.size), lay(swap.new.size));
+        let (before, after) = (lay(swap.old.picture.size), lay(swap.new.picture.size));
         let [x, y] = [0, 1].map(|side| was[side] * before.scale - is[side] * after.scale);
         let view = Rc::new(Cell::new(None));
         let found = view.clone();
@@ -103,8 +103,12 @@ impl State {
 /// Where what is held is in the old drawing and in the new one: the selected part. If the old one lacks that, it is the box
 /// that was selected before.
 fn held_points(swap: &Swap, part: ChartPart, code: &str) -> Option<[Point; 2]> {
-    let (old, new) = (swap.old.picture.places.as_ref()?, swap.new.places.as_ref()?);
-    let own = part_in(&swap.old, part, code).and_then(|was| points(old, was, new, part));
+    let (old, new) = (
+        swap.old.picture.places.as_ref()?,
+        swap.new.picture.places.as_ref()?,
+    );
+    let [was, is] = [&swap.old, &swap.new].map(|seen| part_in(seen, part, code));
+    let own = was.zip(is).and_then(|(was, is)| points(old, was, new, is));
     own.or_else(|| {
         let name = swap.held.as_ref()?;
         let corner = |places: &Places| {
@@ -141,6 +145,30 @@ fn corner_of(own: &BoxPlace) -> Point {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diagrams::{Room, Seen};
+    use crate::page::diagram::tests::drawn;
+
+    #[test]
+    fn in_a_drawing_of_older_code_the_part_is_found_by_its_name() {
+        let rt = drawn("```mermaid\nflowchart LR\nA[One]\nB[Two]\n```\n");
+        let drawing = rt.state.diagrams.picture("flowchart LR\nA[One]\nB[Two]");
+        let drawing = drawing.expect("a drawing");
+        let second = drawing.places.as_ref().and_then(|own| own.boxes[1].clone());
+        let corner = corner_of(&second.expect("B"));
+        let swap = Swap {
+            old: Seen::last(drawing.clone()),
+            new: Seen::last(drawing),
+            room: Room {
+                width: 600.0,
+                scale: 1.0,
+            },
+            shift: 0.0,
+            held: None,
+        };
+        // A is deleted since, so B is the first one now.
+        let held = held_points(&swap, ChartPart::Box(0), "flowchart LR\nB[Two]");
+        assert_eq!(held, Some([corner, corner]));
+    }
 
     #[test]
     fn what_moves() {

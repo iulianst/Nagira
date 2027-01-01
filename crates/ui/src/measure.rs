@@ -5,6 +5,7 @@
 
 mod commands;
 mod diagrams;
+mod flowchart;
 mod links;
 mod selection;
 
@@ -19,6 +20,7 @@ use crate::undo::travel;
 use crate::{State, poll, view};
 
 pub use diagrams::run_diagrams;
+pub use flowchart::run_flowchart;
 pub use links::run_links;
 
 /// The size the document is laid out in, in points.

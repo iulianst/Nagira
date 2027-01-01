@@ -389,3 +389,21 @@ most that work in one, and 2,000 headings. Each time includes the frame:
 | A jump to the heading in the middle | 4.80 ms | 5.04 ms |
 
 A phone was not measured.
+
+## Typing in a flowchart (2027-01-01)
+
+`--flowchart` after the file types 60 letters in the first box of the flowchart at its start, one after the other, and
+waits for each drawing. Before and after the open diagram got a thread of its own, two runs each in turns, on the dev
+PC. The last chart has 600 lines of text in its boxes, so its drawing waits for a pause of 0.3 seconds:
+
+| Chart | Measure | Before, p50 / p95 | After, p50 / p95 |
+| --- | --- | --- | --- |
+| 50 boxes | A letter and its frame | 1.8 / 2.3 ms | 1.8 / 1.9 ms |
+| | Until its drawing shows | 6.6 / 7.1 ms | 6.0 / 6.5 ms |
+| 150 boxes | A letter and its frame | 4.8 / 6.0 ms | 4.8 / 5.2 ms |
+| | Until its drawing shows | 27.7 / 30.3 ms | 27.2 / 28.3 ms |
+| 150 boxes of 4 lines | A letter and its frame | 6.4 / 7.5 ms | 6.7 / 7.4 ms |
+| | Until its drawing shows | 32.7 / 34.8 ms | 294 / 298 ms |
+
+No frame took more than 10.5 ms. The thread draws as fast as before. What it gains is that a slow diagram above or below
+does not hold up the one that is typed in, and that a very large one is not laid out anew with each letter.

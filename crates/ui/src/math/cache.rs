@@ -26,6 +26,7 @@ mod tests;
 
 /// The threads that draw. The deepest formula needs 2 MiB of stack in a debug build.
 const WORK: Settings = Settings {
+    left_behind: 3,
     name: "nagira-math",
     stack: 8 * MIB,
     limit: Duration::from_secs(1),

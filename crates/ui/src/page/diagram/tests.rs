@@ -51,7 +51,7 @@ pub(in crate::page) fn wait(rt: &mut Runtime<State>) {
         assert!(start.elapsed() < LONG, "a drawing does not come");
         std::thread::sleep(Duration::from_millis(1));
         rt.update(|s, tx| {
-            poll(s, 0.0, tx);
+            poll(s, tx.clock(), tx);
         });
         settle(rt);
     }

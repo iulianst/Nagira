@@ -289,7 +289,7 @@ fn a_change_of_the_tree_is_seen() {
 fn a_text_that_is_left_out() {
     type State = (Picture, Range<usize>);
     fn view(state: &State, _: &mut Cx<State>) -> El {
-        state.0.el(1.0, &state.1)
+        state.0.el(1.0, &state.1, false)
     }
     let picture = drawn("graph TD\nA[One] -->|two<br>lines| B[Three]", WIDE);
     let places = picture.places.as_ref().expect("places");

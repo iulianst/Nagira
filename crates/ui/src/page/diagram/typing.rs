@@ -66,6 +66,17 @@ impl State {
         }
     }
 
+    /// The step `kind` was made in the field at the time `now`. In the text of a part, a letter has a very large drawing
+    /// wait.
+    pub(in crate::page) fn note_letter(&mut self, kind: StepKind, now: f64) {
+        let is_letter = matches!(kind, StepKind::Typing | StepKind::Deletion);
+        let own = self.page.as_ref().zip(self.doc.as_ref());
+        let own = own.filter(|(page, _)| is_letter && page.is_text_open());
+        if let Some((_, code)) = own.and_then(|(page, doc)| page.part_code(doc.text())) {
+            self.diagrams.typed(code, now);
+        }
+    }
+
     pub(super) fn is_text_open(&self) -> bool {
         self.page.as_ref().is_some_and(Page::is_text_open)
     }

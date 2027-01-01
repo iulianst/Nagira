@@ -33,6 +33,11 @@ struct Trial {
 
 /// A worker whose jobs give ten times their look. Those of the keys in `held` wait until they are let go.
 fn trial(limit: Duration, held: &[&'static str]) -> Trial {
+    trial_with(3, limit, held)
+}
+
+/// The same, with at most so many threads that work.
+fn trial_with(left_behind: usize, limit: Duration, held: &[&'static str]) -> Trial {
     let gate = Arc::new(Gate {
         held: Mutex::new(held.iter().copied().collect()),
         opened: Condvar::new(),
@@ -61,6 +66,7 @@ fn trial(limit: Duration, held: &[&'static str]) -> Trial {
         name: "trial",
         stack: 256 * 1024,
         limit,
+        left_behind,
     };
     Trial {
         worker: Worker::new(settings, Arc::new(wake), Box::new(work)),
@@ -158,7 +164,7 @@ fn three_slow_jobs_hold_up_the_rest() {
     t.let_go("a");
     t.let_go("c");
     t.worker.wait_until_idle();
-    assert_eq!(t.most.load(Ordering::SeqCst), MAX_ENGINES);
+    assert_eq!(t.most.load(Ordering::SeqCst), 3);
 }
 
 #[test]
@@ -252,4 +258,60 @@ fn what_waits_goes_with_the_worker() {
     t.gate.opened.notify_all();
     let begun = t.begun.recv_timeout(LONG);
     assert_eq!(begun, Err(mpsc::RecvTimeoutError::Disconnected));
+}
+
+#[test]
+fn held_threads_wait_for_the_next_job() {
+    let t = trial(LONG, &["a"]);
+    t.worker.ask("a", 1);
+    t.worker.hold(true);
+    t.let_go("a");
+    for look in 0..10 {
+        assert_eq!(t.next().len(), 1);
+        t.worker
+            .wait_until(|queue| queue.is_watched && queue.engines == 1);
+        t.worker.ask("a", look);
+    }
+    t.next();
+    t.worker.hold(false);
+    t.worker.wait_until_idle();
+    // One that is not held yet starts no thread.
+    t.worker.hold(true);
+    t.worker.wait_until_idle();
+}
+
+#[test]
+fn held_threads_end_with_a_stop_and_with_the_worker() {
+    let t = trial(LONG, &[]);
+    for _ in 0..2 {
+        t.worker.ask("a", 1);
+        t.worker.hold(true);
+        t.next();
+        t.worker.stop();
+        t.worker.wait_until_idle();
+    }
+    t.worker.ask("a", 1);
+    t.worker.hold(true);
+    t.next();
+    let shared = Arc::downgrade(&t.worker.0);
+    drop(t.worker);
+    let start = std::time::Instant::now();
+    while shared.strong_count() > 0 {
+        assert!(start.elapsed() < LONG, "a thread stays");
+        thread::yield_now();
+    }
+}
+
+#[test]
+fn one_slow_job_holds_up_a_worker_with_one_thread() {
+    let t = trial_with(1, SHORT, &["slow"]);
+    t.worker.ask("slow", 1);
+    t.worker.hold(true);
+    assert_eq!(t.next(), [("slow", 1, Err(Stopped::TooSlow))]);
+    t.begins();
+    t.worker.ask("next", 1);
+    t.worker.wait_until_held_up();
+    t.let_go("slow");
+    assert_eq!(t.next(), [("next", 1, Ok(10))]);
+    assert_eq!(t.most.load(Ordering::SeqCst), 1);
 }

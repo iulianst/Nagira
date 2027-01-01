@@ -84,6 +84,7 @@ pub(super) fn with_input(field: El) -> El {
                     }
                 });
             });
+            s.note_letter(kind, tx.clock());
             tell_box(s, tx, before);
             tell_note(s, tx);
             s.tell_refused_text(tx);

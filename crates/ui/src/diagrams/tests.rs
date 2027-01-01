@@ -1,4 +1,6 @@
+use std::cell::Ref;
 use std::sync::{Mutex, PoisonError, mpsc};
+use std::thread::{self, ThreadId};
 
 use nagira_markdown::parse;
 use rune::Runtime;
@@ -10,6 +12,8 @@ use crate::mode::Mode;
 use crate::picker::picked;
 use crate::tests::helpers::{env, fixture, opened, second, settle, state_of};
 use crate::{State, show_mode, view};
+
+mod with_caret;
 
 /// A diagram that ends in a panic in the dark theme.
 const BROKEN: &str = "broken";
@@ -28,6 +32,12 @@ const DARK: Look = Look {
 const SIZE: [f32; 2] = [100.0, 50.0];
 const SVG: &str = r#"<svg width="100" height="50"></svg>"#;
 
+/// Diagrams whose drawings have the most lines of text of one that is not very large, and one line more.
+const SMALLER: &str = "smaller";
+const LARGE: &str = "large";
+const TEXT: &str =
+    r##"<text x="1" y="9" fill="#102030" font-family="serif" font-size="13">a</text>"##;
+
 /// How long a test waits for what has to come.
 const LONG: Duration = Duration::from_secs(20);
 
@@ -37,6 +47,8 @@ const SHORT: Duration = Duration::from_millis(250);
 /// Diagrams whose drawings wait until the test lets them go.
 struct Trial {
     diagrams: Diagrams,
+    /// The threads that drew.
+    threads: Arc<Mutex<HashSet<ThreadId>>>,
     signals: Signals,
 }
 
@@ -57,20 +69,45 @@ fn trial(limit: Duration) -> Trial {
     let (starts, begun) = mpsc::channel();
     let (gate, opened) = mpsc::channel();
     let opened = Mutex::new(opened);
+    let threads = Arc::new(Mutex::new(HashSet::new()));
+    let seen = threads.clone();
     let work = move |code: &Arc<str>, look: &Look| {
+        seen.lock()
+            .expect("no panic here")
+            .insert(thread::current().id());
         let _ = starts.send((code.clone(), *look));
         assert!(**code != *BROKEN || !look.dark, "as the test wants it");
         let _ = opened.lock().unwrap_or_else(PoisonError::into_inner).recv();
-        picture::read(SVG)
+        let mut picture = picture::read(&svg_of(code))?;
+        picture.unknown = code.matches("??").count();
+        Ok(picture)
     };
     let mut diagrams = Diagrams::default();
     diagrams.start(wake.clone());
-    let settings = Settings { limit, ..WORK };
-    diagrams.worker = OnceCell::from(Worker::new(settings, wake, Box::new(work)));
+    let work = Arc::new(work);
+    let worker = |settings| {
+        let work = work.clone();
+        let work = move |code: &Arc<str>, look: &Look| work(code, look);
+        let settings = Settings { limit, ..settings };
+        OnceCell::from(Worker::new(settings, wake.clone(), Box::new(work)))
+    };
+    diagrams.worker = worker(WORK);
+    diagrams.own.get_mut().worker = worker(super::own::OWN_WORK);
     Trial {
         diagrams,
+        threads,
         signals: Signals { begun, gate, wakes },
     }
+}
+
+/// A drawing with no text, but for [`LARGE`] and [`SMALLER`].
+fn svg_of(code: &str) -> String {
+    let count = match code {
+        SMALLER => 500,
+        _ if code.starts_with(LARGE) => 501,
+        _ => return SVG.to_owned(),
+    };
+    SVG.replace("</svg>", &format!("{}</svg>", TEXT.repeat(count)))
 }
 
 impl Signals {
@@ -101,7 +138,7 @@ impl Trial {
     fn next(&mut self) -> bool {
         self.signals.let_go();
         self.signals.ends();
-        self.diagrams.take_arrived()
+        self.diagrams.take_arrived(0.0)
     }
 
     /// Asks for `code`, and gives its drawing once it is there.
@@ -209,7 +246,7 @@ fn a_diagram_is_drawn_once() {
     assert!(t.next());
     assert_eq!(t.diagrams.revision, 2);
     assert_eq!(picture(&t.get("a", LIGHT)).size, SIZE);
-    assert!(!t.diagrams.take_arrived());
+    assert!(!t.diagrams.take_arrived(0.0));
     t.nothing_else_begins();
 }
 
@@ -223,7 +260,7 @@ fn the_engine_draws_in_the_background() {
     let code = "graph LR\nA-->B";
     assert!(is_working(&diagrams.get(code, LIGHT)));
     wakes.recv_timeout(LONG).expect("the diagram ends");
-    assert!(diagrams.take_arrived());
+    assert!(diagrams.take_arrived(0.0));
     assert!(picture(&diagrams.get(code, LIGHT)).size[0] > 0.0);
 }
 
@@ -252,7 +289,7 @@ fn a_failure_takes_the_place_of_the_old_drawing() {
     picture(&t.get(BROKEN, DARK));
     t.signals.begins();
     t.signals.ends();
-    assert!(t.diagrams.take_arrived());
+    assert!(t.diagrams.take_arrived(0.0));
     assert_eq!(failure(t.get(BROKEN, DARK)), Some(Failure::Other));
     assert_eq!(failure(t.get(BROKEN, LIGHT)), Some(Failure::Other));
     t.nothing_else_begins();
@@ -271,7 +308,7 @@ fn another_document_drops_what_was_asked() {
     t.diagrams.clear();
     t.signals.let_go();
     t.nothing_else_begins();
-    assert!(!t.diagrams.take_arrived());
+    assert!(!t.diagrams.take_arrived(0.0));
     assert_eq!(t.diagrams.entries.borrow().capacity(), 0);
 }
 
@@ -302,7 +339,7 @@ fn diagrams_that_were_scrolled_past_are_dropped() {
         t.signals.ends();
         // Once the next one has begun, it does not wait any more.
         t.signals.begins();
-        assert!(t.diagrams.take_arrived());
+        assert!(t.diagrams.take_arrived(0.0));
         assert_eq!(t.waiting(), waiting);
         assert!(is_working(&t.get("0", LIGHT)));
     }
@@ -322,7 +359,7 @@ fn diagrams_that_were_scrolled_past_are_dropped_without_one_in_view() {
         t.signals.let_go();
         t.signals.ends();
         t.signals.begins();
-        assert!(t.diagrams.take_arrived());
+        assert!(t.diagrams.take_arrived(0.0));
         assert_eq!(t.waiting(), waiting);
         // The rows in view have no diagram.
         t.diagrams.row_built();
@@ -381,7 +418,7 @@ fn a_slow_diagram_fails_for_every_look() {
     t.signals.begins();
     t.get("a", DARK);
     t.signals.ends();
-    assert!(t.diagrams.take_arrived());
+    assert!(t.diagrams.take_arrived(0.0));
     assert_eq!(failure(t.get("a", LIGHT)), Some(Failure::TooLarge));
     assert_eq!(failure(t.get("a", DARK)), Some(Failure::TooLarge));
     t.signals.let_go();
@@ -403,7 +440,7 @@ fn a_failure_that_was_not_taken_yet_drops_the_other_look() {
     }
     t.get(BROKEN, LIGHT);
     assert_eq!(t.waiting(), 1);
-    assert!(t.diagrams.take_arrived());
+    assert!(t.diagrams.take_arrived(0.0));
     assert_eq!(t.waiting(), 0);
     assert_eq!(failure(t.get(BROKEN, LIGHT)), Some(Failure::Other));
 }
@@ -413,7 +450,7 @@ fn a_panic_leaves_the_code() {
     let mut t = trial(LONG);
     assert!(is_working(&t.get(BROKEN, DARK)));
     t.signals.ends();
-    assert!(t.diagrams.take_arrived());
+    assert!(t.diagrams.take_arrived(0.0));
     assert_eq!(failure(t.get(BROKEN, DARK)), Some(Failure::Other));
 }
 
@@ -485,7 +522,7 @@ fn without_a_diagram_there_is_no_worker() {
     assert!(is_working(&diagrams.get("a", LIGHT)));
     assert_eq!(diagrams.count(), 0);
     diagrams.start(Arc::new(|| {}));
-    assert!(!diagrams.take_arrived());
+    assert!(!diagrams.take_arrived(0.0));
     diagrams.keep(["a"].into_iter());
     diagrams.drop_waiting();
     diagrams.clear();
@@ -494,7 +531,9 @@ fn without_a_diagram_there_is_no_worker() {
 
 #[test]
 fn the_app_keeps_the_diagrams_of_its_document() {
-    let Trial { diagrams, signals } = trial(LONG);
+    let Trial {
+        diagrams, signals, ..
+    } = trial(LONG);
     let mut s = State::default();
     setup(&mut s, Arc::new(|| {}));
     assert_eq!(s.diagrams.revision, 1);
@@ -547,4 +586,13 @@ fn another_document_takes_the_diagrams_away() {
         picked(s, tx, number, "b.md".to_owned(), Ok(document(&["b"])));
     });
     assert_eq!(rt.state.diagrams.count(), 0);
+}
+
+#[test]
+fn a_scaled_text_keeps_the_letter_spacing_of_its_own_size() {
+    for font in [text_font(false), text_font(true)] {
+        let small = scaled(font, 0.6);
+        assert_eq!(small.size, font.size * 0.6);
+        assert_eq!(small.optical_size, rune::OpticalSize::Fixed(font.size));
+    }
 }

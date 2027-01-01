@@ -44,7 +44,7 @@ pub(crate) fn diagram_el(row: &Row, t: &tok::Theme, pictures: Pictures<'_>) -> E
     let drawn = col().w_full().pl(indent).gap(REASON_GAP);
     let code = || code_el(row, t, pictures);
     match pictures.s.diagrams.get(&row.text, look) {
-        Shown::Picture(picture) => {
+        Shown::Picture(picture) | Shown::Last(picture) => {
             drawn.child(figure_el(&row.text, picture.size, Some(&picture), pictures))
         }
         Shown::Room(size, _) => drawn.child(figure_el(&row.text, size, None, pictures)),
@@ -114,10 +114,15 @@ pub(crate) fn in_page(
         let on_page = OnPage {
             layers: &layers,
             shift: owner.map_or(0.0, |owner| pictures.s.diagrams.shift(owner)),
+            has_caret: owner.is_some(),
         };
         drawing_el(size, picture, key, pictures, Some(&on_page))
     };
-    let shown = pictures.s.diagrams.get(code, look);
+    let diagrams = &pictures.s.diagrams;
+    let shown = match owner {
+        Some(owner) => diagrams.get_open(owner, code, look),
+        None => diagrams.get(code, look),
+    };
     let room = Room {
         width: pictures.width,
         scale: pictures.scale,
@@ -140,6 +145,10 @@ pub(crate) fn in_page(
                 drawing(seen.picture.size, Some(&seen)),
                 seen.picture.unknown,
             )
+        }
+        Shown::Last(picture) => {
+            let seen = Seen::last(picture);
+            place(drawing(seen.picture.size, Some(&seen)), 0)
         }
         Shown::Room(size, unknown) => place(drawing(size, None), unknown),
         Shown::Working => place(el().w_full().h(WAITING_HEIGHT), 0),
@@ -210,6 +219,7 @@ struct OnPage<'a> {
     layers: &'a dyn Fn(f32) -> Option<Layers>,
     /// How far it is moved to the right, as far as there is room.
     shift: f32,
+    has_caret: bool,
 }
 
 /// A drawing of this `size`, or an empty room for it. One that is too wide scrolls, in an element with the key `scroll`.
@@ -232,7 +242,11 @@ fn drawing_el(
     let layers = on_page.and_then(|own| (own.layers)(scale));
     let hidden = layers.as_ref().map_or(0..0, |layers| layers.hidden.clone());
     let drawing = match picture {
-        Some(picture) => picture.el(scale, &hidden),
+        Some(picture) => {
+            // It gets a new drawing with each letter. One of a very large drawing would take too long.
+            let is_sharp = on_page.is_some_and(|own| own.has_caret) && !picture.is_very_large();
+            picture.el(scale, &hidden, is_sharp)
+        }
         None => el().size(width, height),
     };
     let drawing = drawing.a11y_hidden();

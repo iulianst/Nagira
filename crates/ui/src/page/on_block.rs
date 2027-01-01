@@ -12,14 +12,14 @@ use nagira_render::math_row;
 use rune::tok::Theme;
 use rune::{Align, Color, El, Tx, el, row, text};
 
-use super::diagram::draw::{FieldPlace, Own, around_drawing, part_in, scaled, top_of};
+use super::diagram::draw::{FieldPlace, Own, around_drawing, part_in, top_of};
 use super::draw::{Drawn, active_el};
 use super::float::owner;
 use super::mouse::Under;
 use super::selected::Selected;
 use super::{Page, Where};
 use crate::State;
-use crate::diagrams::{Seen, text_font};
+use crate::diagrams::{Seen, scaled, text_font};
 use crate::style::body_font;
 use crate::view::diagrams::{Placed, in_page, top_in_page};
 use crate::view::formulas::alone_el;

@@ -1,0 +1,16 @@
+{
+  "about": "Letters typed one after the other in a chart of 150 boxes are all there, and the page waits for its drawing",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "key", "name": "Enter" },
+    { "type": "type", "text": "The first step" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "key", "name": "Enter" },
+    { "type": "type", "text": " or 3" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "ArrowDown" }
+  ]
+}

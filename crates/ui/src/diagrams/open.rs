@@ -1,6 +1,7 @@
 //! The last drawing of the diagram with the caret. It stays on the page while the code that an edit gave is drawn, so
 //! that nothing flashes, and also if that code cannot be drawn.
 
+use std::mem;
 use std::sync::Arc;
 
 use nagira_markdown::flowchart;
@@ -12,9 +13,9 @@ use super::{Diagrams, Drawing, Failure, LIMITS, Picture, Shown, check};
 pub(crate) type Owner = (u64, u64);
 
 pub(super) struct Open {
-    owner: Owner,
-    code: Arc<str>,
-    picture: Arc<Picture>,
+    pub(super) owner: Owner,
+    pub(super) code: Arc<str>,
+    pub(super) picture: Arc<Picture>,
     room: Room,
     /// How far the drawing is moved to the right in its room, in points, so that the selected part stays in its place.
     shift: f32,
@@ -34,7 +35,7 @@ pub(crate) struct Room {
 /// The diagram with the caret gets another drawing.
 pub(crate) struct Swap {
     pub(crate) old: Seen,
-    pub(crate) new: Arc<Picture>,
+    pub(crate) new: Seen,
     pub(crate) room: Room,
     pub(crate) shift: f32,
     /// The box that was selected last in the old drawing.
@@ -57,6 +58,14 @@ impl Seen {
             picture,
             is_old: false,
             failure: None,
+        }
+    }
+
+    /// A drawing of older code.
+    pub(crate) fn last(picture: Arc<Picture>) -> Self {
+        Self {
+            is_old: true,
+            ..Self::now(picture)
         }
     }
 }
@@ -108,8 +117,7 @@ impl Diagrams {
         let open = self.open.borrow();
         let open = open.as_ref().filter(|open| open.owner == owner)?;
         // The last drawing would show a box that is no more.
-        let has_no_box = flowchart::read(code, &LIMITS).is_ok_and(|chart| chart.boxes().is_empty());
-        (!has_no_box).then(|| Seen {
+        (!has_no_box(code)).then(|| Seen {
             picture: open.picture.clone(),
             is_old: *open.code != *code,
             failure,
@@ -117,23 +125,27 @@ impl Diagrams {
     }
 
     /// Takes the drawing of the code of now in place of the last one of the diagram with the caret, before the page is
-    /// built with it. `None` if that is there already.
+    /// built with it. If that is not there, it is the one that came last. `None` if the page shows that already.
     pub(crate) fn swap_open(&self, owner: Owner, code: &str) -> Option<Swap> {
-        let new = self.picture(code)?;
+        let latest = self.take_latest();
+        let of_now = self.picture(code).map(|new| (Arc::from(code), new));
+        let of_latest = || latest.and_then(|code| Some((code.clone(), self.picture(&code)?)));
+        let (new_code, new) = of_now.or_else(of_latest)?;
         let mut open = self.open.borrow_mut();
         let open = open.as_mut().filter(|open| open.owner == owner)?;
         if Arc::ptr_eq(&open.picture, &new) {
             return None;
         }
-        let is_old = *open.code != *code;
-        open.code = Arc::from(code);
+        let seen = |picture, own: &str| Seen {
+            picture,
+            is_old: *own != *code,
+            failure: None,
+        };
+        let old_code = mem::replace(&mut open.code, new_code);
+        let old = mem::replace(&mut open.picture, new.clone());
         Some(Swap {
-            old: Seen {
-                picture: std::mem::replace(&mut open.picture, new.clone()),
-                is_old,
-                failure: None,
-            },
-            new,
+            old: seen(old, &old_code),
+            new: seen(new, &open.code),
             room: open.room,
             shift: open.shift,
             held: open.held.clone(),
@@ -161,12 +173,9 @@ impl Diagrams {
             open.held = name;
         }
     }
+}
 
-    /// The caret is where `owner` says now. Lets go of the last drawing of a diagram that it was on before.
-    pub(crate) fn leave_open(&self, owner: Owner) {
-        let mut open = self.open.borrow_mut();
-        if open.as_ref().is_some_and(|open| open.owner != owner) {
-            *open = None;
-        }
-    }
+/// Whether this is the code of a flowchart without a box.
+pub(super) fn has_no_box(code: &str) -> bool {
+    flowchart::read(code, &LIMITS).is_ok_and(|chart| chart.boxes().is_empty())
 }

@@ -4,7 +4,7 @@ use rune::{Key, KeyEvent, Mods};
 
 use super::*;
 use crate::commands::Command;
-use crate::tests::helpers::drag;
+use crate::tests::helpers::{centre, drag};
 
 const AROUND: &str = "a\n\n```mermaid\ngraph LR\nA[One]-->B[Two]\n```\n\nb\n";
 
@@ -125,13 +125,19 @@ fn the_caret_does_not_scroll_a_wide_diagram_back() {
     settle(&mut page.rt);
     let scrolled = text_rect(&page.rt, "Person5");
     assert!(is_near(scrolled[0], start[0] - 160.0), "{scrolled:?}");
+    // With the caret it is laid out at its size on the screen, with a little more room at its sides.
+    let assert_stays = |page: &Page, what: &str| {
+        let now = text_rect(&page.rt, "Person5");
+        let (now, was) = (centre(now), centre(scrolled));
+        assert!(is_near(now.0, was.0) && is_near(now.1, was.1), "{what}");
+    };
     // Onto it, past it, and back.
     for key in [Key::Down, Key::Down, Key::Up, Key::Up] {
         press(&mut page, key.clone());
-        assert_eq!(text_rect(&page.rt, "Person5"), scrolled, "{key:?}");
+        assert_stays(&page, &format!("{key:?}"));
     }
     drag(&mut page.rt, point, point);
-    assert_eq!(text_rect(&page.rt, "Person5"), scrolled, "a click");
+    assert_stays(&page, "a click");
 }
 
 #[test]
