@@ -2,7 +2,8 @@
 
 Date: 2026-12-25. Status: **in progress**. Edit mode shows diagrams as pictures, and one can delete, copy and quote them.
 A box or an arrow of a flowchart can be selected with a click and deleted, and its text is typed on the picture.
-Ctrl+Enter adds a box, and a click on the plus of an empty flowchart makes its first one.
+Ctrl+Enter adds a box, and a click on the plus of an empty flowchart makes its first one. The right-click menu adds and
+deletes too.
 Milestone M4 of [the roadmap](../plans/2026-12-19-development-roadmap.md). It builds on [diagrams](2026-12-24-diagrams.md) in Read
 mode and on [Edit mode](2026-12-22-live-preview-editing.md).
 
@@ -98,7 +99,9 @@ open follows these rules too ([formulas](2026-12-25-formula-editing.md)).
   headings, Task list, Code block and the commands for text and links are greyed. With a part of the diagram selected
   all of them are, and so are Insert table and Insert flowchart. Over several blocks, Quote and the two lists take a
   diagram along, Code block takes its source in with the rest, and the others leave it as it is.
-- **The right-click menu** has Delete diagram and Show in Source Edit, and what the bar has for the selected part.
+- **The right-click menu** has Delete diagram and Show in Source Edit, and what the bar has for the selected part. Its
+  entry that deletes a box or an arrow is "Delete element" for both, as the owner decided on 2027-01-01. Until there is a
+  bar it has Add box, for a box and for the diagram, and Delete element, for a box and for an arrow.
 - **Until the picture is there** the row is an empty room, and not the code as in Read mode.
 
 ### A selected box

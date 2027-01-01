@@ -153,6 +153,8 @@ mod delete_tests;
 #[cfg(test)]
 mod hold_tests;
 #[cfg(test)]
+mod menu_tests;
+#[cfg(test)]
 mod new_tests;
 #[cfg(test)]
 mod note_tests;

@@ -134,6 +134,11 @@ pub enum Message {
     EmptyDiagram,
     ShowInSource,
     DeleteDiagram,
+    /// The command that makes a new box.
+    AddBox,
+    /// The command that deletes the box or the arrow that is selected.
+    DeleteElement,
+    /// The name of that step, and told once it is made.
     NewBox,
     DeleteBox,
     DeleteArrow,
@@ -170,7 +175,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 149] = [
+    pub const ALL: [Self; 151] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -293,6 +298,8 @@ impl Message {
         Self::EmptyDiagram,
         Self::ShowInSource,
         Self::DeleteDiagram,
+        Self::AddBox,
+        Self::DeleteElement,
         Self::NewBox,
         Self::DeleteBox,
         Self::DeleteArrow,
@@ -449,6 +456,8 @@ impl Message {
             Self::DiagramFailed => "diagram-failed",
             Self::ShowInSource => "show-in-source",
             Self::DeleteDiagram => "delete-diagram",
+            Self::AddBox => "add-box",
+            Self::DeleteElement => "delete-element",
             Self::NewBox => "new-box",
             Self::DeleteBox => "delete-box",
             Self::DeleteArrow => "delete-arrow",

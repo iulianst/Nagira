@@ -87,7 +87,7 @@ pub(in crate::page) fn begin_chart(s: &mut State, tx: &mut Tx, id: BlockId) {
 }
 
 impl State {
-    /// Deletes the part that is selected, for a new press of a key. Then the nearest box that is left is selected.
+    /// Deletes the part that is selected, for a new press of a key or from the menu. Then the nearest box that is left is selected.
     pub(in crate::page) fn delete_part(&mut self, tx: &mut Tx) {
         let seen = self.seen_part();
         let deleted = self.on_page(|page, doc| {
@@ -107,9 +107,9 @@ impl State {
         self.tell_made(deleted.flatten().map(|own| own.text(&self.localizer)), tx);
     }
 
-    /// Makes a new box in the diagram with the caret, for a new press of a key. If a box is selected, an arrow goes from it
+    /// Makes a new box in the diagram with the caret, for a new press of a key or from the menu. If a box is selected, an arrow goes from it
     /// to the new one, which is selected then.
-    pub(super) fn new_box(&mut self, tx: &mut Tx) {
+    pub(in crate::page) fn new_box(&mut self, tx: &mut Tx) {
         let takes_box = self.takes_new_box();
         let made = self.on_page(|page, doc| {
             if !takes_box {
@@ -132,7 +132,7 @@ impl State {
     }
 
     /// Whether the diagram with the caret has a drawing in which its parts can be selected, or nothing to draw yet.
-    fn takes_new_box(&self) -> bool {
+    pub(in crate::page) fn takes_new_box(&self) -> bool {
         let takes = || {
             let (page, doc) = self.page.as_ref().zip(self.doc.as_ref())?;
             let piece = page.diagram_here(doc.text())?;
@@ -203,7 +203,7 @@ impl State {
 
     /// The drawing in which the selected part is seen. `None` if it is not: nobody would see what an edit changes. So it is
     /// after an edit that cannot be drawn, and after an undo or redo whose drawing is not there yet.
-    pub(super) fn seen_part(&self) -> Option<Seen> {
+    pub(in crate::page) fn seen_part(&self) -> Option<Seen> {
         let (page, doc) = self.page.as_ref().zip(self.doc.as_ref())?;
         let (_, code) = page.part_code(doc.text())?;
         let seen = self.diagrams.seen(self.diagram_owner(), &code)?;

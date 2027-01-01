@@ -1,7 +1,7 @@
 # Plan: diagrams in Edit mode
 
 Date: 2026-12-25. Spec: [diagrams in Edit mode](../specs/2026-12-25-diagram-editing.md). Status: **S1 to
-S14 of the first version are built**.
+S15 of the first version are built**.
 
 **Goal:** Edit mode shows diagrams as Read mode does, and a flowchart is changed on its picture: click a box and type,
 pull an arrow, delete. This plan has stages 1 to 4 of the spec. What is built next, and in which order, is in
@@ -52,7 +52,7 @@ in `nagira-ui`, since a scenario cannot show it.
 | S12 | Draw the open diagram with a thread of its own | 13 | `large-flowchart` | Typing in a chart of 150 boxes stays fast |
 | S13 | Add a box behind the selected one | 23 | `box-added` | Ctrl+Enter on a box, then type its text |
 | S14 | Add a box alone, and begin an empty flowchart | 23, 26 | `flowchart-begun` | Ctrl+Enter on the diagram. A click on the plus of an empty one |
-| S15 | Add and delete with the right-click menu | 5, 25 | None: a scenario cannot open a menu of the system. Tests in `nagira-ui` | Right-click a box: Add box, Delete, Cut, Copy, Paste |
+| S15 | Add and delete with the right-click menu | 5, 25 | None: a scenario cannot open a menu of the system. Tests in `nagira-ui` | Right-click a box: Add box, Delete element, Cut, Copy, Paste |
 | S16 | Add a box with a plus on the selected one | 22, without pulling | `box-plus` | Click the plus on the selected box |
 | S17 | Name the parts for screen readers | 17 | None: tests of the tree | Narrator reads "Box Ready?, 2 of 4" |
 | S18 | Press random keys, look, measure and document | 6, 18, 27, 28 | Those before | The first version is done |
@@ -114,6 +114,9 @@ boxes and arrows can be deleted, after S12 all texts can be changed, and S13 to 
   box, and Backspace deletes the new one.
 - **S14:** "Empty flowchart" replaces the reason that S1 gives such a chart. The box that it makes is selected as one of
   S13 is.
+- **S15:** "Delete element" is the one name for a box and an arrow, as the owner decided on 2027-01-01. The steps of Undo
+  stay "Delete box" and "Delete arrow". An arrow has no Add box, since the bar has none for it. A diagram that takes no
+  box has no Add box either. For a selected part that is not seen both are greyed.
 - **S18** runs the 100,000 charts again with all actions, and has what is left of the random test.
 
 **Where it goes, and which tests come along.** Files of the page are in `crates/ui/src/page/`. The interfaces are those

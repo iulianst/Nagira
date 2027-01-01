@@ -452,15 +452,13 @@ fn what_a_part_does_not_take() {
             check(&rt, &format!("Ctrl and {key:?}"));
         }
         open_menu(&mut rt);
-        let expected = [
-            "cut",
-            "copy",
-            "paste",
-            "select-all",
-            "show-in-source",
-            "delete-diagram",
-        ];
-        assert_eq!(usable(&rt), expected);
+        let own: &[&str] = match part {
+            Box(_) => &["add-box", "delete-element"],
+            Arrow(_) => &["delete-element"],
+        };
+        let all = ["cut", "copy", "paste", "select-all"];
+        let of_diagram = ["show-in-source", "delete-diagram"];
+        assert_eq!(usable(&rt), [&all, own, &of_diagram].concat());
         rt.resolve_popup(None).expect("a menu");
         settle(&mut rt);
         check(&rt, "the menu");

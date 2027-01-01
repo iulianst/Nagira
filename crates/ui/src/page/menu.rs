@@ -3,6 +3,7 @@
 
 use nagira_core::history::StepKind;
 use nagira_i18n::Message;
+use nagira_markdown::flowchart::ChartPart;
 use rune::{PointerPress, PopupItem, PopupMenu, Shortcut, Tx};
 
 use super::Page;
@@ -28,12 +29,17 @@ enum Command {
     /// Goes to the code of the diagram with the caret.
     ShowSource,
     DeleteDiagram,
+    /// Makes a box behind the one that is selected, or one alone in the diagram with the caret.
+    AddBox,
+    /// Deletes the box or the arrow that is selected.
+    DeletePart,
 }
 
 impl Command {
     const CLIPBOARD: [Self; 4] = [Self::Cut, Self::Copy, Self::Paste, Self::SelectAll];
     const HISTORY: [Self; 2] = [Self::Undo, Self::Redo];
     const DIAGRAM: [Self; 2] = [Self::ShowSource, Self::DeleteDiagram];
+    const CHART: [Self; 2] = [Self::AddBox, Self::DeletePart];
 
     /// The id of its item, its name, and the shortcut that does the same.
     const fn shown(self) -> (&'static str, Message, Option<&'static str>) {
@@ -46,6 +52,8 @@ impl Command {
             Self::Redo => ("redo", Message::Redo, Some("mod+y")),
             Self::ShowSource => ("show-in-source", Message::ShowInSource, None),
             Self::DeleteDiagram => ("delete-diagram", Message::DeleteDiagram, None),
+            Self::AddBox => ("add-box", Message::AddBox, Some("mod+enter")),
+            Self::DeletePart => ("delete-element", Message::DeleteElement, None),
         }
     }
 
@@ -53,8 +61,21 @@ impl Command {
         let all = Self::CLIPBOARD
             .into_iter()
             .chain(Self::HISTORY)
-            .chain(Self::DIAGRAM);
+            .chain(Self::DIAGRAM)
+            .chain(Self::CHART);
         all.into_iter().find(|command| command.shown().0 == id)
+    }
+
+    /// What there is for the diagram with the caret, or for the part of it that is selected. One that is not a flowchart, or
+    /// cannot be changed here, takes no box.
+    fn of_chart(s: &State) -> &'static [Self] {
+        let part = s.page.as_ref().and_then(Page::own_part);
+        match part.map(|own| own.part) {
+            Some(ChartPart::Box(_)) => &Self::CHART,
+            Some(ChartPart::Arrow(_)) => &[Self::DeletePart],
+            None if s.takes_new_box() => &[Self::AddBox],
+            None => &[],
+        }
     }
 
     /// Whether it does anything now. `can_paste` says whether the clipboard has text.
@@ -63,10 +84,12 @@ impl Command {
         match self {
             Self::Cut | Self::Copy => page.is_some_and(Page::has_selection),
             Self::Paste => can_paste && takes_paste(s),
-            // The last two are only there for a diagram.
+            // Two of these are only there for a diagram.
             Self::SelectAll | Self::ShowSource | Self::DeleteDiagram => true,
             Self::Undo => can_go(s, Way::Undo),
             Self::Redo => can_go(s, Way::Redo),
+            Self::AddBox => s.takes_new_box(),
+            Self::DeletePart => s.seen_part().is_some(),
         }
     }
 
@@ -107,6 +130,8 @@ impl Command {
                     }
                 });
             }
+            Self::AddBox => change_chart(s, tx, State::new_box),
+            Self::DeletePart => change_chart(s, tx, State::delete_part),
         }
     }
 }
@@ -130,6 +155,10 @@ pub(super) fn open(s: &mut State, at: PointerPress, tx: &mut Tx) {
                 .separator();
             let menu = commands::with_commands(s, menu);
             let (diagram, part) = (own_diagram(s), selected_part(s));
+            let menu = match Command::of_chart(s) {
+                [] => menu,
+                of_chart => menu.separator().items(items(of_chart)),
+            };
             let menu = if diagram.is_some() {
                 menu.separator().items(items(&Command::DIAGRAM))
             } else {
@@ -142,8 +171,10 @@ pub(super) fn open(s: &mut State, at: PointerPress, tx: &mut Tx) {
                 if let Some(command) = Command::from_id(id) {
                     // The file can have changed while the menu was open. The caret is on another diagram then, or on all of
                     // the one whose part was selected.
-                    let is_there = if Command::DIAGRAM.contains(&command) {
-                        own_diagram(s) == diagram
+                    let is_of_diagram =
+                        Command::DIAGRAM.contains(&command) || Command::CHART.contains(&command);
+                    let is_there = if is_of_diagram {
+                        own_diagram(s) == diagram && selected_part(s) == part
                     } else {
                         Command::HISTORY.contains(&command)
                             || part.is_none()
@@ -219,6 +250,17 @@ fn show_own_source(s: &mut State, tx: &mut Tx) {
         expect_rest(s, tx);
         show_source(s, tx, id);
     }
+}
+
+/// Does `change` with the diagram or the part that has the caret, and shows what is selected then.
+fn change_chart(s: &mut State, tx: &mut Tx, change: fn(&mut State, &mut Tx)) {
+    let own = (own_diagram(s), selected_part(s));
+    expect_rest(s, tx);
+    s.on_return(tx, move |s, tx| {
+        if (own_diagram(s), selected_part(s)) == own {
+            change(s, tx);
+        }
+    });
 }
 
 fn delete_diagram(s: &mut State, tx: &mut Tx) {
