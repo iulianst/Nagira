@@ -168,3 +168,20 @@ lines-not-shown =
         [one] { $count } line is not shown.
        *[other] { $count } lines are not shown.
     }
+flowchart-name =
+    Flowchart, { $boxes ->
+        [one] { $boxes } box
+       *[other] { $boxes } boxes
+    }, { $arrows ->
+        [one] { $arrows } arrow
+       *[other] { $arrows } arrows
+    }
+enter-edits = Enter edits it.
+box-name = Box { $name }
+box-place = { $number } of { $count }.
+arrows-to =
+    { $count ->
+        [one] Arrow to { $names }.
+       *[other] Arrows to { $names }.
+    }
+arrow-name = Arrow { $from } to { $to }

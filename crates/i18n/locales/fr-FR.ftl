@@ -168,3 +168,20 @@ lines-not-shown =
         [one] { $count } ligne n’est pas affichée.
        *[other] { $count } lignes ne sont pas affichées.
     }
+flowchart-name =
+    Organigramme, { $boxes ->
+        [one] { $boxes } boîte
+       *[other] { $boxes } boîtes
+    }, { $arrows ->
+        [one] { $arrows } flèche
+       *[other] { $arrows } flèches
+    }
+enter-edits = Entrée pour le modifier.
+box-name = Boîte { $name }
+box-place = { $number } sur { $count }.
+arrows-to =
+    { $count ->
+        [one] Flèche vers { $names }.
+       *[other] Flèches vers { $names }.
+    }
+arrow-name = Flèche de { $from } vers { $to }

@@ -7,20 +7,21 @@ use std::convert::identity;
 use nagira_core::{BlockId, ByteRange, newline};
 use nagira_i18n::Message;
 use nagira_markdown::code_of;
-use nagira_markdown::flowchart::ChartPart;
+use nagira_markdown::flowchart::{ChartPart, Unread, is_flowchart, read};
 use nagira_render::math_row;
 use rune::tok::Theme;
 use rune::{Align, Color, El, Tx, el, icon, row, text};
 
 use super::diagram::actions::{begin_chart, go_on_from};
 use super::diagram::draw::{FieldPlace, Own, around_drawing, part_in, place_of_new, top_of};
+use super::diagram::names::{chart_name, part_name};
 use super::draw::{Drawn, active_el};
 use super::float::owner;
 use super::mouse::Under;
 use super::selected::Selected;
 use super::{Page, Where};
 use crate::State;
-use crate::diagrams::{Seen, scaled, text_font};
+use crate::diagrams::{LIMITS, Seen, scaled, text_font};
 use crate::icons;
 use crate::style::body_font;
 use crate::view::diagrams::{Placed, in_page, top_in_page};
@@ -190,10 +191,10 @@ pub(super) fn show_source(s: &mut State, tx: &mut Tx, id: BlockId) {
 /// A drawn block without what the caret adds to it.
 struct Block {
     drawn: El,
-    /// What it is, for a screen reader.
-    name: Message,
-    /// Its code, for a screen reader.
-    code: String,
+    /// What it is, for a screen reader: its name and its description.
+    told: [String; 2],
+    /// How far below its top the part with the frame is, if there is one.
+    top_of_part: Option<f32>,
     /// Whether the field of the part that is selected is on the drawing.
     has_field: bool,
 }
@@ -230,9 +231,10 @@ impl Drawn<'_> {
         let to_source = |kind, text| self.to_source(kind, text);
         let begin = || self.begin();
         let has_field = Cell::new(false);
+        let told = self.told_of_diagram(&code);
         let field = |place: &FieldPlace| {
             has_field.set(true);
-            let field = self.field_of_part(place, &code);
+            let field = self.field_of_part(place, &told);
             field.absolute(place.left, place.top).w(place.width)
         };
         let plus = |part, size| self.plus(part, size);
@@ -282,10 +284,43 @@ impl Drawn<'_> {
         );
         Block {
             drawn,
-            name: Message::Diagram,
             has_field: has_field.get(),
-            code,
+            top_of_part: self.top_of_part(&code, indent),
+            told,
         }
+    }
+
+    /// The name and the description of the diagram with this code, or of the part of it that is selected.
+    fn told_of_diagram(&self, code: &str) -> [String; 2] {
+        let s = self.pictures.s;
+        let localizer = &*s.localizer;
+        let alone = |message| [localizer.text(message), String::new()];
+        let description = || {
+            if !self.has_caret() {
+                String::new()
+            } else if s.takes_new_box() {
+                localizer.text(Message::EnterEdits)
+            } else {
+                let note = s.diagram_note();
+                note.map_or_else(String::new, |note| note.text(localizer))
+            }
+        };
+        let chart = match read(code, &LIMITS) {
+            Ok(chart) if chart.boxes().is_empty() && chart.unknown_lines().is_empty() => {
+                return alone(Message::EmptyFlowchart);
+            }
+            Ok(chart) => chart,
+            Err(Unread::Empty) => return alone(Message::EmptyDiagram),
+            // It cannot be edited, and what it has is not known.
+            Err(_) if is_flowchart(code, &LIMITS) => {
+                return [localizer.text(Message::Diagram), description()];
+            }
+            // Another type. Its parts have no names, so its code is all there is to tell.
+            Err(_) => return [localizer.text(Message::Diagram), code.to_owned()],
+        };
+        let part = self.own_part();
+        let part = part.and_then(|part| part_name(code, &chart, part, localizer));
+        part.unwrap_or_else(|| [chart_name(&chart, localizer), description()])
     }
 
     /// Remembers the box that is selected in the drawing, as `drawn`. While the selected one is not in it, the last one stays.
@@ -305,7 +340,7 @@ impl Drawn<'_> {
     }
 
     /// The field with the text of the part that is selected. Nothing of it is seen until that shows.
-    fn field_of_part(&self, place: &FieldPlace, code: &str) -> El {
+    fn field_of_part(&self, place: &FieldPlace, [name, description]: &[String; 2]) -> El {
         let field = active_el(
             self.page,
             self.text,
@@ -334,17 +369,16 @@ impl Drawn<'_> {
                 .caret_color(Color::TRANSPARENT)
                 .caret_blink(false)
         };
-        let name = self.pictures.s.localizer.text(Message::Diagram);
         field
             .align(Align::Center)
             // What was clicked is in view.
             .reveal_caret_on_focus(false)
-            .label(name)
-            .description(code)
+            .label(name.as_str())
+            .description(description.as_str())
     }
 
     /// The field of an open text that the drawing has no place for. It is at its upper left.
-    fn field_beside(&self, code: &str, indent: f32) -> El {
+    fn field_beside(&self, told: &[String; 2], indent: f32) -> El {
         let is_arrow = matches!(self.own_part(), Some(ChartPart::Arrow(_)));
         let font = scaled(text_font(is_arrow), self.look.scale);
         let place = FieldPlace {
@@ -355,7 +389,7 @@ impl Drawn<'_> {
             color: None,
             has_ground: true,
         };
-        self.field_of_part(&place, code)
+        self.field_of_part(&place, told)
             .absolute(place.left, place.top)
             .w(place.width)
     }
@@ -384,7 +418,7 @@ impl Drawn<'_> {
         let size = BEGIN_SIZE * self.look.scale;
         el().key(format!("begin-{id}"))
             .role("button")
-            .label(self.pictures.s.localizer.text(Message::NewBox))
+            .label(self.pictures.s.localizer.text(Message::AddBox))
             .child(icon(&icons::NEW_BOX, size).color(frame_color(self.look.link, &self.look.t)))
             .data(Under::Begin(id))
             // As for the button to Source Edit.
@@ -417,8 +451,8 @@ impl Drawn<'_> {
         };
         Block {
             drawn,
-            name: Message::Formula,
-            code: row.text,
+            told: [self.pictures.s.localizer.text(Message::Formula), row.text],
+            top_of_part: None,
             has_field: false,
         }
     }
@@ -428,15 +462,15 @@ impl Drawn<'_> {
         let is_diagram = self.piece.is_diagram(self.text);
         let Block {
             drawn,
-            name,
-            code,
+            told,
+            top_of_part,
             has_field,
         } = if is_diagram {
             self.diagram()
         } else {
             self.formula()
         };
-        let name = self.pictures.s.localizer.text(name);
+        let [name, description] = told.clone();
         // With the caret and without it, the drawing is at the same place in the tree. Else one that is scrolled sideways
         // would jump back to its start.
         let drawn = el().key("drawn").w_full().child(drawn);
@@ -446,10 +480,9 @@ impl Drawn<'_> {
                 .pin(edge, edge, edge, edge)
                 .key(self.page.target(self.index).key());
             let place = el().w_full().child(target).child(drawn);
-            return place.role("figure").label(name).description(code);
+            return place.role("figure").label(name).description(description);
         }
         let indent = self.piece.levels.len() as f32 * INDENT;
-        let top_of_part = self.top_of_part(&code, indent);
         let color = if top_of_part.is_some() {
             Color::TRANSPARENT
         } else {
@@ -464,7 +497,7 @@ impl Drawn<'_> {
             return owner(el().w_full().child(frame).child(drawn));
         }
         if self.page.is_text_open() {
-            let field = self.field_beside(&code, indent);
+            let field = self.field_beside(&told, indent);
             return owner(el().w_full().child(frame).child(drawn).child(field));
         }
         // It has the keyboard, and nothing of it is seen.
@@ -485,7 +518,7 @@ impl Drawn<'_> {
         // What was clicked is in view, though the caret of the field may not be.
         .reveal_caret_on_focus(self.own_part().is_none() && !self.page.part.is_left)
         .label(name)
-        .description(code.as_str())
+        .description(description)
         .w_full();
         let field = match top_of_part {
             // Rune scrolls to the field when a key or an input method comes to it, and a diagram can be taller than the page.

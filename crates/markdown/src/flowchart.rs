@@ -16,7 +16,7 @@ use nagira_core::ByteRange;
 
 use build::Builder;
 pub use edit::{Action, Changed, Offered, Refused, change, first_box};
-use label::Site;
+use label::{Site, shown};
 use statement::Statement;
 
 /// What a chart may have. The engine's own limits, given by the one who draws.
@@ -277,6 +277,14 @@ pub fn read(code: &str, limits: &Limits) -> Result<Chart, Unread> {
     Ok(builder.finish(header))
 }
 
+/// Whether `code` begins as a flowchart does, also if [`read`] fails for it. Only as much of it as `limits` allow is looked at.
+#[must_use]
+pub fn is_flowchart(code: &str, limits: &Limits) -> bool {
+    let start = &code[..code.floor_char_boundary(limits.bytes)];
+    let first = lines::body(start).0.next();
+    first.is_some_and(|line| lines::header(line.span).is_some())
+}
+
 impl Chart {
     /// All boxes, in the order in which the code names them.
     #[must_use]
@@ -352,6 +360,15 @@ impl Chart {
             ChartPart::Arrow(number) => self.arrows.get(number as usize).map(|own| own.place),
         };
         place.unwrap_or_default()
+    }
+}
+
+impl Subgraph {
+    /// The title that it shows, with `\n` for a line break. `code` is that of its chart.
+    #[must_use]
+    pub fn text(&self, code: &str) -> String {
+        let title = &code[self.title.start as usize..self.title.end as usize];
+        shown(title, Site::Marks)
     }
 }
 

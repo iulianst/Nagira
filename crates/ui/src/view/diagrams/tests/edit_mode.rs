@@ -279,9 +279,9 @@ fn moving_onto_it_moves_nothing() {
     // The keys of the frame go to an element that says what it is.
     let tree = page.rt.accessibility_tree();
     let mut nodes = tree.nodes.iter().map(|(_, node)| node);
-    let node = nodes.find(|node| node.label() == Some("Diagram"));
+    let node = nodes.find(|node| node.label() == Some("Flowchart, 2 boxes, 1 arrow"));
     let node = node.expect("the diagram");
-    assert_eq!(node.description(), Some(CODE));
+    assert_eq!(node.description(), Some("Enter edits it."));
     press(&mut page, Key::Down);
     assert_eq!(
         [text_rect(&page.rt, "One"), text_rect(&page.rt, "b")],

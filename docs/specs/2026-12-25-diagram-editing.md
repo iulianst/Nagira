@@ -3,7 +3,7 @@
 Date: 2026-12-25. Status: **in progress**. Edit mode shows diagrams as pictures, and one can delete, copy and quote them.
 A box or an arrow of a flowchart can be selected with a click and deleted, and its text is typed on the picture.
 Ctrl+Enter or a click on the plus of a selected box adds a box, and the plus of an empty flowchart makes its first one.
-The right-click menu adds and deletes too.
+The right-click menu adds and deletes too, and a screen reader gets the names of the boxes and arrows.
 Milestone M4 of [the roadmap](../plans/2026-12-19-development-roadmap.md). It builds on [diagrams](2026-12-24-diagrams.md) in Read
 mode and on [Edit mode](2026-12-22-live-preview-editing.md).
 
@@ -378,10 +378,10 @@ nothing more. In a trial of 38,217 edits, 1,235 needed it, and all came out righ
   click on a diagram finds its box.
 - **`nagira-ui`, `page/diagram.rs`:** what is under the pointer, frame, handle and line, the field and the keys. The
   field is a real Rune text field, and it is there as soon as a part is selected, still clear. So typing, input methods
-  and screen readers need no extra path. While it is clear, all of its text is selected in it, since Rune copies and
-  cuts nothing without a selection, and the keys for the part, such as Backspace, Tab and Ctrl+A, are taken before the
-  field has them. Once the text is open, the field has Backspace, Delete and Ctrl+A, held down too. The field lies in
-  the row over the drawing and not within what is scaled, with the font size of the zoom.
+  and screen readers need no extra path. While it is clear, the caret is at the end of its text. The keys for the part,
+  such as Backspace, Tab, Ctrl+A, Ctrl+C and Ctrl+X, are taken before the field has them.
+  Once the text is open, the field has Backspace, Delete and Ctrl+A, held down too. The field lies in the row over the
+  drawing and not within what is scaled, with the font size of the zoom.
 - **Backspace and Delete held down.** Rune tells the repeats of a held key from a press (`Tx::key_repeat`). With a part
   selected or the frame on the diagram they are taken and do nothing, else they would delete the text of the next box.
   Once a press has deleted the diagram, the caret is in a row for text, where repeats do count. So the page remembers

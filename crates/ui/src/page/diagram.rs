@@ -7,6 +7,7 @@ pub(super) mod draw;
 mod find;
 mod hold;
 pub(super) mod keys;
+pub(super) mod names;
 pub(super) mod note;
 pub(super) mod typing;
 mod walk;
@@ -164,6 +165,8 @@ mod delete_tests;
 mod hold_tests;
 #[cfg(test)]
 mod menu_tests;
+#[cfg(test)]
+mod names_tests;
 #[cfg(test)]
 mod new_tests;
 #[cfg(test)]

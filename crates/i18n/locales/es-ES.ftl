@@ -168,3 +168,20 @@ lines-not-shown =
         [one] { $count } línea no se muestra.
        *[other] { $count } líneas no se muestran.
     }
+flowchart-name =
+    Diagrama de flujo, { $boxes ->
+        [one] { $boxes } cuadro
+       *[other] { $boxes } cuadros
+    }, { $arrows ->
+        [one] { $arrows } flecha
+       *[other] { $arrows } flechas
+    }
+enter-edits = Intro para editarlo.
+box-name = Cuadro { $name }
+box-place = { $number } de { $count }.
+arrows-to =
+    { $count ->
+        [one] Flecha a { $names }.
+       *[other] Flechas a { $names }.
+    }
+arrow-name = Flecha de { $from } a { $to }

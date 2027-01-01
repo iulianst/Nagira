@@ -156,6 +156,18 @@ pub enum Message {
     GrowsTooLarge,
     /// With the number `count`.
     LinesNotShown,
+    /// With the numbers `boxes` and `arrows`.
+    FlowchartName,
+    /// What Enter does on a flowchart.
+    EnterEdits,
+    /// With the text `name`.
+    BoxName,
+    /// Which box it is, `number`, of how many, `count`.
+    BoxPlace,
+    /// Where the arrows of a box go: `names`, and how many they are, `count`.
+    ArrowsTo,
+    /// With its ends, `from` and `to`.
+    ArrowName,
     Formula,
     FormulaRefused,
     FormulaFailed,
@@ -175,7 +187,7 @@ pub enum Message {
 
 impl Message {
     /// Every message, for checks that cover the whole catalog.
-    pub const ALL: [Self; 151] = [
+    pub const ALL: [Self; 157] = [
         Self::Save,
         Self::Discard,
         Self::Overwrite,
@@ -312,6 +324,12 @@ impl Message {
         Self::NewBoxRefused,
         Self::GrowsTooLarge,
         Self::LinesNotShown,
+        Self::FlowchartName,
+        Self::EnterEdits,
+        Self::BoxName,
+        Self::BoxPlace,
+        Self::ArrowsTo,
+        Self::ArrowName,
         Self::Formula,
         Self::FormulaRefused,
         Self::FormulaFailed,
@@ -470,6 +488,12 @@ impl Message {
             Self::TextRefused => "text-refused",
             Self::GrowsTooLarge => "grows-too-large",
             Self::LinesNotShown => "lines-not-shown",
+            Self::FlowchartName => "flowchart-name",
+            Self::EnterEdits => "enter-edits",
+            Self::BoxName => "box-name",
+            Self::BoxPlace => "box-place",
+            Self::ArrowsTo => "arrows-to",
+            Self::ArrowName => "arrow-name",
             Self::Formula => "formula",
             Self::FormulaRefused => "formula-refused",
             Self::FormulaFailed => "formula-failed",
@@ -673,7 +697,7 @@ mod tests {
     use super::*;
 
     /// Arguments for every placeholder the catalogs use, so each message can be formatted.
-    const ARGS: [(&str, &str); 11] = [
+    const ARGS: [(&str, &str); 12] = [
         ("name", "notes.md"),
         ("path", "/notes/notes.md"),
         ("mode", "Read"),
@@ -685,7 +709,11 @@ mod tests {
         ("column", "1"),
         ("from", "One"),
         ("to", "Two"),
+        ("names", "One, Two"),
     ];
+
+    /// The same for the numbers.
+    const COUNTS: [(&str, usize); 4] = [("count", 2), ("number", 1), ("boxes", 2), ("arrows", 1)];
 
     /// A second catalog, to show that a language is picked and read like the English one.
     const GERMAN: Catalog = Catalog {
@@ -717,7 +745,7 @@ mod tests {
         for catalog in CATALOGS {
             let localizer = Localizer::from_catalog(catalog);
             for message in Message::ALL {
-                let (_, errors) = localizer.format(message, &ARGS, &[("count", 2)]);
+                let (_, errors) = localizer.format(message, &ARGS, &COUNTS);
                 assert!(errors.is_empty(), "{} {message:?}: {errors:?}", catalog.tag);
             }
         }

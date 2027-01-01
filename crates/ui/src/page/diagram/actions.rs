@@ -15,6 +15,7 @@ use rune::{LiveRegion, Tx};
 use super::PartPlace;
 use super::draw::{part_in, part_key, top_of};
 use super::find::{middle_of, nearest};
+use super::names::end_text;
 use super::note::Refusal;
 use crate::State;
 use crate::diagrams::{LIMITS, Seen, allows, emptiness};
@@ -31,16 +32,9 @@ enum Deleted {
 impl Deleted {
     /// `None` if the chart has no such part.
     fn of(code: &str, chart: &Chart, part: ChartPart) -> Option<Self> {
-        let of_box = |number: u32| Some(chart.boxes().get(number as usize)?.text.clone());
-        let end = |end: End| match end {
-            End::Box(number) => of_box(number),
-            End::Subgraph(number) => {
-                let title = chart.subgraphs().get(number as usize)?.title;
-                Some(code[title.start as usize..title.end as usize].to_owned())
-            }
-        };
+        let end = |end| end_text(code, chart, end);
         match part {
-            ChartPart::Box(number) => Some(Self::Box(of_box(number)?)),
+            ChartPart::Box(number) => Some(Self::Box(end(End::Box(number))?)),
             ChartPart::Arrow(number) => {
                 let arrow = chart.arrows().get(number as usize)?;
                 Some(Self::Arrow {
