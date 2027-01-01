@@ -27,6 +27,9 @@ const DIALOG: &str = "-scrim";
 /// How the key of a panel over the page begins.
 const PANEL: &str = "page-float-";
 
+/// How a warning ends of an element that is wider than the one around it, or beside it.
+const PAST_PARENT: &str = " past its parent";
+
 /// A place on the screen: `[x, y, width, height]`.
 type Area = [f64; 4];
 
@@ -130,7 +133,7 @@ pub fn overlaps(tree: &Value) -> Vec<String> {
     found
 }
 
-/// The texts whose end is left out, and what Rune tells of texts that go past their box. Panics if the tree does not say.
+/// The texts whose end is left out, and what Rune tells of what goes past its box. Panics if the tree does not say.
 pub fn cut(tree: &Value) -> Vec<String> {
     let seen = seen(tree);
     let warnings = tree["warnings"].as_array().expect("no warnings");
@@ -148,9 +151,34 @@ pub fn cut(tree: &Value) -> Vec<String> {
     let warnings = warnings
         .iter()
         .map(|warning| warning.as_str().expect("a text"));
-    let warnings = warnings.filter(|warning| !is_of_unseen(warning));
+    let warnings = warnings.filter(|warning| !is_of_unseen(warning) && !fits_scaled(warning, tree));
     let texts = seen.iter().filter(|seen| seen.is_cut).map(Seen::name);
     texts.chain(warnings.map(str::to_owned)).collect()
+}
+
+/// Whether a warning tells of an element that goes past its parent only before it is scaled. Rune measures it then, and a
+/// drawing that is shrunk to fit has its full size there. It also tells of nothing in that element, so all of that has to
+/// fit too.
+fn fits_scaled(warning: &str, tree: &Value) -> bool {
+    let path = warning
+        .strip_suffix(PAST_PARENT)
+        .and_then(|warning| warning.split(' ').nth(1));
+    let Some((path, parent)) = path.and_then(|path| Some((path, path.rsplit_once('/')?.0))) else {
+        return false;
+    };
+    let find = |path: &str| elements(tree).iter().find(|other| path_of(other) == path);
+    let (Some(element), Some(parent)) = (find(path), find(parent)) else {
+        return false;
+    };
+    let [left, _, width, _] = numbers(&parent["rect"]);
+    let fits = |element: &Value| {
+        let [x, _, own, _] = numbers(&element["rect"]);
+        x >= left - TOUCH && x + own <= left + width + TOUCH
+    };
+    let mut all = elements(tree)
+        .iter()
+        .filter(|other| path_of(other) == path || is_in(path_of(other), path));
+    number(&element["scale"]) != 1.0 && all.all(fits)
 }
 
 /// The texts of the page that are Markdown, Mermaid or TeX, and those of `allow` that are none. Only for Edit mode: Read

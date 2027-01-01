@@ -2,7 +2,7 @@
 
 use rune::rune_json::{Value, json};
 
-use super::{Area, Seen, code, cut, overlaps, seen};
+use super::{Area, Seen, code, cut, elements, number, overlaps, seen};
 use crate::run::run;
 
 /// Where a small tree has its page.
@@ -312,6 +312,61 @@ fn a_warning_of_unseen_text_is_left_out() {
     let other = warning(&format!("{path}0"));
     assert_eq!(cut(&tree(text())), [warning(&path), other.clone()]);
     assert_eq!(cut(&tree(with(text(), "color", "#00000000"))), [other]);
+}
+
+/// The drawing of a diagram that is shrunk to fit, as in the app. Rune measures it before that.
+#[test]
+fn a_shrunk_drawing_that_fits_is_not_cut() {
+    let path = format!("{IN_PAGE}/drawn/#0");
+    let warning = |path: &str| format!("overflow: {path} 120.0pt past its parent");
+    let element = |path: &str, left: f64, width: f64, scale: f64| {
+        let rect = [left, 76.0, width, 40.0];
+        json!({ "path": path, "role": "group", "rect": rect.to_vec(), "scale": scale })
+    };
+    let parent = || element(&format!("{IN_PAGE}/drawn"), 268.0, 598.0, 1.0);
+    let found = |elements: &[Value]| {
+        let tree = tree_of([&[on_page("a")], elements].concat());
+        cut(&with(tree, "warnings", vec![Value::from(warning(&path))]))
+    };
+    let drawing = |left: f64, width: f64| element(&path, left, width, 0.8);
+    let label = |left: f64, width: f64| element(&format!("{path}/#1"), left, width, 0.8);
+    assert_eq!(
+        found(&[parent(), drawing(268.0, 598.0), label(700.0, 166.0)]),
+        [""; 0]
+    );
+    let cut_off = [
+        // It is not shrunk enough, or is too far to the left or right.
+        vec![parent(), drawing(268.0, 610.0)],
+        vec![parent(), drawing(260.0, 598.0)],
+        vec![parent(), drawing(276.0, 598.0)],
+        // Something in it goes past it. Rune does not tell of that one by itself.
+        vec![parent(), drawing(268.0, 598.0), label(700.0, 180.0)],
+        vec![parent(), drawing(268.0, 598.0), label(250.0, 100.0)],
+        // It is not scaled, so Rune is right.
+        vec![parent(), element(&path, 268.0, 598.0, 1.0)],
+        // Nobody knows how wide the parent is.
+        vec![drawing(268.0, 598.0)],
+    ];
+    for elements in cut_off {
+        assert_eq!(found(&elements), [warning(&path)], "{elements:?}");
+    }
+}
+
+/// The chart is so much wider than the page that it is shrunk with the fonts of every system, and not so wide that it
+/// scrolls. The caret is above it, as the frame of a block that has it goes past the block on purpose.
+#[test]
+fn the_app_shrinks_a_wide_chart_to_fit() {
+    let chart = "Above it.\n\n```mermaid\nflowchart LR\n  \
+                 a[Piece one] --> b[Piece two] --> c[Piece three]\n  \
+                 c --> d[Piece four] --> e[Piece five] --> f[Piece six]\n```\n";
+    let to_read = json!({ "type": "tap", "key": "mode-read" });
+    let to_edit = json!({ "type": "tap", "key": "mode-edit" });
+    for step in [to_read, to_edit] {
+        let tree = run(chart.as_bytes(), &[step]).tree;
+        let is_shrunk = |element: &Value| number(&element["scale"]) < 1.0;
+        assert!(elements(&tree).iter().any(is_shrunk), "it is not shrunk");
+        assert_eq!(cut(&tree), [""; 0]);
+    }
 }
 
 /// Small trees have these names from here, so only the app shows that Rune still uses them. Else a check would find

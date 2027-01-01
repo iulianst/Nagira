@@ -95,6 +95,10 @@ not compared with that element, nor something in a dialog or panel with the page
 **Nothing is cut off:** no seen text has `textCut`, and Rune warns of nothing that is seen. A text that is
 shortened with `…` on purpose has `textCut` too, so no scenario may end with one.
 
+Rune measures an element before it is scaled. So it warns of a diagram that is shrunk to fit the page, whose full size is
+wider. Such a warning does not count if the element is scaled and, as drawn, neither it nor anything in it goes more than
+1 point past the sides of the element around it. Whether a chart is shrunk can depend on the fonts of the system.
+
 **No errors:** exit code 0, and no line on stderr but Rune's own. Exceptions: a wait of `--settle` that ran out and a
 panic that Rune caught are errors, and `cannot replace yet` is none, since it only says that Windows holds the file and
 the app tries again.
