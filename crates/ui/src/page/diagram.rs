@@ -5,6 +5,7 @@ pub(super) mod back;
 mod clipboard;
 pub(super) mod draw;
 mod find;
+mod hold;
 pub(super) mod keys;
 pub(super) mod note;
 pub(super) mod typing;
@@ -147,6 +148,8 @@ mod back_tests;
 mod clipboard_tests;
 #[cfg(test)]
 mod delete_tests;
+#[cfg(test)]
+mod hold_tests;
 #[cfg(test)]
 mod note_tests;
 #[cfg(test)]

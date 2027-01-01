@@ -246,6 +246,9 @@ impl Drawn<'_> {
                 part: own.part.and_then(|part| part_in(seen, part, &code)),
                 ..own
             });
+            if own.is_some() {
+                self.hold_box(seen, own.and_then(|own| own.part));
+            }
             around_drawing(self.id, seen, scale, own)
         };
         let placed = Placed {
@@ -261,6 +264,22 @@ impl Drawn<'_> {
             has_field: has_field.get(),
             code,
         }
+    }
+
+    /// Remembers the box that is selected in the drawing, as `drawn`. While the selected one is not in it, the last one stays.
+    fn hold_box(&self, seen: &Seen, drawn: Option<ChartPart>) {
+        if drawn.is_none() && self.own_part().is_some() {
+            return;
+        }
+        let places = seen.picture.places.as_ref();
+        let name = drawn.zip(places).and_then(|(part, places)| match part {
+            ChartPart::Box(number) => {
+                let own = places.boxes.get(number as usize)?.as_ref()?;
+                Some(own.name.clone())
+            }
+            ChartPart::Arrow(_) => None,
+        });
+        self.pictures.s.diagrams.hold_box(name);
     }
 
     /// The field with the text of the part that is selected. Nothing of it is seen until that is open.

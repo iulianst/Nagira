@@ -15,6 +15,30 @@ pub(super) struct Open {
     owner: Owner,
     code: Arc<str>,
     picture: Arc<Picture>,
+    room: Room,
+    /// How far the drawing is moved to the right in its room, in points, so that the selected part stays in its place.
+    shift: f32,
+    /// The name of the box that was selected last, of those in the drawing.
+    held: Option<Box<str>>,
+}
+
+/// The room for a drawing on the page.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Room {
+    /// In points.
+    pub(crate) width: f32,
+    /// The zoom of the page.
+    pub(crate) scale: f32,
+}
+
+/// The diagram with the caret gets another drawing.
+pub(crate) struct Swap {
+    pub(crate) old: Seen,
+    pub(crate) new: Arc<Picture>,
+    pub(crate) room: Room,
+    pub(crate) shift: f32,
+    /// The box that was selected last in the old drawing.
+    pub(crate) held: Option<Box<str>>,
 }
 
 /// The drawing that is seen of the diagram with the caret.
@@ -38,17 +62,30 @@ impl Seen {
 }
 
 impl Diagrams {
-    /// The row of the diagram with the caret is built, and shows `shown` for its code. Gives the last drawing if that has
-    /// to stay in its place.
-    pub(crate) fn follow_open(&self, owner: Owner, code: &str, shown: &Shown) -> Option<Seen> {
+    /// The row of the diagram with the caret is built in this room, and shows `shown` for its code. Gives the last drawing
+    /// if that has to stay in its place.
+    pub(crate) fn follow_open(
+        &self,
+        owner: Owner,
+        code: &str,
+        shown: &Shown,
+        room: Room,
+    ) -> Option<Seen> {
         let mut open = self.open.borrow_mut();
+        if let Some(open) = open.as_mut().filter(|open| open.owner == owner) {
+            open.room = room;
+        }
         if let Shown::Picture(picture) = shown {
             let is_new = |open: &Open| open.owner != owner || !Arc::ptr_eq(&open.picture, picture);
             if open.as_ref().is_none_or(is_new) {
+                let last = open.take().filter(|open| open.owner == owner);
                 *open = Some(Open {
                     owner,
                     code: Arc::from(code),
                     picture: picture.clone(),
+                    room,
+                    shift: last.as_ref().map_or(0.0, |open| open.shift),
+                    held: last.and_then(|open| open.held),
                 });
             }
             return None;
@@ -77,6 +114,52 @@ impl Diagrams {
             is_old: *open.code != *code,
             failure,
         })
+    }
+
+    /// Takes the drawing of the code of now in place of the last one of the diagram with the caret, before the page is
+    /// built with it. `None` if that is there already.
+    pub(crate) fn swap_open(&self, owner: Owner, code: &str) -> Option<Swap> {
+        let new = self.picture(code)?;
+        let mut open = self.open.borrow_mut();
+        let open = open.as_mut().filter(|open| open.owner == owner)?;
+        if Arc::ptr_eq(&open.picture, &new) {
+            return None;
+        }
+        let is_old = *open.code != *code;
+        open.code = Arc::from(code);
+        Some(Swap {
+            old: Seen {
+                picture: std::mem::replace(&mut open.picture, new.clone()),
+                is_old,
+                failure: None,
+            },
+            new,
+            room: open.room,
+            shift: open.shift,
+            held: open.held.clone(),
+        })
+    }
+
+    /// How far the drawing of the diagram with the caret is moved to the right.
+    pub(crate) fn shift(&self, owner: Owner) -> f32 {
+        let open = self.open.borrow();
+        let open = open.as_ref().filter(|open| open.owner == owner);
+        open.map_or(0.0, |open| open.shift)
+    }
+
+    /// Moves the drawing of the diagram with the caret.
+    pub(crate) fn set_shift(&self, owner: Owner, shift: f32) {
+        let mut open = self.open.borrow_mut();
+        if let Some(open) = open.as_mut().filter(|open| open.owner == owner) {
+            open.shift = shift;
+        }
+    }
+
+    /// The box `name` of the last drawing is selected, or no box.
+    pub(crate) fn hold_box(&self, name: Option<Box<str>>) {
+        if let Some(open) = &mut *self.open.borrow_mut() {
+            open.held = name;
+        }
     }
 
     /// The caret is where `owner` says now. Lets go of the last drawing of a diagram that it was on before.

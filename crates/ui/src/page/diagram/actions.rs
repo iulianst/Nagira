@@ -1,5 +1,7 @@
 //! What is done with a part of a flowchart that is selected. [`Page::act`] is the only way from the page into a chart.
 
+use std::time::Duration;
+
 use nagira_core::BlockId;
 use nagira_core::history::StepKind;
 use nagira_i18n::{Localizer, Message};
@@ -91,12 +93,21 @@ impl State {
     /// Scrolls to the part that a key selected, once the drawing of the code of now is there. The caret of the page is only
     /// as high up as the part, and a wide diagram scrolls sideways.
     pub(crate) fn reveal_part(&mut self, tx: &mut Tx) {
+        if !self.page.as_ref().is_some_and(|page| page.part.is_awaited) {
+            return;
+        }
+        if self.hold_part(tx) {
+            // The part has its new place only in the next frame, and a poll can still come in this one. What is read within a
+            // read waits for that frame.
+            tx.read_layout("doc", |_: &mut Self, _, tx| {
+                tx.read_layout("doc", |s: &mut Self, _, tx| s.reveal_part(tx));
+                tx.wake_after(Duration::ZERO);
+            });
+            return;
+        }
         let (Some(page), Some(doc)) = (&mut self.page, &self.doc) else {
             return;
         };
-        if !page.part.is_awaited {
-            return;
-        }
         let own = page.own_part().zip(page.part_code(doc.text()));
         let Some((PartPlace { part, .. }, (id, code))) = own else {
             page.part.is_awaited = false;
@@ -145,7 +156,7 @@ impl Page {
     }
 
     /// The id and the code of the diagram with the selected part.
-    fn part_code(&self, text: &str) -> Option<(BlockId, String)> {
+    pub(super) fn part_code(&self, text: &str) -> Option<(BlockId, String)> {
         let piece = self.own_part()?.piece;
         Some((self.ids[piece], code_of(text, &self.split.pieces, piece)))
     }

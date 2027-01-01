@@ -7,7 +7,7 @@ use nagira_i18n::{Localizer, Message};
 use nagira_render::Row;
 use rune::{Color, El, TextStyle, col, el, text, tok};
 
-use crate::diagrams::{Failure, Look, Owner, Picture, Seen, Shown};
+use crate::diagrams::{Failure, Look, Owner, Picture, Room, Seen, Shown};
 use crate::style::{BORDER_WIDTH, body_font, is_dark_theme};
 use crate::view::items::{CARD_RADIUS, CODE_PAD_X, CODE_PAD_Y, INDENT, code_el};
 use crate::view::pictures::Pictures;
@@ -108,13 +108,22 @@ pub(crate) fn in_page(
         place.items_start().child(drawing).children(note)
     };
     let drawing = |size, seen: Option<&Seen>| {
-        let key = format!("diagram-scroll-{id}");
+        let key = scroll_key(id);
         let picture = seen.map(|seen| &*seen.picture);
         let layers = |scale| seen.map(|seen| around(seen, scale));
-        drawing_el(size, picture, key, pictures, Some(&layers))
+        let on_page = OnPage {
+            layers: &layers,
+            shift: owner.map_or(0.0, |owner| pictures.s.diagrams.shift(owner)),
+        };
+        drawing_el(size, picture, key, pictures, Some(&on_page))
     };
     let shown = pictures.s.diagrams.get(code, look);
-    let last = owner.and_then(|owner| pictures.s.diagrams.follow_open(owner, code, &shown));
+    let room = Room {
+        width: pictures.width,
+        scale: pictures.scale,
+    };
+    let follow = |owner| pictures.s.diagrams.follow_open(owner, code, &shown, room);
+    let last = owner.and_then(follow);
     if let Some(last) = last {
         let drawing = drawing(last.picture.size, Some(&last));
         return if last.failure.is_some() {
@@ -195,20 +204,32 @@ fn figure_el(code: &str, size: [f32; 2], picture: Option<&Picture>, pictures: Pi
         .child(drawing)
 }
 
+/// What a drawing has on the page of Edit mode.
+struct OnPage<'a> {
+    /// What is below and above it, at a scale.
+    layers: &'a dyn Fn(f32) -> Option<Layers>,
+    /// How far it is moved to the right, as far as there is room.
+    shift: f32,
+}
+
 /// A drawing of this `size`, or an empty room for it. One that is too wide scrolls, in an element with the key `scroll`.
-/// With `around` it has room on each side, and what that gives below and above it. The room scrolls along, or the frame of
-/// a part at the edge would be cut off.
+/// On the page of Edit mode it has room on each side. That scrolls along, or the frame of a part at the edge would be cut
+/// off.
 fn drawing_el(
     size: [f32; 2],
     picture: Option<&Picture>,
     scroll: String,
     pictures: Pictures<'_>,
-    around: Option<&dyn Fn(f32) -> Option<Layers>>,
+    on_page: Option<&OnPage<'_>>,
 ) -> El {
-    let room = pictures.width;
-    let scale = drawn_scale(size[0], pictures.scale, room);
+    let room = Room {
+        width: pictures.width,
+        scale: pictures.scale,
+    };
+    let lay = Lay::of(size, room);
+    let Lay { scale, free } = lay;
     let [width, height] = size.map(|side| side * scale);
-    let layers = around.and_then(|around| around(scale));
+    let layers = on_page.and_then(|own| (own.layers)(scale));
     let hidden = layers.as_ref().map_or(0..0, |layers| layers.hidden.clone());
     let drawing = match picture {
         Some(picture) => picture.el(scale, &hidden),
@@ -224,13 +245,15 @@ fn drawing_el(
             .child(above),
         None => drawing,
     };
-    let drawing = if around.is_some() {
-        el().px(DRAWING_PAD).py(DRAWING_PAD).child(drawing)
+    let drawing = if let Some(OnPage { shift, .. }) = on_page {
+        el().px(DRAWING_PAD)
+            .py(DRAWING_PAD)
+            .ml(lay.shift(*shift))
+            .child(drawing)
     } else {
         drawing
     };
-    let is_too_wide = size[0] * pictures.scale * LEAST_SHARE > room;
-    if is_too_wide {
+    if free < 0.0 {
         el().key(scroll).w_full().scroll_x().child(drawing)
     } else {
         drawing
@@ -247,6 +270,38 @@ pub(crate) fn reason(failure: &Failure, localizer: &Localizer) -> String {
         }
         Failure::Other => localizer.text(Message::DiagramFailed),
     }
+}
+
+/// How a drawing lies in its room.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Lay {
+    /// What it is scaled by.
+    pub(crate) scale: f32,
+    /// How much of the width it leaves, in points. If that is less than nothing, it scrolls by so much.
+    pub(crate) free: f32,
+}
+
+impl Lay {
+    pub(crate) fn of([width, _]: [f32; 2], room: Room) -> Self {
+        let scale = drawn_scale(width, room.scale, room.width);
+        let is_too_wide = width * room.scale * LEAST_SHARE > room.width;
+        let free = room.width - width * scale;
+        Self {
+            scale,
+            // One that is shrunk to fit leaves nothing, whatever rounding says.
+            free: if is_too_wide { free } else { free.max(0.0) },
+        }
+    }
+
+    /// How far the drawing is moved to the right if it is to be by `wanted`. The room can be less than it was then.
+    pub(crate) fn shift(self, wanted: f32) -> f32 {
+        wanted.min(self.free).max(0.0)
+    }
+}
+
+/// The key of what scrolls a drawing on the page of Edit mode that is too wide.
+pub(crate) fn scroll_key(id: BlockId) -> String {
+    format!("diagram-scroll-{id}")
 }
 
 /// The scale of a drawing `width` points wide, at the zoom `scale`, with `room` points for it.

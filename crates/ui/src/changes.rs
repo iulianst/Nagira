@@ -42,12 +42,13 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         | s.formulas.take_arrived()
         | s.formulas.is_time_to_let_go(now)
         | s.copied.is_over(now);
-    if s.diagrams.take_arrived() {
+    let has_drawing = s.diagrams.take_arrived();
+    if has_drawing {
         // Else the labels of an old drawing would fade to their colors in the new one.
         tx.instant();
-        s.reveal_part(tx);
         arrived = true;
     }
+    s.follow_part(has_drawing, tx);
     s.take_drawings() || arrived
 }
 

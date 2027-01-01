@@ -20,7 +20,7 @@ use crate::worker::{Settings, Stopped, Worker};
 pub(crate) use engine::{Failure, LIMITS, Look, allows, text_font};
 use engine::{check, draw};
 use open::Open;
-pub(crate) use open::{Owner, Seen};
+pub(crate) use open::{Owner, Room, Seen, Swap};
 pub(crate) use picture::Picture;
 pub(crate) use places::{ArrowPlace, BoxPlace, Places, TextPlace, end_name};
 

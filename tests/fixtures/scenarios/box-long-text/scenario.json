@@ -1,0 +1,19 @@
+{
+  "about": "A box and an arrow get a longer text, which makes the drawing larger with each word. Each stays in its place, so the next step finds it",
+  "steps": [
+    { "type": "tap", "key": "mode-edit" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "key", "name": "ArrowDown" },
+    { "type": "tap", "key": "chart-3-box-2" },
+    { "type": "key", "name": "Enter" },
+    { "type": "type", "text": " on to the next chapter" },
+    { "type": "type", "text": " and read each page of it twice" },
+    { "type": "key", "name": "Enter" },
+    { "type": "tap", "key": "chart-3-arrow-2" },
+    { "type": "type", "text": "not before" },
+    { "type": "type", "text": " tomorrow" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "Escape" },
+    { "type": "key", "name": "ArrowDown" }
+  ]
+}
