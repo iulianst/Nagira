@@ -40,7 +40,7 @@ apps/*             thin shells: desktop binary, Android and iOS projects
 | Crate | Folder | Owns |
 |---|---|---|
 | `nagira-core` | `crates/core` | Source buffer (raw bytes, never normalized). `ByteOffset`, `ByteRange`, `BlockId` newtypes. Detection (not conversion) of encoding, BOM and line endings. Load and save. What the address of a link means, and whether it may open. Later: edits, undo, search. |
-| `nagira-markdown` | `crates/markdown` | Wraps `rune-markdown`. Turns parse events into a nested block tree keyed by byte range (nested lists, quotes and code blocks are kept, not flattened). Finds the plain addresses, for Read mode only, and the formulas, and reads their TeX into parts to edit them. Cuts a document into pieces for the editor's fields, each with the quotes and items around it. Later: incremental re-parse by block. |
+| `nagira-markdown` | `crates/markdown` | Wraps `rune-markdown`. Turns parse events into a nested block tree keyed by byte range (nested lists, quotes and code blocks are kept, not flattened). Finds the plain addresses, for Read mode only, and the formulas, and reads their TeX into parts to edit them. Reads a flowchart with the byte range of each box and arrow, and turns an action on them into a few changed bytes. Cuts a document into pieces for the editor's fields, each with the quotes and items around it. Later: incremental re-parse by block. |
 | `nagira-render` | `crates/render` | Framework-free render model: per-block styled spans, hidden or dimmed markers, widgets (image, table, code block), all keyed by byte range. Says what the editor's field for a piece shows and hides. Lists the links of each row and cell, and finds a heading by its name. Finds the language of a code block and what each part of its code is. Bounded caches for decoded images. |
 | `nagira-i18n` | `crates/i18n` | Every text the user reads, as a `Message` enum. Fluent catalogs compiled in, the English one as the source. The system language picks the catalog. |
 | `nagira-ui` | `crates/ui` | Nagira's thin view layer over Rune: virtualized block list, painting of the render model, input to commands, light and dark theme from the system setting. Draws formulas and Mermaid diagrams in the background, and keeps the pictures of the formulas. Gives code its colors, and keeps them as long as a built row shows them. Follows links, and shows where they lead. Takes its text from `nagira-i18n`. |
@@ -64,7 +64,9 @@ the visible part has to be drawn ([math](specs/2026-12-24-math.md)).
 
 A diagram is worked out on a thread that runs `rune-mermaid` up to its SVG and reads that back into shapes and labels.
 A second thread gives up a diagram that takes too long. Both run only while a diagram near the visible part has to be
-drawn ([diagrams](specs/2026-12-24-diagrams.md)). In Edit mode a diagram is one piece, and its code never shows
+drawn ([diagrams](specs/2026-12-24-diagrams.md)). The same layout gives the places of the boxes and arrows of a
+flowchart, so that they can be clicked. In Edit mode a diagram is one piece, and its code never shows. The one with the
+caret has a thread of its own, so a slow one beside it does not hold it up
 ([editing them](specs/2026-12-25-diagram-editing.md)).
 
 A click on a link in Read mode asks `nagira-core` what its address means (`links.rs`). An address of the web or of mail

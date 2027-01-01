@@ -68,8 +68,10 @@ the cells of a matrix.
 Mermaid diagrams are drawn in Read mode since 2026-12-25 ([spec](../specs/2026-12-24-diagrams.md)). In Edit mode they
 are drawn too since 2026-12-31, and can be deleted, copied and quoted there. One that
 cannot be drawn says why and leads to its line in Source Edit ([spec](../specs/2026-12-25-diagram-editing.md)).
-A click selects a box or an arrow of a flowchart, and Backspace or Delete takes it out of the code. The
-text of either is typed on the picture. Adding boxes comes next.
+The first version of the flowchart editor is complete since 2027-01-01: a click selects a box or an arrow, its text is
+typed on the picture, and Backspace or Delete takes it out of the code. Ctrl+Enter, the plus on a box and the right-click
+menu add a box. Still to come: connecting two boxes that are there, shapes, colors and kinds of arrows, and inserting a
+flowchart.
 
 Code has colors in Read and Edit mode since 2026-12-25 ([spec](../specs/2026-12-25-code-highlighting.md)).
 

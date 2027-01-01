@@ -2,11 +2,11 @@
 
 use nagira_core::history::StepKind;
 use nagira_markdown::flowchart::ChartPart::{self, Arrow, Box};
-use rune::{Ime, Key, KeyEvent, Mods, Runtime};
+use rune::{Ime, Key, KeyEvent, KeyPlatform, Mods, Runtime};
 
 use super::super::keys::tests::{press, press_with};
 use super::super::on_block::tests::{go, place};
-use super::super::tests::{assert_focused, click_at, page, rect_of, text};
+use super::super::tests::{assert_focused, click_at, page, put_caret, rect_of, text};
 use super::tests::{click_part, drawn, go_onto, part_of, part_rect, wait};
 use super::*;
 use crate::document::undo::Way;
@@ -29,6 +29,15 @@ pub(super) fn add_key() -> KeyEvent {
     KeyEvent {
         key: Key::Enter,
         ..primary('x')
+    }
+}
+
+/// The same key with Control or Command, whichever is the main key of the platform that is set. `primary` has that of
+/// the system the test runs on.
+pub(super) fn on_any_platform(event: &KeyEvent) -> KeyEvent {
+    KeyEvent {
+        key: event.key.clone(),
+        mods: Mods::CMD,
     }
 }
 
@@ -532,4 +541,67 @@ fn a_second_box_before_the_drawing_is_where_the_first_one_is() {
         (first.0 - second.0).abs() < 2.0 && (first.1 - second.1).abs() < 2.0,
         "{first:?} {second:?}"
     );
+}
+
+/// All of what the keys can do: they make the chart of the spec's picture out of nothing, change its texts, and delete it.
+#[test]
+fn the_keys_alone() {
+    for platform in [KeyPlatform::Windows, KeyPlatform::Mac] {
+        let empty = "a\n\n```mermaid\n```\n\nb\n";
+        let mut rt = drawn(empty);
+        rt.set_key_platform(platform);
+        let add = |rt: &mut Runtime<State>| {
+            rt.key(on_any_platform(&add_key()));
+            settle(rt);
+        };
+        // At the end of the line: Down goes there first on a Mac.
+        put_caret(&mut rt, 1);
+        press(&mut rt, Key::Down);
+        add(&mut rt);
+        wait(&mut rt);
+        letters(&mut rt, "Start");
+        add(&mut rt);
+        wait(&mut rt);
+        letters(&mut rt, "Ready?");
+        for name in ["Go", "Wait"] {
+            add(&mut rt);
+            wait(&mut rt);
+            letters(&mut rt, name);
+            press(&mut rt, Key::Escape);
+            wait(&mut rt);
+            press(&mut rt, Key::Up);
+            assert_eq!(part_of(&rt, 1), Some(Box(1)), "{platform:?} {name}");
+        }
+        let made =
+            "flowchart TD\n    A[Start]\n    A --> B[Ready?]\n    B --> C[Go]\n    B --> D[Wait]";
+        assert_eq!(code(&rt), made);
+        // From the second box over the other two and the first arrow.
+        for _ in 0..4 {
+            press(&mut rt, Key::Tab);
+        }
+        letters(&mut rt, "Yes");
+        press(&mut rt, Key::Tab);
+        letters(&mut rt, "No");
+        let with_texts = made.replace("> C", ">|Yes| C").replace("> D", ">|No| D");
+        assert_eq!(code(&rt), with_texts);
+        // Tab goes to the whole diagram, and Enter to its first box again.
+        press(&mut rt, Key::Tab);
+        for _ in 0..4 {
+            press(&mut rt, Key::Enter);
+            wait(&mut rt);
+            if part_of(&rt, 1) != Some(Box(0)) {
+                break;
+            }
+            press(&mut rt, Key::Delete);
+            wait(&mut rt);
+            if part_of(&rt, 1).is_some() {
+                press(&mut rt, Key::Escape);
+            }
+        }
+        assert!(read(&code(&rt), &LIMITS).is_ok_and(|chart| chart.boxes().is_empty()));
+        while steps(&rt, Way::Undo) > 0 {
+            go(&mut rt, Way::Undo);
+        }
+        assert_eq!(text(&rt), empty);
+    }
 }

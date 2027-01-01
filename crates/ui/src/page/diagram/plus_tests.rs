@@ -31,7 +31,7 @@ fn plus_key(rt: &Runtime<State>) -> String {
     format!("chart-{}-plus", page(rt).ids[1])
 }
 
-fn has_plus(rt: &Runtime<State>) -> bool {
+pub(super) fn has_plus(rt: &Runtime<State>) -> bool {
     let key = plus_key(rt);
     rt.elements()
         .iter()
@@ -43,7 +43,7 @@ fn plus(rt: &Runtime<State>) -> (f32, f32) {
 }
 
 /// Clicks the plus, later than the time of a double click after the last one.
-fn click_plus(rt: &mut Runtime<State>) {
+pub(super) fn click_plus(rt: &mut Runtime<State>) {
     rt.frame(LONG);
     let (x, y) = plus(rt);
     click_at(rt, x, y);

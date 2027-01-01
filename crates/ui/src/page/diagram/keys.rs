@@ -72,7 +72,7 @@ pub(in crate::page) fn part_key(
     // On a Mac, Control with one of these letters moves the caret.
     let control = ev.control_binding_on(tx.key_platform());
     let is_motion = matches!(control, Some('a' | 'b' | 'e' | 'f' | 'n' | 'p'));
-    // Any other is left to the field, where a letter takes the place of the text.
+    // Any other is left to the field, where a letter goes to the end of the text.
     Some(is_motion || ev.key == Key::Enter)
 }
 

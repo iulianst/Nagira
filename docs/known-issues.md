@@ -2000,3 +2000,26 @@ Entry format:
   nothing, and the next ones bring the old code back.
 - **Reproduce:** select the box of `A[a<br><br>]` in Edit mode and type `x`.
 - **Suggested fix:** let `seen` and the text of a part agree on which breaks at the end show.
+
+## 245. The plus on a selected box can cover its text or be cut off
+
+- **Where:** `plus_size` in `crates/ui/src/page/diagram/find.rs` and `reveal_part` in
+  `crates/ui/src/page/diagram/actions.rs`
+- **Severity:** low: it only looks so, and a click on it works
+- **Found:** 2027-01-01
+- **Problem:** the plus keeps its size when the page is made smaller, so that it can be hit. At a zoom of 50 % it covers
+  a part of a short text. And in a diagram that scrolls sideways, a key scrolls only to the box itself. At the edge the
+  half of the plus and the side of the frame are cut off.
+- **Reproduce:** select a box of `flowchart TD` at 50 %. For the other one, set 300 %, go to the last box of a chart
+  that is wider than the page with Tab.
+- **Suggested fix:** put the plus outside of a small box, and scroll to the box with room around it.
+
+## 246. A click on the plus of a box right as an input method begins adds no box
+
+- **Where:** `page/mouse.rs` and `page/diagram/actions.rs` in `crates/ui/src`
+- **Severity:** low: the composed text is written, and a second click adds the box
+- **Found:** 2027-01-01
+- **Problem:** the plus goes away once a text is composed. A click in the moment before the next frame still hits it. It
+  ends the composing, and then the press is no longer one on the plus.
+- **Reproduce:** only in a test: select a box, begin to compose, and click where the plus was before the next frame.
+- **Suggested fix:** remember the press on the plus until the composed text is written.

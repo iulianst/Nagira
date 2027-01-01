@@ -1,20 +1,21 @@
-//! Random clicks on the parts of charts, with keys between them. What is deleted is gone from the chart, all else of the
-//! document keeps its bytes, and Undo brings each step back.
+//! Random clicks on the parts of charts, with keys and the menu between them. What is deleted is gone from the chart,
+//! all else of the document keeps its bytes, and Undo brings each step back.
 
 use nagira_markdown::flowchart::{Chart, ChartPart, End};
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
-use rune::{Key, Runtime};
+use rune::{Key, KeyPlatform, Runtime};
 
-use super::super::on_block::tests::repeat;
+use super::super::on_block::{self, tests::repeat};
 use super::super::tests::{page, text};
 use super::back_tests::reload;
-use super::new_tests::{add_key, marked};
-use super::tests::{click_part, drawn_in, wait};
+use super::new_tests::{add_key, marked, on_any_platform};
+use super::plus_tests::{click_plus, has_plus};
+use super::tests::{click_part, drawn_in, open_menu, usable, wait};
 use super::*;
 use crate::document::undo::Way;
 use crate::tests::acts::{Act, go, has_open_row, make, pressed, steps};
-use crate::tests::helpers::primary;
+use crate::tests::helpers::{primary, settle};
 
 /// Large enough for all of a chart.
 const WINDOW: (f32, f32) = (1_600.0, 3_000.0);
@@ -71,6 +72,14 @@ enum Step {
     Delete(Key, usize),
     /// The key for a new box.
     New,
+    /// The plus on the selected box, if there is one.
+    Plus,
+    /// A new box with the menu.
+    MenuNew,
+    /// The menu deletes the part that is selected.
+    MenuDelete,
+    /// The theme of the system. Whether it is dark.
+    Theme(bool),
     Undo,
     Redo,
     Press(Key),
@@ -107,6 +116,10 @@ fn step() -> impl Strategy<Value = Step> {
         4 => (select(vec![Key::Backspace, Key::Delete]), 0..3_usize)
             .prop_map(|(key, count)| Step::Delete(key, count)),
         2 => Just(Step::New),
+        2 => Just(Step::Plus),
+        1 => Just(Step::MenuNew),
+        1 => Just(Step::MenuDelete),
+        1 => any::<bool>().prop_map(Step::Theme),
         2 => Just(Step::Undo),
         1 => Just(Step::Redo),
         3 => select(other).prop_map(Step::Press),
@@ -204,19 +217,32 @@ fn delete(rt: &mut Runtime<State>, key: &Key, repeats: usize) -> Result<(), Test
         }
         return Ok(());
     }
+    let has_part = has_own(rt);
+    take(rt, |rt| {
+        make(rt, &Act::Press(pressed(key.clone(), false)));
+        let after = text(rt).to_owned();
+        for _ in 0..repeats {
+            repeat(rt, key.clone());
+        }
+        prop_assert!(!has_part || *text(rt) == after, "a held key takes one part");
+        Ok(())
+    })
+}
+
+/// Does what deletes the part that is selected. All else of the chart stays.
+fn take(
+    rt: &mut Runtime<State>,
+    how: impl FnOnce(&mut Runtime<State>) -> Result<(), TestCaseError>,
+) -> Result<(), TestCaseError> {
     let own = page(rt).own_part();
     let before = read_chart(rt);
     let (source, count) = (text(rt).to_owned(), steps(rt, Way::Undo));
-    make(rt, &Act::Press(pressed(key.clone(), false)));
+    how(rt)?;
     let after = text(rt).to_owned();
-    for _ in 0..repeats {
-        repeat(rt, key.clone());
-    }
     // Without the block above it the diagram is the first one, and the chart is not read there.
     let Some(own) = own.filter(|own| own.piece == 1) else {
         return Ok(());
     };
-    prop_assert_eq!(text(rt), &after, "a held key takes one part");
     if after == source {
         prop_assert_eq!(page(rt).own_part(), Some(own), "refused");
         prop_assert_eq!(steps(rt, Way::Undo), count);
@@ -241,13 +267,29 @@ fn delete(rt: &mut Runtime<State>, key: &Key, repeats: usize) -> Result<(), Test
     Ok(())
 }
 
-/// Presses the key for a new box. Nothing of the chart that was there changes, and the new box is selected.
-fn add(rt: &mut Runtime<State>) -> Result<(), TestCaseError> {
+/// Whether a part of the second block is selected.
+fn has_own(rt: &Runtime<State>) -> bool {
+    page(rt).own_part().is_some_and(|own| own.piece == 1)
+}
+
+/// Opens the menu, and picks this entry if it can be.
+fn pick(rt: &mut Runtime<State>, id: &str) {
+    open_menu(rt);
+    let is_there = usable(rt).iter().any(|own| own == id);
+    rt.resolve_popup(is_there.then_some(id)).expect("the menu");
+    settle(rt);
+}
+
+/// Does what makes a new box. Nothing of the chart that was there changes, and the new box is selected.
+fn add(
+    rt: &mut Runtime<State>,
+    how: impl FnOnce(&mut Runtime<State>),
+) -> Result<(), TestCaseError> {
     let own = page(rt).own_part();
     let is_here = own.is_some() || matches!(page(rt).active.place, Where::On(_));
     let before = read_chart(rt);
     let (source, count) = (text(rt).to_owned(), steps(rt, Way::Undo));
-    make(rt, &Act::Press(add_key()));
+    how(rt);
     if text(rt) == source {
         prop_assert_eq!(page(rt).own_part(), own);
         prop_assert_eq!(steps(rt, Way::Undo), count);
@@ -366,8 +408,21 @@ proptest! {
     fn parts_are_deleted_and_brought_back(
         mut source in document(),
         all in prop::collection::vec(step(), 1..20),
+        is_mac in any::<bool>(),
     ) {
         let mut rt = drawn_in(&source, WINDOW);
+        rt.use_clipboard(&rune::clipboard::memory());
+        let platform = if is_mac { KeyPlatform::Mac } else { KeyPlatform::Windows };
+        rt.set_key_platform(platform);
+        // `go` presses the shortcut of the system the test runs on.
+        let has_shortcut = is_mac == cfg!(target_os = "macos");
+        let go_back = |rt: &mut Runtime<State>, way| {
+            if has_shortcut {
+                go(rt, way, false);
+            } else {
+                on_block::tests::go(rt, way);
+            }
+        };
         for step in all {
             match step {
                 Step::Click(pick) => {
@@ -377,10 +432,26 @@ proptest! {
                     }
                 }
                 Step::Delete(key, repeats) => delete(&mut rt, &key, repeats)?,
-                Step::New => add(&mut rt)?,
-                Step::Undo if steps(&rt, Way::Undo) > 0 => go(&mut rt, Way::Undo, false),
-                Step::Redo if steps(&rt, Way::Redo) > 0 => go(&mut rt, Way::Redo, false),
-                Step::Undo | Step::Redo => {}
+                // Elsewhere they can take the diagram, or put a block above it. The menu has other entries, and Tab would
+                // leave the page, so that the next keys would press buttons of the app.
+                Step::Break | Step::Cut | Step::Paste(_) | Step::MenuNew | Step::MenuDelete
+                | Step::Press(Key::Tab) if page(&rt).own_part().is_none() => {}
+                Step::New => add(&mut rt, |rt| make(rt, &Act::Press(on_any_platform(&add_key()))))?,
+                Step::Plus if has_own(&rt) && has_plus(&rt) => add(&mut rt, click_plus)?,
+                Step::MenuNew => add(&mut rt, |rt| pick(rt, "add-box"))?,
+                Step::MenuDelete => take(&mut rt, |rt| {
+                    pick(rt, "delete-element");
+                    Ok(())
+                })?,
+                Step::Theme(is_dark) => {
+                    let before = text(&rt).to_owned();
+                    rt.set_system_dark(is_dark);
+                    settle(&mut rt);
+                    prop_assert_eq!(text(&rt), &before);
+                }
+                Step::Undo if steps(&rt, Way::Undo) > 0 => go_back(&mut rt, Way::Undo),
+                Step::Redo if steps(&rt, Way::Redo) > 0 => go_back(&mut rt, Way::Redo),
+                Step::Undo | Step::Redo | Step::Plus => {}
                 Step::Press(key) => write(&mut rt, &Act::Press(pressed(key, false)))?,
                 Step::Type(sign) => {
                     write(&mut rt, &Act::Press(pressed(Key::Text(sign.to_owned()), false)))?;
@@ -389,10 +460,8 @@ proptest! {
                     let written = is_written.then_some(sign);
                     write(&mut rt, &Act::Compose { draft: "か", written })?;
                 }
-                // Elsewhere they can take the diagram, or put a block above it.
-                Step::Break | Step::Cut | Step::Paste(_) if page(&rt).own_part().is_none() => {}
                 Step::Break => write(&mut rt, &Act::Press(pressed(Key::Enter, true)))?,
-                Step::Cut => write(&mut rt, &Act::Press(primary('x')))?,
+                Step::Cut => write(&mut rt, &Act::Press(on_any_platform(&primary('x'))))?,
                 Step::Paste(pasted) => write(&mut rt, &Act::Paste(pasted))?,
                 Step::Reload(is_other) => {
                     source = text(&rt).to_owned();
@@ -417,9 +486,45 @@ proptest! {
         };
         while left(&rt) != (0, false, false) {
             let before = left(&rt);
-            go(&mut rt, Way::Undo, false);
+            go_back(&mut rt, Way::Undo);
             prop_assert_ne!(left(&rt), before);
         }
         prop_assert_eq!(text(&rt), source);
     }
+}
+
+/// The usual flowcharts of documents.
+const FLOWCHARTS: &str = include_str!("../../../../../tests/fixtures/markdown/flowcharts.md");
+
+#[test]
+fn selecting_all_parts_changes_nothing() {
+    let mut rt = drawn_in(FLOWCHARTS, (1_000.0, 800.0));
+    let pieces = page(&rt).split.pieces.len();
+    let mut count = 0;
+    for piece in 0..pieces {
+        if !page(&rt).split.pieces[piece].is_diagram(FLOWCHARTS) {
+            continue;
+        }
+        let code = code_of(FLOWCHARTS, &page(&rt).split.pieces, piece);
+        let Ok(chart) = read(&code, &LIMITS) else {
+            continue;
+        };
+        let parts: Vec<_> = chart.parts().collect();
+        count += parts.len();
+        rt.update(move |s: &mut State, _| {
+            for part in parts {
+                s.on_page(|page, doc| {
+                    let id = page.ids[piece];
+                    page.select_part(doc.text(), id, part);
+                    assert_eq!(page.own_part(), Some(PartPlace { piece, part }));
+                    page.open_text(doc, None);
+                    page.close_text(doc);
+                });
+            }
+        });
+        settle(&mut rt);
+    }
+    assert!(count > 100, "{count} parts");
+    assert_eq!(text(&rt), FLOWCHARTS);
+    assert_eq!(steps(&rt, Way::Undo), 0);
 }

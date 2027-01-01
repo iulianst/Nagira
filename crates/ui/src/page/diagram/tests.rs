@@ -120,7 +120,7 @@ fn a_click_selects() {
         (format!("- a\n\n{}", of_lines("  ", simple)), 1, WINDOW),
         (format!("a\n\n{}", of_lines("", simple)), 1, (420.0, 700.0)),
     ] {
-        for zoom in [-5, 0, 20] {
+        for zoom in [-10, 0, 40] {
             let mut rt = drawn_in(&source, size);
             rt.update(move |s, _| s.font_steps = zoom);
             settle(&mut rt);

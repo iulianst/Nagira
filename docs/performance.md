@@ -407,3 +407,32 @@ PC. The last chart has 600 lines of text in its boxes, so its drawing waits for 
 
 No frame took more than 10.5 ms. The thread draws as fast as before. What it gains is that a slow diagram above or below
 does not hold up the one that is typed in, and that a very large one is not laid out anew with each letter.
+
+### The first version (2027-01-01)
+
+Each measure is the middle one of three runs, in turns with the version before adding with the mouse, which has neither
+the plus nor the names for a screen reader. The chart of 150 boxes is the one in `diagrams.md`. In the last rows it
+stands above all of `stress-20k.md`:
+
+| Chart | Measure | Before, p50 / p95 | After, p50 / p95 |
+| --- | --- | --- | --- |
+| 50 boxes | A letter and its frame | 2.1 / 2.2 ms | 2.1 / 2.5 ms |
+| | Until its drawing shows | 9.4 / 9.9 ms | 9.6 / 10.1 ms |
+| 150 boxes | A letter and its frame | 5.3 / 6.0 ms | 5.6 / 6.1 ms |
+| | Until its drawing shows | 24.5 / 25.1 ms | 25.2 / 25.9 ms |
+| | A new box and its frame | | 5.1 / 6.6 ms |
+| | A deleted box and its frame | | 4.5 / 5.4 ms |
+| 150 boxes, 20,000 lines below | A letter and its frame | 7.0 / 7.5 ms | 7.3 / 7.8 ms |
+| | Until its drawing shows | 27.1 / 27.8 ms | 27.7 / 28.8 ms |
+| | A new box and its frame | | 8.6 / 10.8 ms |
+| | A deleted box and its frame | | 8.3 / 10.1 ms |
+
+- While other programs kept the PC busy, a few frames of the last chart took up to 26 ms. 95 of 100 took less than 16.
+- A paste of 10 MB on a box is refused in 5 to 11 ms, and nothing is written.
+- With a box selected and nothing typed, a frame takes 0.01 ms. No drawing is made.
+- Typing a letter and taking it back 500 times holds 1 to 6 MB more than doing so 50 times. Then it stays as it is: in a
+  run of 8,000 such keys, 40.7 MB were held after 1,000 and 41.2 MB at the end. The undo list keeps 1,000 steps.
+- `stress-20k.md` takes the same time as before in Read and in Edit mode, to start, to scroll and to type.
+- The Windows app has 54.9 MB. That is 660 KB more than before the first diagram in Edit mode. The plan expected less
+  than 300 KB. About 290 KB is the code that writes the changes of a chart. It has the shapes, the kinds of arrows and
+  the directions already, which the page does not offer yet. The rest is mostly the page itself.

@@ -1,9 +1,9 @@
 # Diagrams in Edit mode
 
-Date: 2026-12-25. Status: **in progress**. Edit mode shows diagrams as pictures, and one can delete, copy and quote them.
-A box or an arrow of a flowchart can be selected with a click and deleted, and its text is typed on the picture.
-Ctrl+Enter or a click on the plus of a selected box adds a box, and the plus of an empty flowchart makes its first one.
-The right-click menu adds and deletes too, and a screen reader gets the names of the boxes and arrows.
+Date: 2026-12-25. Status: **first version built**. Edit mode shows diagrams as pictures, and one can delete, copy and
+quote them. A box or an arrow of a flowchart can be selected with a click and deleted, and its text is typed on the
+picture. Ctrl+Enter or a click on the plus of a selected box adds a box, and the plus of an empty flowchart makes its
+first one. The right-click menu adds and deletes too, and a screen reader gets the names of the boxes and arrows.
 Milestone M4 of [the roadmap](../plans/2026-12-19-development-roadmap.md). It builds on [diagrams](2026-12-24-diagrams.md) in Read
 mode and on [Edit mode](2026-12-22-live-preview-editing.md).
 

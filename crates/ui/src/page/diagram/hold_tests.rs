@@ -150,12 +150,12 @@ fn the_box_stays_in_other_charts() {
     type_in_boxes(&CHARTS[3..]);
 }
 
-/// Types in the first boxes of each chart, and looks at every frame.
+/// Types in each box of each chart, and looks at every frame.
 fn type_in_boxes(charts: &[&str]) {
     let mut off = Vec::new();
     for code in charts {
         let mut rt = shown(code);
-        for number in 0..boxes_of(code).min(5) {
+        for number in 0..boxes_of(code) {
             select(&mut rt, Box(number));
             for sign in TYPED.chars() {
                 let was = own_place(&rt).expect("a drawn box");
