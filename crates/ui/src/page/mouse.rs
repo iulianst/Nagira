@@ -8,7 +8,7 @@ use rune::{Cursor, Drag, El, Phase, Pick, Picked, PointerEvent, PointerPress, Te
 
 use super::cells::CellPlace;
 use super::diagram::PartPlace;
-use super::diagram::actions::begin_chart;
+use super::diagram::actions::{begin_chart, go_on_from};
 use super::draw::{PAGE_KEY, Part, Target};
 use super::formula::drawing::OVER;
 use super::on_block::show_source;
@@ -45,6 +45,9 @@ pub(super) enum Under {
     Drawing(BlockId),
     /// A box or an arrow of a diagram.
     Part(BlockId, ChartPart),
+    /// The plus on this box of a diagram, which is selected. It makes a new box behind that. All but a click takes it for the
+    /// box, so nothing else sees this.
+    Plus(BlockId, ChartPart),
     /// The last drawing of a diagram whose code is not drawn, or not yet. A press there does nothing.
     Last,
     /// The tag with the language of code.
@@ -65,6 +68,8 @@ pub(super) enum Under {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Mouse {
     under: Option<Under>,
+    /// The box whose plus is there. `under` has the box itself then.
+    plus: Option<(BlockId, ChartPart)>,
     press: Option<Press>,
     is_down: bool,
     /// Whether the first of the clicks that follow each other opened a tag. The others leave its name selected.
@@ -192,14 +197,19 @@ pub(crate) fn follow_scroll(s: &State, tx: &mut Tx) {
     }
 }
 
-/// The pointer is a hand over what can be pressed: the box of a task, and the tag and the button of code, and the button of a diagram.
+/// The pointer is a hand over what can be pressed: the box of a task, the tag and the button of code, and the
+/// buttons of a diagram.
 fn show_under(tx: &mut Tx, [x, y]: [f32; 2]) {
     tx.element_at_in_with(PAGE_KEY, x, y, Pick::new(), |s: &mut State, hit, tx| {
         let (cursor, icon) = match under(hit.as_ref()) {
             Some(Under::Copy(id)) => (Cursor::Pointer, Some(id)),
-            Some(Under::Box(_) | Under::Tag(_) | Under::Source(_) | Under::Begin(_)) => {
-                (Cursor::Pointer, None)
-            }
+            Some(
+                Under::Box(_)
+                | Under::Tag(_)
+                | Under::Source(_)
+                | Under::Begin(_)
+                | Under::Plus(..),
+            ) => (Cursor::Pointer, None),
             _ => (Cursor::Text, None),
         };
         let mouse = s.page.as_mut().map(|page| &mut page.mouse);
@@ -222,12 +232,14 @@ fn find(
     then: impl FnOnce(&mut State, Option<TextHit>, &mut Tx) + Send + 'static,
 ) {
     tx.element_at_in_with(PAGE_KEY, x, y, Pick::new(), |s: &mut State, hit, _| {
-        let under = match (under(hit.as_ref()), &hit) {
-            (Some(Under::Drawing(id)), Some(hit)) => Some(s.under_drawing(id, hit)),
-            (under, _) => under,
+        let (under, plus) = match (under(hit.as_ref()), &hit) {
+            (Some(Under::Drawing(id)), Some(hit)) => (Some(s.under_drawing(id, hit)), None),
+            (Some(Under::Plus(id, part)), _) => (Some(Under::Part(id, part)), Some((id, part))),
+            (under, _) => (under, None),
         };
         if let Some(page) = &mut s.page {
             page.mouse.under = under;
+            page.mouse.plus = plus;
         }
     });
     tx.text_at_in(PAGE_KEY, x, y, true, then);
@@ -477,7 +489,16 @@ fn press(s: &mut State, hit: Option<&TextHit>, grain: Grain, has_shift: bool, tx
     if s.on_page(|page, doc| page.press_in_text(doc, grain, has_shift)) == Some(true) {
         return;
     }
-    match s.page.as_ref().and_then(|page| page.mouse.under) {
+    let mouse = s.page.as_ref().map(|page| &page.mouse);
+    // The second press of a double click is for the box: the first one brought the plus.
+    if let Some((id, part)) = mouse.and_then(|mouse| mouse.plus)
+        && grain == Grain::Letter
+        && !has_shift
+    {
+        remember_press(s);
+        return go_on_from(s, tx, id, part);
+    }
+    match mouse.and_then(|mouse| mouse.under) {
         Some(Under::Box(id)) => return press_box(s, tx, id),
         Some(Under::Tag(id)) => {
             if let Some(page) = &mut s.page {
@@ -816,12 +837,13 @@ impl Page {
                 | Under::Source(id)
                 | Under::Begin(id)
                 | Under::Drawing(id)
-                | Under::Part(id, _)),
+                | Under::Part(id, _)
+                | Under::Plus(id, _)),
             ) => {
                 let piece = self.ids.iter().position(|other| *other == id)?;
                 let block = self.bounds(text, piece)?;
                 let aim = match own {
-                    Under::Part(id, part) => Aim::Part(id, part),
+                    Under::Part(id, part) | Under::Plus(id, part) => Aim::Part(id, part),
                     _ => Aim::At(self.split.pieces[piece].content.start),
                 };
                 return Some((block, aim));

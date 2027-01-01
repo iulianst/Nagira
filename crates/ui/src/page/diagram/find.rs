@@ -9,6 +9,9 @@ use crate::diagrams::{BoxPlace, Places};
 /// How far from a line a click still hits it, in points of the screen.
 const REACH: f32 = 6.0;
 
+/// How wide the plus on a large box is, in points of the screen. One half of it is in the room around the drawing.
+const PLUS_SIZE: f32 = 16.0;
+
 /// How far off a box is at least to be on a side, in points of the drawing. The middles of boxes in one column or row can
 /// differ by less.
 const LEAST_OFF: f32 = 1.0;
@@ -138,9 +141,9 @@ pub(super) fn nearest(
 
 /// The side to which a chart runs as it is drawn. Each arrow between two boxes counts for where its end is in height and in
 /// width, and two in opposite directions cancel each other out: the boxes behind one spread to both sides, and can be
-/// farther apart than the rows. If neither way wins, it is the `direction` of the code, which alone does not tell: the
+/// farther apart than the rows. If neither way wins, it is the direction of the code, which alone does not tell: the
 /// engine turns a wide chart around.
-pub(super) fn runs(places: &Places, direction: Direction) -> Side {
+pub(super) fn runs(places: &Places) -> Side {
     let middle = |name: &str| {
         let mut boxes = places.boxes.iter().flatten();
         boxes.find(|own| *own.name == *name).map(BoxPlace::middle)
@@ -158,13 +161,19 @@ pub(super) fn runs(places: &Places, direction: Direction) -> Side {
         Ordering::Greater => Side::Left,
         Ordering::Less if down > 0 => Side::Down,
         Ordering::Less => Side::Up,
-        Ordering::Equal => match direction {
+        Ordering::Equal => match places.direction {
             Direction::Up => Side::Up,
             Direction::Down => Side::Down,
             Direction::Left => Side::Left,
             Direction::Right => Side::Right,
         },
     }
+}
+
+/// How wide the plus on a box of this size is, which has its middle on a side of that, in points of the screen. The half of
+/// it that is on the box covers a quarter of that at most.
+pub(super) fn plus_size([width, height]: [f32; 2]) -> f32 {
+    PLUS_SIZE.min((width * height / 2.0).sqrt())
 }
 
 /// The middle of this side of a box, where a new one goes on from it.
@@ -242,6 +251,7 @@ mod tests {
                 arrow(&[], Some([0.0, 200.0, 20.0, 20.0])),
                 arrow(&[[0.0, 300.0], [50.0, 300.0], [50.0, 350.0]], None),
             ],
+            direction: Direction::Down,
         };
         let own = |number| Some(ChartPart::Box(number));
         let line = |number| Some(ChartPart::Arrow(number));
@@ -288,6 +298,7 @@ mod tests {
         let places = Places {
             boxes: boxes.into_iter().map(Some).chain([None]).collect(),
             arrows: Vec::new(),
+            direction: Direction::Down,
         };
         let find = |from, side| nearest(&places, from, side, |_| true);
         for (side, name) in [
@@ -318,6 +329,29 @@ mod tests {
         ] {
             assert_eq!(handle([10.0, 20.0, 40.0, 40.0], side), at, "{side:?}");
         }
+    }
+
+    #[test]
+    fn the_handle_covers_a_quarter_at_most() {
+        for (width, height) in [
+            (10.0, 10.0),
+            (10.0, 100.0),
+            (40.0, 20.0),
+            (90.0, 40.0),
+            (300.0, 100.0),
+        ] {
+            let [width, height] = [width, height].map(|side: f32| side * 0.5);
+            let size = plus_size([width, height]);
+            assert!(0.0 < size && size <= PLUS_SIZE);
+            for (side, depth) in [(width, height), (height, width)] {
+                let covered = size.min(side) * (size / 2.0).min(depth);
+                assert!(
+                    covered <= width * height / 4.0 + 0.001,
+                    "{width} x {height}"
+                );
+            }
+        }
+        assert_eq!(plus_size([150.0, 50.0]), PLUS_SIZE);
     }
 
     #[test]

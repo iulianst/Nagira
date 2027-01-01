@@ -1,7 +1,7 @@
 # Plan: diagrams in Edit mode
 
 Date: 2026-12-25. Spec: [diagrams in Edit mode](../specs/2026-12-25-diagram-editing.md). Status: **S1 to
-S15 of the first version are built**.
+S16 of the first version are built**.
 
 **Goal:** Edit mode shows diagrams as Read mode does, and a flowchart is changed on its picture: click a box and type,
 pull an arrow, delete. This plan has stages 1 to 4 of the spec. What is built next, and in which order, is in
@@ -121,6 +121,9 @@ boxes and arrows can be deleted, after S12 all texts can be changed, and S13 to 
 - **S15:** "Delete element" is the one name for a box and an arrow, as the owner decided on 2027-01-01. The steps of Undo
   stay "Delete box" and "Delete arrow". An arrow has no Add box, since the bar has none for it. A diagram that takes no
   box has no Add box either. For a selected part that is not seen both are greyed.
+- **S16:** the plus is there only for a box whose drawing is the one of now, and not while its text is open. All but a
+  plain press takes it for its box, so a double-click or a right-click there is one on the box.
+  The press adds the box at once, as the other buttons of the page work. S19 has to wait for the release.
 - **S18** runs the 100,000 charts again with all actions, and has what is left of the random test.
 
 **Where it goes, and which tests come along.** Files of the page are in `crates/ui/src/page/`. The interfaces are those

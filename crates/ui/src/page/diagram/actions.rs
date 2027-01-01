@@ -86,6 +86,24 @@ pub(in crate::page) fn begin_chart(s: &mut State, tx: &mut Tx, id: BlockId) {
     });
 }
 
+/// Makes a new box behind `part` of the diagram `id`, which has a plus, once the text being composed is written.
+pub(in crate::page) fn go_on_from(s: &mut State, tx: &mut Tx, id: BlockId, part: ChartPart) {
+    s.when_written(tx, move |s, tx| {
+        let is_own = s.on_page(|page, _| {
+            // Since the press, another one can have made the box, or the file can have changed on the disk.
+            let own = page.own_part();
+            let is_own = own.is_some_and(|own| own.part == part && page.ids[own.piece] == id);
+            if is_own {
+                page.take_focus();
+            }
+            is_own
+        });
+        if is_own == Some(true) {
+            s.new_box(tx);
+        }
+    });
+}
+
 impl State {
     /// Deletes the part that is selected, for a new press of a key or from the menu. Then the nearest box that is left is selected.
     pub(in crate::page) fn delete_part(&mut self, tx: &mut Tx) {

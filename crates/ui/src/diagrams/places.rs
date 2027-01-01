@@ -9,7 +9,9 @@ use std::mem::size_of;
 use std::ops::Range;
 use std::slice;
 
-use nagira_markdown::flowchart::{Arrow, ArrowKind, Chart, ChartBox, End, Head, Line, Shape};
+use nagira_markdown::flowchart::{
+    Arrow, ArrowKind, Chart, ChartBox, Direction, End, Head, Line, Shape,
+};
 use rune::El;
 use rune::shape::Op;
 
@@ -26,6 +28,8 @@ type Point = [f32; 2];
 pub(crate) struct Places {
     pub(crate) boxes: Vec<Option<BoxPlace>>,
     pub(crate) arrows: Vec<ArrowPlace>,
+    /// That of the code. The engine can have turned the chart.
+    pub(crate) direction: Direction,
 }
 
 #[derive(Clone, Debug)]
@@ -76,7 +80,11 @@ pub(super) fn places(tree: &El, chart: &Chart, picture: &Picture) -> Option<Plac
         drawn.take_arrow(chart, arrow, &key)
     });
     let arrows = arrows.collect::<Result<_, _>>().ok()?;
-    drawn.is_all_taken().then_some(Places { boxes, arrows })
+    drawn.is_all_taken().then_some(Places {
+        boxes,
+        arrows,
+        direction: chart.direction(),
+    })
 }
 
 /// The box that an arrow is drawn to: for a subgraph the first one in it, or the last one if the arrow starts there.

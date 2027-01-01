@@ -2,8 +2,8 @@
 
 Date: 2026-12-25. Status: **in progress**. Edit mode shows diagrams as pictures, and one can delete, copy and quote them.
 A box or an arrow of a flowchart can be selected with a click and deleted, and its text is typed on the picture.
-Ctrl+Enter adds a box, and a click on the plus of an empty flowchart makes its first one. The right-click menu adds and
-deletes too.
+Ctrl+Enter or a click on the plus of a selected box adds a box, and the plus of an empty flowchart makes its first one.
+The right-click menu adds and deletes too.
 Milestone M4 of [the roadmap](../plans/2026-12-19-development-roadmap.md). It builds on [diagrams](2026-12-24-diagrams.md) in Read
 mode and on [Edit mode](2026-12-22-live-preview-editing.md).
 
@@ -161,8 +161,8 @@ open follows these rules too ([formulas](2026-12-25-formula-editing.md)).
   marked, so what is typed, composed or pasted replaces it. That ends when the box is left, opened or changed: then
   "New" is a text like any other, also after Undo and Redo. The arrow keys go to other boxes, Ctrl+Enter makes the next
   box, and Backspace deletes the new one, as the owner decided on 2027-01-01. For the moment until it is drawn, a letter
-  replaces "New" too. It goes where Mermaid puts it, not where
-  the mouse was. It is in the subgraph of the box that it was made from.
+  replaces "New" too. It goes where Mermaid puts it, not where the mouse was. It is in the subgraph of the box that it
+  was made from.
 - **An arrow without a text** gets one in the middle of its line: select it and type. A text that is deleted whole takes
   its marks (`|yes|`) along. A box without a text stays an empty box. The small shapes that show no text, such as start,
   stop and junction, take none.

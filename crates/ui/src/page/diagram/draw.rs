@@ -5,7 +5,7 @@ use nagira_markdown::flowchart::{Arrow, Chart, ChartPart, End, read};
 use rune::text::measure;
 use rune::{Color, El, Shape, TextStyle, canvas, el};
 
-use super::find::{handle, middle, middle_of_rect, runs};
+use super::find::{handle, middle, middle_of_rect, plus_size, runs};
 use crate::diagrams::{ArrowPlace, LIMITS, Places, Seen, TextPlace, end_name, scaled, text_font};
 use crate::page::mouse::Under;
 use crate::view::diagrams::Layers;
@@ -47,6 +47,8 @@ pub(in crate::page) struct Own<'a> {
     pub(in crate::page) is_shown: bool,
     /// Builds the field of the part.
     pub(in crate::page) field: &'a dyn Fn(&FieldPlace) -> El,
+    /// Builds the plus on a box, in this size. `None` while a text is open.
+    pub(in crate::page) plus: Option<&'a dyn Fn(ChartPart, f32) -> El>,
 }
 
 /// Where the field of a part is, in points from the corner of the drawing, and how it looks.
@@ -126,7 +128,7 @@ pub(in crate::page) fn place_of_new(seen: &Seen, part: ChartPart, code: &str) ->
             _ => None,
         });
         if let Some(rect) = before.clone().find_map(drawn) {
-            return Some(handle(rect, runs(places, chart.direction())));
+            return Some(handle(rect, runs(places)));
         }
         // A new box is behind the one that it was made from. So this also ends in a circle.
         number = before.find(|from| *from < number)?;
@@ -225,6 +227,7 @@ pub(in crate::page) fn around_drawing(
     let layer = || el().pin(edge, edge, edge, edge).instant_changes();
     let (mut below, mut above) = (layer(), layer());
     let mut hidden = 0..0;
+    let mut plus = None;
     if let (Some(own), Some(places)) = (own, &picture.places) {
         if !seen.is_old {
             above = above.children(places_of(id, places, scale));
@@ -244,6 +247,12 @@ pub(in crate::page) fn around_drawing(
             }
             None => {}
         }
+        let is_current = !seen.is_old && seen.failure.is_none();
+        plus = own
+            .part
+            .zip(own.plus)
+            .filter(|_| is_current)
+            .and_then(|(part, plus)| plus_on(places, part, scale, plus));
         let of_part = |part| field_place(seen, part, own.text, scale);
         let of_new = |at| field_at(at, own.text, text_font(false), false, scale);
         let field = own.part.and_then(of_part);
@@ -263,9 +272,28 @@ pub(in crate::page) fn around_drawing(
     };
     Layers {
         below,
-        above: above.child(layer().data(under)),
+        // The plus is above what takes the mouse for the drawing.
+        above: above.child(layer().data(under)).children(plus),
         hidden,
     }
+}
+
+/// The plus on the side of a box to which the chart runs. An arrow has none.
+fn plus_on(
+    places: &Places,
+    part: ChartPart,
+    scale: f32,
+    plus: impl Fn(ChartPart, f32) -> El,
+) -> Option<El> {
+    let ChartPart::Box(number) = part else {
+        return None;
+    };
+    let rect = places.boxes.get(number as usize)?.as_ref()?.rect;
+    let rect = rect.map(|side| side * scale);
+    let [x, y] = handle(rect, runs(places));
+    let size = plus_size([rect[2], rect[3]]);
+    let [left, top] = [x, y].map(|side| side - size / 2.0);
+    Some(plus(part, size).absolute(left, top).size(size, size))
 }
 
 /// The text of a part in the drawing.

@@ -12,7 +12,7 @@ use nagira_render::math_row;
 use rune::tok::Theme;
 use rune::{Align, Color, El, Tx, el, icon, row, text};
 
-use super::diagram::actions::begin_chart;
+use super::diagram::actions::{begin_chart, go_on_from};
 use super::diagram::draw::{FieldPlace, Own, around_drawing, part_in, place_of_new, top_of};
 use super::draw::{Drawn, active_el};
 use super::float::owner;
@@ -235,6 +235,8 @@ impl Drawn<'_> {
             let field = self.field_of_part(place, &code);
             field.absolute(place.left, place.top).w(place.width)
         };
+        let plus = |part, size| self.plus(part, size);
+        let plus: &dyn Fn(ChartPart, f32) -> El = &plus;
         let shown = self.page.shown_text();
         let own = self.has_caret().then(|| Own {
             part: self.own_part(),
@@ -243,6 +245,7 @@ impl Drawn<'_> {
             text: &shown,
             is_shown: self.page.is_text_shown(),
             field: &field,
+            plus: (!self.page.is_text_open()).then_some(plus),
         });
         let owner = self.pictures.s.diagram_owner();
         if own.is_none() {
@@ -386,6 +389,21 @@ impl Drawn<'_> {
             .data(Under::Begin(id))
             // As for the button to Source Edit.
             .on_press(move |s: &mut State, tx: &mut Tx| begin_chart(s, tx, id))
+    }
+
+    /// The plus of this size on a box of a diagram, which makes a new one behind it.
+    fn plus(&self, part: ChartPart, size: f32) -> El {
+        let id = self.id;
+        let color = frame_color(self.look.link, &self.look.t);
+        el().key(format!("chart-{id}-plus"))
+            .role("button")
+            .label(self.pictures.s.localizer.text(Message::AddBox))
+            .fill(self.look.t.bg)
+            .radius(size / 2.0)
+            .child(icon(&icons::NEW_BOX, size).color(color))
+            .data(Under::Plus(id, part))
+            // As for the button to Source Edit.
+            .on_press(move |s: &mut State, tx: &mut Tx| go_on_from(s, tx, id, part))
     }
 
     fn formula(&self) -> Block {

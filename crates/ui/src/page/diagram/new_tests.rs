@@ -483,9 +483,8 @@ fn where_the_chart_runs() {
         let rt = open(code);
         let code = code.trim_end();
         let picture = rt.state.diagrams.picture(code).expect("a picture");
-        let chart = read(code, &LIMITS).expect("a chart");
         let places = picture.places.as_ref().expect("places");
-        assert_eq!(runs(places, chart.direction()), side, "{code}");
+        assert_eq!(runs(places), side, "{code}");
     }
 }
 

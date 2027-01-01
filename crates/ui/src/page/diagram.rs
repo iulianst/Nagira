@@ -171,6 +171,8 @@ mod note_tests;
 #[cfg(test)]
 mod open_tests;
 #[cfg(test)]
+mod plus_tests;
+#[cfg(test)]
 mod random_tests;
 #[cfg(test)]
 mod tests;
