@@ -452,3 +452,18 @@ fn the_rest_of_a_double_click_leaves_the_caret() {
         assert_ne!(source_caret(&page), expected, "by the menu: {by_menu}");
     }
 }
+
+#[test]
+fn a_double_click_on_the_button_selects_nothing() {
+    let mut page = edited("a\n\n```mermaid\ngraph LR\n((\n```\n", WINDOW);
+    page.wait();
+    // Later than the time of a double click after the start.
+    page.rt.double_click_interval = 5.0;
+    page.rt.frame(6.0);
+    let (x, y) = centre(text_rect(&page.rt, "Show in Source Edit"));
+    click_source(&mut page);
+    page.rt.pointer_down(x, y);
+    page.rt.pointer_up(x, y);
+    settle(&mut page.rt);
+    assert_eq!(source_caret(&page), "a\n\n```mermaid\ngraph LR\n|((\n```\n");
+}

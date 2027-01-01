@@ -20,7 +20,7 @@ use super::{Page, Where, menu};
 use crate::State;
 use crate::copied::{CodeAt, copy_code};
 use crate::document::Document;
-use crate::links::{hear_presses, is_rest_of_click, remember_click, remember_press};
+use crate::links::{hear_presses, is_rest_of_click, remember_press};
 
 /// How far the pointer goes with the button down before it selects, in points.
 const SLOP: f32 = 3.0;
@@ -487,7 +487,7 @@ fn press(s: &mut State, hit: Option<&TextHit>, grain: Grain, has_shift: bool, tx
         }
         Some(Under::Copy(id)) => return copy_code(s, tx, CodeAt::Block(id)),
         Some(Under::Source(id)) => {
-            remember_click(s, tx);
+            remember_press(s);
             return show_source(s, tx, id);
         }
         Some(Under::Begin(id)) => {
