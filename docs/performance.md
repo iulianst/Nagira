@@ -234,6 +234,9 @@ page. Longer lines take longer, but fewer of them fit into 32 KB of code: 1,900 
 ms while the PC was busy, and 1,200 of 22 letters 38 to 44 ms. The first frame with a database of 28 tables with 14
 columns took 16 to 17 ms.
 
+Since January 2027, `branches` is a Git graph with 133 branches, the most with 400 items. See
+[the upgrade of Rune](#upgrade-of-rune-2027-01-01).
+
 ### A document without diagrams (2026-12-25)
 
 `stress-20k.md` in Read mode, before the branch and after it, three runs each. The numbers after it have to stay within
@@ -470,3 +473,30 @@ one of 5 to 9 runs, of 3 for links, tables and the largest drawings:
 - The table was far over the budget before (issue 49). Two thirds of each frame are one loop of Rune in both versions:
   for each text field of the frame before, it goes through all the fields of the new one.
 - Everything else that was within its budget still is.
+
+A dashed line is one line in the drawing now, so diagrams with many of them have the general limit of 400 items instead
+of 100. The worst found with mostly dashed lines, each alone in the window, with the peak memory of all of the app:
+
+| Diagram | Peak memory |
+| --- | --- |
+| Entity relationships | 67 MB |
+| Classes | 55 MB |
+| Git graph | 54 MB |
+| Requirements | 49 MB |
+| Blocks | 43 MB |
+| Flowchart, with solid arrows 40 MB | 38 MB |
+| Sequence | 38 MB |
+
+No frame took more than 16 ms. The largest drawing has 1.7 MB as the engine writes it. The Git graph with 133 branches
+shows after 11 to 40 ms, and its longest frame takes 5 to 10 ms.
+
+Long boxes are drawn as rectangles since then. As areas of points they became pictures as large as the window once they
+reached past 8,191 pixels, and with many of them each frame made all anew. Peak private memory before and after:
+
+| Diagram | Before | After |
+| --- | --- | --- |
+| Flowchart of 40 boxes in 8 subgraphs, 315 dotted arrows with 4 lines of text | 275 MB | 47 to 55 MB |
+| Sequence of 390 messages that each start an activation | 177 MB | 27 MB |
+
+A still page with the flowchart took 56 ms for each frame, and takes 0.01 ms. The most peak memory found now, as in the
+first table, is 107 MB, for a user journey with 390 tasks. A Git graph with 380 cherry-picks takes 87 MB.

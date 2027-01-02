@@ -18,7 +18,7 @@ use super::find::{middle_of, nearest};
 use super::names::end_text;
 use super::note::Refusal;
 use crate::State;
-use crate::diagrams::{LIMITS, Seen, allows, emptiness};
+use crate::diagrams::{LIMITS, Seen, emptiness};
 use crate::document::Document;
 use crate::page::{Page, Where};
 
@@ -288,11 +288,6 @@ impl Page {
         };
         if changed.changes.is_empty() {
             return Ok(());
-        }
-        let after = &changed.chart;
-        let items = after.boxes().len() + after.arrows().len() + after.subgraphs().len();
-        if !allows(&changed.code, items) {
-            return Err(Refused::TooLarge);
         }
         let next = next(code, &changed);
         let caret = next.map_or(0, |part| changed.chart.place(part).start);

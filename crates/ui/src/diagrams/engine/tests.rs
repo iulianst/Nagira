@@ -204,96 +204,66 @@ fn lines(header: &str, count: usize, line: impl Fn(usize) -> String) -> String {
 }
 
 #[test]
-fn some_types_with_long_dashed_lines_can_have_fewer_items() {
-    let sequence = |count| lines("sequenceDiagram", count, |_| "a-->>b: c".to_owned());
-    let block = |count| lines("block-beta\ncolumns 10", count, |i| format!("b{i}"));
-    let class = |count| lines("classDiagram", count, |i| format!("class C{i}"));
-    let entity = |count| lines("erDiagram", count, |i| format!("E{i}"));
-    let need = |i| format!("requirement r{i} {{\nid: {i}\n}}");
-    let requirement = |count| lines("requirementDiagram", count, need);
-    // A block diagram is a block itself.
-    for (of, most) in [
-        (&sequence as &dyn Fn(usize) -> String, 100),
-        (&block, 99),
-        (&requirement, 100),
-        (&class, 400),
-        (&entity, 400),
-    ] {
+fn a_diagram_can_have_400_items() {
+    // Most of them have long dashed lines. A block diagram is a block itself. With two boxes, a link is three items.
+    type Code = fn(usize) -> String;
+    let types: [(Code, usize); 9] = [
+        (
+            |count| lines("sequenceDiagram", count, |_| "a-->>b: c".to_owned()),
+            400,
+        ),
+        (
+            |count| lines("block-beta\ncolumns 10", count, |i| format!("b{i}")),
+            399,
+        ),
+        (
+            |count| {
+                let need = |i| format!("requirement r{i} {{\nid: {i}\n}}");
+                lines("requirementDiagram", count, need)
+            },
+            400,
+        ),
+        (
+            |count| lines("classDiagram", count, |i| format!("class C{i}")),
+            400,
+        ),
+        (|count| lines("erDiagram", count, |i| format!("E{i}")), 400),
+        (
+            |count| lines("pie", count, |i| format!("\"part {i}\" : 1")),
+            400,
+        ),
+        (
+            |count| lines("flowchart TD", count, |i| format!("a{i} -.-> b{i}")),
+            133,
+        ),
+        (
+            |count| lines("classDiagram", count, |i| format!("A{i} ..> B{i}")),
+            133,
+        ),
+        (
+            |count| lines("erDiagram", count, |i| format!("A{i} ||..o{{ B{i} : x")),
+            133,
+        ),
+    ];
+    for (of, most) in types {
         drawn(&of(most), LIGHT);
         let over = try_draw(&of(most + 1), LIGHT).map(|_| ());
         assert_eq!(over, Err(Failure::TooLarge), "{}", of(1));
     }
-    let pie = |count| lines("pie", count, |i| format!("\"part {i}\" : 1"));
-    drawn(&pie(101), LIGHT);
-    drawn(&pie(400), LIGHT);
-    let over = try_draw(&pie(401), LIGHT).map(|_| ());
-    assert_eq!(over, Err(Failure::TooLarge));
 }
 
+/// The engine gives the dashes of its elements a limit for the whole drawing, and an arrow past it would have no line.
 #[test]
-fn many_dashed_links_lower_the_limit() {
-    let flow = |link: &'static str| {
-        move |count| lines("flowchart TD", count, move |i| format!("a{i} {link} b{i}"))
-    };
-    // Each line is two boxes and a link.
-    drawn(&flow("-->")(101), LIGHT);
-    drawn(&flow("-.->")(100), LIGHT);
-    drawn(&flow("-.only.->")(100), LIGHT);
-    let class = |count| lines("classDiagram", count, |i| format!("A{i} ..> B{i}"));
-    drawn(&class(100), LIGHT);
-    let entity = |count| lines("erDiagram", count, |i| format!("A{i} ||..o{{ B{i} : x"));
-    drawn(&entity(100), LIGHT);
-    let words = |i| format!("A{i} one optionally to one B{i} : x");
-    let worded = |count| lines("erDiagram", count, words);
-    drawn(&worded(100), LIGHT);
-    let joined = format!("flowchart TD\n{} -.-> z", vec!["a"; 101].join(" & "));
-    for over in [
-        flow("-.->")(101),
-        flow("-. x .->")(101),
-        flow("-.>")(101),
-        flow("-.x")(101),
-        class(101),
-        lines("classDiagram", 101, |i| format!("A{i} \"1\"..\"2\" B{i}")),
-        lines("classDiagram", 101, |i| format!("A{i}-..\"2\" B{i}")),
-        entity(101),
-        worded(101),
-        joined,
-    ] {
-        let failed = try_draw(&over, LIGHT).map(|_| ());
-        assert_eq!(failed, Err(Failure::TooLarge), "{}", &over[..40]);
+fn a_flowchart_of_many_dashed_arrows_has_places() {
+    let near = |i: usize| (1..4).map(move |more| format!("n{i} -.-> n{}", i + more));
+    let links: Vec<_> = (0..100).flat_map(near).take(294).collect();
+    let tall = format!("flowchart TD\n{}", links.join("\n"));
+    let wide = |i| format!("n{i} -.->|a text of this arrow| n{}", i + 1);
+    for code in [tall, lines("flowchart TD", 199, wide)] {
+        let places = drawn(&code, LIGHT).places.expect("places");
+        let mut arrows = places.arrows.iter();
+        assert!(arrows.all(|arrow| !arrow.line.is_empty()));
     }
-}
-
-#[test]
-fn how_many_there_are_is_no_dashed_link() {
-    let line = |i| format!("A{i} \"1..*\" --> \"0..1\" B{i}");
-    drawn(&lines("classDiagram", 101, line), LIGHT);
-    let line = |i| format!("A{i} \"1...*\" --> \"0...1\" B{i}");
-    drawn(&lines("classDiagram", 101, line), LIGHT);
-}
-
-#[test]
-fn a_dashed_link_to_many_boxes_counts_once_for_each() {
-    let boxes = |i| (0..10).map(|n| format!("b{i}x{n}")).collect::<Vec<_>>();
-    let line = |i| format!("a{i} -.-> {}", boxes(i).join(" & "));
-    // 50 links and 55 boxes.
-    drawn(&lines("flowchart LR", 5, line), LIGHT);
-}
-
-#[test]
-fn dots_in_a_text_are_no_dashed_link() {
-    drawn(
-        &lines("flowchart TD", 101, |i| format!("a{i}[\"Wait...\"]")),
-        LIGHT,
-    );
-    drawn(
-        &lines("flowchart TD", 101, |i| format!("a{i}(Wait...)")),
-        LIGHT,
-    );
-    drawn(
-        &lines("pie", 101, |i| format!("\"part {i} ... of all\" : 1")),
-        LIGHT,
-    );
 }
 
 #[test]
@@ -526,6 +496,39 @@ fn a_round_corner_is_a_quarter_of_a_circle() {
         round.replace("A4 4 0 0 1 20 4", "A4 4 0 0 1 20"),
     ] {
         assert!(try_read(&svg(&unknown)).is_err(), "{unknown}");
+    }
+}
+
+/// Rune makes a picture as large as the window of each area of points that is too long.
+#[test]
+fn a_long_box_is_drawn_as_a_rectangle() {
+    let ops = |path: &str| {
+        let path = format!("<path d=\"{path}\" fill=\"#102030\"/>\n");
+        let picture = try_read(&svg(&path)).expect("an area");
+        picture.shape.ops.clone()
+    };
+    let round = |end: f32| {
+        let side = end - 4.0;
+        format!(
+            "M16 0A4 4 0 0 1 20 4V{side}A4 4 0 0 1 16 {end}H4A4 4 0 0 1 0 {side}V4A4 4 0 0 1 4 0Z"
+        )
+    };
+    let [Op::Rect { rect, radius, .. }] = &*ops(&round(9000.0)) else {
+        panic!("a round rectangle");
+    };
+    assert_eq!((*rect, *radius), ([0.0, 0.0, 20.0, 9000.0], 4.0));
+    let [Op::Rect { rect, radius, .. }] = &*ops("M1 2H9001V12H1Z") else {
+        panic!("a rectangle");
+    };
+    assert_eq!((*rect, *radius), ([1.0, 2.0, 9000.0, 10.0], 0.0));
+    let slanted = "M1 2L9001 2L8001 12L1 12Z";
+    // It starts at its right end.
+    let wave: Vec<_> = (0..30)
+        .map(|n| format!("L{} {}", 8000 - n * 200, n % 2))
+        .collect();
+    let wave = format!("M9000 9{}Z", wave.concat());
+    for other in [&*round(900.0), "M1 2H901V12H1Z", slanted, &*wave] {
+        assert!(matches!(&*ops(other), [Op::Fill { .. }]), "{other}");
     }
 }
 

@@ -13,7 +13,7 @@ use super::super::tests::{assert_focused, click_at, field_rect, page, rect_of, t
 use super::draw::part_in;
 use super::tests::{click_part, drawn, drawn_in, part_of, part_rect, tall_chart, wait};
 use super::*;
-use crate::diagrams::{Seen, allows, text_font};
+use crate::diagrams::{Seen, text_font};
 use crate::document::undo::Way;
 use crate::tests::acts::steps;
 use crate::tests::helpers::{centre, has_text, primary, settle};
@@ -365,32 +365,6 @@ fn at_the_limit() {
     assert_eq!(text(&rt), document(&format!("A[{long}]")));
     assert!(has_text(&rt, TOO_LARGE));
     assert!(field(&rt).ends_with("ab|"));
-}
-
-#[test]
-fn a_text_that_would_make_too_many_dotted_lines() {
-    // Each `-.->` counts, so the engine would not draw it.
-    let mut lines: Vec<_> = (0..99).map(|n| format!("N{n} -.-> N{}", n + 1)).collect();
-    lines.push("Z[Go]".to_owned());
-    let code = lines.join("\n");
-    let more = code.replace("[Go]", "[\"p -.-> q -.-> r\"]");
-    assert!(allows(&code, 200) && !allows(&more, 200) && allows(&more, 100));
-    let mut rt = drawn_in(&document(&code), (900.0, 700.0));
-    let own = |rt: &Runtime<State>| {
-        let code = code_of(text(rt), &page(rt).split.pieces, 1);
-        read(&code, &LIMITS).expect("a chart").boxes().len() as u32 - 1
-    };
-    let last = Box(own(&rt));
-    rt.update(move |s: &mut State, _| {
-        s.on_page(|page, doc| {
-            let id = page.ids[1];
-            page.select_part(doc.text(), id, last);
-        });
-    });
-    settle(&mut rt);
-    let before = text(&rt).to_owned();
-    commit(&mut rt, "p -.-> q -.-> r");
-    assert_eq!(text(&rt), before);
 }
 
 #[test]

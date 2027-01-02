@@ -83,8 +83,8 @@ fn worst(name: &str) -> Option<String> {
     Some(lines.join("\n"))
 }
 
-/// The most branches whose drawing is still below the limit of 4 MB.
-const BRANCHES: usize = 53;
+/// The most branches within the limit of 400 items.
+const BRANCHES: usize = 133;
 
 /// `name` with each of `numbers` behind it.
 fn numbered(numbers: std::ops::Range<usize>, name: &str) -> Vec<String> {

@@ -355,9 +355,9 @@ fn undo_scrolls_to_a_part_without_a_drawing() {
 #[test]
 fn a_part_that_cannot_be_drawn_is_scrolled_to() {
     let mut rt = far_away("x");
-    // The engine does not draw so many dashed lines.
-    let dashed = "A -.-> B\n".repeat(150);
-    let changed = text(&rt).replace("A[x] --> B\n", &format!("A[x] --> B\n{dashed}"));
+    // The engine does not draw so many.
+    let arrows = "A --> B\n".repeat(400);
+    let changed = text(&rt).replace("A[x] --> B\n", &format!("A[x] --> B\n{arrows}"));
     reload(&mut rt, changed);
     rt.wheel_xy(400.0, 300.0, 0.0, -9000.0);
     settle(&mut rt);

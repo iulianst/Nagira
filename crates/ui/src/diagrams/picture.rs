@@ -25,6 +25,10 @@ const CORNER_LINES: usize = 6;
 /// How much the sides of a round corner can differ from its radius, since the engine rounds all of them to hundredths.
 const CORNER_SLACK: f32 = 0.05;
 
+/// A rectangle with a longer side than this, in points, is drawn as one and not as an area of points. Rune draws an area
+/// that reaches past 8,191 pixels as a picture as large as the window, in each frame anew if there are many.
+const LONG_SIDE: f32 = 1_000.0;
+
 /// The weight of text that names none.
 const REGULAR: f32 = 400.0;
 
@@ -257,7 +261,11 @@ impl<'a> Reader<'a> {
         }
         let mut shape = mem::take(&mut self.shape);
         if is_filled {
-            shape = shape.fill(points.clone(), tag.color("fill", "fill-opacity")?);
+            let color = tag.color("fill", "fill-opacity")?;
+            shape = match long_rect(&points) {
+                Some((rect, radius)) => shape.rounded_rect(rect, radius, color),
+                None => shape.fill(points.clone(), color),
+            };
         }
         if is_stroked {
             let (width, style) = (tag.number("stroke-width")?, tag.stroke_style(is_closed)?);
@@ -528,6 +536,36 @@ fn points(path: &str, offset: [f32; 2]) -> Option<(Vec<[f32; 2]>, bool)> {
         *y += offset[1];
     }
     Some((points, open.is_some()))
+}
+
+/// The place of the rectangle with these `points` and the radius of its corners, if it has a side over `LONG_SIDE`.
+/// `None` for anything else.
+fn long_rect(points: &[[f32; 2]]) -> Option<([f32; 4], f32)> {
+    let low = |axis: usize| points.iter().map(|at| at[axis]).fold(f32::MAX, f32::min);
+    let high = |axis: usize| points.iter().map(|at| at[axis]).fold(f32::MIN, f32::max);
+    let ([left, top], [right, bottom]) = ([low(0), low(1)], [high(0), high(1)]);
+    let (width, height) = (right - left, bottom - top);
+    if width.max(height) <= LONG_SIDE {
+        return None;
+    }
+    let is_corner = |at: &[f32; 2]| {
+        let is_side = |own: f32, sides: [f32; 2]| sides.contains(&own);
+        is_side(at[0], [left, right]) && is_side(at[1], [top, bottom])
+    };
+    // A round one starts where its right top corner does.
+    let radius = match points.len() {
+        4 if points.iter().all(is_corner) => 0.0,
+        len if len > 4 * CORNER_LINES => right - points[0][0],
+        _ => return None,
+    };
+    let inner = |own: f32, from: f32, to: f32| own.max(from + radius).min(to - radius);
+    let is_on_side = |&[x, y]: &[f32; 2]| {
+        let away = (x - inner(x, left, right)).hypot(y - inner(y, top, bottom));
+        (away - radius).abs() < CORNER_SLACK
+    };
+    // Without round corners, all that is inside would count as on a side.
+    let is_rect = points.len() == 4 || radius > CORNER_SLACK && points.iter().all(is_on_side);
+    is_rect.then_some(([left, top, width, height], radius))
 }
 
 /// The points of a quarter of a circle after `from`, clockwise on the screen up to `to`. `None` for another arc.

@@ -23,24 +23,7 @@ const MAX_BYTES: usize = 32 * 1024;
 /// The most bytes in a line of code. The time that the engine takes grows with the square of them.
 const MAX_LINE: usize = 1_000;
 
-/// The types that always get a lower limit, for their long dashed lines. The engine writes up to 10,000 strokes for each
-/// line, and for each half of one that a label splits. Usual diagrams of the other types can have many items, so
-/// `LINKED_TYPES` get it only with many [`dashed_links`].
-const DASHED_TYPES: [&str; 4] = [
-    "sequenceDiagram",
-    "block",
-    "block-beta",
-    "requirementDiagram",
-];
-
-/// The types whose [`dashed_links`] are counted.
-const LINKED_TYPES: [&str; 4] = ["graph", "flowchart", "classDiagram", "erDiagram"];
-
-/// The most items in one of them. With the engine's own limit a small text took 1.8 GB. With this one the worst found
-/// takes 610 MB. It is also the most dashed links in a diagram with more items: 390 took 1.7 GB.
-const MAX_DASHED_ITEMS: usize = 100;
-
-/// The most items in any other diagram, which is what the engine allows by itself.
+/// The most items in a diagram, which is what the engine allows by itself.
 const MAX_ITEMS: usize = 400;
 
 /// The most subgraphs within each other, which is what the engine allows by itself.
@@ -115,12 +98,6 @@ pub(super) fn check(source: &str) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Whether the engine draws a flowchart with the code `source` and this many boxes, arrows and subgraphs.
-pub(crate) fn allows(source: &str, items: usize) -> bool {
-    let has_few = || items <= MAX_DASHED_ITEMS || dashed_links(source) <= MAX_DASHED_ITEMS;
-    check(source).is_ok() && has_few()
-}
-
 /// The font of the texts of a flowchart. That of an arrow is smaller than that of a box.
 pub(crate) fn text_font(is_of_arrow: bool) -> TextStyle {
     let look = Look {
@@ -168,11 +145,10 @@ fn draw_checked(source: &str, look: Look) -> Result<Picture, Failure> {
         None => text,
     };
     let given = copy.as_deref().unwrap_or(source);
-    let drawing =
-        drawing(source, given, &style(look)).map_err(|err| match failure(err, shown) {
-            failure @ (Failure::Line(_) | Failure::Other) => emptiness(source).unwrap_or(failure),
-            failure => failure,
-        })?;
+    let drawing = drawing(given, look).map_err(|err| match failure(err, shown) {
+        failure @ (Failure::Line(_) | Failure::Other) => emptiness(source).unwrap_or(failure),
+        failure => failure,
+    })?;
     let svg = drawing.to_svg_bare();
     if svg.len() > MAX_SVG {
         return Err(Failure::TooLarge);
@@ -195,76 +171,16 @@ fn draw_checked(source: &str, look: Look) -> Result<Picture, Failure> {
     Ok(picture)
 }
 
-/// Runs the engine on `given`, which is `source` or a copy with other signs for its backslashes. The type of a diagram
-/// is only known from it, so all get the lower limit first.
-fn drawing(source: &str, given: &str, style: &DiagramStyle) -> Result<DrawingModel, MermaidError> {
-    let run = |items| try_prepare_drawing(given, &style.max_items(items), Hover::Off, style.text);
-    match run(MAX_DASHED_ITEMS) {
-        Err(MermaidError::ItemLimitExceeded { diagram, .. })
-            if !DASHED_TYPES.contains(&diagram.as_str())
-                && (!LINKED_TYPES.contains(&diagram.as_str())
-                    || dashed_links(source) <= MAX_DASHED_ITEMS) =>
-        {
-            run(MAX_ITEMS)
-        }
-        result => result,
-    }
-}
-
-/// How many dashed links a flowchart, class or entity relationship diagram has. It can be too many, but not too few.
-fn dashed_links(source: &str) -> usize {
-    source.split('\n').map(dashed_links_in).sum()
-}
-
-fn dashed_links_in(line: &str) -> usize {
-    let mut links = line.matches(" optionally to ").count();
-    let mut start = 0;
-    while let Some(at) = line[start..].find(['-', '.']) {
-        let (before, from) = line.split_at(start + at);
-        let after = from.trim_start_matches(['-', '.']);
-        let run = &from[..from.len() - after.len()];
-        if is_dashed_link(before, run, after) {
-            // `a & b -.-> c & d` links each to each.
-            links += (before.matches('&').count() + 1) * (after.matches('&').count() + 1);
-        }
-        start = line.len() - after.len();
-    }
-    links
-}
-
-/// Whether `run`, all the dashes and dots between `before` and `after`, can be a link as `-.->`, `..>` or `||..||`.
-fn is_dashed_link(before: &str, run: &str, after: &str) -> bool {
-    match run {
-        // `-.>` is a link, but in `-. text .->` only the end counts.
-        "-." => {
-            let ends = |rest: &str| rest.starts_with(|c: char| c.is_whitespace() || c == '|');
-            after.starts_with('>') || after.strip_prefix(['o', 'x']).is_some_and(ends)
-        }
-        ".." | "..." if is_range(before, after) => false,
-        // Dots at the end of a label, as in `["Loading..."]`.
-        _ if after.starts_with([']', ')', '}']) => false,
-        _ if run.ends_with("...") && after.starts_with('"') => false,
-        _ => run.len() > 1 && run.contains('.'),
-    }
-}
-
-/// Whether the dots between `before` and `after` are in how many there are at the end of a link, as `"1..*"`.
-fn is_range(before: &str, after: &str) -> bool {
-    let is_number = |c: char| c.is_alphanumeric() || c == '*';
-    let (left, right) = (
-        before.trim_end_matches(is_number),
-        after.trim_start_matches(is_number),
-    );
-    left.len() < before.len()
-        && right.len() < after.len()
-        && left.ends_with('"')
-        && right.starts_with('"')
+/// Runs the engine.
+fn drawing(source: &str, look: Look) -> Result<DrawingModel, MermaidError> {
+    let style = style(look);
+    try_prepare_drawing(source, &style.max_items(MAX_ITEMS), Hover::Off, style.text)
 }
 
 /// The elements that `source` is drawn as.
 #[cfg(test)]
 pub(super) fn prepared(source: &str, look: Look) -> rune::El {
-    let drawing = drawing(source, source, &style(look)).expect("a drawing");
+    let drawing = drawing(source, look).expect("a drawing");
     drawing.draw(|_| Vec::new()).el
 }
 
