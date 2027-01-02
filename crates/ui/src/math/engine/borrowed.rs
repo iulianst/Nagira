@@ -23,6 +23,10 @@ const REGULAR: u16 = 400;
 /// A letter whose font also has the signs that go with Chinese and Japanese, such as `（` and `、`.
 const CHINESE: char = '日';
 
+/// Fonts of Apple with Chinese and Japanese whose outlines can be read. Those of `PingFang`, which the system takes
+/// first, are in a form that only the system draws.
+const READABLE_CHINESE: &[&str] = &["Hiragino Sans GB", "Hiragino Sans", "Heiti SC", "Heiti TC"];
+
 /// The space of Chinese and Japanese, which is as wide as their letters.
 pub(super) const WIDE_SPACE: char = '\u{3000}';
 
@@ -133,7 +137,15 @@ impl Fonts {
     /// The outline of a letter from the font that the system takes for `other`.
     fn letter_like(&mut self, other: char, letter: char) -> Option<Outline> {
         self.add(&script_fallback_paths(0, other, None));
-        letter_of(self.files.last()?, letter)
+        let found = letter_of(self.files.last()?, letter);
+        if found.is_some() || !cfg!(target_vendor = "apple") {
+            return found;
+        }
+        // Heiti can be another name of PingFang, so one that is installed is not enough.
+        READABLE_CHINESE.iter().find_map(|name| {
+            self.add(&first_installed(&[name]));
+            letter_of(self.files.last()?, letter)
+        })
     }
 
     fn add(&mut self, paths: &[PathBuf]) {
