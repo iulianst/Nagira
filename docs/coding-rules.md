@@ -90,6 +90,27 @@ Either way, mention it in the task report.
 - **One-way data flow.** Input → command → source edit → incremental re-parse → view update. No widget
   changes document state directly.
 
+## Ready for themes and plugins
+
+Color themes and plugins come later. Nothing is built for them now: no plugin interface, no registry, no trait with
+one implementation. New code only keeps the way open, where that costs next to nothing:
+
+- **Colors have one home.** A view takes its colors from the theme or from `crates/ui/src/style.rs`, never from a
+  literal of its own. The same goes for a font or a size that several views share.
+- **The model says what, the view says how.** `nagira-markdown` and `nagira-render` name what a part is, such as a
+  heading or a keyword, and hold no colors, fonts or widgets.
+- **Each action is a command.** What a button, a menu item or a shortcut does has one definition with a fixed id, and
+  all of them go through it.
+- **Text changes by edits only.** A feature returns the byte ranges to replace. One place checks them, applies them
+  and keeps the undo step. No feature writes to the document or the file by itself.
+- **A kind of block has its own module.** What draws or edits it, as for diagrams, formulas and code, stays behind a
+  small interface. The page does not know its insides.
+- **Slow work can be given up.** Work on content whose time has no known limit runs on a worker with a time limit and
+  a size limit, and a failure shows the source or a message.
+- **Stored files can grow.** A reader of settings skips keys and values that it does not know.
+
+Old code that breaks one of these is changed when a task touches it anyway, not for its own sake.
+
 ## Performance and resource use
 
 - **Never block the UI thread.** File I/O, parsing of large inputs, image decoding, diagram/math
